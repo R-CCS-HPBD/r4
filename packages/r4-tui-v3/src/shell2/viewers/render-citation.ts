@@ -8,7 +8,9 @@
 
 import { wrapProseLine } from "../../../../r4-console-core/src/lib/markdown-wrap";
 import { type Line, SEP, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
+import { KEY } from "../keys-vocab";
 import type { CitationView } from "./types";
+import { wrapLine } from "./wrap";
 
 /** The body of a citation with no text. */
 export const NO_PASSAGE = "the source returned no text";
@@ -21,6 +23,8 @@ export const NO_PASSAGE = "the source returned no text";
  *    `"source " + citation.sourceId`, then `SEP + "artifact " + citation.artifactId`
  *    when `artifactId !== ""`, then `SEP + "chunks " + citation.chunks.join(", ")`
  *    when `chunks` is not empty.
+ *    No `sourceId`: no such line. With `citation.unread`, the wrapped line
+ *    `preview only: the full passage could not be read: <why> · f5 retry`.
  * 3. An empty line `{ spans: [] }`.
  * 4. The text: `citation.text` with one trailing `"\n"` dropped, split on
  *    `"\n"`; each source line that is `""` after `trim()` is one empty line
@@ -33,10 +37,17 @@ export function citationLines(citation: CitationView, width: number): Line[] {
   const w = Math.max(1, Math.floor(width));
   return [
     { spans: truncateSpans([span(citation.title, "bold")], w) },
-    { spans: truncateSpans([span(sourceLine(citation), "dim")], w) },
+    ...(citation.sourceId === "" ? [] : [{ spans: truncateSpans([span(sourceLine(citation), "dim")], w) }]),
+    ...unreadLines(citation.unread, w),
     { spans: [] },
     ...passageLines(citation.text, w),
   ];
+}
+
+/** `preview only: …`: the passage itself could not be read (2026-12-25). */
+function unreadLines(why: string | undefined, width: number): Line[] {
+  if (why === undefined) return [];
+  return wrapLine([span(`preview only: the full passage could not be read: ${why}${SEP}${KEY.retry}`, "failed")], width);
 }
 
 /** `source <id>`, then the artifact and the chunks when they are named. */

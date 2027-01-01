@@ -96,7 +96,14 @@ from r4_contracts.models import (
 )
 
 from .model_context import known_context_length, resolve_max_context
-from .model_routing import parse_model_ref, resolve_model_route
+from .model_routing import (
+    ModelRoute,
+    RouteKind,
+    parse_model_ref,
+    public_endpoint,
+    resolve_model_route,
+    source_for_model_route,
+)
 from .source import Source, get_source_store
 
 if TYPE_CHECKING:
@@ -246,6 +253,9 @@ class _Target:
     #: The memo and cache identity when the label alone is ambiguous (a
     #: configured endpoint no registered source names): label + URL digest.
     identity: str = ""
+    #: A client-resolved venue rail is OpenAI-compatible, not an Ollama
+    #: endpoint; do not make its probe depend on an /api/tags route.
+    openai_only: bool = False
 
     @property
     def key(self) -> str:
@@ -726,6 +736,8 @@ def _probe_source(target: _Target, client: Any) -> _Probe:
     model, source = target.model, target.source
     if source is None:
         return _Probe(detail=("no registered source",))
+    if target.openai_only:
+        return _probe_openai(_endpoint_root(source.url), model, source, target.verify)
     provider = (source.provider or "").lower()
     if source.kind == "platform":
         return _probe_platform(model, source, client, target.verify)
@@ -839,30 +851,10 @@ def _decide_class(target: _Target, probe: _Probe) -> ModelScale:
 # ----------------------------------------------------------------- target ---
 
 
-def _registered_by_url(url: str | None, kind: str) -> Source | None:
-    wanted = str(url or "").rstrip("/")
-    if not wanted:
-        return None
-    sources = get_source_store().list()
-    return next((s for s in sources if s.kind == kind and s.url.rstrip("/") == wanted), None)
-
-
-def _config_source(config: Any, kind: str) -> tuple[Source | None, bool]:
-    """The configured endpoint of ``kind`` as a source, and whether a
-    registered source names it (else it is labelled ``public``/``platform``)."""
-    if kind == "public":
-        url = getattr(config, "endpoint_url", None) or ""
-        provider = getattr(config, "endpoint_provider", None)
-        key = getattr(config, "endpoint_api_key", None)
-        found = _registered_by_url(url, "public")
-        made = Source(name="public", kind="public", url=url, provider=provider, api_key=key)
-        return (found, True) if found else (made, False)
-    url = getattr(config, "gateway_url", None)
-    if not url:
-        return None, False
-    found = _registered_by_url(url, "platform")
-    made = Source("platform", "platform", url, api_key=getattr(config, "api_key", None))
-    return (found, True) if found else (made, False)
+def _config_source(config: Any, kind: RouteKind) -> tuple[Source | None, bool]:
+    """Compatibility wrapper for callers that have only a route kind."""
+    url = getattr(config, "endpoint_url" if kind == "public" else "gateway_url", None) or ""
+    return source_for_model_route(config, ModelRoute(kind=kind, base_url=url))
 
 
 def _active_config(client: Any) -> Any:
@@ -882,22 +874,74 @@ def _url_identity(source: Source) -> str:
     return f"{source.name}@{hashlib.sha256(url.encode('utf-8')).hexdigest()[:12]}"
 
 
-def _routed_target(model: str, client: Any, verify: bool) -> _Target:
-    """The source the chat call sends a bare ``model`` to, resolved by the
-    client's own resolver (:func:`resolve_model_route`, as
-    ``Client._resolve_gated_route`` calls it): the route map, the configured
-    endpoint, a registered public source that serves the model (the
-    auto-fallback), else the platform gateway."""
+def _client_site_target(model: str, ref: Any, client: Any, verify: bool) -> _Target:
+    """Resolve a venue ``model@site`` through the client's own gated route.
+
+    The qualified reference is needed by the rail resolver, while the probe
+    and its cache key use the bare model name.  The route adapter owns the
+    credential decision, so an unrelated URL never inherits the rail lease.
+    """
+    try:
+        route = client._resolve_gated_route(model)
+        source = _scale_route_source(route, client)
+    except Exception as exc:  # noqa: BLE001 - detection never breaks a turn
+        note = f"route not resolved ({type(exc).__name__})"
+        return _Target(ref.model, None, ref.source or NO_SOURCE, [note], verify)
+    return _Target(
+        ref.model,
+        source,
+        source.name,
+        verify=verify,
+        identity=_url_identity(source),
+        openai_only=True,
+    )
+
+
+def _scale_route_source(route: ModelRoute, client: Any) -> Source:
+    """Adapt a resolved route without consulting the global source registry.
+
+    The venue rail exposes a site's registry at the configured public endpoint
+    plus ``/site``.  Only that exact route inherits the session credential;
+    every other URL remains key-less, even when this client has a rail lease.
+    The route URL is deliberately not normalized: it is the probe's endpoint
+    and part of its cache identity.
+    """
     config = _active_config(client)
+    rail_url = None
+    if route.kind == "public" and getattr(config, "endpoint_url", None):
+        rail_url = f"{public_endpoint(config)}/site"
+    api_key = None
+    if route.base_url == rail_url:
+        api_key = getattr(config, "endpoint_api_key", None) or getattr(config, "api_key", None)
+    return Source(
+        name=route.source_name or "public",
+        kind=route.kind,
+        url=route.base_url,
+        api_key=api_key,
+    )
+
+
+def _routed_target(model: str, client: Any, verify: bool) -> _Target:
+    """Resolve a bare model's source, using the active venue site's gated
+    route when applicable; otherwise use the pure route resolver (the route
+    map, configured endpoint, registered public source, or platform gateway)."""
+    config = _active_config(client)
+    ref = parse_model_ref(model)
+    active_model = str(getattr(config, "model", "") or "")
+    active_ref = parse_model_ref(active_model)
+    if (
+        ref.source is None
+        and active_ref.model == ref.model
+        and active_ref.source == "site"
+        and callable(getattr(client, "_resolve_gated_route", None))
+    ):
+        return _client_site_target(active_model, active_ref, client, verify)
     try:
         route = resolve_model_route(config, model)
     except Exception as exc:  # noqa: BLE001 - the chat call fails the same way
         note = f"route not resolved ({type(exc).__name__})"
         return _Target(model, None, NO_SOURCE, [note], verify)
-    named = get_source_store().get(route.source_name) if route.source_name else None
-    if named is not None:
-        return _Target(model, named, named.name, verify=verify)
-    source, registered = _config_source(config, route.kind)
+    source, registered = source_for_model_route(config, route)
     if source is None:
         return _Target(model, None, NO_SOURCE, verify=verify)
     identity = "" if registered else _url_identity(source)
@@ -918,12 +962,23 @@ def _resolve_target(model: str, source: Source | str | None, client: Any) -> _Ta
     verify = _verify_ssl(client)
     if isinstance(source, Source):
         return _Target(ref.model, source, source.name, verify=verify)
+    if (
+        source is None
+        and ref.source == "site"
+        and callable(getattr(client, "_resolve_gated_route", None))
+    ):
+        return _client_site_target(model, ref, client, verify)
     name = source or ref.source
     if name:
         found = get_source_store().get(name)
         notes = [] if found else [f"source {name!r} is not registered"]
         return _Target(ref.model, found, name, notes, verify)
     return _routed_target(ref.model, client, verify)
+
+
+def source_label(model: str, client: Any = None) -> str:
+    """The source name the chat call sends ``model`` to, as keys name it."""
+    return _resolve_target(model, None, client).label
 
 
 # ------------------------------------------------------------------ entry ---

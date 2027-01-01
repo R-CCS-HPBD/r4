@@ -10,6 +10,7 @@
 
 import type { EventLogRow, RpcResult, TeamupAgentRow } from "../../../src/bridge/rpc-types.gen";
 import { RICH_AGENT } from "./rich";
+import { runsListRows } from "./runs";
 import { emit, nowIso, SESSION_ID, sleep } from "./wire-out";
 
 type Json = Record<string, unknown>;
@@ -24,7 +25,8 @@ const ROLES = ["pm", "se", "pg", "cd"] as const;
 type Role = (typeof ROLES)[number];
 const MAX_ITERATIONS = 3;
 
-const team = {
+/** Exported 2026-12-24 for `teams.ts` (R4_PTY_FIXTURE_TEAMS: pause, resume, cancel). */
+export const team = {
   status: "created",
   iteration: 0,
   running: false,
@@ -341,7 +343,7 @@ function inspectSubagent(params: Json): RpcResult<"inspect_subagent"> {
 
 /** The team verbs exist only in a rich run: without them a plain fixture
  * answers `unknown method`, as it did before this lane. */
-const TEAM_HANDLERS: Record<string, (params: Json) => unknown> = {
+export const TEAM_HANDLERS: Record<string, (params: Json) => unknown> = {
   "teamup.list": teamupList,
   "teamup.status": teamupStatus,
   "teamup.run": teamupRun,
@@ -359,7 +361,8 @@ export const WORK = process.env.R4_PTY_FIXTURE_WORK === "1";
 export const FX_JOB_ID = "fx-job-1";
 export const FX_PLAN_ID = "fxplan-0001";
 export const FX_SERVED_MODEL = "fixture-model";
-const plan = { status: "running" };
+/** Exported 2026-12-24 for `teams.ts`: the plan run's events end it. */
+export const plan = { status: "running" };
 
 /** The rich run's status as the next detail read will tell it (no read is spent). */
 function richRunStatus(): string {
@@ -368,7 +371,9 @@ function richRunStatus(): string {
 
 function executionsList(): Json {
   const row = { execution_id: RICH_EXECUTION_ID, workflow_name: RICH_WORKFLOW, status: richRunStatus(), started_at: STARTED_AT };
-  return { executions: [row], count: 1, total: 1, next_cursor: null };
+  // R4_PTY_FIXTURE_RUNS=1 (lane runs, 2026-12-24): the runs of runs.ts too.
+  const executions = [row, ...runsListRows()];
+  return { executions, count: executions.length, total: executions.length, next_cursor: null };
 }
 
 const FX_JOB = {

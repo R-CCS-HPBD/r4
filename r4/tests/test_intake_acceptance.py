@@ -161,6 +161,8 @@ def _push_args(root: Path) -> Namespace:
             "--batch",
             _BATCH,
             "--json",
+            "--transfer",
+            "relay",
         ]
     )
 

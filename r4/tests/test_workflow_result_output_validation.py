@@ -76,5 +76,6 @@ def test_download_accepts_valid_output_location(tmp_path):
         key,
         dest=ANY,
         bucket="project-output",
+        transfer="relay",
         expected_sha256=output["sha256"],
     )

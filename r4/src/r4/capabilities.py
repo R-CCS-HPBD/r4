@@ -114,6 +114,13 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability("workflows.detail", "workflows", False, "workflows/detail", "workflow.detail"),
     Capability("workflows.results", "workflows", False, "workflows/results", "workflow.results"),
     Capability(
+        "workflows.executions",
+        "workflows",
+        False,
+        "workflows/executions",
+        "workflow.executions.list",
+    ),
+    Capability(
         "workflows.cancel",
         "workflows",
         True,
@@ -184,7 +191,9 @@ CAPABILITIES: tuple[Capability, ...] = (
     # ── research loops / sessions ──
     Capability("research.loops", "research", False, "research/loops", "research_loop.list"),
     Capability("research.loop_status", "research", False, None, "research_loop.status"),
-    Capability("research.loop_start", "research", True, "research/loop_start", None),
+    Capability(
+        "research.loop_start", "research", True, "research/loop_start", "research_loop.start"
+    ),
     Capability("research.loop_stop", "research", True, "research/loop_stop", None),
     Capability(
         "research.session_view", "research", False, "research/session", "research_session.view"

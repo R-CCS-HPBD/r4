@@ -192,15 +192,16 @@ def _venue_context_updates(args: Namespace) -> tuple[dict[str, object], str | No
     Returns (updates, error): error non-empty means rc=2 without persisting.
     """
     if getattr(args, "clear_default_venue", False):
-        return {"session_default_venue": None}, None
+        return {"session_default_venue": None, "session_default_venue_by": None}, None
     if getattr(args, "default_venue", None) is None:
         return {}, None
     from ..companion.session_store import validate_venue
 
     try:
-        return {"session_default_venue": validate_venue(args.default_venue)}, None
+        venue = validate_venue(args.default_venue)
     except ValueError as exc:
         return {}, str(exc)
+    return {"session_default_venue": venue, "session_default_venue_by": "user"}, None
 
 
 def _warm_context_updates(args: Namespace) -> dict[str, object]:
@@ -380,7 +381,8 @@ class ConfigCommand(CommandHandler):
             "--default-venue",
             help=(
                 "Persist the default session venue (local | frontend | cluster:<name>). "
-                "Session-start pickers pre-select this; first divergence asks a confirm."
+                "Session-start pickers pre-select this; first divergence asks a confirm. "
+                "`r4 workflow` and `r4 job` go to the site of cluster:<name>."
             ),
         )
         venue_group.add_argument(

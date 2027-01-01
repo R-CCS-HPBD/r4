@@ -109,6 +109,74 @@ saw before. The rich journeys are not in the `tui-pty-live` CI job yet: that
 job's file list lives in `.github/workflows/ci.yaml`, which lane UX-C1 owns
 in wave 1a.
 
+## Classic cards — UX review 2026-12-30
+
+`journeys-ux-classic-cards.test.ts` drives the classic console's plan and
+tool-approval cards at 80x24 and 120x40 (review decision D1):
+
+```sh
+R4_PTY_LIVE=1 bun test tests/pty-live/journeys-ux-classic-cards.test.ts
+```
+
+It pins that a sentence typed while a card waits answers nothing and stays
+in the composer, that autopilot and "always this session" need their own
+marked row plus Enter, that a command with rows not shown yet cannot be
+allowed before it was scrolled to the end (nor by a double press), that an
+arrow then Enter answers a card while typed or pasted text stays in the
+composer, and that each answer leaves a line in the transcript.
+
+A card ignores answer keys for its first 600 ms on screen
+(`src/lib/card-guard.ts`): a journey that answers a card pumps past that
+first (`readCard` in the journey files), as a person reading it would.
+
+## Classic hints, help, short terminal, switches — UX review 2026-12-30
+
+`journeys-ux-classic-help.test.ts` drives the classic console's key-hint
+row, its help overlay, its 80x24 layout and its accessibility switches
+(review decisions D7, D8):
+
+```sh
+R4_PTY_LIVE=1 bun test tests/pty-live/journeys-ux-classic-help.test.ts
+```
+
+It pins that "F12 help" is whole on the hint row at 80x24 and 60x20 and
+that the row says "Esc Esc stop" (not "rewind") while a reply runs; that at
+80x24 after a turn 20 of the 24 rows are the conversation's (no title, no
+"Thought:" row, a one-row message box); that F12 opens on "On this screen",
+that typing searches help (and reaches nothing underneath), and that Esc
+clears the search before it closes help; that text typed into help opened
+over a waiting approval card (y, n, a, Enter) answers nothing, at 80x24 and
+under the tight card at 80x12, where "F12 help" stays on screen, and that
+the card answers again once help is closed; that `R4_TUI_REDUCED_MOTION=1`
+keeps the work mark still and `R4_TUI_ASCII=1` draws ASCII bars and says
+what is not ASCII.
+
+Below 30 rows the chat column has no "Chat with R4" title
+(`src/lib/chat-chrome.ts`): a journey's boot waits for the hint row's
+"F12 help", which is on screen at every size.
+
+## Classic Infrastructure pane — UX review 2026-12-30
+
+`journeys-ux-classic-infra.test.ts` drives the classic console's
+Infrastructure pane (review decisions D5, D6, D7):
+
+```sh
+R4_PTY_LIVE=1 bun test tests/pty-live/journeys-ux-classic-infra.test.ts
+```
+
+It pins that `s` on an endpoint and `c` on a job ask first and issue no
+`r4` call until `y` (the shim's `R4_PTY_FIXTURE_CLI_LOG`), that the pane
+then says how the call ended, that Enter on a job opens its details in the
+job overlay, which owns the keys, and that names, states and counters are
+whole at 80x24 and 120x40.
+
+`R4_PTY_FIXTURE_INFRA_OK=1` makes the shim accept `endpoint down fx-ep-1`,
+`job cancel fx-job-1` and `job describe fx-job-1`; unset, they are refused
+("not scripted", exit 1) as every other unscripted call is.
+
+The keyed journeys run at 120x40 and 160x50: at 80x24 the pane is a
+full-screen sheet that Tab cannot focus yet (finding tui-classic-rubric-11).
+
 ## shell2 journeys — UI overhaul lane UX-S1, 2026-11-26
 
 `journeys-shell2.test.ts` starts the rewritten shell (`R4_TUI_SHELL=next`,

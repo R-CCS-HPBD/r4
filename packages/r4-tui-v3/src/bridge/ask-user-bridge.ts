@@ -92,6 +92,14 @@ function respondRemoteAskUser(id: string | number, answer: string | null): void 
   actions.setChatTurnStatus(text ? "answer sent to the remote session…" : null);
 }
 
+/** The transcript's record of an answered question (UX review 2026-12-30,
+ * rubric-29: the chosen answer left no trace). */
+export function askUserRecord(question: string, answer: string | null): string {
+  const asked = question.replace(/\s+/g, " ").trim() || "the question";
+  const text = (answer ?? "").trim();
+  return text ? `you answered "${asked}": ${text}` : `no answer sent to "${asked}" (cancelled)`;
+}
+
 export function respondAskUser(answer: string | null): void {
   const pending = activeTab().askUser;
   if (!pending) return;
@@ -102,6 +110,7 @@ export function respondAskUser(answer: string | null): void {
   const bridge = getCompanionBridge();
   bridge.respondAskUser(pending.id, answer);
   actions.closeAskUser();
+  actions.sendSystemNotice(askUserRecord(pending.question, answer));
   if (activeTab().chatStreaming) {
     actions.setChatTurnStatus(answer == null || answer === "" ? "ask_user cancelled" : "running…");
   } else {

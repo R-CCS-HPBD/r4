@@ -7,9 +7,23 @@
  * pane; Ctrl+G: the oldest Ask, no longer transcript focus) just do their
  * new job: a toast on them would cover the footer keys of the page they
  * open. The help page lists both.
+ *
+ * 2026-12-24 (next-shell parity, lane chrome; keys audit rows 2, 3, 18 and
+ * chat audit section C items 6 and 7):
+ * - Ctrl+PgUp / Ctrl+PgDn and Ctrl+Shift+[ / ] cycled the Activity Console
+ *   tabs and Ctrl+Shift+Y opened the Logs pane (`docs/r4/TUI_REFERENCE.md`).
+ *   Their toasts said "scrolls the Thread" and "copies the selection",
+ *   which those keys never did; Ctrl+Shift+[ / ] had no toast at all.
+ * - Ctrl+B is no longer here: it backgrounds the running turn again
+ *   (`composer/model.ts`). Its toast said "not in shell2 yet" and, read
+ *   before the composer, would have kept the key from it.
+ * - Ctrl+Enter was never here and needs no entry: with messages queued it
+ *   sends them now, as in the classic shell; with none it is a new line.
  */
 
 const TABS = "chat tabs are sessions: ^K lists them, ^N starts one";
+/** The classic Activity Console's tab cycle (Ctrl+PgUp / Ctrl+PgDn, Ctrl+Shift+[ / ]). */
+const ACTIVITY_TABS = "the activity tabs are removed: ^T opens Tasks, /log the log; PgUp and PgDn scroll the Thread";
 
 /** Ctrl+Shift+1..7 (classic spaces) and Alt+1..3 (classic panes). */
 function paneChords(): Record<string, string> {
@@ -22,7 +36,7 @@ function paneChords(): Record<string, string> {
 
 /** A removed key: what to use instead. */
 export const REMOVED_KEYS: Readonly<Record<string, string>> = {
-  f2: "F2 (Research) is removed: research loops are Tasks (^T)",
+  f2: "F2 (Research) is removed: /research opens it, its loops are Tasks (^T)",
   f3: "F3 (Tasks pane) is removed: ^T opens Tasks",
   f4: "F4 (Knowledge) is removed: /library opens the Library",
   f5: "F5 (Infrastructure) is removed: /infra opens Compute",
@@ -38,11 +52,12 @@ export const REMOVED_KEYS: Readonly<Record<string, string>> = {
   // Alt+Right (tab next/prev) are left to the text input: they move by word.
   "ctrl+alt+w": TABS,
   "ctrl+shift+t": TABS,
-  "ctrl+pageup": "Ctrl+PgUp is removed: PgUp scrolls the Thread; Home goes to its top",
-  "ctrl+pagedown": "Ctrl+PgDn is removed: PgDn scrolls the Thread; End goes to its tail",
-  "ctrl+shift+y": "Ctrl+Shift+Y is removed: Ctrl+Y copies the selection; . on a Thread object copies it",
+  "ctrl+pageup": ACTIVITY_TABS,
+  "ctrl+pagedown": ACTIVITY_TABS,
+  "ctrl+shift+[": ACTIVITY_TABS,
+  "ctrl+shift+]": ACTIVITY_TABS,
+  "ctrl+shift+y": "Ctrl+Shift+Y (Logs pane) is removed: /log for the log; the Thread and Tasks show the work",
   ...paneChords(),
-  "ctrl+b": "background a turn: not in shell2 yet; Esc Esc stops, Enter queues",
 };
 
 /** The toast of a removed key; undefined for a key that is not one. */

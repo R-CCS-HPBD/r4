@@ -9,6 +9,7 @@ Covers:
 
 from __future__ import annotations
 
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -21,6 +22,8 @@ from r4.agent import (
     ResearchOrchestrator,
     ResearchSession,
 )
+from r4.agent.core import AgentEventType
+from r4.agent.experiment import Experiment, ExperimentResults, ExperimentRunner, ExperimentStatus
 from r4.agent.models import WorkflowDefinition
 from r4.agent.research_orchestrator import IterationRecord
 
@@ -243,6 +246,129 @@ def test_a2l_list_artifacts_maps_items():
     assert [r.id for r in refs] == ["a1", "a2"]
 
 
+def test_a2l_list_artifacts_maps_server_rows():
+    http = MagicMock()
+    http.request.return_value = {
+        "artifacts": [
+            {
+                "id": "art-server-1",
+                "type": "hypothesis",
+                "uri": "a2l://artifacts/art-server-1",
+                "status": "completed",
+                "user_id": "researcher",
+                "created_at": "2026-12-31T10:00:00Z",
+                "parents": ["art-parent"],
+                "metadata": {"confidence": 0.8},
+            },
+            {
+                "id": "art-server-2",
+                "type": "evidence",
+                "uri": "a2l://artifacts/art-server-2",
+                "status": "pending",
+                "user_id": "researcher",
+            },
+        ],
+        "limit": 50,
+        "offset": 0,
+    }
+    a2l = _make_a2l_client(http)
+
+    refs = a2l.list_artifacts()
+
+    assert refs == [
+        ArtifactRef(
+            id="art-server-1",
+            type="hypothesis",
+            uri="a2l://artifacts/art-server-1",
+            status="completed",
+            user_id="researcher",
+            created_at=datetime.fromisoformat("2026-12-31T10:00:00+00:00"),
+            parents=["art-parent"],
+            metadata={"confidence": 0.8},
+        ),
+        ArtifactRef(
+            id="art-server-2",
+            type="evidence",
+            uri="a2l://artifacts/art-server-2",
+            status="pending",
+            user_id="researcher",
+        ),
+    ]
+
+
+def test_a2l_list_executions_maps_server_rows():
+    http = MagicMock()
+    http.request.return_value = {
+        "executions": [
+            {
+                "execution_id": "exec-server-1",
+                "agent_name": "researcher",
+                "status": "completed",
+                "goal": "test the hypothesis",
+                "user_id": "researcher",
+                "project_id": "project-1",
+                "model": "model-1",
+                "created_at": "2026-12-31T10:00:00Z",
+                "completed_at": "2026-12-31T10:05:00Z",
+                "outputs": {"artifact_ids": ["art-server-1"]},
+                "trace": [{"event": "finished"}],
+            },
+            {
+                "execution_id": "exec-server-2",
+                "agent_name": "planner",
+                "status": "running",
+                "goal": "plan the next experiment",
+                "user_id": "researcher",
+            },
+        ],
+        "limit": 50,
+        "offset": 0,
+    }
+    a2l = _make_a2l_client(http)
+
+    refs = a2l.list_executions()
+
+    assert refs == [
+        ExecutionRef(
+            execution_id="exec-server-1",
+            agent_name="researcher",
+            status="completed",
+            goal="test the hypothesis",
+            user_id="researcher",
+            project_id="project-1",
+            model="model-1",
+            created_at=datetime.fromisoformat("2026-12-31T10:00:00+00:00"),
+            completed_at=datetime.fromisoformat("2026-12-31T10:05:00+00:00"),
+            outputs={"artifact_ids": ["art-server-1"]},
+            trace=[{"event": "finished"}],
+        ),
+        ExecutionRef(
+            execution_id="exec-server-2",
+            agent_name="planner",
+            status="running",
+            goal="plan the next experiment",
+            user_id="researcher",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method_name", "server_key"),
+    [("list_artifacts", "artifacts"), ("list_executions", "executions")],
+)
+def test_a2l_server_list_keys_take_precedence_and_allow_empty(method_name, server_key):
+    http = MagicMock()
+    http.request.return_value = {
+        server_key: [],
+        "items": [{"id": "legacy-row", "execution_id": "legacy-row"}],
+        "limit": 50,
+        "offset": 0,
+    }
+    a2l = _make_a2l_client(http)
+
+    assert getattr(a2l, method_name)() == []
+
+
 def test_a2l_hash_content_is_sha256():
     import hashlib
 
@@ -276,6 +402,51 @@ def test_orchestrator_uses_autonomous_mode_by_default():
     client = MagicMock()
     orch = ResearchOrchestrator(client)
     assert orch._config.mode == AgentMode.AUTONOMOUS
+
+
+def test_experiment_failures_are_recorded_and_emitted():
+    failed = Experiment(name="failed", experiment_id="exp-failed", status=ExperimentStatus.FAILED)
+    cancelled = Experiment(
+        name="cancelled", experiment_id="exp-cancelled", status=ExperimentStatus.CANCELLED
+    )
+    completed = Experiment(
+        name="completed", experiment_id="exp-completed", status=ExperimentStatus.COMPLETED
+    )
+    experiments = [failed, cancelled, completed]
+    runner = MagicMock(spec=ExperimentRunner)
+    runner.get_active.return_value = experiments
+    runner.check_status.side_effect = lambda experiment: experiment.status
+    runner.collect_results.return_value = ExperimentResults()
+    runner.get_all.return_value = experiments
+    hypothesis_manager = MagicMock()
+    hypothesis_manager.list_all.return_value = []
+    orch = ResearchOrchestrator(
+        MagicMock(),
+        experiment_runner=runner,
+        hypothesis_manager=hypothesis_manager,
+    )
+    orch._session = ResearchSession(goal="observe terminal experiments")
+
+    events = list(orch._run_experiments(iteration=1))
+
+    assert orch._session.errors == [
+        "Experiment exp-failed: failed",
+        "Experiment exp-cancelled: cancelled",
+    ]
+    failed_event = events[1]
+    assert (failed_event.event_type, failed_event.message, failed_event.data) == (
+        AgentEventType.ERROR,
+        "Experiment exp-failed: failed",
+        {"experiment_id": "exp-failed", "status": "failed"},
+    )
+    cancelled_event = events[3]
+    assert (cancelled_event.event_type, cancelled_event.message, cancelled_event.data) == (
+        AgentEventType.ERROR,
+        "Experiment exp-cancelled: cancelled",
+        {"experiment_id": "exp-cancelled", "status": "cancelled"},
+    )
+    runner.collect_results.assert_called_once_with(completed)
+    assert orch._session.experiments == [experiment.to_dict() for experiment in experiments]
 
 
 if __name__ == "__main__":

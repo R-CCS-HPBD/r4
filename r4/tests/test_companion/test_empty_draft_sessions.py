@@ -9,6 +9,7 @@ listings hide it until it holds a message or something the user chose.
 
 from __future__ import annotations
 
+import json
 import threading
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,47 @@ class _FakeClient:
         if path.startswith("/umrs/companion/sessions?"):
             return {"snapshots": self._snapshots}
         return {}
+
+
+class _RemotePruneClient:
+    """Scripted summary/detail journal with the existing delete verb."""
+
+    def __init__(self, sessions: dict[str, dict[str, Any]]):
+        self.config = _Config()
+        self._config = _Config()
+        self._sessions = sessions
+        self.detail_calls: list[str] = []
+        self.delete_calls: list[str] = []
+
+    def get(self, path: str, **_kw: Any) -> Any:
+        if path.startswith("/umrs/companion/sessions?"):
+            return {
+                "snapshots": [
+                    {
+                        "session_id": sid,
+                        "name": payload["name"],
+                        "updated_at": payload["updated_at"],
+                        "revision": 1,
+                    }
+                    for sid, payload in self._sessions.items()
+                ]
+            }
+        sid = path.rsplit("/", 1)[-1]
+        payload = self._sessions.get(sid)
+        if payload is None:
+            return {}
+        self.detail_calls.append(sid)
+        return {
+            "session_id": sid,
+            "name": payload["name"],
+            "payload": json.dumps(payload),
+            "updated_at": payload["updated_at"],
+            "revision": 1,
+        }
+
+    def delete(self, path: str, **_kw: Any) -> dict[str, Any]:
+        self.delete_calls.append(path)
+        return {"status": "ok", "deleted": True}
 
 
 @pytest.fixture
@@ -256,3 +298,61 @@ def test_prune_skips_a_draft_whose_console_is_live(
     assert _handle_prune(_cli_args(session_subcommand="prune", yes=True)) == 0
     assert store.get_session_record(live.session_id) is not None
     assert store.get_session_record(idle.session_id) is None
+
+
+def _remote_draft_payload(session_id: str, **overrides: Any) -> dict[str, Any]:
+    updated_at = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    payload = {
+        "id": session_id,
+        "name": "Session 2026-11-23 10:00",
+        "created_at": updated_at,
+        "updated_at": updated_at,
+        "messages": [],
+        "active_skills": [],
+        "memory": {},
+        "metadata": {},
+        "model": "",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_prune_removes_remote_only_empty_draft(
+    store: CompanionSessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from r4._cli.sessions import _handle_prune
+
+    session_id = "remote-empty-draft"
+    client = _RemotePruneClient({session_id: _remote_draft_payload(session_id)})
+    monkeypatch.setattr("r4.client.Client", lambda *a, **k: client)
+
+    assert _handle_prune(_cli_args(session_subcommand="prune", no_remote=False, yes=True)) == 0
+    assert client.detail_calls == [session_id]
+    assert client.delete_calls == [f"/umrs/companion/sessions/{session_id}"]
+    assert store.get_session_record(session_id) is None
+
+
+def test_prune_pulls_but_keeps_remote_only_non_empty_drafts(
+    store: CompanionSessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from r4._cli.sessions import _handle_prune
+
+    with_messages = "remote-with-messages"
+    with_metadata = "remote-with-user-metadata"
+    client = _RemotePruneClient(
+        {
+            with_messages: _remote_draft_payload(
+                with_messages, messages=[{"role": "user", "content": "keep me"}]
+            ),
+            with_metadata: _remote_draft_payload(
+                with_metadata, metadata={"project_id": "chosen-project"}
+            ),
+        }
+    )
+    monkeypatch.setattr("r4.client.Client", lambda *a, **k: client)
+
+    assert _handle_prune(_cli_args(session_subcommand="prune", no_remote=False, yes=True)) == 0
+    assert client.detail_calls == [with_messages, with_metadata]
+    assert client.delete_calls == []
+    assert store.get_session_record(with_messages) is not None
+    assert store.get_session_record(with_metadata) is not None

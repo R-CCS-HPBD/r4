@@ -33,6 +33,9 @@
           "items": {
             "$ref": "#/$defs/JobAttemptRow"
           }
+        },
+        "cancel_state": {
+          "type": "string"
         }
       },
       "required": [

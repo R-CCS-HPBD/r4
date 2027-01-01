@@ -8,15 +8,23 @@
  * |---|---|
  * | `id` | `REWIND_ID` |
  * | `kind` | `question`, `allowNote` false |
- * | `prompt` | `REWIND_PROMPT` |
+ * | `prompt`, `reason` | `REWIND_PROMPT`, `REWIND_REASON` |
  * | `options` | the newest `REWIND_MAX` user prompts, newest first: id the turn id, label the prompt on one line |
+ *
+ * 2026-12-25 (UX review, finding 1): Esc Esc, then a line and Enter dropped
+ * the newest prompt and its reply. The card opens with no prompt picked:
+ * Enter alone rewinds nothing, and a typed character closes the card and
+ * goes to the composer (`state/dock.ts`).
  */
 
 import type { UserTurn } from "../../../../r4-console-core/src/view/index";
 import type { Ask } from "./types";
 
 export const REWIND_ID = "rewind:local";
-export const REWIND_PROMPT = "Rewind to which prompt? Its reply and everything after it are dropped; the prompt comes back to the composer.";
+export const REWIND_PROMPT = "Rewind to which prompt?";
+export const REWIND_REASON = "That prompt, its reply and everything after it leave the session. The prompt comes back to the composer.";
+/** Toast: Enter with no prompt picked. */
+export const REWIND_PICK = "nothing rewound: choose a prompt with ↑↓ first";
 /** Digits 1 … 9 pick an option: no more than that. */
 export const REWIND_MAX = 9;
 export const REWIND_NONE = "no prompt to rewind to";
@@ -40,5 +48,5 @@ export function rewindAsk(turns: readonly UserTurn[], sessionId: string, at: num
     .slice(-REWIND_MAX)
     .reverse()
     .map((turn) => ({ id: turn.id, label: label(turn.text) }));
-  return { id: REWIND_ID, sessionId, kind: "question", prompt: REWIND_PROMPT, options, allowNote: false, state: "open", openedAt: at };
+  return { id: REWIND_ID, sessionId, kind: "question", prompt: REWIND_PROMPT, reason: REWIND_REASON, options, allowNote: false, state: "open", openedAt: at };
 }

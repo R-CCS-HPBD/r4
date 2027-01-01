@@ -26,7 +26,14 @@ from r4.companion.ui.view_ops_state import (
     wire_id,
 )
 from r4.web_local import wire
-from r4.web_local.seam import APPROVAL_DECISIONS, BridgeChannel, Op, Rec
+from r4.web_local.seam import (
+    APPROVAL_DECISIONS,
+    ARCHIVE_TIMEOUT_S,
+    BridgeChannel,
+    HubError,
+    Op,
+    Rec,
+)
 
 Projector = Callable[[Projection, WireEntry], list[Op]]
 ExitProjector = Callable[[Projection, int, "int | None"], list[Op]]
@@ -43,6 +50,15 @@ def _init_error(line: Rec) -> str:
     if isinstance(message, str) and message:
         return message
     return str(error) if error else "initialize failed"
+
+
+def _archive_error(line: Rec) -> str:
+    """The message of a failed ``session.archive`` reply."""
+    error = line.get("error")
+    message = rec(error).get("message")
+    if isinstance(message, str) and message:
+        return message
+    return str(error) if error else "session.archive failed"
 
 
 def _asked_id(line: Rec, key: str) -> tuple[str, object] | None:
@@ -118,6 +134,9 @@ class BridgeLink:
         self._started = False
         self._next_id = 1
         self._inflight: int | None = None
+        self._archive_id: int | None = None
+        self._archive_reply: Rec | None = None
+        self._archive_ready = threading.Event()
         self._queue: list[str] = []
         self._approvals: dict[str, object] = {}
         self._questions: dict[str, object] = {}
@@ -209,6 +228,18 @@ class BridgeLink:
             return False
         return isinstance(reply_id, int | float) and reply_id == self._inflight
 
+    def _is_archive_reply(self, line: Rec) -> bool:
+        """Whether ``line`` answers the archive request, not a turn."""
+        reply_id = line.get("id")
+        if self._archive_id is None or isinstance(reply_id, bool):
+            return False
+        return isinstance(reply_id, int | float) and reply_id == self._archive_id
+
+    def _end_archive(self, line: Rec) -> None:
+        """Wake the archive caller with the complete bridge reply."""
+        self._archive_reply = line
+        self._archive_ready.set()
+
     def _end_request(self, line: Rec) -> None:
         """The in-flight request was answered; send the oldest queued message."""
         was_init = self._inflight == _INIT_ID
@@ -248,7 +279,9 @@ class BridgeLink:
         with self._lock:
             self._project("out", line)
             self._track_asks(line)
-            if self._is_inflight_reply(line):
+            if self._is_archive_reply(line):
+                self._end_archive(line)
+            elif self._is_inflight_reply(line):
                 self._end_request(line)
 
     @property
@@ -275,6 +308,51 @@ class BridgeLink:
                 self._queue.append(body)
                 return "queued"
             return "sent" if self._request("send_message", {"text": body}) else "closed"
+
+    def archive(self, session_id: str | None = None, timeout: float = ARCHIVE_TIMEOUT_S) -> Rec:
+        """Archive a session and return the bridge's acknowledged result.
+
+        ``session_id`` defaults to the id learned by ``initialize``. A
+        successful write is not an acknowledgement. Only an ``ok`` reply
+        whose result explicitly says ``archived`` is true succeeds; errors,
+        negative results, a closed bridge and timeouts raise ``HubError``.
+        """
+        sid = self.sid if session_id is None else session_id
+        if not sid:
+            raise HubError(409, "session_closed", "session id is not initialized")
+        with self._lock:
+            if self._closed or self._archive_id is not None:
+                raise HubError(409, "session_closed", "session cannot be archived")
+            self._archive_reply = None
+            self._archive_ready.clear()
+            request_id = self._next_id
+            self._next_id += 1
+            self._archive_id = request_id
+            written = self._write(
+                wire.request_line(request_id, "session.archive", {"session_id": sid})
+            )
+            if not written:
+                self._archive_id = None
+                raise HubError(503, "bridge_unavailable", "cannot write session.archive")
+        if not self._archive_ready.wait(timeout):
+            with self._lock:
+                self._archive_id = None
+            raise HubError(504, "archive_timeout", "session.archive was not acknowledged")
+        with self._lock:
+            line = self._archive_reply
+            self._archive_id = None
+            self._archive_reply = None
+        return self._archive_result(line)
+
+    @staticmethod
+    def _archive_result(line: Rec | None) -> Rec:
+        """Accept only an acknowledged, explicitly positive archive result."""
+        if line is None or line.get("ok") is not True:
+            raise HubError(502, "archive_failed", _archive_error(line or {}))
+        result = rec(line.get("result"))
+        if result.get("archived") is not True:
+            raise HubError(502, "archive_failed", "bridge did not archive the session")
+        return dict(result)
 
     def clear_queue(self) -> int:
         """Drop the queued messages; how many were dropped."""
@@ -341,6 +419,9 @@ class BridgeLink:
             self._emit(ops)
             self._closed = True
             self._inflight = None
+            # Preserve an archive reply until its waiter consumes it; the
+            # bridge may exit immediately after acknowledging the request.
+            self._archive_ready.set()
             self._queue.clear()
             self._approvals.clear()
             self._questions.clear()

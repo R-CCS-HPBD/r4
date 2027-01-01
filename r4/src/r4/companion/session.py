@@ -6,6 +6,7 @@ import functools
 import logging
 import os
 import threading
+from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -318,6 +319,7 @@ class CompanionSession:
             budget_options,
             "max_tokens_per_session",
         )
+        max_tokens_per_model = budget_options.pop("max_tokens_per_model", None)
         if budget_options:
             unexpected = ", ".join(sorted(budget_options))
             raise TypeError(f"Unexpected session options: {unexpected}")
@@ -325,6 +327,7 @@ class CompanionSession:
         self.session_id = session_id
         self.name = name
         self.client = client
+        self._model_provisioned = False
         # Local wall time WITH its offset: the journal orders snapshots by
         # update_marker::timestamptz, which reads a naive value as UTC — a
         # JST workstation's naive 18:41 then outranked a UTC worker's 09:50
@@ -340,6 +343,7 @@ class CompanionSession:
             max_llm_calls_per_turn=max_llm_calls_per_turn,
             max_llm_calls_per_session=max_llm_calls_per_session,
             max_tokens_per_session=max_tokens_per_session,
+            max_tokens_per_model=max_tokens_per_model,
             endpoint_refresh_interval_sec=endpoint_refresh_interval_sec,
         )
         self.agent = self._build_agent(client, model)
@@ -377,6 +381,13 @@ class CompanionSession:
             # K1.4: the knowledge tools label their passages in this
             # session's evidence ledger, so their citations are shown.
             evidence=ToolEvidence(self),
+            # ADR-129 D-4: the teams this session starts inherit the effort it
+            # was asked for (never a model's stored default).
+            session_effort=lambda: getattr(self.agent, "reasoning_effort", None),
+            defer_mcp=True,
+            # ADR-139: hpc_submit builds its own client, so it is told whose
+            # job it creates; read per call (a resumed session keeps its id).
+            session_id=lambda: self.session_id,
         )
         # ADR-111 D-3: saved-memory tools belong to the lead session only;
         # get_builtin_tools also builds team roles, plan agents and recipes.
@@ -482,14 +493,8 @@ class CompanionSession:
         self.skills.load_user_skills()
         self.skills.apply_defaults(platform_live=tool_availability.platform_live(client))
         self.skills.set_body_filter(lambda skill: _skill_body_omission(client, skill))
-        # bug.memo C6 (2026-04-25): unify skill discovery with the MCP
-        # server registry so registering an MCP server (via `r4 mcp
-        # register` or hatch install) automatically yields a `mcp:<name>`
-        # skill the companion can activate.
-        try:
-            self.skills.load_mcp_skills(client)
-        except Exception as e:  # pragma: no cover - best-effort
-            logger.debug("load_mcp_skills failed: %s", e)
+        # MCP skills/tools hydrate on the first turn, never during bridge initialize.
+        self._mcp_hydrated = False
         self.permissions = PermissionManager(mode=permission_mode)
         self._client_ref = client
         self._wire_trust_checker(client, permission_mode)
@@ -499,6 +504,20 @@ class CompanionSession:
         self.permissions.set_escalation_check(self._decision_tool_gate)
         # Tool defs are wired after the agent exists (session_model thread,
         # B-family 2026-09-27 — tool-internal LLM calls use the chat's model).
+
+    def _hydrate_mcp(self) -> None:
+        """Load optional MCP skills and tools once, on the first actual turn."""
+        if self._mcp_hydrated:
+            return
+        self._mcp_hydrated = True
+        try:
+            descriptors = self.client.mcp.list_tools()
+        except Exception:  # best-effort; no eager retry through the other builder
+            descriptors = []
+        self.skills.load_mcp_skills(self.client, tools=descriptors)
+        from .mcp_first_class import build_first_class_mcp_tools
+
+        self.tools.extend(build_first_class_mcp_tools(self.client, descriptors=descriptors))
 
     def _append_skill_activation_tool(self) -> None:
         """ADR-037 progressive disclosure loop: the model calls this to pull
@@ -575,11 +594,13 @@ class CompanionSession:
         max_llm_calls_per_turn: int | None,
         max_llm_calls_per_session: int | None,
         max_tokens_per_session: int | None,
+        max_tokens_per_model: Mapping[str, int] | None,
         endpoint_refresh_interval_sec: int,
     ) -> None:
         self.max_llm_calls_per_turn = max_llm_calls_per_turn
         self.max_llm_calls_per_session = max_llm_calls_per_session
         self.max_tokens_per_session = max_tokens_per_session
+        self.max_tokens_per_model = self._validate_model_token_budgets(max_tokens_per_model)
         self.endpoint_refresh_interval_sec = endpoint_refresh_interval_sec
         self.endpoint_warning_threshold_sec = int(
             os.environ.get("R4_COMPANION_ENDPOINT_WARNING_THRESHOLD_SEC")
@@ -594,6 +615,21 @@ class CompanionSession:
         self.active_endpoints: list[dict[str, Any]] = []
         self._current_turn_llm_calls = 0
         self._last_endpoint_refresh_at: str | None = None
+
+    @staticmethod
+    def _validate_model_token_budgets(
+        budgets: Mapping[str, int] | None,
+    ) -> dict[str, int] | None:
+        if budgets is None:
+            return None
+        if not isinstance(budgets, Mapping):
+            raise TypeError("max_tokens_per_model must be a mapping")
+        for model, budget in budgets.items():
+            if not isinstance(model, str):
+                raise TypeError("max_tokens_per_model model names must be strings")
+            if isinstance(budget, bool) or not isinstance(budget, int) or budget < 0:
+                raise ValueError("max_tokens_per_model ceilings must be nonnegative integers")
+        return dict(budgets)
 
     def _build_agent(
         self,
@@ -678,6 +714,7 @@ class CompanionSession:
         if getattr(self, "_transcript", None) is not None:
             self._transcript.write("turn_start", user_message)
         self._wire_plan_gate()
+        self._hydrate_mcp()
 
         # Start ensure_model_ready in background thread.
         # This overlaps the list_endpoints HTTP call with context assembly
@@ -1412,6 +1449,7 @@ class CompanionSession:
     def _guard_llm_call(self, call_type: str) -> None:
         """Enforce configured LLM call and token budgets before a model invocation."""
         with self._usage_lock():
+            model = self.agent._effective_model() if self.max_tokens_per_model else None
             guard_llm_call(
                 current_turn_llm_calls=self._current_turn_llm_calls,
                 max_llm_calls_per_turn=self.max_llm_calls_per_turn,
@@ -1419,6 +1457,9 @@ class CompanionSession:
                 max_llm_calls_per_session=self.max_llm_calls_per_session,
                 usage_summary=self.usage_summary,
                 max_tokens_per_session=self.max_tokens_per_session,
+                usage_records=self.usage_records,
+                model=model,
+                max_tokens_per_model=self.max_tokens_per_model,
             )
 
     def _refresh_active_endpoints(self, force: bool = False) -> None:

@@ -45,7 +45,7 @@ describe("sessionRows", () => {
     expect(bySid.a?.question).toBe("write results/fit.md?");
     expect(bySid.a?.counts).toBe("1 running · 1 needs you");
     expect(bySid.b?.project).toBe("other");
-    expect(bySid.e?.title).toBe("new session");
+    expect(bySid.e?.title).toBe("New conversation");
     expect(bySid.c && "question" in bySid.c).toBe(false);
     expect(bySid.c?.counts).toBe("");
   });

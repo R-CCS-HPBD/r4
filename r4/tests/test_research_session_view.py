@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 from r4.runtime.session_view import research_session_view
 
 
@@ -67,6 +69,38 @@ def test_session_view_without_knowledge_client():
 
     assert view["knowledge"]["available"] is False
     assert view["knowledge"]["reason"] == "no knowledge client"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"sessions": {}},
+        {"sessions": ["not-an-object"]},
+    ],
+    ids=["non-object-response", "non-list-sessions", "non-object-session"],
+)
+def test_session_view_rejects_malformed_durable_session_payload(payload):
+    client = _client_with_graph()
+    client.list_research_sessions = MagicMock(return_value=payload)
+
+    view = research_session_view(client, "proj-1", mode="umrs")
+
+    assert view["sessions"] == {
+        "available": False,
+        "reason": "malformed durable session data",
+        "count": 0,
+        "items": [],
+    }
+
+
+def test_session_view_accepts_empty_durable_session_list():
+    client = _client_with_graph()
+    client.list_research_sessions = MagicMock(return_value={"sessions": []})
+
+    view = research_session_view(client, "proj-1", mode="umrs")
+
+    assert view["sessions"] == {"available": True, "count": 0, "items": []}
 
 
 def test_session_view_hybrid_venue_flag(tmp_path, monkeypatch):

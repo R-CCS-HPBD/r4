@@ -19,22 +19,43 @@ import type { ChatStreamChunk } from "../adapters/types";
 import { applyOnTab, waitForTabTurn } from "../tabs/registry";
 import { clearTurnPinSlices, flushTurnSummary, shiftTurnPinSlice } from "./companion-runtime-bridge";
 import { joinQueued } from "../lib/tui-parity";
+import type { PlanRow } from "../lib/plan-card-model";
 
 export type PlanAction = "execute_auto" | "execute_ask" | "keep_planning";
 
+/** What the transcript keeps of each answer (UX review 2026-12-30,
+ * rubric-03: the card vanished and nothing said what was chosen). */
+export const PLAN_ANSWER_NOTICE: Record<PlanRow, string> = {
+  ask: "plan accepted: it runs now and asks before each tool (mode: chat)",
+  auto: "plan accepted: it runs now on autopilot, tools run without asking (mode: autopilot)",
+  edit: "plan not run: your request is back in the composer to edit (still in plan mode)",
+  keep: "plan not run: still planning. Send a message to change the plan",
+};
+
 export async function respondPlan(action: PlanAction): Promise<boolean> {
-  if (action === "keep_planning") return keepPlanning();
+  if (action === "keep_planning") return keepPlanning("keep");
   return executePlan(action);
 }
 
-async function keepPlanning(): Promise<boolean> {
+/** Answer the card with one of its rows (lib/plan-card-model). */
+export async function confirmPlanRow(row: PlanRow): Promise<boolean> {
+  if (row === "ask") return executePlan("execute_ask");
+  if (row === "auto") return executePlan("execute_auto");
+  if (row === "edit") actions.setPendingChatDraft(activeTab().planPendingRequest);
+  return keepPlanning(row);
+}
+
+async function keepPlanning(row: "keep" | "edit"): Promise<boolean> {
   // The answer lands on the tab whose plan card was answered, even after a
   // tab switch (w3-tui, 2026-10-21).
   const tabId = workspace.activeChatTabId;
   const bridge = getCompanionBridge();
   try {
     const response = await rpc(bridge, "confirm_plan", { action: "keep_planning" }, 10 * 60_000);
-    applyOnTab(tabId, () => applyBridgeStatePatch(mapBridgeStateToWorkspace(response?.state, undefined)));
+    applyOnTab(tabId, () => {
+      applyBridgeStatePatch(mapBridgeStateToWorkspace(response?.state, undefined));
+      actions.sendSystemNotice(PLAN_ANSWER_NOTICE[row]);
+    });
     return true;
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -84,6 +105,7 @@ async function executePlan(action: "execute_auto" | "execute_ask"): Promise<bool
     fallback: false,
   };
   beginPlanTurn(reply.tabId);
+  actions.sendSystemNotice(PLAN_ANSWER_NOTICE[action === "execute_auto" ? "auto" : "ask"]);
   let open = true;
   try {
     for await (const chunk of planBackend().planStream(action)) {
@@ -207,18 +229,4 @@ function settlePlanTurnFlags(reply: PlanReply): void {
     actions.setChatFallback(false);
   }
   actions.settleBackgroundTurn(content);
-}
-
-/** Map the plan card's single-letter verb to the server's confirm action. */
-export function planVerbToAction(key: string): PlanAction | null {
-  switch (key) {
-    case "a":
-      return "execute_auto";
-    case "m":
-      return "execute_ask";
-    case "n":
-      return "keep_planning";
-    default:
-      return null;
-  }
 }

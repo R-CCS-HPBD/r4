@@ -23,6 +23,7 @@ set -euo pipefail
 # threshold. The EXIT trap also covers argument, umrs and no-change early exits.
 CI_START_SECONDS=$SECONDS
 CI_STAGE_START_SECONDS=$SECONDS
+CI_TEMP_ROOT=""
 ci_stage_elapsed() {
     printf 'Stage %s: %ds\n' "$1" "$((SECONDS - CI_STAGE_START_SECONDS))"
     CI_STAGE_START_SECONDS=$SECONDS
@@ -31,9 +32,22 @@ ci_stage_elapsed() {
 ci_total_elapsed() {
     local status=$?
     printf 'Total: %ds\n' "$((SECONDS - CI_START_SECONDS))"
+    if [ -n "$CI_TEMP_ROOT" ]; then
+        rm -rf -- "$CI_TEMP_ROOT" || true
+    fi
     return "$status"
 }
 trap ci_total_elapsed EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Keep pytest and every other test child out of the caller's shared temporary
+# directory. The EXIT trap removes only the directory created here and returns
+# the gate's original status.
+CI_TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ci-lint-local.XXXXXXXX")"
+CI_TEMP_ROOT="$(cd "$CI_TEMP_ROOT" && pwd -P)"
+export TMPDIR="$CI_TEMP_ROOT"
+PYTEST_BASE_TEMP="$CI_TEMP_ROOT/pytest"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -525,7 +539,7 @@ run_tests() {
         warn "$label skipped (test dir not found)"
         return
     fi
-    if "$PYTHON" -m pytest "$test_path" -q "$@" 2>&1; then
+    if "$PYTHON" -m pytest "$test_path" -q --basetemp="$PYTEST_BASE_TEMP" "$@" 2>&1; then
         pass "$label"
     else
         fail "$label"
@@ -644,7 +658,7 @@ if { [ $HAS_UMRS -eq 1 ] || [ $FULL -eq 1 ]; } && [ -d "umrs/tests" ]; then
         UMRS_IGNORES+=(--ignore=tests/test_job_tracking_handler_durable.py --ignore=tests/test_rag_service_llm_resolution.py --ignore=tests/test_workflow_durable_jobs.py --ignore=tests/test_workflow_executions_api.py)
     fi
     echo "  Running UMRS tests (this mirrors CI test-umrs and can take several minutes)..."
-    if (cd umrs && "$PYTHON" -m pytest tests/ -q "${UMRS_IGNORES[@]}") 2>&1; then
+    if (cd umrs && "$PYTHON" -m pytest tests/ -q --basetemp="$PYTEST_BASE_TEMP" "${UMRS_IGNORES[@]}") 2>&1; then
         pass "UMRS"
     else
         fail "UMRS"

@@ -57,6 +57,64 @@ def _finite_score(value: Any) -> Optional[float]:
     return score if math.isfinite(score) else None
 
 
+def _combination_at_index(keys: List[str], values: List[List[Any]], index: int) -> Dict[str, Any]:
+    """Decode a flat Cartesian-product index without expanding the grid."""
+    combo: Dict[str, Any] = {}
+    for key, axis in reversed(list(zip(keys, values))):
+        index, axis_index = divmod(index, len(axis))
+        combo[key] = axis[axis_index]
+    return {key: combo[key] for key in keys}
+
+
+def _sample_indices(total: int, count: int, rng: random.Random) -> List[int]:
+    """Draw distinct indices with sparse Fisher–Yates swaps, without a range object."""
+    selected: List[int] = []
+    swaps: Dict[int, int] = {}
+    for offset in range(count):
+        remaining = total - offset
+        draw = rng.randrange(remaining)
+        selected.append(swaps.get(draw, draw))
+        last = remaining - 1
+        swaps[draw] = swaps.get(last, last)
+    return selected
+
+
+def _latin_hypercube_axis_orders(values: List[List[Any]], rng: random.Random) -> List[List[int]]:
+    """Return an independent seeded permutation for each parameter axis."""
+    orders: List[List[int]] = []
+    for axis in values:
+        order = list(range(len(axis)))
+        rng.shuffle(order)
+        orders.append(order)
+    return orders
+
+
+def _latin_hypercube_indices(lengths: List[int], count: int) -> List[tuple[int, ...]]:
+    """Build a balanced, duplicate-free prefix of a mixed-radix sequence.
+
+    Each new axis cycles through its values while the preceding axes repeat;
+    offsets at least-common-multiple boundaries prevent repeated combinations
+    when axis lengths are not coprime.
+    """
+    cycles: List[int] = []
+    stage_lengths: List[int] = []
+    prefix_product = 1
+    for length in lengths:
+        cycles.append(math.lcm(prefix_product, length))
+        prefix_product *= length
+        stage_lengths.append(prefix_product)
+
+    indices: List[tuple[int, ...]] = []
+    for i in range(count):
+        row: List[int] = []
+        for axis, length in enumerate(lengths):
+            local_i = i % stage_lengths[axis]
+            offset = local_i // cycles[axis] if axis else 0
+            row.append((local_i + offset) % length)
+        indices.append(tuple(row))
+    return indices
+
+
 @dataclass
 class SweepResults:
     """Aggregated results from a parameter sweep."""
@@ -158,44 +216,47 @@ class ParameterSweep:
     def _generate_grid(self) -> List[Dict[str, Any]]:
         """Full factorial grid — all combinations of all parameters."""
         keys = list(self.parameters.keys())
-        values = [self.parameters[k] for k in keys]
-        combos = [dict(zip(keys, combo)) for combo in product(*values)]
-        return combos[: self.max_experiments]
+        values = [tuple(self.parameters[k]) for k in keys]
+        combinations = product(*values)
+        if self.max_experiments is None:
+            return [dict(zip(keys, combo)) for combo in combinations]
+        count = self.max_experiments
+        if count < 0:
+            total = math.prod(len(axis) for axis in values)
+            count = max(total + count, 0)
+        # zip avoids islice's sys.maxsize limit without consuming an extra item.
+        return [dict(zip(keys, combo)) for _, combo in zip(range(count), combinations)]
 
     def _generate_random(self) -> List[Dict[str, Any]]:
-        """Uniform random sampling from parameter lists."""
+        """Sample distinct combinations without replacement, capped by the grid."""
         rng = random.Random(self.seed)
         keys = list(self.parameters.keys())
-        combos: List[Dict[str, Any]] = []
-
-        for _ in range(self.max_experiments):
-            combo = {k: rng.choice(self.parameters[k]) for k in keys}
-            combos.append(combo)
-
-        return combos
+        values = [self.parameters[k] for k in keys]
+        total = math.prod(len(axis) for axis in values)
+        count = min(self.max_experiments, total)
+        indices = _sample_indices(total, count, rng)
+        return [_combination_at_index(keys, values, index) for index in indices]
 
     def _generate_latin_hypercube(self) -> List[Dict[str, Any]]:
-        """Latin Hypercube sampling from discrete parameter lists.
+        """Sample distinct combinations with independent per-axis strata.
 
-        Ensures each value appears approximately the same number of
-        times across the experiment set.
+        The row count is capped by both ``max_experiments`` and the finite
+        Cartesian product, while values remain approximately balanced.
         """
         rng = random.Random(self.seed)
         keys = list(self.parameters.keys())
-        n = self.max_experiments
-        combos: List[Dict[str, Any]] = []
-
-        # Shuffle each parameter's stratum assignments independently.
-        strata_by_key: Dict[str, List[int]] = {}
-        for k in keys:
-            values = self.parameters[k]
-            strata = [i % len(values) for i in range(n)]
-            rng.shuffle(strata)
-            strata_by_key[k] = strata
-
-        for i in range(n):
-            combo = {k: self.parameters[k][strata_by_key[k][i]] for k in keys}
-            combos.append(combo)
+        values = [self.parameters[k] for k in keys]
+        total = math.prod(len(axis) for axis in values)
+        n = min(self.max_experiments, total)
+        orders = _latin_hypercube_axis_orders(values, rng)
+        indices = _latin_hypercube_indices([len(axis) for axis in values], n)
+        combos = [
+            {
+                key: values[axis][orders[axis][index]]
+                for axis, (key, index) in enumerate(zip(keys, row))
+            }
+            for row in indices
+        ]
 
         # Shuffle rows to avoid systematic patterns.
         rng.shuffle(combos)

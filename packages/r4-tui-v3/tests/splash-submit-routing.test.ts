@@ -31,8 +31,14 @@ describe("submitChatText routing", () => {
   test("unknown slash command still routes to the dispatcher (error notice, no LLM turn)", async () => {
     await actions.submitChatText("/definitely-not-a-command");
     expect(workspace.chatStreaming).toBe(false);
-    const echo = workspace.chatMessages.find((m) => m.role === "user");
-    expect(echo?.content).toBe("/definitely-not-a-command");
+    // UX review 2026-12-30 (tui-classic-rubric-04): text typed here is
+    // answered as in the composer. The echo of a command that did not run
+    // is taken back, the notice has a next step, the line returns.
+    expect(workspace.chatMessages.some((m) => m.role === "user")).toBe(false);
+    const notice = workspace.chatMessages.find((m) => m.role === "system")?.content ?? "";
+    expect(notice).toContain("Unknown slash command: /definitely-not-a-command");
+    expect(notice).toContain("/help lists the commands.");
+    expect(workspace.pendingChatDraft).toBe("/definitely-not-a-command ");
   });
 
   test("plain text becomes a model turn (user chat message)", async () => {

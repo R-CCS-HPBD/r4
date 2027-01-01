@@ -7,6 +7,7 @@ import { workspace, activeTab } from "../stores";
 import { palette } from "../themes";
 import { t, fg } from "@opentui/core";
 import { StyledTextView } from "../ui/StyledTextView";
+import { decorativeInterval } from "../lib/motion";
 
 type MascotState = "idle" | "listening" | "thinking" | "running" | "success" | "error";
 
@@ -73,7 +74,7 @@ export function Mascot() {
     return "idle";
   });
 
-  const timer = setInterval(() => {
+  const timer = decorativeInterval(() => {
     setFrame((f) => (f + 1) % frames[state()].length);
   }, 600);
   onCleanup(() => clearInterval(timer));

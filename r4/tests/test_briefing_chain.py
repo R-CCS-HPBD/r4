@@ -50,7 +50,16 @@ class TestInstructionChain:
         _touch(tmp_path / "CLAUDE.md", "claude-body")
         _touch(tmp_path / "OPENCODE.md", "opencode-body")
         hits = [name for name, _ in find_instruction_files(tmp_path)]
-        assert hits == ["R4.md", "AGENTS.md", "agent.md", "CLAUDE.md", "OPENCODE.md"]
+        upper = tmp_path / "AGENT.md"
+        aliases = not upper.exists() or (tmp_path / "agent.md").samefile(upper)
+        assert hits == [
+            "R4.md",
+            "AGENTS.md",
+            "agent.md",
+            *(["AGENT.md"] if not aliases else []),
+            "CLAUDE.md",
+            "OPENCODE.md",
+        ]
 
     def test_no_files_means_none_returned_honestly(self, tmp_path):
         assert load_briefing(tmp_path) is None

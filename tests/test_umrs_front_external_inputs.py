@@ -40,7 +40,7 @@ def _load(path: Path) -> list[dict]:
 
 
 def _run_early(
-    tmp_path: Path, task_file: Path, count: int, variables: dict
+    tmp_path: Path, task_file: Path, count: int, variables: dict, *, facts: bool = False
 ) -> subprocess.CompletedProcess[str]:
     if ANSIBLE is None:
         pytest.skip("no ansible-playbook")
@@ -48,7 +48,8 @@ def _run_early(
         {
             "hosts": "localhost",
             "connection": "local",
-            "gather_facts": False,
+            "gather_facts": facts,
+            "gather_subset": ["!all", "!min", "env"],
             "vars": variables,
             "tasks": _load(task_file)[:count],
         }
@@ -70,26 +71,24 @@ def _run_early(
 
 
 def test_backup_directory_is_required_before_any_file_task(tmp_path: Path) -> None:
-    variables = {"umrs_front_home": str(tmp_path / "home")}
-
-    result = _run_early(tmp_path, BACKUPS, 2, variables)
+    result = _run_early(tmp_path, BACKUPS, 2, {}, facts=True)
 
     assert result.returncode != 0
     assert "Set umrs_front_backup_dir in the external inventory" in result.stdout
-    assert not (tmp_path / "home").exists()
+    assert not (tmp_path / ".local").exists()
 
 
 def test_explicit_backup_directory_passes_input_validation(tmp_path: Path) -> None:
+    """With the play's own facts only, as in the documented backup-only run
+    (``--tags backups``), which skips the tasks that probe the home folder."""
     fixture = yaml.safe_load(GROUP_VARS.read_text())
 
     result = _run_early(
         tmp_path,
         BACKUPS,
         2,
-        {
-            "umrs_front_home": str(tmp_path / "home"),
-            "umrs_front_backup_dir": fixture["umrs_front_backup_dir"],
-        },
+        {"umrs_front_backup_dir": fixture["umrs_front_backup_dir"]},
+        facts=True,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr

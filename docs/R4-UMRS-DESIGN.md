@@ -15,7 +15,7 @@ Change rule: edits to this file are design decisions — record them as a dated 
 > shared by optional R4. UMRS owns the object pipeline, knowledge service,
 > model registry, workflows, jobs and storage policy. R4 owns agent work;
 > the optional engine host is the R4 session add-on; mini-RiVault is the
-> execution sandbox.
+> model-serving sandbox.
 > **Relay** and **Direct** uploads are both supported; site policy selects the
 > allowed modes and default. A site without data-transfer settings allows
 > **relay only**. Relay sends object bytes through UMRS over HTTPS or ZeroMQ to
@@ -113,7 +113,7 @@ R4 is the whole user-facing layer of the platform. A scientist opens R4 in a ter
 | Project and workflow management | Organises work by project: materials, catalog, workflows, job history and outputs; defines multi-step workflows that UMRS schedules |
 | Autonomous research / engineering loop | Iterates plan → execute → observe → update knowledge, pausing to ask the scientist for opinion or direction when needed (see the dedicated section) |
 
-**Account/session and model-execution boundary (ADR-128).** r4 logout ends the UMRS session locally; logout does not delete stored credentials for sources, so stored source credentials remain intact. r4 down stops the model sandbox (mini-RiVault). The commands therefore separate account/session ownership from model execution.
+**Account/session and model-execution boundary (ADR-128).** `r4 logout` (an alias of `r4 auth logout`) ends the login on this machine: it deletes every local copy of that login, namely the profile's API key and stored token, the copy on each platform source row, the umrs connection token, a legacy `s3cfg_<user>` file and the CURVE session files. A login at a login service is also ended at that service. The source rows themselves, the provider keys of public sources and other logins stay, and so do the credentials of external data sources, which UMRS holds sealed. `r4 down` stops the model sandbox (mini-RiVault). The commands therefore separate account/session ownership from model execution.
 
 R4 is deliberately thin on infrastructure: it never talks to a scheduler, a bucket or a database directly. All of that goes through UMRS, so the same R4 client works against any institution's cluster once UMRS is deployed there.
 

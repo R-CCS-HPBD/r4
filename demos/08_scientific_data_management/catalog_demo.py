@@ -8,24 +8,25 @@ import base64
 import json
 import os
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 # Minimal 1×1 PNG (red pixel) used when sample-chart.png is not present.
-_MIN_PNG_B64 = (
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-)
+_MIN_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
-_SKIP_DIR_NAMES = frozenset({
-    ".git",
-    "__pycache__",
-    ".venv",
-    "node_modules",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-})
+_SKIP_DIR_NAMES = frozenset(
+    {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "node_modules",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+    }
+)
 
 _DEFAULT_FIXTURE_DIR = Path(__file__).with_name("fixture")
 
@@ -71,9 +72,7 @@ def ensure_blank_project_fixture(fixture_dir: Path | None = None) -> Path:
         name = pattern.format(n=index)
         paper_path = papers_dir / name
         if not paper_path.is_file():
-            paper_path.write_bytes(
-                _minimal_pdf_bytes(f"GCMC MOF yield study paper {index:02d}")
-            )
+            paper_path.write_bytes(_minimal_pdf_bytes(f"GCMC MOF yield study paper {index:02d}"))
 
     readme_path = root / "README.md"
     if not readme_path.is_file():
@@ -117,6 +116,19 @@ def collect_blank_project_files(fixture_dir: Path) -> list[FixtureFile]:
     return files
 
 
+def upload_as_new_version(vc, path: Path, key: str) -> dict:
+    """Upload *path* with blank lines after its content that differ in every run.
+
+    The platform does not ingest the same bytes under the same key again: the
+    catalog row would stay ``pending``. No reader of these files minds the lines.
+    """
+    run_mark = f"{int(time.time()):b}".translate({ord("0"): "\n", ord("1"): "\r\n"})
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / path.name
+        copy.write_bytes(path.read_bytes() + run_mark.encode())
+        return vc.upload_file(copy, purpose="lab-data", key=key)
+
+
 def upload_lab_files(csv_path: Path, png_path: Path, *, prefix: str = "demo-08") -> list[dict]:
     from r4.vision import VisionClient
 
@@ -124,7 +136,7 @@ def upload_lab_files(csv_path: Path, png_path: Path, *, prefix: str = "demo-08")
     uploads: list[dict] = []
     for file_path, name in ((csv_path, "batch-3-yields.csv"), (png_path, "sample-chart.png")):
         key = f"uploads/{prefix}/{name}"
-        payload = vc.upload_file(file_path, purpose="lab-data", key=key)
+        payload = upload_as_new_version(vc, file_path, key)
         uploads.append(payload)
         print(f"[upload] {name} -> {payload.get('uri') or payload.get('key')}")
     return uploads
@@ -142,9 +154,7 @@ def upload_blank_project_files(
     uploads: list[dict] = []
     for item in collect_blank_project_files(fixture_dir):
         key = f"uploads/{prefix}/{item.upload_name}"
-        payload = vc.upload_file(item.path, purpose="lab-data", key=key)
-        payload["_expected_modality"] = item.expected_modality
-        payload["_upload_name"] = item.upload_name
+        payload = upload_as_new_version(vc, item.path, key)
         uploads.append(payload)
         print(f"[upload] {item.upload_name} ({item.expected_modality}) -> {payload.get('key')}")
     print(f"[upload] {len(uploads)} Blank Project files uploaded under uploads/{prefix}/")
@@ -152,16 +162,14 @@ def upload_blank_project_files(
 
 
 def upload_matchers(uploads: list[dict]) -> list[str]:
-    """Build s3_key markers from upload responses for catalog hit correlation."""
+    """The keys of this run's uploads. A file's name alone would also match the
+    copy that an earlier run left under another prefix."""
     matchers: list[str] = []
     for payload in uploads:
         key = str(payload.get("key") or "")
         if not key:
             continue
         matchers.append(key)
-        upload_name = str(payload.get("_upload_name") or "")
-        if upload_name:
-            matchers.append(upload_name)
         if "/" in key:
             matchers.append(key.split("/", 1)[1])
     return matchers
@@ -186,9 +194,7 @@ def assert_modality_coverage(hits: list[dict], expected: set[str]) -> None:
     found.discard("")
     missing = expected - found
     if missing:
-        raise ValueError(
-            f"catalog missing modalities {sorted(missing)}; found {sorted(found)}"
-        )
+        raise ValueError(f"catalog missing modalities {sorted(missing)}; found {sorted(found)}")
 
 
 def wait_catalog_ready(
@@ -214,9 +220,7 @@ def wait_catalog_ready(
             print(f"[catalog] {len(ready)} ready hit(s) for q={query!r}")
             return ready
         if upload_matchers and all_ready:
-            print(
-                f"[catalog] {len(all_ready)} ready hit(s) unrelated to this upload; waiting..."
-            )
+            print(f"[catalog] {len(all_ready)} ready hit(s) unrelated to this upload; waiting...")
         elif [r for r in results if r.get("state") == "pending"]:
             pending = [r for r in results if r.get("state") == "pending"]
             print(f"[catalog] waiting ({len(pending)} pending, states={last_states})...")
@@ -261,7 +265,6 @@ def wait_blank_project_ready(
             print(f"[catalog] all {ready_count}/{expected_count} uploads ready")
             return list(combined.values())
 
-        pending = expected_count - ready_count
         print(f"[catalog] waiting for ingestion ({ready_count}/{expected_count} ready)...")
         time.sleep(poll_sec)
 
@@ -493,7 +496,11 @@ def main(argv: list[str] | None = None) -> int:
         if not args.csv.is_file():
             print(f"Missing CSV: {args.csv}", file=sys.stderr)
             return 1
-        print(json.dumps({"dry_run": True, "mode": "legacy", "csv": str(args.csv), "png": str(args.png)}))
+        print(
+            json.dumps(
+                {"dry_run": True, "mode": "legacy", "csv": str(args.csv), "png": str(args.png)}
+            )
+        )
         return 0
 
     if args.mode == "blank":

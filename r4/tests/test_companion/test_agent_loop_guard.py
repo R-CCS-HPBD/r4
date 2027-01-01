@@ -5,7 +5,8 @@ Two loops ran undetected because their results changed: one timing benchmark
 scripts alternated about 53 times (layout ``HUWHQob``). The old guard needs
 identical results too. Now 6 identical calls in a row, or an A/B pair over 6
 steps, trip it whatever the results — except polls (``sleep``/``tail``/
-``watch``/``wait``), scheduler and monitoring probes and read-only probes.
+``watch``/``wait``), selected scheduler and monitoring probes and read-only
+probes. Repeated ``squeue`` is not exempt.
 The guard runs in unattended runs (``R4_AUTONOMOUS=1``), where a trip is a
 nudge; ``R4_COMPANION_SAME_CALL_GUARD=0`` is the off-switch there and ``=1``
 opts an interactive session in (review 2026-10-24: an interactive user
@@ -95,8 +96,6 @@ def test_interactive_sessions_keep_the_old_guard(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "squeue -u $USER",
-        "ssh login squeue -j 4242",
         "sacct -j 4242 --format=State",
         "pjstat",
         "qstat -u me",
@@ -108,6 +107,15 @@ def test_interactive_sessions_keep_the_old_guard(monkeypatch) -> None:
 def test_scheduler_and_monitoring_probes_are_exempt(command) -> None:
     """Review 2026-10-24: watching a job repeats one command while its output changes."""
     assert _should_switch_to_answer_mode(_timed(command, 8)) is None
+
+
+def test_repeated_squeue_trips_unattended_same_call_guard(monkeypatch) -> None:
+    monkeypatch.setenv("R4_AUTONOMOUS", "1")
+    monkeypatch.delenv("R4_COMPANION_SAME_CALL_GUARD", raising=False)
+    reason = _should_switch_to_answer_mode(_timed("squeue -u $USER", 6))
+    assert reason == (
+        "the same 'shell_exec' call ran 6 times in a row and only details of its output changed"
+    )
 
 
 @pytest.mark.parametrize("tool", ["team_plan_result", "workflow_results", "platform_health"])

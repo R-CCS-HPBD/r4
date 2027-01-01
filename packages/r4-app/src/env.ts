@@ -6,7 +6,7 @@
 
 import { projectHeaders } from "./lib/auth";
 import type { EventSourceFactory, EventSourceLike, FetchLike } from "./ui";
-import type { ApiFetch } from "./types";
+import { type ApiFetch, NARROW_QUERY } from "./types";
 
 type CommandInit = Parameters<FetchLike>[1] & { signal?: AbortSignal };
 
@@ -30,6 +30,15 @@ export interface AppEnv {
   setTitle(title: string): void;
   /** Leave the app for a server page (sign-in). */
   assign(url: string): void;
+  /** Open a server page (sign-in) in a new tab, so that this page and what
+   * is typed on it stay; false when the browser did not open one. */
+  open(url: string): boolean;
+  /** Is the layout narrow (the Activity panel takes the conversation's
+   * place; app.css)? Absent: wide. */
+  narrow?(): boolean;
+  /** Call `listener` when `narrow()` changes (a resize, a rotation);
+   * returns the cancel function. Absent: it never changes. */
+  onNarrowChange?(listener: () => void): () => void;
 }
 
 function requestSignal(scope: AbortSignal, requested: AbortSignal | undefined): AbortSignal {
@@ -64,6 +73,16 @@ export function scopedAppEnv(env: AppEnv, project: string, signal: AbortSignal):
   };
 }
 
+/** A new tab for `url`, cut off from this page (`opener`); false when the
+ * browser opened none. Not the `noopener` feature: with it `window.open`
+ * answers null also when the tab opened. */
+function openTab(url: string): boolean {
+  const tab = window.open(url, "_blank");
+  if (tab === null) return false;
+  tab.opener = null;
+  return true;
+}
+
 export function browserEnv(base: string): AppEnv {
   const fetchFn = window.fetch.bind(window);
   return {
@@ -84,5 +103,12 @@ export function browserEnv(base: string): AppEnv {
       document.title = title;
     },
     assign: (url) => window.location.assign(url),
+    open: (url) => openTab(url),
+    narrow: () => window.matchMedia(NARROW_QUERY).matches,
+    onNarrowChange: (listener) => {
+      const query = window.matchMedia(NARROW_QUERY);
+      query.addEventListener("change", listener);
+      return () => query.removeEventListener("change", listener);
+    },
   };
 }

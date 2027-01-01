@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
+from .._no_redirect import open_without_redirect
 from . import (
     ModelCapabilities,
     Provider,
@@ -20,6 +21,8 @@ class LiteLLMProvider(Provider):
     """Provider that routes through the UMRS gateway → LiteLLM → vLLM stack.
 
     This is the default provider for all gateway-mediated deployments.
+    ``credential`` is asked for every request, so a login that was renewed or
+    ended is followed (ADR-137); without it ``api_key`` is sent.
     """
 
     # Default context length when model is unknown.
@@ -30,11 +33,12 @@ class LiteLLMProvider(Provider):
         self,
         gateway_url: str = "http://localhost:8080",
         api_key: Optional[str] = None,
-        default_model: str = "rivault-gpt-oss-static",
+        default_model: str = "svc-chat",
         timeout: int = 300,
+        credential: Optional[Callable[[], Optional[str]]] = None,
     ):
         self._gateway_url = gateway_url.rstrip("/")
-        self._api_key = api_key
+        self._credential = credential or (lambda: api_key)
         self._default_model = default_model
         self._timeout = timeout
         self._cached_capabilities: Optional[ModelCapabilities] = None
@@ -79,8 +83,9 @@ class LiteLLMProvider(Provider):
 
     def _headers(self) -> Dict[str, str]:
         h: Dict[str, str] = {"Content-Type": "application/json"}
-        if self._api_key:
-            h["Authorization"] = f"Bearer {self._api_key}"
+        key = self._credential()
+        if key:
+            h["Authorization"] = f"Bearer {key}"
         return h
 
     def health(self) -> ProviderHealth:
@@ -92,7 +97,7 @@ class LiteLLMProvider(Provider):
         t0 = time.time()
         try:
             req = urllib.request.Request(url, headers=self._headers(), method="GET")
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with open_without_redirect(req, timeout=10) as resp:
                 data = _json.loads(resp.read().decode())
             latency = (time.time() - t0) * 1000
             models = [m.get("id", "") for m in data.get("data", [])]
@@ -141,7 +146,7 @@ class LiteLLMProvider(Provider):
         payload = _json.dumps(body).encode()
         req = urllib.request.Request(url, data=payload, headers=self._headers(), method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with open_without_redirect(req, timeout=self._timeout) as resp:
                 return read_json_response(resp, label="gateway")
         except urllib.error.HTTPError as exc:
             from ..errors import APIError
@@ -181,7 +186,7 @@ class LiteLLMProvider(Provider):
 
         payload = _json.dumps(body).encode()
         req = urllib.request.Request(url, data=payload, headers=self._headers(), method="POST")
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+        with open_without_redirect(req, timeout=self._timeout) as resp:
             for raw_line in resp:
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line or not line.startswith("data: "):
@@ -199,9 +204,9 @@ class LiteLLMProvider(Provider):
                     continue
 
     def cost_per_1k(self, model: Optional[str] = None) -> float:
-        # LiteLLM proxied models — cost depends on the backend.
-        # Default to a moderate value; smart router uses rolling averages.
-        return 0.002
+        # A proxy does not expose an authoritative backend price. Never turn
+        # the smart router's former scoring estimate into a user-facing bill.
+        return 0.0
 
     def model_capabilities(self, model: Optional[str] = None) -> ModelCapabilities:
         caps = ModelCapabilities(
@@ -241,7 +246,7 @@ class LiteLLMProvider(Provider):
                 encoded = _urlparse.quote(model, safe="")
                 url = f"{self._gateway_url}{self._api_prefix}/models/{encoded}"
                 req = urllib.request.Request(url, headers=self._headers(), method="GET")
-                with urllib.request.urlopen(req, timeout=5) as resp:
+                with open_without_redirect(req, timeout=5) as resp:
                     data = _json.loads(resp.read().decode())
                 caps_data = data.get("capabilities", {})
                 mp = caps_data.get("max_position_embeddings")

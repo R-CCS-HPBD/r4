@@ -2,6 +2,7 @@
  * Project status + knowledge verify helpers.
  */
 
+import { loadJobDetails } from "../src/lib/job-overlay";
 import { describe, it, expect, beforeEach } from "bun:test";
 import { OfflineDataSource } from "../src/adapters/offline";
 import { buildProjectStatusLines } from "../src/lib/project-status";
@@ -58,11 +59,14 @@ describe("buildHealthReportLines", () => {
     const source = new OfflineDataSource();
     actions.setDataSource(source);
     actions.setDemoMode(true);
-    actions.setConnection({ gateway: "connected", umrs: "connected", hpc: "connected" });
-    const lines = await buildHealthReportLines();
-    expect(lines.join("\n")).toContain("demo/offline");
-    expect(lines.join("\n")).toContain("GW: connected");
-    expect(lines.join("\n")).toContain("Demo fixtures");
+    actions.setConnection((await source.loadWorkspace()).connection);
+    const text = (await buildHealthReportLines()).join("\n");
+    expect(text).toContain("demo/offline");
+    // UX review 2026-12-30 (tui-classic-rubric-07): sample data is not a
+    // connection; it read "GW: connected" and "Platform check: good".
+    expect(text).toContain("not connected (sample data)");
+    expect(text).not.toMatch(/: connected|Platform check/);
+    expect(text).toContain("sample data");
   });
 });
 
@@ -131,11 +135,16 @@ describe("store backend actions", () => {
     expect(knowledgeStore.verification?.confidence).toBeGreaterThan(0);
   });
 
-  it("showJobLogs appends terminal lines", async () => {
+  it("showJobLogs opens the job overlay; its details load keeps a copy in the Activity log", async () => {
     const source = new OfflineDataSource();
     actions.setDataSource(source);
     await actions.showJobLogs("job-1");
-    expect(workspace.terminalLines.length).toBeGreaterThan(0);
+    expect(workspace.listOverlay).toBe("jobgraph");
+    expect(workspace.overlayTargetId).toBe("job-1");
+    actions.closeListOverlay();
+    const loaded = await loadJobDetails("job-1");
+    expect(loaded.detailsError).toBeNull();
+    expect(loaded.details.join(" ")).toContain("job-1");
     expect(workspace.terminalLines[0]).toContain("job-1");
   });
 });

@@ -52,7 +52,7 @@ bash run_all.sh --auto --destroy
 | 03 | `03_projects_models/` | `r4 project` CRUD, `r4 model info`, knowledge build-up (`import`/`init`/`verify`/`readiness`) |
 | 04 | `04_endpoints_jobs/` | `r4 endpoint` status/logs, mounted profile, `r4 job` commands |
 | 05 | `05_mcp_workflows/` | `r4 mcp` servers/tools, Hatch packages + default platform registry, `r4 workflow list` |
-| 06 | `06_complex_workflow/` | Five-step DAG upload, trigger, and status |
+| 06 | `06_complex_workflow/` | Five-step DAG upload, trigger, wait for the end, and status |
 | 07 | `07_ask/` | Knowledge-enhanced `r4 project ask`/`plan`, research loop (`run --approve`), `r4 agent`/`search`/`team` |
 | 08 | `08_scientific_data_management/` | Blank Project upload (15 papers + notebooks + code + CSV) → catalog → `r4 search --scope lab_only` |
 | 09 | `09_vision_inference/` | `/gw/vision/*` adapters: `r4 model list --type vision`, `r4 vision submit/status/get`, interactive `r4 vision ui` (Gradio) |
@@ -92,6 +92,7 @@ r4 auth status
 | `R4_DEMO_MODEL` | (auto-detected) | Model name |
 | `R4_DEMO_ENDPOINT_MOUNTS` | `1` | Set `0` to skip mount demo |
 | `R4_DEMO_MCP_SRC` | `.state/mounts/mcp/demo-tools` | MCP mount source path |
+| `R4_DEMO_WAIT_SEC` | `1800` | How long a demo waits for a run it started |
 | `R4_DEMO_EGRESS_DOMAINS` | `api.example.com` | Egress domain allowlist |
 
 For HPC or remote deployments, point `R4_DEMO_MCP_SRC`,
@@ -102,6 +103,12 @@ visible to the compute node.
 
 - All demos use real `r4` CLI commands — no curl, no mocks.
 - Scripts print real failures and continue so the full command surface remains visible.
+- A demo that starts a run (workflow, research loop, export, ingest, vision task)
+  waits for its end. When the run fails, is refused or is not over in time, the
+  demo prints `[FAIL]` with the reason, goes on, and exits 1 at its end.
+- A run that this venue cannot serve (no ready LLM or vision endpoint) is not
+  started: the demo prints `[SKIP]` with the reason and still exits 0.
+- `run_all.sh` exits 1 when any demo failed.
 - Each demo is idempotent and safe to re-run.
 - Input files needed by a demo are co-located in its directory.
 

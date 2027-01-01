@@ -36,10 +36,12 @@ Complete reference of environment variables by component.
 | `R4_COMPANION_LENGTH_TAIL_CHARS` | `12000` | Chars of a cut-off reply's reasoning carried into the continuation nudge after `finish_reason=length` |
 | `R4_COMPANION_SUBAGENT_MAX_DEPTH` | `2` | Greatest descendant depth beneath one root companion (root 0, its children 1, grandchildren 2). Synchronous and asynchronous spawning share this limit. Read once at the root; descendants cannot loosen it through their own environment (2026-11-29) |
 | `R4_COMPANION_SUBAGENT_MAX_TOTAL` | `32` | Greatest number of unique descendants beneath one root companion across synchronous, asynchronous, and nested spawns. A real child keeps its allocation after completion or failure; a follow-up consumes no new allocation. Admission that fails before the child starts releases its reservation (2026-11-29) |
+| `R4_REVIEW_MODEL` | (unset: the session's own model) | Model of review sub-agents: the build-contract review and helpers started with type `review`. A model the agent names for one helper wins. The small `fast` model that other sub-agents use never reviews (2026-12-25) |
 | `R4_TRANSCRIPT_PATH` | (unset) | Write a JSONL transcript of the session (tool calls, results, model rounds, nudges) to this file |
 | `R4_TRANSCRIPT_DIR` | (unset) | As above, one `<session_id>.jsonl` per session in this directory |
-| `R4_OIDC_ISSUER` | — | OIDC issuer URL |
+| `R4_OIDC_ISSUER` | — | OIDC issuer URL. Not used where the gateway names a login service ([chapter 3](03-authentication.md#one-login-for-every-site)) |
 | `R4_OIDC_CLIENT_ID` | — | OIDC client ID |
+| `R4_OIDC_CALLBACK_PORT` | `18338` | Port on this computer where r4 waits for the answer of a login in the browser |
 
 ### R4 local tool sandbox
 
@@ -109,6 +111,7 @@ tool descriptions are the ones R4 sent before these fixes.
 | `R4_COMPANION_NUDGES_AS_USER` | on with `R4_AUTONOMOUS=1`, else off | Harness notes sent mid-turn (checkpoints, loop nudges) stay at their place in the conversation as user messages that start with `[harness note]`, merged into an adjacent user message so no two user messages follow each other, instead of being merged into the system prompt (H8). `0` restores the merge; `1` turns it on in interactive sessions too |
 | `R4_COMPANION_TEMPERATURE` | `0.4` | Sampling temperature of agent rounds (H14), 0–2; an invalid value is ignored |
 | `R4_COMPANION_TOP_P` | (unset: not sent) | `top_p` sent with agent rounds (H14), 0–1; an invalid value is ignored |
+| `R4_COMPANION_REASONING_EFFORT` | (unset: not sent) | Default reasoning effort of agent rounds, `r4 chat MESSAGE` and `r4 worker run`; `--effort` and a model's own default (`r4 model effort set`) win. The levels are the model's own ([CLI reference](13-cli-reference.md#interactive-tui-no-subcommand)) |
 | `R4_ASK_USER_MODE` | `ask` | `auto`: `ask_user` returns an "auto-answered" note instead of waiting (the model picks the most reasonable option and says so). In the TUI bridge and remote sessions the r4 config's `ask_user_mode` wins over this variable; with no UI attached to answer (a headless run, the benchmark driver) only this variable counts (H12) |
 
 ### Session messaging
@@ -152,6 +155,21 @@ All four must be set together; the feature stays off if any is missing.
 | `KNOWLEDGE_OCR_BASE_URL` | — | OpenAI-compatible base URL for the vision model (e.g. `https://gw.example.com/gw/llm/v1`). Point at the Gateway `/gw/llm/v1` route — never at LiteLLM directly. |
 | `KNOWLEDGE_OCR_MODEL` | — | Served model name exactly as shown in `r4 model list` (must accept image input). |
 | `KNOWLEDGE_OCR_API_KEY` | — | Bearer token forwarded as `Authorization: Bearer <key>`. Usually the same key as `R4_API_KEY`. |
+
+**OCR when the platform ingests an upload (2026-12-25).** `KNOWLEDGE_OCR_ENABLED`
+does not control this step. It runs when the project has a ready endpoint of type
+`ocr` or `vlm`. An operator chooses the models in the server's `site.yaml`; an
+empty list turns the step off:
+
+```yaml
+extra:
+  service_roles:
+    knowledge_ocr: []        # or, for example, [svc-ocr]
+```
+
+If the server's own environment sets `KNOWLEDGE_OCR_BASE_URL` or
+`KNOWLEDGE_OCR_MODEL`, that model is used and the list is ignored, an empty one
+included. Remove them there before you use the list.
 
 ## vLLM
 
@@ -373,7 +391,7 @@ else in-memory.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UMRS_STEP_EXECUTOR` | — | Step executor backend (`slurm`, `podman`, `compose`) |
+| `UMRS_STEP_EXECUTOR` | — | Step executor backend: `inproc` (when unset), `subprocess`, `podman`, `podman-staged`, `pool`, `remote`, `router`, `slurm`, `slurm-remote`. The server does not start with any other name |
 | `UMRS_STEP_EXECUTOR_TIMEOUT` | — | Timeout per step |
 | `UMRS_STEP_IMAGE` | — | Default container image for steps |
 | `UMRS_STEP_GPU` | — | GPU allocation for steps |

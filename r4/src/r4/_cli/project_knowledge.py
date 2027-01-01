@@ -370,13 +370,23 @@ def _evidence_row_id(row: dict) -> str:
     return str(row.get("source_name") or row.get("source_id") or row.get("source") or "")
 
 
+def _missing_info(answer) -> list[str]:
+    """What the verifier says it lacked, as strings."""
+    return [str(one) for one in getattr(answer, "missing_info", None) or []]
+
+
 def _verify_result_json(question: str, answer) -> dict:
-    """Build the JSON payload for ``project verify --json``."""
+    """Build the JSON payload for ``project verify --json``.
+
+    2026-12-25: ``answered`` is the verifier's own word (it was always true),
+    and what it says is missing is passed on: the console shows both.
+    """
     result = {
-        "answered": True,
+        "answered": bool(getattr(answer, "answered", True)),
         "question": question,
         "answer": answer.answer if hasattr(answer, "answer") else str(answer),
         "confidence": answer.confidence if hasattr(answer, "confidence") else 0.0,
+        "missing_info": _missing_info(answer),
     }
     evidence = getattr(answer, "evidence", None) or []
     if not evidence:
@@ -1201,6 +1211,8 @@ def project_readiness(
                     "readiness_level": report.readiness_level.value,
                     "confidence_level": report.confidence_level.value,
                     "critical_issues": report.critical_issue_count,
+                    # What is wrong and how to fix each (2026-12-25).
+                    "issues": [issue.to_dict() for issue in report.issues],
                     "recommendation": report.recommendation,
                     "next_steps": report.next_steps,
                 },
@@ -1735,6 +1747,18 @@ def _loop_spec_from_args(args, project_id: str, goal: str):
     )
 
 
+def _print_loop_started(resp: dict[str, Any]) -> None:
+    print(f"✓ Loop started: {resp.get('loop_id')}")
+    print(f"  {resp.get('message', 'running')} (status: {resp.get('status')})")
+    workflow = (resp.get("metadata") or {}).get("workflow_name")
+    if workflow:
+        print(f"  workflow: {workflow} (each experiment runs this registered UMRS workflow)")
+    level = ((resp.get("metadata") or {}).get("scope") or {}).get("path")
+    if level:
+        print(f"  its knowledge afterwards: r4 knowledge merge|discard {level}")
+    print(f"  watch: r4 project loop watch {resp.get('loop_id')}")
+
+
 def _loop_start(args, pm, runtime, target, as_json) -> None:
     """Handle ``r4 project loop start``."""
     project_id = target or _resolve_project_id(args, pm)
@@ -1752,12 +1776,7 @@ def _loop_start(args, pm, runtime, target, as_json) -> None:
     if as_json:
         print(json.dumps(resp, indent=2, default=str))
     else:
-        print(f"✓ Loop started: {resp.get('loop_id')}")
-        print(f"  {resp.get('message', 'running')} (status: {resp.get('status')})")
-        workflow = (resp.get("metadata") or {}).get("workflow_name")
-        if workflow:
-            print(f"  workflow: {workflow} (each experiment runs this registered UMRS workflow)")
-        print(f"  watch: r4 project loop watch {resp.get('loop_id')}")
+        _print_loop_started(resp)
 
 
 def _loop_list(runtime, as_json) -> None:

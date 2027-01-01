@@ -17,6 +17,21 @@ test("routePath generates the canonical media deep link", () => {
   assert.deepEqual(parseRoute(routePath({ page: "media" }, BASE), BASE), { page: "media" });
 });
 
+// UX review 2026-12-30, web-next-rubric-34: a finished run links to its outputs.
+test("media/run/<id> names the Media review page for one run and round-trips", () => {
+  const route = { page: "media", executionId: "wf/1 ?#" };
+  assert.equal(routePath(route, "/app/next/"), "/app/next/media/run/wf%2F1%20%3F%23");
+  assert.deepEqual(parseRoute(routePath(route, "/app/next/"), "/app/next/"), route);
+  assert.deepEqual(parseRoute(`${BASE}media/run/wf-1/`, BASE), { page: "media", executionId: "wf-1" });
+  assert.equal(sameRoute(route, { page: "media", executionId: "wf/1 ?#" }), true);
+  assert.equal(sameRoute(route, { page: "media" }), false);
+  assert.equal(sameRoute(route, { page: "media", executionId: "wf-2" }), false);
+  assert.equal(routeSid(route), undefined);
+  for (const path of ["media/run", "media/run/%20", "media/other/wf-1", "media/run/wf-1/extra"]) {
+    assert.equal(parseRoute(`${BASE}${path}`, BASE).page, "missing");
+  }
+});
+
 test("media has its own route identity and no session id", () => {
   const media = { page: "media" };
   assert.equal(sameRoute(media, { page: "media" }), true);

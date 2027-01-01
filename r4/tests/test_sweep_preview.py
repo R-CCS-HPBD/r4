@@ -67,6 +67,11 @@ def test_preview_prints_jobs_without_writing_a_bundle(tmp_path, monkeypatch, cap
         "template": "demo",
         "job_count": 2,
         "jobs": _expected_jobs(expected),
+        "render": {
+            "mode": "grid",
+            "max_jobs": 256,
+            "grid": {"model": ["m1", "m2"]},
+        },
     }
     assert not would_be_out.exists()
     assert list(tmp_path.iterdir()) == []
@@ -100,6 +105,48 @@ def test_preview_supports_seeded_sampling_and_human_output(tmp_path, monkeypatch
         assert job["name"] in captured.out
         assert job["script"] in captured.out
         assert job["digest"] in captured.out
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("options", "expected_render"),
+    [
+        (
+            ["--param", "model=m0,m1,m2", "--sample", "2", "--seed", "17", "--max-jobs", "8"],
+            {
+                "mode": "sample",
+                "sample": 2,
+                "seed": 17,
+                "max_jobs": 8,
+                "grid": {"model": ["m0", "m1", "m2"]},
+            },
+        ),
+        (
+            ["--combos", '[{"model": "m1"}, {"model": "m2"}]', "--max-jobs", "4"],
+            {
+                "mode": "combos",
+                "max_jobs": 4,
+                "combos": [{"model": "m1"}, {"model": "m2"}],
+            },
+        ),
+    ],
+    ids=["sampled", "explicit-combinations"],
+)
+def test_preview_json_includes_render_metadata(
+    tmp_path, monkeypatch, capsys, options, expected_render
+):
+    monkeypatch.setattr("r4._cli.sweep.load_template", lambda name: _template())
+    command, parser = _command()
+    would_be_out = tmp_path / "bundle"
+    args = parser.parse_args(
+        ["sweep", "preview", "demo", *options, "--out", str(would_be_out), "--json"]
+    )
+
+    assert command.handle(args) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["render"] == expected_render
+    assert not would_be_out.exists()
     assert list(tmp_path.iterdir()) == []
 
 

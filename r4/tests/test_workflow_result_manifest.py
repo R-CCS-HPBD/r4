@@ -242,6 +242,7 @@ def test_manifest_download_uses_fetched_manifest(tmp_path, capsys):
         first_key,
         dest=_TemporarySiblingPath(destination / first_key),
         bucket="project-output",
+        transfer="relay",
         expected_sha256=hashlib.sha256(first_payload).hexdigest(),
     )
     assert (destination / first_key).read_bytes() == first_payload
@@ -279,7 +280,12 @@ def test_download_result_outputs_uses_native_output_keys(tmp_path):
     expected = [destination / output["key"] for output in manifest["outputs"]]
     assert result == expected
     assert files.download_file.call_args_list == [
-        call(output["key"], dest=_TemporarySiblingPath(path), bucket=output["bucket"])
+        call(
+            output["key"],
+            dest=_TemporarySiblingPath(path),
+            bucket=output["bucket"],
+            transfer="relay",
+        )
         for output, path in zip(manifest["outputs"], expected)
     ]
     assert all(path.parent.is_dir() for path in expected)
@@ -508,6 +514,7 @@ def test_download_result_outputs_verifies_sha256_and_size(tmp_path):
         key,
         dest=_TemporarySiblingPath(destination / key),
         bucket="project-output",
+        transfer="relay",
         expected_sha256=digest,
     )
     http.get.assert_called_once_with(
@@ -553,6 +560,7 @@ def test_download_result_outputs_redownloads_size_only_existing_output(tmp_path)
         key,
         dest=_TemporarySiblingPath(target),
         bucket="project-output",
+        transfer="relay",
     )
     assert target.read_bytes() == payload
 
@@ -594,6 +602,7 @@ def test_download_result_outputs_verifies_declared_sha256(tmp_path):
         key,
         dest=_TemporarySiblingPath(destination / key),
         bucket="project-output",
+        transfer="relay",
         expected_sha256=digest,
     )
 
@@ -636,6 +645,7 @@ def test_download_result_outputs_verifies_declared_sha512(tmp_path):
         key,
         dest=_TemporarySiblingPath(destination / key),
         bucket="project-output",
+        transfer="relay",
     )
 
     manifest["outputs"][0]["checksum"]["value"] = "0" * 128
@@ -648,6 +658,7 @@ def test_download_result_outputs_verifies_declared_sha512(tmp_path):
         key,
         dest=_TemporarySiblingPath(mismatch_destination / key),
         bucket="project-output",
+        transfer="relay",
     )
 
 
@@ -752,6 +763,7 @@ def test_download_result_outputs_resumes_mixed_batch(tmp_path):
             keys[name],
             dest=_TemporarySiblingPath(destination / keys[name]),
             bucket="project-output",
+            transfer="relay",
             expected_sha256=hashlib.sha256(payloads[keys[name]]).hexdigest(),
         )
         for name in ("corrupt", "missing")
@@ -760,6 +772,7 @@ def test_download_result_outputs_resumes_mixed_batch(tmp_path):
             keys["unverified"],
             dest=_TemporarySiblingPath(destination / keys["unverified"]),
             bucket="project-output",
+            transfer="relay",
         )
     ]
     assert files.download_file.call_args_list == expected_calls

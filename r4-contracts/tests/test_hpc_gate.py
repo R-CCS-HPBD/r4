@@ -237,11 +237,12 @@ def test_gate_imports_only_the_stdlib() -> None:
 
 def test_constants_and_namespaces() -> None:
     # Gate v4 (UMRS main O-2): established gate.json configs 1–4 still load.
-    assert g.GATE_VERSION == "5"
-    assert g.GATE_CONFIG_VERSIONS == ("1", "2", "3", "4", "5")
+    assert g.GATE_VERSION == "6"
+    assert g.GATE_CONFIG_VERSIONS == ("1", "2", "3", "4", "5", "6")
     assert g.namespace("intent", DOMAIN) == f"umrs-intent-v1@{DOMAIN}"
     assert g.namespace("grant", DOMAIN) == f"umrs-grant-v1@{DOMAIN}"
     assert g.namespace("control", DOMAIN) == CONTROL_NS
+    assert g.namespace("build", DOMAIN) == f"umrs-build-v1@{DOMAIN}"  # gate v6
     for kind, domain in (("other", DOMAIN), ("intent", "a b"), ("intent", ""), ("intent", "x,y")):
         with pytest.raises(ValueError):
             g.namespace(kind, domain)
@@ -392,7 +393,10 @@ def test_authorized_keys_line_refuses_bad_keys(keys: Keys) -> None:
 
 def test_allowed_signers_line(keys: Keys) -> None:
     line = g.allowed_signers_line(PRINCIPAL, DOMAIN, "ssh-ed25519", keys.signer_b64)
-    names = f"umrs-intent-v1@{DOMAIN},umrs-grant-v1@{DOMAIN},umrs-control-v1@{DOMAIN}"
+    names = (
+        f"umrs-intent-v1@{DOMAIN},umrs-grant-v1@{DOMAIN},umrs-control-v1@{DOMAIN},"
+        f"umrs-build-v1@{DOMAIN}"
+    )
     assert line == f'alice namespaces="{names}" ssh-ed25519 {keys.signer_b64}'
     dated = g.allowed_signers_line(PRINCIPAL, DOMAIN, "ssh-ed25519", keys.signer_b64, "20270101")
     assert ',valid-before="20270101" ssh-ed25519' in dated
@@ -558,7 +562,7 @@ def test_hello_shape(env: Env) -> None:
     }  # fmt: skip
     assert (out["uv_required"], out["allow_non_sk"]) == (False, True)
     sha = hashlib.sha256(GATE.read_bytes()).hexdigest()
-    assert (out["gate_version"], out["gate_sha256"]) == ("5", sha)
+    assert (out["gate_version"], out["gate_sha256"]) == ("6", sha)
     assert (out["site"], out["uid"], out["site_profile_sha256"], out["verbs"]) == (
         SITE,
         os.geteuid(),

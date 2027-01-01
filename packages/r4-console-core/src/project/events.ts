@@ -9,7 +9,8 @@ import { agentResult, agentSpawn } from "./agents";
 import { classifyError } from "./errors";
 import { turnOpened } from "./session";
 import { type Projection, type Thread, count, firstLine, text } from "./state";
-import { argsTextOf, isExecutorEcho, primaryArgOf, toolBlocked, toolResult, toolStart } from "./tools";
+import { startRound } from "./closing";
+import { argsTextOf, isExecutorEcho, primaryArgOf, todoCall, toolBlocked, toolResult, toolStart } from "./tools";
 import { addError, addNotice, appendText, appendThinking, endText, endThinking, setContext } from "./turn";
 
 export type EventHandler = (p: Projection, thread: Thread, at: number, data: Rec, message: string) => void;
@@ -52,7 +53,10 @@ const responseDone: EventHandler = (p, thread, at, _data, message) => {
 };
 
 const toolCall: EventHandler = (p, thread, at, data) => {
-  toolStart(p, thread, at, text(data.tool_call_id), text(data.name), primaryArgOf(data.arguments), argsTextOf(data.arguments));
+  const callId = text(data.tool_call_id);
+  const name = text(data.name);
+  toolStart(p, thread, at, callId, name, primaryArgOf(data.arguments), argsTextOf(data.arguments));
+  todoCall(p, thread, at, callId, name, data.arguments);
 };
 
 /** The executor's error line repeats in the `tool_result` that follows; any
@@ -68,8 +72,9 @@ export const EVENT_HANDLERS: Readonly<Record<string, EventHandler>> = {
   },
   thinking,
   tool_selection: toolSelection,
-  response_start: (_p, thread) => {
+  response_start: (_p, thread, at) => {
     thread.streamed = false;
+    startRound(thread, at);
   },
   response_chunk: responseChunk,
   response_done: responseDone,

@@ -7,8 +7,8 @@ import { ServerSessionFilters, sessionBadges } from './session-badges';
 type SessionInfo = ReturnType<typeof useApp>['sessions'][number];
 
 /** Loading skeleton / empty state for the chat list. */
-function EmptySessions({ connecting }: { connecting: boolean }): ReactElement {
-  if (connecting) {
+function EmptySessions({ status }: { status: string }): ReactElement {
+  if (status === 'connecting') {
     return (
       <nav className="r4-sessions" aria-busy="true">
         {[0, 1, 2].map((i) => (
@@ -19,7 +19,8 @@ function EmptySessions({ connecting }: { connecting: boolean }): ReactElement {
   }
   return (
     <nav className="r4-sessions">
-      <p className="r4-sessions-empty">No chats yet</p>
+      {/* Unknown is not empty (D4): with no agent the list was never read. */}
+      <p className="r4-sessions-empty">{status === 'disconnected' ? 'Chats not loaded: the agent is not running' : 'No chats yet'}</p>
     </nav>
   );
 }
@@ -195,6 +196,7 @@ function SessionActions(props: SessionRowProps): ReactElement {
 /** One chat row: inline rename editor or the selectable row with actions. */
 function SessionRow(props: SessionRowProps): ReactElement {
   const { session, active, running, failed, editing, draft } = props;
+  const meta = [sessionBadges(session), session.model, relTime(session.updated_at)].filter(Boolean).join(' · ');
   if (editing) {
     return (
       <div className="r4-session">
@@ -227,14 +229,14 @@ function SessionRow(props: SessionRowProps): ReactElement {
       }}
     >
       <div className="r4-session-main">
-        <span className="r4-session-name">
+        <span className="r4-session-name" title={session.name}>
           {session.pinned && <span title="Pinned" aria-label="Pinned">📌 </span>}
           {running && <span className="r4-dot r4-dot-running" title="Responding" />}
           {failed && <span className="r4-dot r4-dot-error" title="Last turn failed" />}
-          {session.name}
+          <span className="r4-session-label">{session.name}</span>
         </span>
-        <span className="r4-session-meta">
-          {[sessionBadges(session), session.model, relTime(session.updated_at)].filter(Boolean).join(' · ')}
+        <span className="r4-session-meta" title={meta}>
+          {meta}
         </span>
       </div>
       <SessionActions {...props} />
@@ -280,7 +282,7 @@ export default function SessionList() {
         </nav>
       );
     }
-    return <EmptySessions connecting={status === 'connecting'} />;
+    return <EmptySessions status={status} />;
   }
 
   const filterBar = (

@@ -226,13 +226,13 @@ export function Overview() {
       <MetricCards cards={mockMetrics} />
 
       {/* Two-column: status table + activity feed */}
-      <div style={styles.twoCol}>
+      <div className="r4-two-col">
         <StatusTable rows={mockStatus} />
         <ActivityFeed entries={mockActivity} />
       </div>
 
       {/* Two-column: goals + tasks */}
-      <div style={styles.twoCol}>
+      <div className="r4-two-col">
         <GoalsPanel goals={mockGoals} />
         <TasksPanel tasks={mockTasks} />
       </div>
@@ -267,12 +267,6 @@ const styles: Record<string, React.CSSProperties> = {
   metricValue: {
     fontSize: "1.25rem",
     fontWeight: 700,
-  },
-  twoCol: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "1.5rem",
-    marginBottom: "1.5rem",
   },
   projectHeader: {
     display: "flex",
@@ -326,6 +320,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   activityHeader: {
     display: "flex",
+    flexWrap: "wrap" as const,
     gap: "0.75rem",
     fontSize: "0.75rem",
     marginBottom: "0.25rem",
@@ -361,13 +356,15 @@ const styles: Record<string, React.CSSProperties> = {
   },
   goalItem: {
     display: "flex",
+    flexWrap: "wrap" as const,
     alignItems: "center",
     gap: "0.5rem",
     padding: "0.375rem 0",
     fontSize: "0.875rem",
   },
   goalText: {
-    flex: 1,
+    flex: "1 1 10rem",
+    minWidth: 0,
   },
   goalStatus: {
     fontSize: "0.75rem",
@@ -376,13 +373,14 @@ const styles: Record<string, React.CSSProperties> = {
   },
   taskItem: {
     display: "flex",
+    flexWrap: "wrap" as const,
     alignItems: "center",
     gap: "0.5rem",
     padding: "0.375rem 0",
     fontSize: "0.875rem",
   },
   taskText: {
-    flex: 1,
+    flex: "1 1 10rem",
     minWidth: 0,
   },
   taskAgent: {

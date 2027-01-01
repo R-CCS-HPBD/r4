@@ -85,8 +85,11 @@ class FakeSite:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.config = SimpleNamespace(project_id=PROJECT)
-        self.workflows = SimpleNamespace(export_bytes=self._export)
+        self.workflows = SimpleNamespace(
+            export_bytes=self._export, require_run_graphs=self._require_run_graphs
+        )
         self.zip = export_zip()
+        self.no_graphs = False
         self.mutate = lambda intent: None
         self.account = {"venue": SITE, "status": "active", "verified_login": LOGIN}
         self.links = [{"project_id": PROJECT, "slurm_account": ACCOUNT, "status": "active"}]
@@ -103,6 +106,13 @@ class FakeSite:
         self.mutate(intent)
         self.intent = intent
         return proposal_answer(intent)
+
+    def _require_run_graphs(self, name, body):
+        self.calls.append(("graphs", name, body))
+        if self.no_graphs:
+            from r4.errors import R4Error
+
+            raise R4Error("This server does not support a named graph")
 
     def _export(self, name, *, version, max_bytes):
         self.calls.append(("export", name, version))
@@ -387,6 +397,8 @@ MISMATCHES = {
     "another profile": (_set(["site_profile_sha256"], "9" * 64), "site_profile_sha256"),
     "future issued": (_future, "issued is"),
     "oversized max_run_seconds": (_set(["max_run_seconds"], 8400 + 1), "max_run_seconds"),
+    # gate v6: `workflow trigger --site` has no plan, so the intent names none
+    "a named plan": (_set(["plan_digest"], "7" * 64), "plan_digest:"),
 }
 
 
@@ -566,6 +578,13 @@ def test_the_summary_shows_the_run_and_only_changed_config():
     assert [f for f in fields if f not in text] == []
     assert "threshold" not in text  # unchanged from workflow.json
     assert "alpha = 0.25" in text  # a param that became config
+
+
+def test_the_summary_says_the_run_has_no_plan():
+    """Gate v6: the intent signs the plan it was committed from. A run signed
+    at the terminal has none, and the card says so in fixed words."""
+    text = _summary(honest_intent(profile_sha256=PROFILE_SHA))
+    assert "  plan        none (you sign this run directly)" in text.splitlines()
 
 
 def test_many_inputs_are_counted_unless_shown():
@@ -870,3 +889,27 @@ def test_a_listed_input_must_name_a_normalized_s3_key(tmp_path):
             hi.listed_input("prep", uri, data)
     entry = hi.listed_input("prep", "s3://data/a.csv", data)
     assert (entry.bucket, entry.key, entry.size) == ("data", "a.csv", 1)
+
+
+@needs_keygen
+def test_a_signed_trigger_names_the_graph(person, tmp_path):
+    """The graph goes beside the signed intent, which does not cover it."""
+    site = FakeSite()
+    hi.run_gated_trigger(site, request(tmp_path, graph_id="g-notes"), confirm=lambda p: True)
+    assert site.calls[-1][2]["graph_id"] == "g-notes"
+    kind, name, body = site.calls[0]
+    assert (kind, name) == ("graphs", "wf")
+    assert body["parameters"] == USER_PARAMS
+    assert (body["project_id"], body["version"]) == (PROJECT, "1.0")
+
+
+@needs_keygen
+def test_nothing_is_signed_when_the_server_does_not_know_graphs(person, tmp_path, monkeypatch):
+    from r4.errors import R4Error
+
+    monkeypatch.setattr(hi, "sign_intent", _no_signing)
+    site = FakeSite()
+    site.no_graphs = True
+    with pytest.raises(R4Error, match="does not support a named graph"):
+        hi.run_gated_trigger(site, request(tmp_path, graph_id="g-notes"), confirm=lambda p: True)
+    assert [call[0] for call in site.calls] == ["graphs"]

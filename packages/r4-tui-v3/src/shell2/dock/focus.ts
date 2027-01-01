@@ -5,14 +5,15 @@
  * (`openAsks(view)` of the core selectors).
  */
 
-import { type Ask, type DockEnv, type DockFace, type DockState, released, startStage } from "./types";
+import { type Ask, type DockEnv, type DockFace, type DockState, NONE_SELECTED, released, startStage } from "./types";
 
 /**
  * The state after the open Asks changed. Call it on every change of the
  * view. Rules, in this order:
  *
- * 1. The focused Ask is no longer in `open` (answered, expired): the focus
- *    is released (`released(state)`).
+ * 1. The focused Ask is no longer in `open` (answered, expired), or an
+ *    automatically focused Ask is present while `env.typing` is true: the
+ *    focus is released (`released(state)`). Deliberate focus is kept.
  * 2. If nothing has the focus now and `env.typing` is false: the first Ask
  *    of `open` whose id is not in `state.seen` and whose `taskId` equals
  *    `env.taskId` (both undefined counts as equal) takes the focus:
@@ -28,21 +29,27 @@ import { type Ask, type DockEnv, type DockFace, type DockState, released, startS
  */
 export function syncDock(state: DockState, open: readonly Ask[], env: DockEnv): DockState {
   const seen = open.map((ask) => ask.id);
-  const base = state.focus !== undefined && !open.some((ask) => ask.id === state.focus) ? released(state) : state;
+  const base = shouldRelease(state, open, env) ? released(state) : state;
   const next = base.focus === undefined && !env.typing ? (arriving(base, open, env) ?? base) : base;
   if (next === state && sameIds(state.seen, seen)) return state;
   return { ...next, seen };
 }
 
+function shouldRelease(state: DockState, open: readonly Ask[], env: DockEnv): boolean {
+  const closed = state.focus !== undefined && !open.some((ask) => ask.id === state.focus);
+  return closed || (env.typing && state.automatic === true);
+}
+
 /** The first Ask that may take the focus by itself, if there is one. */
 function arriving(state: DockState, open: readonly Ask[], env: DockEnv): DockState | undefined {
   const ask = open.find((one) => !state.seen.includes(one.id) && one.taskId === env.taskId);
-  return ask ? focused(ask, state.seen) : undefined;
+  return ask ? focused(ask, state.seen, true) : undefined;
 }
 
 /** A card that takes the keys starts fresh; `seen` is carried over. */
-function focused(ask: Ask, seen: readonly string[]): DockState {
-  return { focus: ask.id, stage: startStage(ask), selected: 0, note: "", seen };
+function focused(ask: Ask, seen: readonly string[], automatic = false): DockState {
+  const state: DockState = { focus: ask.id, stage: startStage(ask), selected: 0, note: "", seen };
+  return automatic ? { ...state, automatic: true } : state;
 }
 
 function sameIds(before: readonly string[], after: readonly string[]): boolean {
@@ -89,7 +96,7 @@ export function focusAsk(state: DockState, open: readonly Ask[], id: string): Do
  * - `state.focus` is the id of an Ask in `open`: `mode` `card`, `ask` that
  *   Ask, `stage`, `note` and `pending` from the state (`pending` only when
  *   the state has one), `selected` clamped to `0 … options.length - 1` (0
- *   for an Ask with no option), `more` `open.length - 1`.
+ *   for an Ask with no option; `NONE_SELECTED` stays: nothing is picked), `more` `open.length - 1`.
  * - Otherwise: `mode` `row`, `ask` `open[0]`, `stage` `choose`, `selected`
  *   0, `note` "", no `pending`, `more` `open.length - 1`.
  */
@@ -97,7 +104,8 @@ export function dockFace(state: DockState, open: readonly Ask[]): DockFace {
   if (open.length === 0) return { mode: "none", stage: "choose", selected: 0, note: "", more: 0 };
   const ask = open.find((one) => one.id === state.focus);
   if (!ask) return { mode: "row", ask: open[0], stage: "choose", selected: 0, note: "", more: open.length - 1 };
-  const selected = Math.min(Math.max(0, state.selected), Math.max(0, ask.options.length - 1));
+  const clamped = Math.min(Math.max(0, state.selected), Math.max(0, ask.options.length - 1));
+  const selected = state.selected === NONE_SELECTED ? NONE_SELECTED : clamped;
   const face: DockFace = { mode: "card", ask, stage: state.stage, selected, note: state.note, more: open.length - 1 };
   return state.pending === undefined ? face : { ...face, pending: state.pending };
 }

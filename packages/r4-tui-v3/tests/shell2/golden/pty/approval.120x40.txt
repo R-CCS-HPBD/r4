@@ -30,10 +30,10 @@
 
 
 
- ⠋ working · #s · esc esc stop
+ ⠋ working · #s · ^C stop
  ┌ Run shell command: echo fixture-approval-probe ──────────────────────────────────────────────────┐
  │ ▸ 1 Yes, once                                                                                    │
- │   2 Yes, always for shell_exec this session                                                      │
+ │   2 Yes, and do not ask again for shell commands this session                                    │
  │   3 No                                                                           tab adds a note │
  └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  › Message R4…

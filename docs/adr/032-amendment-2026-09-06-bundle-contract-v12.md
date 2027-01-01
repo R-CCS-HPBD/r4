@@ -306,3 +306,15 @@
 - This is also the base that addendum 9 / the raw-materials amendment
   builds on: `raw_objects.jsonl` is a pinned table, and it pins every raw
   object's sha256.
+
+## Addendum 9 (2026-12-26, review state and rows left out / gap row D-40)
+
+UMRS #419 and #424; not deployed. The fields are additive, so the format versions do not change. A bundle without them imports as before.
+
+- **Review state.** Artifact, node and edge rows have `tier`; node and edge rows also `confidence`. The tier rules are in ADR-084 (note of 2026-12-26). An older importer ignores the fields and stores every row as established.
+- **Identity.** The review state is not part of a row's identity: a row that was reviewed after the last import is no collision. An import inserts nodes and edges and never updates one.
+- **Rows left out.** The manifest counts the proposals of work levels (`work_level_proposals_left_out`) and the edges that lost an end (`edges_to_left_out_nodes`), see ADR-108 D-4. Rows of graphs that not every member may read stay out uncounted, see ADR-118 D-1.
+- **`left_out_documents`.** A node row whose document is not in the bundle names it by id, content hash and scan id, without name or text. A catalog row has the hash of its file. The importer uses them for its erasure check, see ADR-118 D-6.
+- **One moment.** The tables come from one read-only repeatable-read snapshot. The object store is read after it.
+
+Code: `umrs/src/umrs/knowledge/bundle_export.py`, `bundle_import.py`, `bundle_collisions.py`, `bundle_transaction.py`.

@@ -28,5 +28,5 @@ export const MODE_MATRIX_LINES: readonly string[] = [
   "  autopilot   local non-delete asks run with an audit note; ask_user continues with a stated assumption",
   "              user-file deletion, patch rename/delete sources, worktree removal, deleting merge-backs ask",
   "              denies and backend/sandbox refusals still apply; autopilot(policy) names the policy consulted",
-  "switch: Shift+Tab or /mode chat|plan|autopilot (/trust = /mode autopilot) · plan card: a → autopilot, m → chat",
+  "switch: Shift+Tab or /mode chat|plan|autopilot (/trust = /mode autopilot) · plan card: Enter runs it asking before each tool; ↓ then Enter runs it on autopilot",
 ];

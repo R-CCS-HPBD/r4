@@ -187,6 +187,35 @@ describe("createSseTransport: send", () => {
     expect(JSON.parse(call.init.body)).toEqual({ action: "append", content: "hello" });
   });
 
+  test("session.archive sends an empty POST with same-origin credentials and returns the acknowledgement", async () => {
+    const { transport, calls } = setup(async () =>
+      response(true, 200, '{"session_id":"s 1","archived":true}'),
+    );
+    const result = await transport.send({ kind: "session.archive", sid: "s 1" });
+    expect(result).toEqual({ ok: true, data: { session_id: "s 1", archived: true } });
+    expect(calls).toHaveLength(1);
+    const call = calls[0] as Call;
+    expect(call.url).toBe("/gw/companion/sessions/s%201/archive");
+    expect(call.init).toEqual({
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Project-ID": "p1" },
+      body: "{}",
+      credentials: "same-origin",
+    });
+  });
+
+  test("session.archive returns the server's error result", async () => {
+    const { transport, calls } = setup(async () =>
+      response(false, 502, '{"error":{"code":"archive_failed","message":"bridge did not archive the session"}}'),
+    );
+    await expect(transport.send({ kind: "session.archive", sid: "s1" })).resolves.toEqual({
+      ok: false,
+      status: 502,
+      error: "bridge did not archive the session",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   test("an HTTP error is a result, not a rejection", async () => {
     const { transport } = setup(async () => response(false, 403, '{"detail":"not a member"}'));
     await expect(transport.send({ kind: "turn.stop", sid: "s1" })).resolves.toEqual({

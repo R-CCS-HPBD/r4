@@ -513,6 +513,30 @@ def test_extension_filter_is_case_insensitive_and_preserves_paths(
     ]
 
 
+def test_tree_accepts_repeated_extension_filters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "inputs"
+    root.mkdir()
+    (root / "clip.mov").write_bytes(b"video")
+    (root / "photo.jpg").write_bytes(b"still")
+    (root / "notes.txt").write_bytes(b"notes")
+    argv = ("tree", str(root), "--ext", ".mov", "--ext", ".jpg")
+
+    with patch.object(intake, "_inventory", wraps=intake._inventory) as scan:
+        assert IntakeCommand().handle(_parse(*argv)) == 0
+    assert scan.call_args.args[1] == [".mov", ".jpg"]
+    assert capsys.readouterr().out == (
+        f"clip.mov\t5\t{_digest(b'video')}\nphoto.jpg\t5\t{_digest(b'still')}\n"
+    )
+
+    with patch.object(intake, "_inventory", wraps=intake._inventory) as scan:
+        assert IntakeCommand().handle(_parse(*argv, "--json")) == 0
+    assert scan.call_args.args[1] == [".mov", ".jpg"]
+    payload = json.loads(capsys.readouterr().out)
+    assert [entry["path"] for entry in payload["files"]] == ["clip.mov", "photo.jpg"]
+
+
 def test_empty_directory_succeeds_with_an_empty_json_result(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -546,18 +570,46 @@ def test_unreadable_file_returns_a_clear_nonzero_error(
     root.mkdir()
     blocked = root / "blocked.bin"
     blocked.write_bytes(b"blocked")
-    original_open = Path.open
+    original_open = os.open
 
-    def deny_blocked_file(path: Path, *args: Any, **kwargs: Any) -> Any:
-        if path == blocked:
+    def deny_blocked_file(path: str | os.PathLike[str], *args: Any, **kwargs: Any) -> Any:
+        if Path(path) == blocked:
             raise PermissionError(13, "Permission denied", str(path))
         return original_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", deny_blocked_file)
+    monkeypatch.setattr(intake.os, "open", deny_blocked_file)
     assert IntakeCommand().handle(_parse("tree", str(root))) != 0
     error = capsys.readouterr().err
     assert str(blocked) in error
     assert "Permission denied" in error
+
+
+def test_describe_file_rejects_symlink_swap_before_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "inputs"
+    root.mkdir()
+    selected = root / "selected.txt"
+    selected.write_bytes(b"selected")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"outside")
+    original_predicate = intake._is_regular_file
+    swapped = False
+
+    def replace_after_lstat(path: Path) -> bool:
+        nonlocal swapped
+        regular = original_predicate(path)
+        if path == selected and not swapped:
+            selected.unlink()
+            selected.symlink_to(outside)
+            swapped = True
+        return regular
+
+    monkeypatch.setattr(intake, "_is_regular_file", replace_after_lstat)
+
+    with pytest.raises((OSError, ValueError)):
+        list(intake._inventory(root, None))
+    assert swapped
 
 
 def test_non_regular_files_and_symlinked_roots_are_not_intake_items(
@@ -1552,7 +1604,16 @@ def test_push_scopes_verified_lookup_to_the_requested_batch(tmp_path: Path) -> N
         patch.object(client, "lookup_uploads", side_effect=lookup_uploads) as lookup,
     ):
         code = IntakeCommand().handle(
-            _parse("push", str(root), "--bucket", "bucket", "--batch", "batch-new")
+            _parse(
+                "push",
+                str(root),
+                "--bucket",
+                "bucket",
+                "--batch",
+                "batch-new",
+                "--transfer",
+                "relay",
+            )
         )
 
     assert code == 0
@@ -1571,7 +1632,12 @@ def test_push_skips_verified_files_and_empty_selection_does_not_mutate_manifests
     client = _PushCLIClient(states={"verified.txt": "present_verified"})
 
     with patch("r4._cli.intake.FilesClient", return_value=client):
-        assert IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket")) == 0
+        assert (
+            IntakeCommand().handle(
+                _parse("push", str(root), "--bucket", "bucket", "--transfer", "relay")
+            )
+            == 0
+        )
 
     assert [entry["client_relpath"] for entry in client.created] == ["new.txt"]
     assert capsys.readouterr().out.splitlines() == [
@@ -1599,7 +1665,12 @@ def test_push_reuses_exact_open_manifest_and_creates_for_a_mismatch(
     client = _PushCLIClient(manifests=[exact], received=[1])
 
     with patch("r4._cli.intake.FilesClient", return_value=client):
-        assert IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket")) == 0
+        assert (
+            IntakeCommand().handle(
+                _parse("push", str(root), "--bucket", "bucket", "--transfer", "relay")
+            )
+            == 0
+        )
 
     assert client.created == []
     assert client.state_requests == ["resume-1"]
@@ -1614,7 +1685,12 @@ def _assert_mismatched_manifest_creates_a_new_upload(root: Path, exact: dict[str
     mismatched = dict(exact, manifest_id="old-1", sha256_declared=_digest(b"different"))
     new_client = _PushCLIClient(manifests=[mismatched])
     with patch("r4._cli.intake.FilesClient", return_value=new_client):
-        assert IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket")) == 0
+        assert (
+            IntakeCommand().handle(
+                _parse("push", str(root), "--bucket", "bucket", "--transfer", "relay")
+            )
+            == 0
+        )
     assert len(new_client.created) == 1
     assert new_client.state_requests == ["upload-1"]
     assert new_client.completed == ["upload-1"]
@@ -1627,7 +1703,16 @@ def test_push_does_not_resume_manifest_from_another_batch(tmp_path: Path) -> Non
 
     with patch("r4._cli.intake.FilesClient", return_value=client):
         code = IntakeCommand().handle(
-            _parse("push", str(root), "--bucket", "bucket", "--batch", "batch-new")
+            _parse(
+                "push",
+                str(root),
+                "--bucket",
+                "bucket",
+                "--batch",
+                "batch-new",
+                "--transfer",
+                "relay",
+            )
         )
 
     assert code == 0
@@ -1654,7 +1739,9 @@ def test_push_without_batch_does_not_resume_batched_manifest(tmp_path: Path) -> 
     client = _PushCLIClient(manifests=[old_manifest])
 
     with patch("r4._cli.intake.FilesClient", return_value=client):
-        code = IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket"))
+        code = IntakeCommand().handle(
+            _parse("push", str(root), "--bucket", "bucket", "--transfer", "relay")
+        )
 
     assert code == 0
     assert client.state_requests == ["upload-1"]
@@ -1704,7 +1791,17 @@ def test_push_command_resumes_interrupted_batch_and_finishes_verified(
             patch("r4._cli.intake.FilesClient", return_value=client),
             patch("r4._cli.intake.push_entry", side_effect=push_with_small_parts),
         ):
-            return IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket", "--json"))
+            return IntakeCommand().handle(
+                _parse(
+                    "push",
+                    str(root),
+                    "--bucket",
+                    "bucket",
+                    "--json",
+                    "--transfer",
+                    "relay",
+                )
+            )
 
     upload_part = client.upload_part
 
@@ -1780,7 +1877,12 @@ def test_push_create_already_present_moves_no_bytes(
     )
 
     with patch("r4._cli.intake.FilesClient", return_value=client):
-        assert IntakeCommand().handle(_parse("push", str(root), "--bucket", "bucket")) == 0
+        assert (
+            IntakeCommand().handle(
+                _parse("push", str(root), "--bucket", "bucket", "--transfer", "relay")
+            )
+            == 0
+        )
 
     assert client.parts == []
     assert client.state_requests == []
@@ -1892,6 +1994,7 @@ def _assert_manifest_push_calls(
             root_label="inputs",
             batch_id="batch-7",
             resume_manifest=None,
+            transfer="auto",
         )
         for entry in selected
     ]

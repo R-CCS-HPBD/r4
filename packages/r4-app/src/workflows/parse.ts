@@ -5,12 +5,22 @@ import type {
   DeclaredOutput,
   DeclaredOutputs,
   JsonRecord,
+  NativeManifestChecksum,
+  NativeManifestOutput,
+  NativeResultManifest,
   OutputProvenance,
   PlaybackCandidate,
   WorkflowCommit,
   WorkflowDefinition,
   WorkflowExecution,
+  WorkflowErrorLog,
+  WorkflowExecutionErrors,
+  WorkflowExecutionListRow,
+  WorkflowExecutionLogs,
+  WorkflowExecutionPage,
   WorkflowExecutionStep,
+  WorkflowListRow,
+  WorkflowLog,
   WorkflowPlan,
   WorkflowPlanStep,
   WorkflowPlanSubmission,
@@ -109,6 +119,16 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function nullableText(row: JsonRecord, key: string): string | null {
+  return row[key] === null ? null : text(row, key);
+}
+
+function nullableNumber(value: unknown, label: string): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) invalid(`${label} must be a finite number or null`);
+  return value;
+}
+
 function numberField(row: JsonRecord, key: string): number {
   const value = numberOrNull(row[key]);
   if (value === null) invalid(`${key} must be a finite number`);
@@ -118,6 +138,13 @@ function numberField(row: JsonRecord, key: string): number {
 function booleanField(row: JsonRecord, key: string): boolean {
   const value = row[key];
   if (typeof value !== "boolean") invalid(`${key} must be a boolean`);
+  return value;
+}
+
+function optionalBoolean(row: JsonRecord, key: string): boolean | null {
+  const value = row[key];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "boolean") invalid(`${key} must be a boolean or null`);
   return value;
 }
 
@@ -140,7 +167,7 @@ export function parseImmutableRef(input: string): WorkflowRef {
   if (cut <= 0 || cut === value.length - 1) {
     throw new WorkflowClientError(
       "immutable_version_required",
-      "Select an immutable workflow reference in name@version form",
+      "Type the workflow as name@version, for example fit@1.0.0.",
     );
   }
   const name = value.slice(0, cut).trim();
@@ -156,6 +183,40 @@ export function parseImmutableRef(input: string): WorkflowRef {
 
 export function workflowRefLabel(ref: WorkflowRef): string {
   return `${ref.name}@${ref.version}`;
+}
+
+function listedVersions(row: JsonRecord): readonly string[] {
+  const versions = stringList(row.versions).filter((version) => SEMVER.test(version));
+  const chosen = optionalText(row, "version");
+  if (chosen === null || !SEMVER.test(chosen)) return versions;
+  return versions.includes(chosen) ? versions : [chosen, ...versions];
+}
+
+function parseWorkflowListRow(item: unknown): WorkflowListRow | null {
+  if (!isRecord(item)) return null;
+  const name = optionalText(item, "name");
+  const versions = listedVersions(item);
+  const chosen = optionalText(item, "version");
+  if (name === null || versions.length === 0) return null;
+  return {
+    name,
+    version: chosen !== null && versions.includes(chosen) ? chosen : versions[0]!,
+    versions,
+    description: textOrEmpty(item, "description"),
+    shared: item.shared === true,
+  };
+}
+
+/** Rows a run can be started from: a name and at least one name@version. One row per name. */
+export function parseWorkflowList(body: unknown): WorkflowListRow[] {
+  const row = record(body, "workflow list response");
+  if (!Array.isArray(row.workflows)) invalid("workflow list response must hold a workflows array");
+  const byName = new Map<string, WorkflowListRow>();
+  for (const item of row.workflows) {
+    const parsed = parseWorkflowListRow(item);
+    if (parsed !== null && !byName.has(parsed.name)) byName.set(parsed.name, parsed);
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function parseDefinition(body: unknown, requested: WorkflowRef): WorkflowDefinition {
@@ -419,8 +480,110 @@ export function parseExecution(body: unknown, expectedId: string): WorkflowExecu
   };
 }
 
-export function parseResults(body: unknown, expectedId: string): WorkflowResults {
+function parseErrorLog(value: unknown, index: number): WorkflowErrorLog {
+  const row = record(value, `error_logs[${index}]`);
+  return {
+    timestamp: text(row, "timestamp", `error_logs[${index}].timestamp`),
+    level: text(row, "level", `error_logs[${index}].level`),
+    source: text(row, "source", `error_logs[${index}].source`),
+    message: text(row, "message", `error_logs[${index}].message`),
+    raw: row,
+  };
+}
+
+export function parseExecutionErrors(body: unknown, expectedId: string): WorkflowExecutionErrors {
+  const row = record(body, "execution errors response");
+  const execution = record(row.execution, "execution");
+  if (text(execution, "execution_id") !== expectedId) invalid("Execution errors response id differs from the requested id");
+  if (!Array.isArray(row.error_logs)) invalid("execution errors response has no error_logs array");
+  const errorLogs = row.error_logs.map(parseErrorLog);
+  const count = numberField(row, "count");
+  if (count !== errorLogs.length) invalid("Execution errors count differs from the error_logs length");
+  return { executionId: expectedId, errorLogs, count, raw: row };
+}
+
+function parseLog(value: unknown, index: number): WorkflowLog {
+  const row = record(value, `logs[${index}]`);
+  return {
+    timestamp: text(row, "timestamp", `logs[${index}].timestamp`),
+    level: text(row, "level", `logs[${index}].level`),
+    source: text(row, "source", `logs[${index}].source`),
+    message: text(row, "message", `logs[${index}].message`),
+    raw: row,
+  };
+}
+
+export function parseExecutionLogs(body: unknown, expectedId: string): WorkflowExecutionLogs {
+  const row = record(body, "execution logs response");
+  const execution = record(row.execution, "execution");
+  if (text(execution, "execution_id") !== expectedId) invalid("Execution logs response id differs from the requested id");
+  if (!Array.isArray(row.logs)) invalid("execution logs response has no logs array");
+  const logs = row.logs.map(parseLog);
+  const count = numberField(row, "count");
+  if (count !== logs.length) invalid("Execution logs count differs from the logs length");
+  return { executionId: expectedId, logs, count, raw: row };
+}
+
+function parseExecutionListRow(value: unknown, index: number): WorkflowExecutionListRow {
+  const row = record(value, `executions[${index}]`);
+  return {
+    executionId: text(row, "execution_id"),
+    workflowName: text(row, "workflow_name"),
+    workflowVersion: nullableText(row, "workflow_version"),
+    userId: text(row, "user_id"),
+    status: text(row, "status"),
+    progress: numberField(row, "progress"),
+    submittedAt: numberField(row, "submitted_at"),
+    startedAt: nullableNumber(row.started_at, "started_at"),
+    finishedAt: nullableNumber(row.finished_at, "finished_at"),
+    error: nullableText(row, "error"),
+    stepsDone: numberField(row, "steps_done"),
+    stepsTotal: numberField(row, "steps_total"),
+    durableJobId: nullableText(row, "durable_job_id"),
+    raw: row,
+  };
+}
+
+export function parseExecutionPage(body: unknown): WorkflowExecutionPage {
+  const row = record(body, "execution list response");
+  if (!Array.isArray(row.executions)) invalid("execution list response executions must be an array");
+  return {
+    executions: row.executions.map(parseExecutionListRow),
+    nextCursor: nullableText(row, "next_cursor"),
+    raw: row,
+  };
+}
+
+export function parseResultManifest(body: unknown, expectedId: string): NativeResultManifest {
+  const manifest = record(body, "result manifest");
+  // Native schema 1 is numeric; accept the legacy string spelling as well.
+  if (manifest.schema_version !== 1 && manifest.schema_version !== "1.0") {
+    invalid("Unsupported workflow result manifest schema_version");
+  }
+  if (text(manifest, "execution_id") !== expectedId) invalid("Result manifest id differs from the requested id");
+  if (!Array.isArray(manifest.outputs)) invalid("result manifest outputs must be an array");
+  const nextCursor = manifest.next_cursor === undefined || manifest.next_cursor === null
+    ? null
+    : text(manifest, "next_cursor");
+  return {
+    schemaVersion: manifest.schema_version,
+    executionId: expectedId,
+    nextCursor,
+    outputs: manifest.outputs.map(parseNativeManifestOutput),
+    raw: manifest,
+  };
+}
+
+export function parseResults(
+  body: unknown,
+  expectedId: string,
+  manifest: JsonRecord | null = null,
+): WorkflowResults {
   const row = record(body, "workflow results response");
+  if (manifest !== null && !isNativeResultManifest(manifest)) {
+    invalid("Result manifest was not parsed by the native manifest parser");
+  }
+  const nativeManifest = manifest;
   if (text(row, "execution_id") !== expectedId) invalid("Results response id differs from the requested id");
   const results = record(row.results, "results");
   const stepMap = optionalRecord(results.steps);
@@ -436,7 +599,62 @@ export function parseResults(body: unknown, expectedId: string): WorkflowResults
     steps,
     final: results.final ?? null,
     artifacts: Array.isArray(row.artifacts) ? row.artifacts : [],
+    manifest: nativeManifest?.raw ?? null,
+    nativeManifest,
     raw: row,
+  };
+}
+
+function isNativeResultManifest(manifest: JsonRecord): manifest is NativeResultManifest {
+  return (
+    (manifest.schemaVersion === 1 || manifest.schemaVersion === "1.0") &&
+    typeof manifest.executionId === "string" &&
+    Array.isArray(manifest.outputs) &&
+    isRecord(manifest.raw)
+  );
+}
+
+function parseNativeManifestOutput(value: unknown, index: number): NativeManifestOutput {
+  const output = record(value, `result manifest outputs[${index}]`);
+  return {
+    step: nativeManifestText(output, "step"),
+    bucket: text(output, "bucket"),
+    key: validateObjectKey(text(output, "key")),
+    role: nativeManifestText(output, "role"),
+    partial: optionalBoolean(output, "partial"),
+    storage: nativeManifestText(output, "storage"),
+    version: nativeManifestText(output, "version"),
+    etag: nativeManifestText(output, "etag"),
+    sizeBytes: nativeManifestSize(output.size_bytes),
+    mediaType: nativeManifestText(output, "media_type"),
+    checksum: parseNativeManifestChecksum(output.checksum),
+    playbackCandidates: parsePlaybackCandidates(output.playback_candidates ?? undefined),
+    raw: output,
+  };
+}
+
+function nativeManifestText(row: JsonRecord, key: string): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") invalid(`result manifest output ${key} must be a string or null`);
+  return value;
+}
+
+function nativeManifestSize(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    invalid("result manifest output size_bytes must be a non-negative safe integer or null");
+  }
+  return value;
+}
+
+function parseNativeManifestChecksum(value: unknown): NativeManifestChecksum | null {
+  if (value === null || value === undefined) return null;
+  const checksum = record(value, "result manifest output checksum");
+  return {
+    value: text(checksum, "value"),
+    state: text(checksum, "state"),
+    algorithm: checksum.algorithm === undefined ? "sha256" : text(checksum, "algorithm"),
   };
 }
 

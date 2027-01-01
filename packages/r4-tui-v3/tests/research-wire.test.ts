@@ -173,9 +173,11 @@ describe("context selection prefixes", () => {
 });
 
 describe("audit fix pass", () => {
-  it("WORKFLOW_EMPTY names RC1 pipeline not UMRS-only", async () => {
+  it("WORKFLOW_EMPTY names the local pipeline, without a plan code, not UMRS-only", async () => {
     const { WORKFLOW_EMPTY } = await import("../src/lib/empty-hints");
-    expect(WORKFLOW_EMPTY).toMatch(/RC1/i);
+    // UX review 2026-12-30 (tui-classic-rubric-25): "RC1" is a plan code.
+    expect(WORKFLOW_EMPTY).toMatch(/^No pipeline yet/);
+    expect(WORKFLOW_EMPTY).not.toMatch(/RC1/i);
     expect(WORKFLOW_EMPTY).not.toMatch(/^No UMRS/);
   });
 

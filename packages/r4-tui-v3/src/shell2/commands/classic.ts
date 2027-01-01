@@ -19,21 +19,37 @@
  *    palette opens, shell2's session is mirrored into the classic active
  *    tab (`mirror.ts`, gaps S11 and G5).
  * 4. The submit gate's view of the store (`submit-gate.ts`, gaps T1, C6).
+ *
+ * 2026-12-24 (next-shell parity):
+ * - The classic chat entry is also what the mounted overlays call (the
+ *   palette, a picker's Enter, the connect wizard). Its sink sends those
+ *   lines to shell2's port (audit A33); the backend below calls the
+ *   ORIGINAL entry, captured before the sinks went in.
+ * - The mirror also asks the bridge for its state (`mirror.ts`), so the
+ *   dispatch waits for that read (2 s at most).
+ * - The frozen code's `project_switch` is followed by the session's reload
+ *   (`rail.ts` `withProjectReload`, compute C-1).
+ * - The classic team and loop polls are quiet (`sinks.ts` `quietPollers`).
  */
 
 import type { SlashBackend } from "../composer/slash-adapter";
 import { loadFrozenSlash } from "../composer/slash-adapter";
 import type { SlashOutcome } from "../composer/types";
-import { mirrorSession } from "./mirror";
-import { type SinkExtras, type SinkHost, classicSinks, installSinks } from "./sinks";
+import { type StateField, mirrorSession, mirrorState } from "./mirror";
+import { bindJobResults } from "./project-jobs";
+import { isRail, withProjectReload } from "./rail";
+import { type ActionsLike, type SinkExtras, type SinkHost, classicSinks, installQuiet, installSinks } from "./sinks";
 import { type GateStore, bindGateStore, releaseHeld } from "./submit-gate";
+import { TOUR_FOLLOW } from "./tour-follow";
+import { OFFLINE_NEEDS } from "../state/status-words";
 
 /** A bridge as the frozen code uses it (`CompanionBridgeClient`'s calls). */
 export interface ClassicRail {
   request(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
 }
 
-export const OFFLINE_REFUSAL = "offline: there is no bridge for this command";
+/** The same words a page's read fails with (`state/status-words.ts`). */
+export const OFFLINE_REFUSAL = OFFLINE_NEEDS;
 
 /** The rail of an offline console: every call is refused by name. */
 export const OFFLINE_RAIL = {
@@ -58,6 +74,10 @@ export interface Classic {
   /** Esc on a setup overlay: the classic modal sweep (never the turn). */
   closeOverlays(): void;
   openPalette(): void;
+  /** A mounted overlay holds Esc for a step of its own (the remote source
+   * picker's pending push confirm): the key is the overlay's, not the
+   * modal sweep's (audit slash.md E, 2026-12-24). Absent: never. */
+  ownsEscape?(): boolean;
   /** Undo the sinks and the provider (tests). */
   release(): void;
 }
@@ -83,16 +103,26 @@ const currentSinks: SinkHost = {
     else sinks?.submit(text);
   },
   setDraft: (text) => current?.sinks.setDraft(text),
+  // Absent on a host (a test's stand-in): the classic entry runs the line.
+  get dispatch() {
+    const host = current?.sinks;
+    return host?.dispatch ? (line: string) => host.dispatch?.(line) : undefined;
+  },
+  openAsk: () => current?.sinks.openAsk?.(),
+  openSession: (id) => current?.sinks.openSession?.(id),
+  sideQuestion: (question) => current?.sinks.sideQuestion?.(question),
 };
 
 type Stores = typeof import("../../stores");
 
-/** The sinks' extras: the classic list overlay (captured before the sinks
- * go in), the rail for `/btw`, and the web-access answer's message. */
+/** The sinks' extras: the classic list overlay and chat entry (captured
+ * before the sinks go in), and the web-access answer's
+ * message. */
 function sinkExtras(actions: Record<string, unknown>): SinkExtras {
   return {
+    tour: TOUR_FOLLOW,
     openListOverlay: actions.openListOverlay as SinkExtras["openListOverlay"],
-    bridge: () => current?.bridge() ?? null,
+    dispatchSlash: actions.dispatchSlashFromChat as SinkExtras["dispatchSlash"],
     sendMessage: (text) => {
       if (!releaseHeld(text)) currentSinks.submit(text);
     },
@@ -108,10 +138,42 @@ function gateStore(stores: Stores): GateStore {
   };
 }
 
+/** One mirrored field into the classic store, through the setter the
+ * classic snapshot mapping uses for it. */
+function writeState(stores: Stores, field: StateField, value: unknown): void {
+  if (field === "identityUsername") stores.actions.setIdentityState({ username: String(value ?? "") });
+  else if (field === "connection") stores.actions.setConnection(value as Parameters<Stores["actions"]["setConnection"]>[0]);
+  else stores.setScopedField(field, value);
+}
+
 /** Gap S11: the frozen code reads the classic active tab; write shell2's
- * session into it first (`mirror.ts`). */
-function mirrorInto(stores: Stores): void {
-  mirrorSession(current?.bridge(), (field, value) => stores.setScopedField(field, value));
+ * session into it first (`mirror.ts`), then what the bridge says of the
+ * session (venue, mode, account; 2026-12-24). A bridge that is not a rail
+ * (offline, a stand-in) is not asked. */
+async function mirrorInto(stores: Stores, line: string): Promise<void> {
+  const bridge = current?.bridge();
+  if (!mirrorSession(bridge, (field, value) => stores.setScopedField(field, value)) || !isRail(bridge)) return;
+  await mirrorState(bridge, line, (field, value) => writeState(stores, field, value));
+}
+
+/** The bridge the frozen code calls: shell2's rail, with the reload a
+ * project switch needs (`rail.ts`); one wrapper per rail, so the classic
+ * code's own per-bridge bookkeeping holds. Not a rail: as it is. */
+const reloading = new WeakMap<object, ClassicRail>();
+function frozenBridge(): ClassicRail {
+  const bridge = current?.bridge() ?? null;
+  if (!isRail(bridge)) return bridge ?? OFFLINE_RAIL;
+  const made = reloading.get(bridge) ?? withProjectReload(bridge, (text) => currentSinks.output.add(text));
+  reloading.set(bridge, made);
+  return made;
+}
+
+/** Teams D9: the classic loop and team polls answer without a request;
+ * a loop's detail goes on while its notice is on the page on screen. */
+async function quietClassicPollers(): Promise<() => void> {
+  const [loops, teams] = await Promise.all([import("../../stores/loops"), import("../../stores/teams")]);
+  const actions = { loops: loops.loopsActions as unknown as ActionsLike, teams: teams.teamsActions as unknown as ActionsLike };
+  return installQuiet(actions, (key) => current?.sinks.output.showing(key) ?? false);
 }
 
 async function load(): Promise<Classic> {
@@ -119,27 +181,52 @@ async function load(): Promise<Classic> {
   type Client = ReturnType<typeof bridge.getCompanionBridge>;
   const stores = await import("../../stores");
   const actions = stores.actions as unknown as Record<string, unknown>;
+  // The classic chat entry, before its sink: the port runs a line with it.
+  const chatEntry = stores.actions.dispatchSlashFromChat;
   const restore = installSinks(actions, classicSinks(currentSinks, sinkExtras(actions)));
+  // persona-15: where the classic tour is, for what shell2 says of it.
+  // 2027-01-01: counted when it is said: the first-run tour and the
+  // product tour have different lengths.
+  const tour = await import("../../lib/tour-steps");
+  TOUR_FOLLOW.bind(() => ({ index: stores.workspace.tourStep, total: tour.tourStepCount() }));
+  const unquiet = await quietClassicPollers();
   const frozen = await loadFrozenSlash();
+  const claims = await import("../../keymap/key-claims");
+  const readiness = await import("../../lib/readiness-sync");
+  // A17: a project job's report is printed (`project-jobs.ts`); bound on
+  // the client under the rail, which outlives a wrapper.
+  const printJobs = (): void =>
+    bindJobResults(current?.bridge(), readiness.parseReadinessResult, (text) => current?.sinks.output.add(text), (raw) => current?.sinks.jobShown?.(raw) ?? false);
   // After the imports: the classic store registers its tab provider when
   // it loads (a tab runtime would start a second bridge); this one wins.
-  bridge.registerCompanionBridgeProvider(() => (current?.bridge() ?? OFFLINE_RAIL) as unknown as Client);
+  bridge.registerCompanionBridgeProvider(() => frozenBridge() as unknown as Client);
   bindGateStore(gateStore(stores));
   return {
     backend: {
       ...frozen,
-      dispatch: (line) => {
-        mirrorInto(stores);
-        return stores.actions.dispatchSlashFromChat(line) as Promise<SlashOutcome>;
+      dispatch: async (line) => {
+        await mirrorInto(stores, line);
+        printJobs();
+        return (await chatEntry(line)) as SlashOutcome;
       },
     },
     closeOverlays: () => stores.actions.closeModalOverlays(),
     openPalette: () => {
-      mirrorInto(stores);
+      // The palette's rows run through the port, which mirrors again.
+      void mirrorInto(stores, "");
       stores.actions.openCommandPalette();
+    },
+    // A claim with no handler of its own yields the key to the overlay's
+    // focused input (`keymap/key-claims.ts`); shell2 installs no classic
+    // keymap, so only a mounted overlay's claim can hold here.
+    ownsEscape: () => {
+      const top = claims.topClaimant("escape");
+      return top !== undefined && top.onKey === undefined;
     },
     release: () => {
       restore();
+      unquiet();
+      TOUR_FOLLOW.bind(null);
       bindGateStore(null);
       bridge.registerCompanionBridgeProvider(null);
       loaded = null;

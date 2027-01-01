@@ -275,7 +275,7 @@ r4 chat "Hello" --model my-qwen
 # Provision an endpoint for a model
 r4 endpoint up --model my-qwen
 
-# Set as default in your profile
+# Set as default in your profile (this is a login: it can open the browser)
 r4 auth login --model my-qwen
 
 # Set the active chat model (shortcut)

@@ -13,6 +13,7 @@ import type { Screen, ScreenInput } from "../state/screen";
 import { sidePlacement } from "./placement";
 import { KEY } from "../keys-vocab";
 import { runVerb } from "./run-verb";
+import { runTeamVerb } from "./team-verbs";
 import {
   type SideAction,
   type SideFrame,
@@ -26,14 +27,19 @@ import {
   leaveChild,
   nextAskSide,
   openSide,
+  pollFocus,
+  selectTask,
   sideFrame,
   sideHasKeys,
   sideHeight,
   sideKey,
   sideShown,
 } from "./side";
+import { cursorIndex, rowCan } from "./list-state";
 import { shellScreen, sideKeys } from "./side-screen";
 import { currentTaskId, gotoAsk, readOnlyLabel, reconcilePath } from "./thread-nav";
+import type { TaskScope } from "./scope";
+import type { VerbView } from "../menu/types";
 import type { TasksSetting } from "./types";
 
 /** What the controller needs of the session runtime (`state/runtime.ts`). */
@@ -45,6 +51,13 @@ export interface SideRuntime {
   answerApproval(id: string, decision: "once" | "always" | "reject"): void;
   answerQuestion(id: string, answer: string | null): void;
   inspectAgent(taskId: string): boolean;
+  /** One task poll now (after a verb changed a team-up or a loop). */
+  pollTasks?(): Promise<number>;
+  /** The session's project and the known project of each Task (2026-12-25,
+   * WJ-13); absent: the list is not scoped. */
+  taskScope?(): TaskScope;
+  /** The poll asks which Tasks to read first (2026-12-25, WJ-22). */
+  setPollFocus?(focus: () => readonly string[]): void;
 }
 
 /** The dock of lane UX-S3, when the app mounts one: it owns the card of an
@@ -53,8 +66,9 @@ export interface SideAsks {
   /** Ctrl+G: the oldest Ask of the session, the next, then the composer.
    * False: no Ask of the session is open. */
   next(): boolean;
-  /** Open the card of the Ask `askId`. */
-  open(askId: string): void;
+  /** Open the card of the Ask `askId`; with `grant` (the id of a standing
+   * grant) on the question that asks for that grant once more. */
+  open(askId: string, grant?: string): void;
   /** A card has the keys (under the list, while the list is open). */
   hasCard(): boolean;
 }
@@ -74,17 +88,28 @@ export interface SideHost {
   asks?: SideAsks;
   /** The viewers of lane UX-S6b (`../viewers/controller.ts` `openTask`): a
    * verb that has a viewer opens it; false and the verb keeps its meaning. */
-  openView?: (view: "logs" | "traces" | "dag", taskId: string) => boolean;
+  openView?: (view: VerbView, taskId: string) => boolean;
   /** Minutes east of UTC for `sleeping until hh:mm`; absent: UTC. */
   utcOffsetMin?: Accessor<number>;
+  /** The detail viewer of a Task (`../viewers/controller.ts` `openDetail`,
+   * 2026-12-24): a team-up, a role, a loop, an iteration, a plan run. False
+   * or absent: Enter shows the Task's Thread. */
+  openDetail?: (taskId: string) => boolean;
+  /** Switch the console to another session (the Sessions switch path):
+   * `talk` on a role opens the role's own session (2026-12-24, TEAM-8). */
+  openSession?: (sessionId: string) => void;
 }
 
 export const ANSWER_IN_CARD = "answer it in its card (^G)";
-/** Ctrl+G when no Ask of any session is open (the dock's words). */
-export const NO_ASK_WAITING = "no Ask is waiting";
-/** The composer row of a steerable child: shell2 has no steering path yet,
- * and a send from here would reach the parent session's turn. */
-export const STEER_NOT_WIRED = `steering is not in this preview · ${KEY.back}`;
+/** Ctrl+G when no Ask of any session is open. In the classic shell the key
+ * put a cursor on the messages: the toast says how that is done here
+ * (2026-12-25, keys audit C8). */
+export const NO_ASK_WAITING = "no Ask is waiting; for a message: tab on an empty line, then .";
+/** The composer row of a steerable child: a message typed here would reach
+ * the parent session's turn, not the child, so the row takes none.
+ * 2026-12-24 (audit D13): it said "steering is not in this preview", a note
+ * to developers; it now says what the user can do. */
+export const STEER_NOT_WIRED = `read-only here: steer it from its menu (stop, pause) · ${KEY.back}`;
 /** A child agent's own log is read this often while its Thread is on screen. */
 export const AGENT_POLL_SECONDS = 2;
 
@@ -108,6 +133,11 @@ export interface SideController {
   escape(): boolean;
   /** A Thread object's open_task: the existing enterSide + apply route. */
   openTask(sid: string, taskId: string): void;
+  /** Open the list with the cursor on Task `taskId` of the session on
+   * screen (2026-12-24, TEAM-11: for `/teamup status <id>`, `/loops detail
+   * <id>` and the like; ids from `taskIds` of the core). False, and the
+   * list as it was, when the session has no such Task. */
+  selectTask(taskId: string): boolean;
   /** `ThreadUi.taskId`: the child Thread on screen. */
   taskId(): string | undefined;
   readOnly(): string | null;
@@ -121,7 +151,7 @@ export interface SideController {
 export function createSideController(host: SideHost): SideController {
   const [side, setSide] = createSignal<SideState>(initialSide(host.setting));
   const rt = host.runtime;
-  const place = () => ({ state: rt.viewState(), sid: rt.sessionId });
+  const place = () => ({ state: rt.viewState(), sid: rt.sessionId, scope: rt.taskScope?.() });
   const path = () => reconcilePath(side().path, rt.view());
   // A rebuild that cut the path is kept: Esc then leaves what is on screen,
   // and a Task that comes back does not reopen a Thread the user left.
@@ -142,6 +172,8 @@ export function createSideController(host: SideHost): SideController {
     return sideFrame(now, { ...place(), width: host.width(), height, ...clock, spinnerFrame: host.spinnerFrame(), ...activeGlyphOptions() });
   });
 
+  rt.setPollFocus?.(() => pollFocus(side(), frame(), rt.viewState()));
+
   const answer = (askId: string, optionId: string): void => {
     const reply = askReply(askId, optionId);
     if (!reply) return host.toast(ANSWER_IN_CARD);
@@ -153,8 +185,8 @@ export function createSideController(host: SideHost): SideController {
    * is one: the dock alone says which card has the keys. */
   const apply = (result: SideResult): void => {
     const card = host.asks ? result.side.answering : undefined;
-    setSide(card === undefined ? result.side : { ...result.side, answering: undefined });
-    if (card !== undefined) host.asks?.open(card);
+    setSide(card === undefined ? result.side : { ...result.side, answering: undefined, granting: undefined });
+    if (card !== undefined) host.asks?.open(card, result.side.granting);
     if (result.action) act(result.action);
   };
 
@@ -180,13 +212,29 @@ export function createSideController(host: SideHost): SideController {
     ...(host.openView ? { view: host.openView } : {}),
   };
 
+  const teamPort = {
+    request: port.request,
+    toast: host.toast,
+    refresh: () => void rt.pollTasks?.().catch(() => undefined),
+    ...(host.openSession ? { openSession: host.openSession } : {}),
+  };
+
   const ACTIONS: Readonly<Record<SideAction["kind"], (action: SideAction) => void>> = {
     toast: (action) => host.toast((action as Extract<SideAction, { kind: "toast" }>).text),
     answer: (action) => {
       const { askId, optionId } = action as Extract<SideAction, { kind: "answer" }>;
       answer(askId, optionId);
     },
-    run: (action) => runVerb((action as Extract<SideAction, { kind: "run" }>).command, port),
+    // 2026-12-24 (audit TEAM-10): a team-up's, a loop's and a plan run's
+    // RPC says what the server answered (`team-verbs.ts`); the rest is `runVerb`.
+    run: (action) => {
+      const { command } = action as Extract<SideAction, { kind: "run" }>;
+      if (!runTeamVerb(command, teamPort)) runVerb(command, port);
+    },
+    detail: (action) => {
+      const { taskId } = action as Extract<SideAction, { kind: "detail" }>;
+      if (host.openDetail?.(taskId) !== true) apply(enterSide(side(), place(), rt.sessionId, taskId));
+    },
   };
   const act = (action: SideAction): void => ACTIONS[action.kind](action);
 
@@ -226,13 +274,18 @@ export function createSideController(host: SideHost): SideController {
       return up !== undefined;
     },
     openTask: (sid, id) => apply(enterSide(side(), place(), sid, id)),
+    selectTask: (id) => {
+      const next = selectTask(side(), place(), id);
+      if (next) setSide(next);
+      return next !== undefined;
+    },
     taskId,
     readOnly: () => readOnlyLabel(rt.view(), path()) ?? (taskId() === undefined ? null : STEER_NOT_WIRED),
     ui: () => {
       const id = taskId();
       const { answering } = side();
       const shown = frame();
-      const keys = sideKeys(side(), shown.placement.mode, shown.rows.length > 0);
+      const keys = sideKeys(side(), shown.placement.mode, shown.rows.length > 0, rowCan(shown.rows[cursorIndex(side().list, shown.rows)]));
       return { ...(id ? { taskId: id } : {}), ...(answering ? { answering } : {}), ...(keys ? { keys } : {}) };
     },
     screen: (base) => shellScreen(base, side(), frame()),

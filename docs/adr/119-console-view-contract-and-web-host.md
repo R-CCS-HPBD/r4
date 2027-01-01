@@ -245,6 +245,19 @@ proxied, stand-alone P1/P2 has no hosted web package, remote venue snapshots
 remain `detail: limited` because UX-V4 has not landed, and UX-V5/W4 packaging
 is open. Those are implementation facts, not deployment or acceptance claims.
 
+## Rollout-status (2026-12-24, stand-alone `/app/`)
+
+- The stand-alone gateway image builds `packages/r4-web` and serves it at
+  `/app/` behind `auth_request`; `packages/r4-app` stays at `/app/next/`.
+  The Context line "Stand-alone ships no web UI" and the 2026-11-28 "no hosted
+  web package" describe the tree before this. This is not stage 3 of the
+  cut-over: `/app/` serves the old dashboard, as it does on a front.
+- The second template, `gateway/nginx/templates/app.conf.j2`, is removed.
+- UI-D7's "one `app.conf` source for Ansible and compose" is not done: the role
+  template and `deploy/standalone/workspace.nginx.conf` are still two files. A
+  test compares their security headers for `/app/` and `/app/next/`.
+- Open: a Playwright test on the stand-alone stack.
+
 ## Related
 
 - [ADR-121](121-native-web-workspace-component-composition.md) — proposed web presentation successor

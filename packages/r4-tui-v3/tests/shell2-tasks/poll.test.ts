@@ -3,9 +3,9 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { type TaskSources, renderTaskLines, taskIds } from "../../../r4-console-core/src/tasks/index";
+import { type TaskSources, foldTeamEvent, renderTaskLines, taskIds } from "../../../r4-console-core/src/tasks/index";
 import { type ViewState, applyOps, emptyViewState, sessionView, tasksOf } from "../../../r4-console-core/src/view/index";
-import { detailRequests, foldReply, listRequests, pollOps } from "../../src/shell2/tasks/poll";
+import { PLAN_UNLISTED_MAX, detailRequests, foldReply, listRequests, pollOps } from "../../src/shell2/tasks/poll";
 import { POLL_DETAIL_MAX, POLL_TIMEOUT_MS } from "../../src/shell2/tasks/types";
 import { Log, NOW, fold } from "./fixtures";
 
@@ -63,6 +63,83 @@ describe("team.runs (shell2 parity G8, 2026-12-04)", () => {
   });
 });
 
+describe("a plan run's events and the list (2026-12-24, audit PRUN-1, PRUN-2)", () => {
+  const PLAN = { kind: "plan", run_id: "plan-7", name: "survey", status: "running", phase: "agents", agents: { started: 2, ok: 0, null: 0 } };
+  const STARTED = { run_id: "plan-7", plan: "survey", kind: "agent_started", agent: "fit#1" };
+  const RESULT = { run_id: "plan-7", plan: "survey", kind: "agent_result", agent: "fit#1", tokens: 1200, preview: "the fit converged" };
+
+  function ids(sources: TaskSources): string[] {
+    return pollOps(undefined, "s1", sources, NOW).map((op) => op.task.id);
+  }
+
+  test("the agents the events named are child Tasks, and a later list keeps them", () => {
+    const listed = foldReply({}, req("team.runs"), { runs: [PLAN] });
+    const seen = [STARTED, RESULT].reduce<TaskSources>((sources, line) => foldTeamEvent(sources, line), listed);
+    expect(ids(seen)).toEqual([taskIds.teamRun("plan-7"), taskIds.planAgent("plan-7", "fit#1")]);
+    const again = foldReply(seen, req("team.runs"), { runs: [{ ...PLAN, live: true, agents: { started: 2, ok: 1, null: 0 } }] });
+    expect(ids(again)).toEqual([taskIds.teamRun("plan-7"), taskIds.planAgent("plan-7", "fit#1")]);
+    const agent = pollOps(undefined, "s1", again, NOW).map((op) => op.task)[1];
+    expect(agent).toMatchObject({ kind: "agent", parentId: taskIds.teamRun("plan-7"), state: "done", activity: "the fit converged" });
+  });
+
+  test("a run only the events named survives the lists that do not have it yet, then goes", () => {
+    let sources = foldTeamEvent({}, { run_id: "plan-9", plan: "new", kind: "plan_started" });
+    for (let n = 0; n < PLAN_UNLISTED_MAX; n += 1) {
+      sources = foldReply(sources, req("team.runs"), { runs: [] });
+      expect(sources.plans?.map((run) => run.run_id)).toEqual(["plan-9"]);
+    }
+    expect(foldReply(sources, req("team.runs"), { runs: [] }).plans).toEqual([]);
+  });
+
+  test("a run the list has again starts counting anew; a run no event named is dropped at once", () => {
+    let sources = foldTeamEvent({}, { run_id: "plan-7", plan: "survey", kind: "plan_started" });
+    sources = foldReply(sources, req("team.runs"), { runs: [] });
+    sources = foldReply(sources, req("team.runs"), { runs: [PLAN] });
+    expect(sources.plans?.[0]?.fromEvents?.unlisted).toBe(0);
+    expect(foldReply({ plans: [PLAN] }, req("team.runs"), { runs: [] }).plans).toEqual([]);
+  });
+
+  test("the agents of a run the list dropped are retired with it", () => {
+    const seen = [STARTED].reduce<TaskSources>((sources, line) => foldTeamEvent(sources, line), { plans: [PLAN] });
+    const base: ViewState = fold(new Log("s1"));
+    const state = applyOps(base, pollOps(sessionView(base, "s1"), "s1", seen, NOW));
+    const ops = pollOps(sessionView(state, "s1"), "s1", { plans: [] }, NOW + 1);
+    expect(ops.map((op) => [op.task.id, op.task.state])).toEqual([
+      [taskIds.teamRun("plan-7"), "stopped"],
+      [taskIds.planAgent("plan-7", "fit#1"), "stopped"],
+    ]);
+  });
+});
+
+describe("research_loop.status (2026-12-24, audit LOOP-2)", () => {
+  const DETAIL = {
+    type: "research_loop_status",
+    loop_id: "lp-9",
+    status: "running",
+    phase: null,
+    research_goal: null,
+    current_iteration: 4,
+    max_iterations: 10,
+    tracks: [{ track_id: "h1", status: "active", hypothesis: "a smaller rate", turns: 3 }],
+    max_tracks: 2,
+    recent_iterations: [{ iteration_number: 4, status: "running", phase: "experiment", hypothesis: "a smaller rate" }],
+  };
+
+  test("its iterations become the loop's child rows; a null says nothing", () => {
+    const sources = foldReply({ loops: [LOOP] }, req("research_loop.status"), DETAIL);
+    expect(sources.loops?.[0]).toMatchObject({ phase: "experiment", research_goal: "tune the rate", max_tracks: 2 });
+    const tasks = pollOps(undefined, "s1", sources, NOW).map((op) => op.task);
+    expect(tasks.map((task) => [task.id, task.kind])).toEqual([[taskIds.loop("lp-9"), "loop"], [taskIds.iteration("lp-9", 4), "iteration"]]);
+  });
+
+  test("a loop the server hides, and a detail of an unknown loop without a status, change nothing", () => {
+    const sources: TaskSources = { loops: [LOOP] };
+    expect(foldReply(sources, req("research_loop.status"), { loop_id: "lp-9", found: false, status: "not_found", message: "no such loop" })).toBe(sources);
+    expect(foldReply(sources, req("research_loop.status"), { loop_id: "lp-77", status: null, recent_iterations: [] })).toBe(sources);
+    expect(foldReply({}, req("research_loop.status"), { ...DETAIL, loop_id: "lp-77" }).loops?.map((loop) => loop.loop_id)).toEqual(["lp-77"]);
+  });
+});
+
 describe("detailRequests", () => {
   test("nothing known, nothing asked", () => {
     expect(detailRequests({})).toEqual([]);
@@ -73,6 +150,8 @@ describe("detailRequests", () => {
     expect(detailRequests(sources)).toEqual([
       req("teamup.status", { session_id: "tu-1" }),
       req("loops.status", { loop_id: "lp-9" }),
+      // 2026-12-24 (audit LOOP-2): the iterations and tracks of a live loop.
+      req("research_loop.status", { loop_id: "lp-9" }),
       req("workflow.detail", { execution_id: "ex-3" }),
     ]);
   });
@@ -89,10 +168,11 @@ describe("detailRequests", () => {
     const loops = Array.from({ length: POLL_DETAIL_MAX + 4 }, (_, n) => ({ ...LOOP, loop_id: `lp-${n}` }));
     const teams = Array.from({ length: POLL_DETAIL_MAX + 1 }, (_, n) => ({ ...TEAM, session_id: `tu-${n}` }));
     const requests = detailRequests({ teams, loops });
-    expect(requests).toHaveLength(2 * POLL_DETAIL_MAX);
+    expect(requests).toHaveLength(3 * POLL_DETAIL_MAX);
     expect(requests[0]).toEqual(req("teamup.status", { session_id: "tu-0" }));
     expect(requests[POLL_DETAIL_MAX - 1]).toEqual(req("teamup.status", { session_id: `tu-${POLL_DETAIL_MAX - 1}` }));
     expect(requests[POLL_DETAIL_MAX]).toEqual(req("loops.status", { loop_id: "lp-0" }));
+    expect(requests[2 * POLL_DETAIL_MAX]).toEqual(req("research_loop.status", { loop_id: "lp-0" }));
   });
 
   test("agents are not polled here; durable jobs use their bridge detail", () => {

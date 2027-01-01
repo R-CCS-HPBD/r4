@@ -334,7 +334,7 @@ class SessionBus:
         """Unread messages, oldest first, left in the inbox."""
         messages: list[BusMessage] = []
         for path in self._unread_paths(session_id):
-            _append_message(messages, _read_json(path))
+            _append_message(messages, _read_json(path), session_id)
         return messages
 
     def unread_count(self, session_id: str) -> int:
@@ -356,19 +356,26 @@ class SessionBus:
             row = _read_json(path)
             if wanted is not None and str((row or {}).get("message_id") or "") not in wanted:
                 continue
+            if not _append_message(taken, row, session_id):
+                continue
             path.unlink(missing_ok=True)
-            _append_message(taken, row)
         return taken
 
 
-def _append_message(messages: list[BusMessage], row: dict[str, Any] | None) -> None:
-    """Append one inbox row, ignoring an empty or damaged record."""
+def _append_message(
+    messages: list[BusMessage], row: dict[str, Any] | None, session_id: str
+) -> bool:
+    """Append a row for this inbox; return whether take may acknowledge it."""
     if not row:
-        return
+        return True
     try:
-        messages.append(BusMessage.from_dict(row))
+        message = BusMessage.from_dict(row)
     except TypeError:
-        pass
+        return True
+    if message.recipient_id != session_id:
+        return False
+    messages.append(message)
+    return True
 
 
 def _one_match(live: list[LiveSession], target: str) -> LiveSession:

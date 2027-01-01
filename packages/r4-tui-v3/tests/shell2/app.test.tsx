@@ -12,6 +12,7 @@ import { type CompletionPort, type FrameRenderer, Shell2App, type Shell2Props, c
 import { QUIT_HINT } from "../../src/shell2/composer";
 import type { ComposerProps } from "../../src/shell2/state/composer-seam";
 import type { SessionRuntime } from "../../src/shell2/state/runtime";
+import { AGENT_RESTARTING, AGENT_STOPPED, AGENT_STOPPED_NOTICE, OFFLINE_REFUSED } from "../../src/shell2/state/status-words";
 import { FakeBridge, type PendingRequest, initResult, settle } from "./helpers";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
@@ -274,15 +275,25 @@ describe("Shell2App", () => {
 
   it("offline: the footer says so and a message is refused with a toast; the draft stays", async () => {
     const app = await mount(null);
-    expect(rowsOf(await app.frame())[23]).toContain("offline: no bridge");
+    // UX review 2026-12-30 (rubric-12): one word, `offline`; the first
+    // screen does not invite chatting and names the next step.
+    const first = await app.frame();
+    expect(rowsOf(first)[23]).toMatch(/ offline · /u);
+    expect(first).toContain("offline: no backend. /tour and /help work.");
+    expect(first).not.toContain("Type to chat");
+    expect(first).not.toContain("demo:");
+    expect(first).not.toContain("no bridge");
     await app.setup.mockInput.typeText("hello world");
     app.setup.mockInput.pressEnter();
     const frame = await app.frame();
-    expect(frame).toContain("offline: there is no bridge to send to");
-    expect(rowsOf(frame)[22]).toBe(" › hello world");
+    // The refusal is an error: it stays until a key and is kept for /log.
+    expect(frame.replace(/\s+/gu, " ")).toContain(OFFLINE_REFUSED);
+    expect(OFFLINE_REFUSED).toContain("start r4 again with a backend");
+    // The draft stays (the refusal takes rows above the footer).
+    expect(rowsOf(frame)).toContain(" › hello world");
     await app.setup.mockInput.pressTab({ shift: true });
     const refusedMode = await app.frame();
-    expect(refusedMode).toContain("mode unchanged: bridge is offline");
+    expect(refusedMode).toContain("mode unchanged: the console is offline");
     expect(app.runtime.view().session.mode).toBe("chat");
     app.done();
   });
@@ -301,13 +312,17 @@ describe("Shell2App", () => {
     const app = await mount(ready());
     const bridge = app.bridge as FakeBridge;
     bridge.emit("exit", new Error("bridge exited"));
-    expect(rowsOf(await app.frame())[23]).toContain("✗ bridge down");
+    const stopped = await app.frame();
+    expect(rowsOf(stopped)[23]).toContain(AGENT_STOPPED);
+    // 2026-12-30 (rubric-13): said in plain words, with the key, and kept
+    // until a key is pressed.
+    expect(stopped.replace(/\s+/gu, " ")).toContain(AGENT_STOPPED_NOTICE);
     await app.setup.mockInput.typeText("typed-while-down");
     app.setup.mockInput.pressEnter();
     const frame = await app.frame();
     expect(bridge.starts).toBe(2);
     expect(sends(bridge).map((made) => made.params.text)).toEqual(["typed-while-down"]);
-    expect(rowsOf(frame)[22]).toBe(" › Message R4…");
+    expect(rowsOf(frame)).toContain(" › Message R4…");
     expect(frame).not.toContain("the bridge is still starting");
     app.done();
   });
@@ -321,7 +336,7 @@ describe("Shell2App", () => {
     bridge.emit("exit", new Error("bridge exited"));
     await app.frame();
     app.setup.mockInput.pressEnter();
-    expect(await app.frame()).toContain("restarting the bridge");
+    expect(await app.frame()).toContain(AGENT_RESTARTING);
     expect(bridge.starts).toBe(2);
     expect(app.runtime.status).toBe("up");
     expect(sends(bridge)).toHaveLength(0);
@@ -334,7 +349,7 @@ describe("Shell2App", () => {
     const app = await mount(bridge, { width: 100, height: 24 });
     const frame = await app.frame();
     expect(frame).toContain("✗ R4 bridge did not start: Companion bridge preflight failed (python): r4");
-    expect(rowsOf(frame)[23]).toContain("✗ bridge down");
+    expect(rowsOf(frame)[23]).toContain(AGENT_STOPPED);
     app.done();
   });
 
@@ -486,8 +501,9 @@ describe("Shell2App", () => {
     props.events.onGlobalKey?.("ctrl+t");
     const page = rowsOf(await app.frame());
     expect(page[0]).toMatch(/^ example › Tasks/u);
-    expect(page[1]).toBe(" · no tasks");
-    expect(page[22]).toBe(" › type to filter");
+    // 2026-12-30 (UX review rubric-28): the list has the keys, and its one line says so.
+    expect(page[1]).toBe(" ▌ · no tasks in this project");
+    expect(page[22]).toMatch(/^ › type to filter +this project$/u);
     expect(page[23]).toMatch(/esc close · f1 help$/u);
     expect(page[23]).not.toContain("enter open");
     expect(page[23]).not.toContain(". actions");
@@ -560,7 +576,8 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     // the footer names three keys and none that only toasts.
     expect(rows[22]).toBe(" › type to filter");
     expect(rows.join("\n")).not.toContain("Message R4");
-    expect(rows[23]).toMatch(/enter open · \^R rename · esc close$/u);
+    // 2026-12-30 (persona-20, rubric-27): and the help key, as every pane.
+    expect(rows[23]).toMatch(/enter open · \. actions · esc close · f1 help$/u);
     expect(rows[23]).not.toMatch(/\^N|\^E/u);
     // Ctrl+K refreshes the list, but not within 5 s of a good one (REFRESH_MIN_MS).
     expect((app.bridge as FakeBridge).requests.filter((made) => made.method === "list_sessions")).toHaveLength(1);
@@ -570,7 +587,7 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     expect(filtered[1]).toBe(" RECENT (1)");
     expect(filtered.join("\n")).not.toContain("older fit");
     expect(filtered[22]).toBe(" › yield");
-    expect(filtered[23]).toMatch(/esc clear$/u);
+    expect(filtered[23]).toMatch(/esc clear · f1 help$/u);
 
     app.setup.mockInput.pressEscape();
     expect((await rowsWhen(app, (rows) => rows[1] === " RECENT (3)"))[1]).toBe(" RECENT (3)");
@@ -578,6 +595,37 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     const closed = await rowsWhen(app, (rows) => (rows[0] ?? "").endsWith("idle"));
     expect(closed[0]).toMatch(/^ example · fixture session\s+idle$/);
     expect(closed[23]).toMatch(/\^K sessions · \? help$/);
+    app.done();
+  });
+
+  // UX review 2026-12-30 (persona-20): F1 did nothing on Sessions, and its
+  // footer named no help key.
+  it("F1 on Sessions opens Help over the inbox, its keys first; Esc gives the inbox back, where it was", async () => {
+    const app = await listed();
+    await openInbox(app);
+    await app.setup.mockInput.typeText("yield");
+    await rowsWhen(app, (rows) => rows[1] === " RECENT (1)");
+    app.setup.mockInput.pressKey("F1");
+    const help = await rowsWhen(app, (rows) => (rows[0] ?? "").includes("Help"));
+    expect(help[0]).toBe(" example › Help");
+    expect(help[2]).toBe(" SESSIONS");
+    expect(help.join("\n")).toContain("switch to the session");
+    expect(help[23]).toMatch(/↑↓ scroll · esc close$/u);
+    // The help page has the keys: typing narrows it, not the inbox.
+    await app.setup.mockInput.typeText("rename");
+    const narrowed = await rowsWhen(app, (rows) => rows[22] === " › rename");
+    expect(narrowed.join("\n")).toContain("Ctrl+R");
+    app.setup.mockInput.pressEscape();
+    await rowsWhen(app, (rows) => (rows[22] ?? "").startsWith(" › type to filter"));
+    app.setup.mockInput.pressEscape();
+    const back = await rowsWhen(app, (rows) => (rows[0] ?? "").includes("Sessions"));
+    expect(back[0]).toBe(" example › Sessions");
+    expect(back[1]).toBe(" RECENT (1)");
+    expect(back[22]).toBe(" › yield");
+    // `?` is a letter of the filter here, which is why the key is F1.
+    await app.setup.mockInput.typeText("?");
+    const typed = await rowsWhen(app, (rows) => rows[22] === " › yield?");
+    expect(typed[1]).toBe(' · no session matches "yield?" · esc clears');
     app.done();
   });
 

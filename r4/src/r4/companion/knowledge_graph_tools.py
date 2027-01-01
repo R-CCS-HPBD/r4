@@ -21,8 +21,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
@@ -30,6 +29,7 @@ from r4_contracts.context_pack import estimate_tokens, sanitize_text
 from r4_contracts.models import RETRIEVAL_PROFILES, RetrievalProfile
 
 from .._cli.knowledge_ontology import _schema_kgl
+from ..errors import APIError
 from ..knowledge_selection import resolve_graph_selection
 from .knowledge_tools import (
     _normalize_string_list,
@@ -695,7 +695,7 @@ def _kgl_lineage_row(direction: str, row: Mapping[str, Any], graph: Any) -> str:
         direction,
         _lineage_value(row, ("artifact_id", "id", "node_id")),
         _lineage_graph(row, graph),
-        _lineage_value(row, ("artifact_type", "type", "kind")),
+        _lineage_value(row, ("artifact_type", "type", "kind", "class")),
         _lineage_value(row, ("edge_kind", "edge", "relation", "predicate")),
         _lineage_value(row, ("title", "label", "name")),
         row.get("created_at") or "",
@@ -750,6 +750,87 @@ def _kgl_lineage_result(payload: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _graph_lineage_row(entry: Mapping[str, Any], graph_id: Any) -> str:
+    node = entry.get("node")
+    if not isinstance(node, Mapping):
+        node = {}
+    direction = str(entry.get("direction") or "root")
+    depth = entry.get("depth", 0)
+    indent = "  " * depth if isinstance(depth, int) and depth >= 0 else ""
+    edge = entry.get("rel") or entry.get("edge_id") or ""
+    return indent + _kgl_lineage_row(direction, {**node, "edge": edge}, graph_id)
+
+
+def _graph_lineage_kgl(payload: Mapping[str, Any]) -> str:
+    graph_id = payload.get("graph_id", "")
+    node_id = payload.get("node_id", "")
+    lines = [
+        (
+            f"#kg_lineage graph={_kgl_cell(graph_id)} node={_kgl_cell(node_id)} "
+            f"depth={_kgl_cell(payload.get('depth', 0))} "
+            f"max_depth={_kgl_cell(payload.get('max_depth', 0))} "
+            f"shown={_kgl_cell(payload.get('shown', 0))} "
+            f"omitted={_kgl_cell(payload.get('omitted', 0))} "
+            f"depth_limit_reached={str(bool(payload.get('depth_limit_reached'))).lower()} "
+            f"truncated={str(bool(payload.get('truncated'))).lower()} "
+            f"cap_bytes={_kgl_cell(payload.get('cap_bytes', KG_LINEAGE_CAP_BYTES))}"
+        ),
+        KG_LINEAGE_COLUMNS,
+    ]
+    for entry in _lineage_items(payload, "tree"):
+        if isinstance(entry, Mapping):
+            lines.append(_graph_lineage_row(entry, graph_id))
+    return "\n".join(lines)
+
+
+def _bounded_graph_lineage_kgl(payload: Mapping[str, Any]) -> str:
+    text = _graph_lineage_kgl(payload)
+    if len(text.encode("utf-8")) <= KG_LINEAGE_CAP_BYTES:
+        return text
+    reduced = dict(payload)
+    reduced["graph_id"] = _clip_utf8(str(payload.get("graph_id", "")), 128)
+    reduced["node_id"] = _clip_utf8(str(payload.get("node_id", "")), 256)
+    text = _graph_lineage_kgl(reduced)
+    if len(text.encode("utf-8")) <= KG_LINEAGE_CAP_BYTES:
+        return text
+    return _clip_utf8(text, KG_LINEAGE_CAP_BYTES - 16) + "\n# [truncated]"
+
+
+def _bounded_graph_lineage_json(payload: Mapping[str, Any]) -> str:
+    def dump(value: Mapping[str, Any]) -> str:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+    text = dump(payload)
+    if len(text.encode("utf-8")) <= KG_LINEAGE_CAP_BYTES:
+        return text
+    reduced = dict(payload)
+    reduced["graph_id"] = _clip_utf8(str(payload.get("graph_id", "")), 128)
+    reduced["node_id"] = _clip_utf8(str(payload.get("node_id", "")), 256)
+    tree = payload.get("tree")
+    entries = tree if isinstance(tree, (list, tuple)) else []
+    kept: list[Any] = []
+    for entry in entries:
+        candidate = dict(reduced)
+        candidate["tree"] = [*kept, entry]
+        candidate["output_truncated"] = True
+        if len(dump(candidate).encode("utf-8")) > KG_LINEAGE_CAP_BYTES:
+            break
+        kept.append(entry)
+    reduced["tree"] = kept
+    reduced["output_truncated"] = True
+    text = dump(reduced)
+    if len(text.encode("utf-8")) <= KG_LINEAGE_CAP_BYTES:
+        return text
+    reduced["tree"] = []
+    return dump(reduced)
+
+
+def _graph_lineage_result(payload: Mapping[str, Any], format: str) -> str:
+    if format == "json":
+        return _bounded_graph_lineage_json(payload)
+    return _bounded_graph_lineage_kgl(payload)
+
+
 def _kg_lineage_input_error(artifact_id: Any, depth: Any, format: Any) -> str | None:
     if not isinstance(format, str) or format not in {"kgl", "json"}:
         return "format must be 'kgl' or 'json'."
@@ -760,11 +841,29 @@ def _kg_lineage_input_error(artifact_id: Any, depth: Any, format: Any) -> str | 
     return None
 
 
+def _graph_kg_lineage(
+    client: "Client", graph_id: Any, artifact_id: str, depth: int, format: str
+) -> str:
+    if not isinstance(graph_id, str) or not graph_id.strip():
+        return _structured_error("kg_lineage_input_invalid", "graph_id must be a non-empty string.")
+    try:
+        payload = client.knowledge.graph_lineage(graph_id, artifact_id, depth=depth)
+        if not isinstance(payload, Mapping):
+            return _structured_error("kg_lineage_invalid_response", "lineage returned no object.")
+        return _graph_lineage_result(payload, format)
+    except Exception as exc:  # noqa: BLE001
+        return _structured_error("kg_lineage_failed", str(exc))
+
+
 def _build_kg_lineage(client: "Client") -> dict[str, Any]:
     parameters = {
         "type": "object",
         "properties": {
             "artifact_id": {"type": "string", "description": "Root knowledge artifact id"},
+            "graph_id": {
+                "type": "string",
+                "description": "Optional graph id; reads graph-node lineage when supplied",
+            },
             "depth": {
                 "type": "integer",
                 "default": 3,
@@ -788,6 +887,7 @@ def _build_kg_lineage(client: "Client") -> dict[str, Any]:
         depth: int = 3,
         project_id: str | None = None,
         format: str = "kgl",
+        graph_id: str | None = None,
     ) -> str:
         input_error = _kg_lineage_input_error(artifact_id, depth, format)
         if input_error:
@@ -797,6 +897,8 @@ def _build_kg_lineage(client: "Client") -> dict[str, Any]:
                 else "kg_lineage_input_invalid"
             )
             return _structured_error(code, input_error)
+        if graph_id is not None:
+            return _graph_kg_lineage(client, graph_id, artifact_id, depth, format)
         try:
             result = client.knowledge.lineage(
                 artifact_id.strip(), project_id=project_id, depth=depth
@@ -813,8 +915,8 @@ def _build_kg_lineage(client: "Client") -> dict[str, Any]:
 
     return _tool(
         "kg_lineage",
-        "Read an artifact's ancestors and descendants through the existing lineage GET. "
-        "KGL is the bounded default; format=json preserves the complete response.",
+        "Read graph-node lineage when graph_id is supplied, or legacy artifact lineage otherwise. "
+        "KGL is the bounded default; format=json preserves the bounded response.",
         parameters,
         _lineage,
     )
@@ -889,6 +991,89 @@ def _build_kg_schema(client: "Client") -> dict[str, Any]:
         parameters,
         _schema,
     )
+
+
+KG_CONTENT_DEFAULT_NODE_LIMIT = 200
+KG_CONTENT_DEFAULT_EDGE_LIMIT = 400
+KG_CONTENT_MAX_NODE_LIMIT = 1000
+KG_CONTENT_MAX_EDGE_LIMIT = 2000
+
+
+def _kg_content_limit_error(value: Any, name: str, maximum: int) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        return f"{name} must be an integer from 1 to {maximum}."
+    return None
+
+
+def _build_kg_content(client: "Client") -> dict[str, Any]:
+    parameters = {
+        "type": "object",
+        "properties": {
+            "graph_id": {"type": "string", "description": "Knowledge graph id"},
+            "node_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": KG_CONTENT_MAX_NODE_LIMIT,
+                "default": KG_CONTENT_DEFAULT_NODE_LIMIT,
+                "description": "Maximum number of nodes to read",
+            },
+            "edge_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": KG_CONTENT_MAX_EDGE_LIMIT,
+                "default": KG_CONTENT_DEFAULT_EDGE_LIMIT,
+                "description": "Maximum number of edges to read",
+            },
+        },
+        "required": ["graph_id"],
+    }
+
+    def _content(
+        graph_id: Any = None,
+        node_limit: int = KG_CONTENT_DEFAULT_NODE_LIMIT,
+        edge_limit: int = KG_CONTENT_DEFAULT_EDGE_LIMIT,
+    ) -> str:
+        if not isinstance(graph_id, str) or not graph_id.strip():
+            return _structured_error(
+                "kg_content_input_invalid", "graph_id must be a non-empty string."
+            )
+        graph_id = graph_id.strip()
+        for value, name, maximum in (
+            (node_limit, "node_limit", KG_CONTENT_MAX_NODE_LIMIT),
+            (edge_limit, "edge_limit", KG_CONTENT_MAX_EDGE_LIMIT),
+        ):
+            input_error = _kg_content_limit_error(value, name, maximum)
+            if input_error:
+                return _structured_error("kg_content_input_invalid", input_error)
+        try:
+            response = client.knowledge.graph_content(
+                graph_id, node_limit=node_limit, edge_limit=edge_limit
+            )
+        except ValueError as exc:
+            return _structured_error("kg_content_invalid_response", str(exc))
+        except Exception as exc:  # noqa: BLE001
+            return _structured_error("kg_content_read_failed", str(exc), graph_id=graph_id)
+        if not isinstance(response, Mapping):
+            return _structured_error(
+                "kg_content_invalid_response", "graph content response was not an object."
+            )
+        payload = dict(response)
+        payload.setdefault("graph_id", graph_id)
+        payload.setdefault("nodes", [])
+        payload.setdefault("edges", [])
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+
+    tool = _tool(
+        "kg_content",
+        "Read one knowledge graph's bounded nodes and edges together as JSON. "
+        "node_limit defaults to 200 (maximum 1000); edge_limit defaults to 400 "
+        "(maximum 2000).",
+        parameters,
+        _content,
+    )
+    tool["requires_platform"] = True
+    tool["concurrency_safe"] = True
+    return tool
 
 
 KG_NODE_CAP_BYTES = 2_500
@@ -1055,6 +1240,48 @@ def _select_node(content: Mapping[str, Any], node_id: str) -> Mapping[str, Any] 
     return None
 
 
+def _kg_node_view(node: Mapping[str, Any]) -> dict[str, Any]:
+    """Project the server node onto the mapping consumed by the renderers."""
+    attrs = node.get("attrs")
+    return {
+        "id": node.get("id"),
+        "class": node.get("class"),
+        "node_type": node.get("node_type"),
+        "tier": node.get("tier"),
+        "label": node.get("label"),
+        "attributes": attrs if isinstance(attrs, Mapping) else {},
+    }
+
+
+def _kg_node_relation_row(item: Mapping[str, Any]) -> dict[str, Any]:
+    edge_id = str(item.get("edge_id") or "")
+    return {
+        "id": edge_id,
+        "edge_id": edge_id,
+        "node_id": str(item.get("id") or ""),
+        "class": _node_class(item),
+        "label": _node_label(item),
+    }
+
+
+def _kg_node_relation_groups(edges: Mapping[str, Any]) -> dict[str, Any]:
+    """Drop server counts and translate each grouped edge to a tool row."""
+    grouped: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for relation, group in edges.items():
+        if not isinstance(group, Mapping):
+            continue
+        directions: dict[str, list[dict[str, Any]]] = {"outgoing": [], "incoming": []}
+        for direction in directions:
+            rows = group.get(direction)
+            if not isinstance(rows, (list, tuple)):
+                continue
+            directions[direction] = [
+                _kg_node_relation_row(item) for item in rows if isinstance(item, Mapping)
+            ]
+        grouped[str(relation)] = directions
+    return cast(dict[str, Any], _json_safe(grouped))
+
+
 def _edge_endpoint(edge: Mapping[str, Any], *keys: str) -> str:
     for key in keys:
         value = edge.get(key)
@@ -1097,20 +1324,6 @@ def _relation_row(
     other_id = target if outgoing else source
     direction = "outgoing" if outgoing else "incoming"
     return relation, direction, _relation_summary(edge, other_id, by_id.get(other_id))
-
-
-def _group_node_relations(
-    node_id: str, nodes: Any, edges: Any, selected: set[str]
-) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """Group only incident edges by relation, then by direction."""
-    node_rows = nodes if isinstance(nodes, (list, tuple)) else []
-    edge_rows = edges if isinstance(edges, (list, tuple)) else []
-    by_id = {_node_id(node): node for node in node_rows if isinstance(node, Mapping)}
-    rows = _selected_relation_rows(node_id, edge_rows, by_id, selected)
-    grouped: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for relation, direction, summary in rows:
-        grouped.setdefault(relation, {"outgoing": [], "incoming": []})[direction].append(summary)
-    return cast(dict[str, dict[str, list[dict[str, Any]]]], _json_safe(grouped))
 
 
 def _selected_relation_rows(
@@ -1313,30 +1526,45 @@ def _kg_node_parameters() -> dict[str, Any]:
     }
 
 
-def _kg_node_read(
+def _kg_node_server_read(
     client: "Client",
     graph_id: str,
     node_id: str,
+    rels: list[str],
     error: Callable[..., str],
 ) -> Mapping[str, Any] | str:
     try:
-        content = client.knowledge.graph_content(
-            graph_id,
-            node_limit=KG_NODE_NODE_LIMIT,
-            edge_limit=KG_NODE_EDGE_LIMIT,
-        )
+        answer = client.knowledge.graph_node(graph_id, node_id, rels=rels or None)
+    except APIError as exc:
+        code = "kg_node_not_found" if exc.status_code == 404 else "kg_node_read_failed"
+        return error(code, str(exc), graph_id=graph_id, node_id=node_id)
     except Exception as exc:  # noqa: BLE001
         return error("kg_node_read_failed", str(exc), graph_id=graph_id, node_id=node_id)
-    if not isinstance(content, Mapping):
-        return error("kg_node_read_failed", "graph content was not an object.")
-    return content
+    if not isinstance(answer, Mapping) or not isinstance(answer.get("node"), Mapping):
+        return error(
+            "kg_node_read_failed",
+            "graph node answer did not contain a node object.",
+            graph_id=graph_id,
+            node_id=node_id,
+        )
+    return answer
+
+
+def _kg_node_render(answer: Mapping[str, Any], graph_id: str, node_id: str, format: str) -> str:
+    node = _kg_node_view(answer["node"])
+    edges = answer.get("edges")
+    grouped = _kg_node_relation_groups(edges if isinstance(edges, Mapping) else {})
+    evidence = _node_evidence({"evidence": answer.get("evidence")})
+    if format == "json":
+        return _bounded_node_json(_kg_node_payload(graph_id, node_id, node, grouped, evidence))
+    return _kgl_node_result(graph_id, node_id, node, grouped, evidence)
 
 
 def _build_kg_node(
     client: "Client",
     error: Callable[..., str] = _structured_error,
 ) -> dict[str, Any]:
-    """Read one exact node through the existing bounded graph-content GET."""
+    """Read one exact node through the server's bounded node GET."""
     parameters = _kg_node_parameters()
 
     def _node(
@@ -1355,33 +1583,21 @@ def _build_kg_node(
         node_id = node_id.strip()
         selection = rels if rels is not None else relations if relations is not None else relation
         try:
-            selected = set(_normalize_string_list(selection))
+            selected = _normalize_string_list(selection)
         except ValueError as exc:
             return error("kg_node_relations_invalid", str(exc))
-        content = _kg_node_read(client, graph_id, node_id, error)
-        if isinstance(content, str):
-            return content
-        node = _select_node(content, node_id)
-        if node is None:
-            return error(
-                "kg_node_not_found",
-                f"Node {node_id!r} was not found in graph {graph_id!r}.",
-                graph_id=graph_id,
-                node_id=node_id,
-            )
-        grouped = _group_node_relations(
-            node_id, content.get("nodes"), content.get("edges"), selected
-        )
-        evidence = _node_evidence(node)
-        if format == "json":
-            return _bounded_node_json(_kg_node_payload(graph_id, node_id, node, grouped, evidence))
-        return _kgl_node_result(graph_id, node_id, node, grouped, evidence)
+        if len(selected) > 8:
+            return error("kg_node_relations_invalid", "At most 8 relation names are allowed.")
+        answer = _kg_node_server_read(client, graph_id, node_id, selected, error)
+        if isinstance(answer, str):
+            return answer
+        return _kg_node_render(answer, graph_id, node_id, format)
 
     return _tool(
         "kg_node",
         "Read one exact knowledge-graph node with its class, tier, attributes, "
         "grouped incident relations and at most three evidence fragments. "
-        "Uses one bounded graph-content read; KGL is the default.",
+        "Uses one bounded graph-node read; KGL is the default.",
         parameters,
         _node,
     )
@@ -1391,6 +1607,13 @@ KG_NEIGHBORS_CAP_BYTES = 2_500
 KG_NEIGHBORS_CELL_BYTES = 180
 KG_NEIGHBORS_PAGE_SIZE = 20
 KG_NEIGHBORS_COLUMNS = "h\tid\trelation\tdirection"
+KG_NEIGHBORS_SERVER_PAGE_SIZE = 100
+KG_NEIGHBORS_SERVER_PAGE_COUNT = KG_NODE_EDGE_LIMIT // KG_NEIGHBORS_SERVER_PAGE_SIZE
+KG_NEIGHBORS_FIND_PAGE_SIZE = 50
+KG_NEIGHBORS_FIND_PAGE_COUNT = (
+    KG_NODE_NODE_LIMIT + KG_NEIGHBORS_FIND_PAGE_SIZE - 1
+) // KG_NEIGHBORS_FIND_PAGE_SIZE
+KG_NEIGHBORS_RELATED_LIMIT = KG_NODE_NODE_LIMIT
 
 
 def _kg_neighbors_cursor_error(cursor: Any) -> str | None:
@@ -1404,7 +1627,13 @@ def _kg_neighbors_cursor_error(cursor: Any) -> str | None:
 
 
 def _kg_neighbors_input_error(
-    graph_id: Any, node_id: Any, rel: Any, cursor: Any, format: Any
+    graph_id: Any,
+    node_id: Any,
+    rel: Any,
+    cursor: Any,
+    format: Any,
+    node_type: Any = None,
+    where: Any = None,
 ) -> str | None:
     if format not in ("kgl", "json"):
         return "format must be 'kgl' or 'json'."
@@ -1413,7 +1642,15 @@ def _kg_neighbors_input_error(
             return f"{name} is required."
     if rel is not None and not isinstance(rel, str):
         return "rel must be a string when supplied."
-    return _kg_neighbors_cursor_error(cursor)
+    return _kg_neighbors_cursor_error(cursor) or _kg_neighbors_typed_input_error(node_type, where)
+
+
+def _kg_neighbors_typed_input_error(node_type: Any, where: Any) -> str | None:
+    if node_type is not None:
+        error = _kg_find_text_error(node_type, "node_type")
+        if error:
+            return error
+    return _kg_find_where_error(where)
 
 
 def _kg_neighbors_input_failure(format_value: Any, message: str) -> str:
@@ -1446,21 +1683,67 @@ def _kg_neighbors_error(code: str, message: Any, **details: Any) -> str:
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 
+def _kg_neighbor_matches(
+    node: Mapping[str, Any] | None,
+    node_type: str | None,
+    where: Sequence[Mapping[str, Any]],
+) -> bool:
+    if node_type is None and not where:
+        return True
+    if node is None:
+        return False
+    if node_type is not None and _node_class(node) != node_type:
+        return False
+    attributes = _kg_find_attributes(node)
+    return all(
+        predicate["attribute"].strip() in attributes
+        and attributes[predicate["attribute"].strip()] == predicate["value"]
+        for predicate in where
+    )
+
+
+def _kg_neighbors_related_match(
+    neighbor_id: str,
+    related_ids: set[str],
+    node_type: str | None,
+    by_id: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    if neighbor_id not in related_ids:
+        return False
+    neighbor = by_id.get(neighbor_id)
+    if neighbor is None:
+        return False
+    if node_type is not None and neighbor.get("node_type") is not None:
+        return str(neighbor["node_type"]) == node_type
+    return _kg_neighbor_matches(neighbor, node_type, ())
+
+
 def _kg_neighbors_rows(
     node_id: str,
     edges: Any,
     by_id: Mapping[str, Mapping[str, Any]],
     rel: str | None,
+    node_type: str | None = None,
+    where: Sequence[Mapping[str, Any]] | None = None,
+    related_ids: set[str] | None = None,
 ) -> list[dict[str, str]]:
     """Project and deduplicate incident edges without repeating a self-loop."""
     if not isinstance(edges, (list, tuple)):
         return []
     selected = _selected_relation_rows(node_id, edges, by_id, {rel} if rel else set())
     pairs: dict[str, set[tuple[str, str]]] = {}
+    predicates = where or ()
     for relation, direction, summary in selected:
         neighbor_id = summary.get("node_id", "")
-        if neighbor_id:
-            pairs.setdefault(neighbor_id, set()).add((relation, direction))
+        if not neighbor_id:
+            continue
+        if related_ids is not None:
+            matches = _kg_neighbors_related_match(neighbor_id, related_ids, node_type, by_id)
+        else:
+            matches = _kg_neighbor_matches(by_id.get(neighbor_id), node_type, predicates)
+        if not matches:
+            continue
+        pairs.setdefault(neighbor_id, set()).add((relation, direction))
     rows = []
     for neighbor_id in sorted(pairs):
         relation, direction = sorted(pairs[neighbor_id])[0]
@@ -1479,6 +1762,306 @@ def _kg_neighbors_by_id(content: Mapping[str, Any]) -> dict[str, Mapping[str, An
     if not isinstance(nodes, (list, tuple)):
         return {}
     return {_node_id(node): node for node in nodes if isinstance(node, Mapping)}
+
+
+def _kg_neighbors_server_entry(
+    entry: Any,
+    node_id: str,
+) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+    if not isinstance(entry, Mapping):
+        return None
+    edge = entry.get("edge")
+    neighbor = entry.get("neighbor")
+    if not isinstance(edge, Mapping) or not isinstance(neighbor, Mapping):
+        return None
+    source = _edge_endpoint(edge, "source_id", "source_node_id", "from", "source")
+    target = _edge_endpoint(edge, "target_id", "target_node_id", "to", "target")
+    neighbor_id = _node_id(neighbor)
+    if not all((source, target, neighbor_id)):
+        return None
+    if node_id not in {source, target}:
+        return None
+    other_id = target if source == node_id else source
+    if neighbor_id != other_id:
+        return None
+    return edge, neighbor
+
+
+def _kg_neighbors_server_content(
+    answer: Any,
+    node_id: str,
+) -> tuple[list[Mapping[str, Any]], dict[str, Mapping[str, Any]]] | str:
+    if not isinstance(answer, Mapping):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph neighbors must be an object."
+        )
+    entries = answer.get("neighbors")
+    if not isinstance(entries, (list, tuple)):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph neighbors entries must be a list."
+        )
+    edges: list[Mapping[str, Any]] = []
+    by_id: dict[str, Mapping[str, Any]] = {}
+    for entry in entries:
+        pair = _kg_neighbors_server_entry(entry, node_id)
+        if pair is None:
+            return _kg_neighbors_error(
+                "kg_neighbors_invalid_response",
+                "graph neighbors entries must contain edge and neighbor objects.",
+            )
+        edge, neighbor = pair
+        edges.append(edge)
+        by_id[_node_id(neighbor)] = neighbor
+    return edges, by_id
+
+
+def _kg_neighbors_empty_read(client: "Client", graph_id: str, node_id: str) -> str | None:
+    try:
+        answer = client.knowledge.graph_node(graph_id, node_id)
+    except APIError as exc:
+        if exc.status_code == 404:
+            return _kg_neighbors_error(
+                "kg_neighbors_not_found",
+                f"Node {node_id!r} was not found in graph {graph_id!r}.",
+                graph_id=graph_id,
+                node_id=node_id,
+            )
+        return _kg_neighbors_error("kg_neighbors_read_failed", str(exc))
+    except Exception as exc:  # noqa: BLE001
+        return _kg_neighbors_error("kg_neighbors_read_failed", str(exc))
+    if not isinstance(answer, Mapping) or not isinstance(answer.get("node"), Mapping):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph node answer did not contain a node object."
+        )
+    return None
+
+
+def _kg_neighbors_server_read(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+) -> tuple[list[Mapping[str, Any]], dict[str, Mapping[str, Any]]] | str:
+    edges: list[Mapping[str, Any]] = []
+    by_id: dict[str, Mapping[str, Any]] = {}
+    offset = 0
+    for _ in range(KG_NEIGHBORS_SERVER_PAGE_COUNT):
+        answer = _kg_neighbors_server_page(client, graph_id, node_id, rel, node_type, offset)
+        if isinstance(answer, str):
+            return answer
+        content = _kg_neighbors_server_content(answer, node_id)
+        page_error = _kg_neighbors_server_page_error(answer, content)
+        if page_error is not None:
+            return page_error
+        if isinstance(content, str):
+            return content
+        page_edges, page_nodes = content
+        page_size = len(page_edges)
+        more = answer.get("more", True)
+        edges.extend(page_edges)
+        by_id.update(page_nodes)
+        offset += page_size
+        if page_size < KG_NEIGHBORS_SERVER_PAGE_SIZE or not more:
+            break
+    if not edges:
+        empty_error = _kg_neighbors_empty_read(client, graph_id, node_id)
+        if empty_error is not None:
+            return empty_error
+    return edges, by_id
+
+
+def _kg_neighbors_server_page(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+    offset: int,
+) -> Mapping[str, Any] | str:
+    try:
+        answer = client.knowledge.graph_neighbors(
+            graph_id,
+            node_id,
+            rel=rel,
+            direction="both",
+            node_type=node_type,
+            collapse="edge",
+            offset=offset,
+            limit=KG_NEIGHBORS_SERVER_PAGE_SIZE,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _kg_neighbors_error("kg_neighbors_read_failed", str(exc))
+    if not isinstance(answer, Mapping):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph neighbors must be an object."
+        )
+    return answer
+
+
+def _kg_neighbors_server_page_error(
+    answer: Mapping[str, Any],
+    content: tuple[list[Mapping[str, Any]], dict[str, Mapping[str, Any]]] | str,
+) -> str | None:
+    if isinstance(content, str):
+        return content
+    page_edges, _ = content
+    if len(page_edges) > KG_NEIGHBORS_SERVER_PAGE_SIZE:
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph neighbors page exceeded the requested limit."
+        )
+    more = answer.get("more", True)
+    if not isinstance(more, bool):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph neighbors page had an invalid more flag."
+        )
+    return None
+
+
+def _kg_neighbors_find_cursor_error(answer: Mapping[str, Any]) -> str | None:
+    next_cursor = answer.get("next_cursor")
+    more = answer.get("more", next_cursor is not None)
+    if not isinstance(more, bool):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph find more must be a boolean."
+        )
+    if next_cursor is not None and (not isinstance(next_cursor, str) or not next_cursor):
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph find next_cursor must be a string or null."
+        )
+    if not more and next_cursor is not None:
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph find next_cursor requires more=true."
+        )
+    return None
+
+
+def _kg_neighbors_find_page_error(answer: Any) -> str | None:
+    if not isinstance(answer, Mapping):
+        return _kg_neighbors_error("kg_neighbors_invalid_response", "graph find must be an object.")
+    rows = answer.get("rows")
+    if not isinstance(rows, list) or len(rows) > KG_NEIGHBORS_FIND_PAGE_SIZE:
+        return _kg_neighbors_error(
+            "kg_neighbors_invalid_response", "graph find rows must be a bounded list."
+        )
+    return _kg_neighbors_find_cursor_error(answer)
+
+
+def _kg_neighbors_find_page(answer: Any) -> tuple[list[str], str | None] | str:
+    """Validate and normalize the find fields used by related-neighbor reads."""
+    error = _kg_neighbors_find_page_error(answer)
+    if error is not None:
+        return error
+    identifiers: list[str] = []
+    for row in answer["rows"]:
+        if not isinstance(row, Mapping) or not isinstance(row.get("id"), str):
+            return _kg_neighbors_error(
+                "kg_neighbors_invalid_response", "graph find rows must contain string ids."
+            )
+        identifier, _, _, _ = _kg_find_server_row(row)
+        if not identifier:
+            return _kg_neighbors_error(
+                "kg_neighbors_invalid_response", "graph find rows must contain string ids."
+            )
+        identifiers.append(identifier)
+    return identifiers, answer.get("next_cursor")
+
+
+def _kg_neighbors_related_page(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+    where: Sequence[Mapping[str, Any]],
+    cursor: str | None,
+) -> tuple[list[str], str | None] | str:
+    related = {"node": node_id, "direction": "both"}
+    if rel is not None:
+        related["rel"] = rel
+    request: dict[str, Any] = {
+        "node_type": node_type,
+        "where": where,
+        "related": related,
+        "limit": KG_NEIGHBORS_FIND_PAGE_SIZE,
+        "cursor": cursor,
+    }
+    try:
+        answer = client.knowledge.graph_find(graph_id, **request)
+    except Exception as exc:  # noqa: BLE001
+        return _kg_neighbors_error("kg_neighbors_read_failed", str(exc))
+    return _kg_neighbors_find_page(answer)
+
+
+def _kg_neighbors_merge_ids(matched: dict[str, None], identifiers: list[str]) -> None:
+    for identifier in identifiers:
+        if len(matched) >= KG_NEIGHBORS_RELATED_LIMIT:
+            break
+        matched.setdefault(identifier, None)
+
+
+def _kg_neighbors_related_ids(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+    where: Sequence[Mapping[str, Any]],
+) -> set[str] | str:
+    """Collect a bounded set of server-filtered neighbor ids, following find cursors."""
+    matched: dict[str, None] = {}
+    seen_cursors: set[str] = set()
+    cursor: str | None = None
+    for _ in range(KG_NEIGHBORS_FIND_PAGE_COUNT):
+        page = _kg_neighbors_related_page(client, graph_id, node_id, rel, node_type, where, cursor)
+        if isinstance(page, str):
+            return page
+        identifiers, next_cursor = page
+        _kg_neighbors_merge_ids(matched, identifiers)
+        if len(matched) >= KG_NEIGHBORS_RELATED_LIMIT or next_cursor is None:
+            break
+        if next_cursor == cursor or next_cursor in seen_cursors:
+            return _kg_neighbors_error(
+                "kg_neighbors_invalid_response", "graph find returned a repeated next_cursor."
+            )
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+    return set(matched)
+
+
+def _kg_neighbors_related_read(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+    where: Sequence[Mapping[str, Any]],
+) -> tuple[list[Mapping[str, Any]], dict[str, Mapping[str, Any]], set[str]] | str:
+    related_ids = _kg_neighbors_related_ids(client, graph_id, node_id, rel, node_type, where)
+    if isinstance(related_ids, str):
+        return related_ids
+    read = _kg_neighbors_server_read(client, graph_id, node_id, rel, node_type)
+    if isinstance(read, str):
+        return read
+    edges, by_id = read
+    return edges, by_id, related_ids
+
+
+def _kg_neighbors_read(
+    client: "Client",
+    graph_id: str,
+    node_id: str,
+    rel: str | None,
+    node_type: str | None,
+    where: Sequence[Mapping[str, Any]] | None,
+) -> tuple[Any, Mapping[str, Mapping[str, Any]], set[str] | None] | str:
+    if where:
+        return _kg_neighbors_related_read(client, graph_id, node_id, rel, node_type, where)
+    read = _kg_neighbors_server_read(client, graph_id, node_id, rel, node_type)
+    if isinstance(read, str):
+        return read
+    edges, by_id = read
+    return edges, by_id, None
 
 
 def _kg_neighbors_payload(
@@ -1585,6 +2168,25 @@ def _build_kg_neighbors(client: "Client") -> dict[str, Any]:
             "graph_id": {"type": "string", "description": "Knowledge graph id"},
             "node_id": {"type": "string", "description": "Exact node id"},
             "rel": {"type": "string", "description": "Optional exact relation filter"},
+            "node_type": {"type": "string", "description": "Optional exact node type"},
+            "where": {
+                "type": "array",
+                "description": (
+                    "Exact-match predicates; every predicate must match the same neighbor node. "
+                    "attribute is the attribute key and name must be 'eq'."
+                ),
+                "maxItems": KG_FIND_MAX_PREDICATES,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "attribute": {"type": "string"},
+                        "name": {"type": "string", "enum": ["eq"]},
+                        "value": {"type": ["string", "number", "integer", "boolean"]},
+                    },
+                    "required": ["attribute", "name", "value"],
+                    "additionalProperties": False,
+                },
+            },
             "cursor": {
                 "type": "string",
                 "description": "Opaque page cursor returned as next_cursor",
@@ -1604,33 +2206,24 @@ def _build_kg_neighbors(client: "Client") -> dict[str, Any]:
         rel: str | None = None,
         cursor: str | None = None,
         format: str = "kgl",
+        node_type: str | None = None,
+        where: Sequence[Mapping[str, Any]] | None = None,
     ) -> str:
-        input_error = _kg_neighbors_input_error(graph_id, node_id, rel, cursor, format)
+        input_error = _kg_neighbors_input_error(
+            graph_id, node_id, rel, cursor, format, node_type, where
+        )
         if input_error:
             return _kg_neighbors_input_failure(format, input_error)
         graph_id = graph_id.strip()
         node_id = node_id.strip()
-        rel = rel.strip() if rel else None
+        rel = rel.strip() if rel and rel.strip() else None
+        normalized_type = node_type.strip() if node_type is not None else None
         offset = int(cursor) if cursor else 0
-        try:
-            content = client.knowledge.graph_content(
-                graph_id, node_limit=KG_NODE_NODE_LIMIT, edge_limit=KG_NODE_EDGE_LIMIT
-            )
-        except Exception as exc:  # noqa: BLE001
-            return _kg_neighbors_error("kg_neighbors_read_failed", str(exc))
-        if not isinstance(content, Mapping):
-            return _kg_neighbors_error(
-                "kg_neighbors_invalid_response", "graph content must be an object."
-            )
-        if _select_node(content, node_id) is None:
-            return _kg_neighbors_error(
-                "kg_neighbors_not_found",
-                f"Node {node_id!r} was not found in graph {graph_id!r}.",
-                graph_id=graph_id,
-                node_id=node_id,
-            )
-        by_id = _kg_neighbors_by_id(content)
-        rows = _kg_neighbors_rows(node_id, content.get("edges"), by_id, rel)
+        read = _kg_neighbors_read(client, graph_id, node_id, rel, normalized_type, where)
+        if isinstance(read, str):
+            return read
+        edges, by_id, related_ids = read
+        rows = _kg_neighbors_rows(node_id, edges, by_id, rel, normalized_type, where, related_ids)
         if format == "json":
             return _bounded_neighbors_json(graph_id, node_id, rows, offset)
         return _bounded_neighbors_kgl(graph_id, node_id, rows, offset)
@@ -1639,7 +2232,8 @@ def _build_kg_neighbors(client: "Client") -> dict[str, Any]:
         "kg_neighbors",
         "Read deterministic one-hop knowledge-graph neighbors with relation and direction. "
         "Parallel edges and self-loops are collapsed; cursor pages are bounded "
-        "to 2500 UTF-8 bytes. KGL is the default.",
+        "to 2500 UTF-8 bytes. Optionally filter by exact relation type, neighbor node type "
+        "and typed attributes; KGL is the default and JSON is available.",
         parameters,
         _neighbors,
     )
@@ -1731,6 +2325,26 @@ def _kg_evidence_json(graph_id: str, node_id: str, records: list[dict[str, Any]]
     return dump([], True, clip_identity=True)
 
 
+def _kg_evidence_read(client: "Client", graph_id: str, node_id: str) -> Mapping[str, Any] | str:
+    try:
+        answer = client.knowledge.graph_node(graph_id, node_id)
+    except APIError as exc:
+        code = "kg_evidence_not_found" if exc.status_code == 404 else "kg_evidence_read_failed"
+        return _kg_node_error(code, str(exc), graph_id=graph_id, node_id=node_id)
+    except Exception as exc:  # noqa: BLE001
+        return _kg_node_error(
+            "kg_evidence_read_failed", str(exc), graph_id=graph_id, node_id=node_id
+        )
+    if not isinstance(answer, Mapping) or not isinstance(answer.get("node"), Mapping):
+        return _kg_node_error(
+            "kg_evidence_read_failed",
+            "graph node answer did not contain a node object.",
+            graph_id=graph_id,
+            node_id=node_id,
+        )
+    return answer
+
+
 def _build_kg_evidence(client: "Client") -> dict[str, Any]:
     parameters = {
         "type": "object",
@@ -1758,19 +2372,14 @@ def _build_kg_evidence(client: "Client") -> dict[str, Any]:
             return _kg_node_error(code, input_error)
         graph_id = graph_id.strip()
         node_id = node_id.strip()
-        content = _kg_node_read(client, graph_id, node_id, _kg_node_error)
-        if isinstance(content, str):
-            return content.replace('"kg_node_', '"kg_evidence_')
-        node = _select_node(content, node_id)
-        if node is None:
-            return _kg_node_error(
-                "kg_evidence_not_found",
-                f"Node {node_id!r} was not found in graph {graph_id!r}.",
-                graph_id=graph_id,
-                node_id=node_id,
-            )
+        answer = _kg_evidence_read(client, graph_id, node_id)
+        if isinstance(answer, str):
+            return answer
         records = [
-            _evidence_record(value) for value in _node_evidence(node)[:KG_EVIDENCE_MAX_RECORDS]
+            _evidence_record(value)
+            for value in _node_evidence({"evidence": answer.get("evidence")})[
+                :KG_EVIDENCE_MAX_RECORDS
+            ]
         ]
         if format == "json":
             return _kg_evidence_json(graph_id, node_id, records)
@@ -1791,6 +2400,8 @@ def _build_kg_evidence(client: "Client") -> dict[str, Any]:
 KG_FIND_CAP_BYTES = 3_000
 KG_FIND_INPUT_CAP_BYTES = 20_000
 KG_FIND_NODE_LIMIT = 20
+KG_FIND_MAX_LIMIT = 50
+KG_FIND_MAX_PREDICATES = 20
 KG_FIND_COLUMNS = "h\tid\tlabel\ttype\tattributes"
 
 
@@ -1806,7 +2417,51 @@ def _kg_find_text_error(value: Any, name: str) -> str | None:
     return None
 
 
-def _kg_find_input_error(graph_id: Any, label: Any, node_type: Any) -> str | None:
+def _kg_find_predicate_error(predicate: Any) -> str | None:
+    if not isinstance(predicate, Mapping) or set(predicate) != {"attribute", "name", "value"}:
+        return "each where predicate must contain exactly attribute, name and value."
+    error = _kg_find_text_error(predicate["attribute"], "where attribute")
+    if error:
+        return error
+    if predicate["name"] != "eq":
+        return 'where name must be "eq" for an exact match.'
+    value = predicate["value"]
+    if isinstance(value, (Mapping, list, tuple, set)) or value is None:
+        return "where value must be a scalar."
+    if len(str(value).encode("utf-8")) > KG_FIND_INPUT_CAP_BYTES:
+        return f"where value must be at most {KG_FIND_INPUT_CAP_BYTES} UTF-8 bytes."
+    return None
+
+
+def _kg_find_where_error(where: Any) -> str | None:
+    if where is None:
+        return None
+    if not isinstance(where, (list, tuple)):
+        return "where must be a collection of attribute/name/value predicates."
+    if len(where) > KG_FIND_MAX_PREDICATES:
+        return f"where must contain at most {KG_FIND_MAX_PREDICATES} predicates."
+    for predicate in where:
+        error = _kg_find_predicate_error(predicate)
+        if error:
+            return error
+    return None
+
+
+def _kg_find_limit_error(limit: Any) -> str | None:
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return "limit must be an integer."
+    if not 1 <= limit <= KG_FIND_MAX_LIMIT:
+        return f"limit must be between 1 and {KG_FIND_MAX_LIMIT}."
+    return None
+
+
+def _kg_find_input_error(
+    graph_id: Any,
+    label: Any,
+    node_type: Any,
+    where: Any = None,
+    limit: Any = KG_FIND_NODE_LIMIT,
+) -> str | None:
     error = _kg_find_text_error(graph_id, "graph_id")
     if error:
         return error
@@ -1814,8 +2469,10 @@ def _kg_find_input_error(graph_id: Any, label: Any, node_type: Any) -> str | Non
     if error:
         return error
     if node_type is not None:
-        return _kg_find_text_error(node_type, "node_type")
-    return None
+        error = _kg_find_text_error(node_type, "node_type")
+        if error:
+            return error
+    return _kg_find_where_error(where) or _kg_find_limit_error(limit)
 
 
 def _kg_find_attributes(node: Mapping[str, Any]) -> dict[str, Any]:
@@ -1826,34 +2483,15 @@ def _kg_find_attributes(node: Mapping[str, Any]) -> dict[str, Any]:
     return attributes
 
 
-def _kg_find_rows(
-    content: Mapping[str, Any], label: str, node_type: str | None
-) -> list[tuple[str, str, str, dict[str, Any]]]:
-    nodes = content.get("nodes")
-    if not isinstance(nodes, (list, tuple)):
-        return []
-    needle = label.casefold()
-    rows: list[tuple[str, str, str, dict[str, Any]]] = []
-    for node in nodes:
-        if not isinstance(node, Mapping):
-            continue
-        if needle not in _node_label(node).casefold():
-            continue
-        if node_type is not None and _node_class(node) != node_type:
-            continue
-        rows.append(
-            (_node_id(node), _node_label(node), _node_class(node), _kg_find_attributes(node))
-        )
-    rows.sort(
-        key=lambda row: (
-            row[0],
-            row[1].casefold(),
-            row[1],
-            row[2],
-            json.dumps(row[3], ensure_ascii=False, sort_keys=True, default=str),
-        )
+def _kg_find_server_row(row: Mapping[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
+    """Project one server row without re-filtering or reordering it."""
+    attributes = row.get("attrs")
+    return (
+        str(row.get("id", "")),
+        str(row.get("label", "")),
+        str(row.get("node_type", "")),
+        dict(attributes) if isinstance(attributes, Mapping) else {},
     )
-    return rows
 
 
 def _kg_find_header(
@@ -1870,15 +2508,18 @@ def _kgl_find_result(
     label: str,
     node_type: str | None,
     rows: list[tuple[str, str, str, dict[str, Any]]],
+    limit: int = KG_FIND_NODE_LIMIT,
+    total: int | None = None,
 ) -> str:
+    total = len(rows) if total is None else total
     rendered: list[str] = []
-    for node_id, node_label, node_type_value, attributes in rows[:KG_FIND_NODE_LIMIT]:
+    for node_id, node_label, node_type_value, attributes in rows[:limit]:
         attributes_text = json.dumps(
             attributes, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
         )
         line = "\t".join(
             (
-                _kgl_node_cell(node_id),
+                "n",
                 _kgl_node_cell(node_id),
                 _kgl_node_cell(node_label),
                 _kgl_node_cell(node_type_value),
@@ -1888,7 +2529,7 @@ def _kgl_find_result(
         candidate = [*rendered, line]
         page = "\n".join(
             (
-                _kg_find_header(graph_id, label, node_type, len(candidate), len(rows)),
+                _kg_find_header(graph_id, label, node_type, len(candidate), total),
                 KG_FIND_COLUMNS,
                 *candidate,
             )
@@ -1898,7 +2539,7 @@ def _kgl_find_result(
         rendered = candidate
     return "\n".join(
         (
-            _kg_find_header(graph_id, label, node_type, len(rendered), len(rows)),
+            _kg_find_header(graph_id, label, node_type, len(rendered), total),
             KG_FIND_COLUMNS,
             *rendered,
         )
@@ -1912,36 +2553,73 @@ def _build_kg_find(client: "Client") -> dict[str, Any]:
             "graph_id": {"type": "string", "description": "Knowledge graph id"},
             "label": {"type": "string", "description": "Case-insensitive label substring"},
             "node_type": {"type": "string", "description": "Optional exact node type"},
+            "where": {
+                "type": "array",
+                "description": (
+                    "Exact-match predicates; every predicate must match the same node. "
+                    "attribute is the attribute key and name must be 'eq'."
+                ),
+                "maxItems": KG_FIND_MAX_PREDICATES,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "attribute": {"type": "string"},
+                        "name": {"type": "string", "enum": ["eq"]},
+                        "value": {"type": ["string", "number", "integer", "boolean"]},
+                    },
+                    "required": ["attribute", "name", "value"],
+                    "additionalProperties": False,
+                },
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": KG_FIND_MAX_LIMIT,
+                "default": KG_FIND_NODE_LIMIT,
+            },
         },
         "required": ["graph_id", "label"],
     }
 
-    def _find(graph_id: str, label: str, node_type: str | None = None) -> str:
-        input_error = _kg_find_input_error(graph_id, label, node_type)
+    def _find(
+        graph_id: str,
+        label: str,
+        node_type: str | None = None,
+        where: list[dict[str, Any]] | None = None,
+        limit: int = KG_FIND_NODE_LIMIT,
+    ) -> str:
+        input_error = _kg_find_input_error(graph_id, label, node_type, where, limit)
         if input_error:
             return _kg_find_error("kg_find_input_invalid", input_error)
         normalized_label = label.strip()
         normalized_type = node_type.strip() if isinstance(node_type, str) else None
         try:
-            content = client.knowledge.graph_content(
+            content = client.knowledge.graph_find(
                 graph_id,
-                node_limit=KG_NODE_NODE_LIMIT,
-                edge_limit=KG_NODE_EDGE_LIMIT,
+                q=normalized_label,
+                node_type=normalized_type,
+                where=where,
+                limit=limit,
             )
             if not isinstance(content, Mapping):
-                return _kg_find_error(
-                    "kg_find_invalid_response", "graph content must be an object."
-                )
-            rows = _kg_find_rows(content, normalized_label, normalized_type)
-            return _kgl_find_result(graph_id, normalized_label, normalized_type, rows)
+                return _kg_find_error("kg_find_invalid_response", "graph find must be an object.")
+            server_rows = content.get("rows")
+            if not isinstance(server_rows, list):
+                return _kg_find_error("kg_find_invalid_response", "graph find rows must be a list.")
+            rows = [_kg_find_server_row(row) for row in server_rows if isinstance(row, Mapping)]
+            total = content.get("total", len(server_rows))
+            return _kgl_find_result(
+                graph_id, normalized_label, normalized_type, rows, limit, total=total
+            )
         except Exception as exc:  # noqa: BLE001
             return _kg_find_error("kg_find_failed", str(exc))
 
     return _tool(
         "kg_find",
         "Find knowledge-graph nodes by a case-insensitive label substring, optionally "
-        "restricted to one exact node type. Returns at most 20 deterministic bounded "
-        "KGL rows with ids, labels, types and attributes; never edges or evidence.",
+        "restricted to one exact node type and exact attribute/name/value predicates. "
+        "Returns a caller-selected 1-50 deterministic bounded KGL rows with ids, labels, "
+        "types and attributes; never edges or evidence.",
         parameters,
         _find,
     )
@@ -2024,111 +2702,51 @@ def _kg_path_edge_id(edge: Mapping[str, Any]) -> str:
     return ""
 
 
-def _kg_path_edge(
-    edge: Mapping[str, Any], direction: str, relations: set[str]
-) -> list[tuple[str, str, str, str]]:
-    relation = _kg_path_relation(edge)
-    source = _edge_endpoint(edge, "source", "source_id", "from")
-    target = _edge_endpoint(edge, "target", "target_id", "to")
-    if (relations and relation not in relations) or not source or not target:
-        return []
-    edge_id = _kg_path_edge_id(edge)
-    if direction == "incoming":
-        return [(source, relation, "incoming", edge_id)]
-    forward = (target, relation, "outgoing", edge_id)
-    if direction == "outgoing":
-        return [forward]
-    return [forward, (source, relation, "incoming", edge_id)]
+def _kg_path_nodes(raw_nodes: Any) -> list[str]:
+    if not isinstance(raw_nodes, list):
+        raise ValueError("graph path nodes must be an array.")
+    nodes = [_node_id(node) for node in raw_nodes if isinstance(node, Mapping)]
+    if len(nodes) != len(raw_nodes) or any(not node for node in nodes):
+        raise ValueError("graph path nodes must have ids.")
+    return nodes
 
 
-def _kg_path_adjacency(
-    content: Mapping[str, Any], direction: str, relations: set[str]
-) -> dict[str, list[tuple[str, str, str, str]]]:
-    """Index each usable edge once; BFS then visits every node at most once."""
-    adjacency: dict[str, list[tuple[str, str, str, str]]] = {}
-    edges = content.get("edges")
-    if not isinstance(edges, (list, tuple)):
-        return adjacency
-    for edge in edges:
-        if not isinstance(edge, Mapping):
-            continue
-        source = _edge_endpoint(edge, "source", "source_id", "from")
-        target = _edge_endpoint(edge, "target", "target_id", "to")
-        for item in _kg_path_edge(edge, direction, relations):
-            origin = target if item[2] == "incoming" else source
-            adjacency.setdefault(origin, []).append(item)
-    for edges in adjacency.values():
-        edges.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-    return adjacency
+def _kg_path_edges(raw_edges: Any, nodes: list[str]) -> list[dict[str, str]]:
+    if not isinstance(raw_edges, list):
+        raise ValueError("graph path edges must be an array.")
+    if len(raw_edges) != max(0, len(nodes) - 1):
+        raise ValueError("graph path nodes and edges are not aligned.")
+    return [
+        _kg_path_edge(edge, nodes[index], nodes[index + 1]) for index, edge in enumerate(raw_edges)
+    ]
 
 
-def _kg_shortest_path(
-    adjacency: Mapping[str, list[tuple[str, str, str, str]]],
-    source: str,
-    target: str,
-    max_depth: int,
-) -> list[tuple[str, str, str, str]] | None:
-    """BFS over sorted adjacency: shortest first, then stable node/edge ids."""
-    if source == target:
-        return []
-    queue: deque[tuple[str, list[tuple[str, str, str, str]]]] = deque([(source, [])])
-    visited = {source}
-    while queue:
-        node_id, path = queue.popleft()
-        if len(path) >= max_depth:
-            continue
-        for next_id, relation, direction, edge_id in adjacency.get(node_id, []):
-            if next_id in visited:
-                continue
-            next_path = [*path, (next_id, relation, direction, edge_id)]
-            if next_id == target:
-                return next_path
-            visited.add(next_id)
-            queue.append((next_id, next_path))
-    return None
-
-
-def _kg_path_depth_limited(
-    adjacency: Mapping[str, list[tuple[str, str, str, str]]],
-    source: str,
-    max_depth: int,
-) -> bool:
-    """Distinguish an exhausted depth budget from an exhaustive no-path result."""
-    queue = deque([(source, 0)])
-    visited = {source}
-    while queue:
-        node_id, depth = queue.popleft()
-        if depth == max_depth and adjacency.get(node_id):
-            return True
-        if depth >= max_depth:
-            continue
-        for next_id, _relation, _direction, _edge_id in adjacency.get(node_id, []):
-            if next_id not in visited:
-                visited.add(next_id)
-                queue.append((next_id, depth + 1))
-    return False
+def _kg_path_edge(edge: Any, left: str, right: str) -> dict[str, str]:
+    if not isinstance(edge, Mapping):
+        raise ValueError("graph path edges must be objects.")
+    direction = edge.get("direction", "outgoing")
+    if direction not in {"outgoing", "incoming"}:
+        raise ValueError("graph path edge direction was invalid.")
+    return {
+        "from": left,
+        "to": right,
+        "relation": _kg_path_relation(edge),
+        "direction": direction,
+        "id": _kg_path_edge_id(edge),
+    }
 
 
 def _kg_path_payload(
     graph_id: str,
     source: str,
     target: str,
-    content: Mapping[str, Any],
-    path: list[tuple[str, str, str, str]] | None,
-    depth_limit_reached: bool,
+    response: Mapping[str, Any],
+    path: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    truncated = bool(content.get("truncated"))
-    nodes = [source, *(step[0] for step in path or [])]
-    edges = [
-        {
-            "from": nodes[index],
-            "to": step[0],
-            "relation": step[1],
-            "direction": step[2],
-            "id": step[3],
-        }
-        for index, step in enumerate(path or [])
-    ]
+    truncated = bool(response.get("truncated"))
+    depth_limit_reached = bool(response.get("depth_limit_reached"))
+    nodes = [source] if path is None else _kg_path_nodes(path.get("nodes"))
+    edges = [] if path is None else _kg_path_edges(path.get("edges"), nodes)
     payload = {
         "type": "kg_path",
         "graph_id": graph_id,
@@ -2144,13 +2762,19 @@ def _kg_path_payload(
         "depth_limit_reached": depth_limit_reached,
     }
     if path is None:
-        payload["code"] = (
-            "kg_path_depth_exceeded"
-            if depth_limit_reached
-            else "kg_path_not_found_in_bounded_graph"
-            if truncated
-            else "kg_path_not_found"
-        )
+        code = response.get("code")
+        if code:
+            payload["code"] = (
+                "kg_path_not_found_in_bounded_graph"
+                if code == "kg_path_not_found_in_bounded_search"
+                else str(code)
+            )
+        elif depth_limit_reached:
+            payload["code"] = "kg_path_depth_exceeded"
+        elif truncated:
+            payload["code"] = "kg_path_not_found_in_bounded_graph"
+        else:
+            payload["code"] = "kg_path_not_found"
     return payload
 
 
@@ -2286,8 +2910,20 @@ def _kg_path_parameters() -> dict[str, Any]:
     }
 
 
+def _kg_path_response_path(response: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    paths = response.get("paths", [])
+    if not isinstance(paths, list):
+        raise ValueError("graph path response paths was not an array.")
+    if not paths:
+        return None
+    path = paths[0]
+    if not isinstance(path, Mapping):
+        raise ValueError("graph path response path was not an object.")
+    return path
+
+
 def _build_kg_path(client: "Client") -> dict[str, Any]:
-    """Find one deterministic shortest path in the bounded graph-content read."""
+    """Find one deterministic shortest path through the bounded server query."""
     parameters = _kg_path_parameters()
 
     def _path(
@@ -2310,22 +2946,27 @@ def _build_kg_path(client: "Client") -> dict[str, Any]:
         graph_id = graph_id.strip()
         source = source.strip()
         target = target.strip()
+        rels_param = ",".join(sorted(selected)) if selected else None
         try:
-            content = client.knowledge.graph_content(
+            response = client.knowledge.graph_path(
                 graph_id,
-                node_limit=KG_NODE_NODE_LIMIT,
-                edge_limit=KG_NODE_EDGE_LIMIT,
+                source,
+                target,
+                rels=rels_param,
+                direction=direction,
+                max_depth=max_depth,
             )
         except Exception as exc:  # noqa: BLE001
             return _kg_path_error(
                 "kg_path_read_failed", str(exc), graph_id=graph_id, source=source, target=target
             )
-        if not isinstance(content, Mapping):
-            return _kg_path_error("kg_path_read_failed", "graph content was not an object.")
-        adjacency = _kg_path_adjacency(content, direction, selected)
-        path = _kg_shortest_path(adjacency, source, target, max_depth)
-        depth_limited = path is None and _kg_path_depth_limited(adjacency, source, max_depth)
-        payload = _kg_path_payload(graph_id, source, target, content, path, depth_limited)
+        if not isinstance(response, Mapping):
+            return _kg_path_error("kg_path_read_failed", "graph path response was not an object.")
+        try:
+            path = _kg_path_response_path(response)
+            payload = _kg_path_payload(graph_id, source, target, response, path)
+        except (TypeError, ValueError) as exc:
+            return _kg_path_error("kg_path_read_failed", str(exc))
         if format == "json":
             return _bounded_path_json(payload)
         return _bounded_path_kgl(payload)
@@ -2333,8 +2974,8 @@ def _build_kg_path(client: "Client") -> dict[str, Any]:
     return _tool(
         "kg_path",
         "Find one deterministic shortest path between exact knowledge-graph node ids. "
-        "Relation, direction and depth controls constrain the bounded graph-content read; "
-        "no-path and truncated-content outcomes are explicit. KGL is the default.",
+        "Relation, direction and depth controls constrain the bounded server path query; "
+        "no-path and truncated-search outcomes are explicit. KGL is the default.",
         parameters,
         _path,
     )
@@ -2579,7 +3220,7 @@ def _build_kg_claims(client: "Client") -> dict[str, Any]:
                 status=status.strip().casefold() if status else None,
                 kind=kind.strip() if kind else None,
                 valid=valid,
-                limit=limit,
+                limit=limit + 1,
                 **({"subject": subject.strip()} if subject is not None else {}),
             )
         except Exception as exc:  # noqa: BLE001
@@ -2627,106 +3268,509 @@ def _build_kg_claims(client: "Client") -> dict[str, Any]:
 
 KG_RUNS_CAP_BYTES = 2_000
 KG_RUNS_LIMIT = 20
-KG_RUNS_COLUMNS = "h\tloop_id\tproject\tphase\titeration\tmax_iterations\tgoal"
+KG_RUNS_MAX_LIMIT = 50
+KG_RUNS_RUN_KEY_MAX = 500
+KG_RUNS_CURSOR_MAX = 200
+KG_RUNS_COLUMNS = "h\tid\trun_key"
 
 
-def _kg_runs_row(loop: Mapping[str, Any]) -> str:
-    """Render the stable loop fields as one flat, handle-first KGL row."""
-    loop_id = loop.get("loop_id") or loop.get("id") or ""
-    goal = loop.get("research_goal") or loop.get("goal") or ""
-    values = (
-        loop_id,
-        loop_id,
-        loop.get("project_id", ""),
-        loop.get("phase", ""),
-        loop.get("current_iteration", loop.get("iteration", "")),
-        loop.get("max_iterations", ""),
-        goal,
+def _kg_runs_text_error(value: Any, name: str, maximum: int | None = None) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return f"{name} is required."
+    if maximum is not None and len(value) > maximum:
+        return f"{name} must be at most {maximum} characters."
+    return None
+
+
+def _kg_runs_page_input_error(limit: Any, cursor: Any) -> str | None:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= KG_RUNS_MAX_LIMIT:
+        return f"limit must be an integer between 1 and {KG_RUNS_MAX_LIMIT}."
+    if cursor is not None and (
+        not isinstance(cursor, str) or not cursor or len(cursor) > KG_RUNS_CURSOR_MAX
+    ):
+        return "cursor must be a non-empty string returned as next_cursor."
+    return None
+
+
+def _kg_runs_input_error(
+    graph_id: Any, run_key: Any, limit: Any, cursor: Any, format: Any
+) -> str | None:
+    if format not in ("kgl", "json"):
+        return "format must be 'kgl' or 'json'."
+    for value, name, maximum in (
+        (graph_id, "graph_id", None),
+        (run_key, "run_key", KG_RUNS_RUN_KEY_MAX),
+    ):
+        error = _kg_runs_text_error(value, name, maximum)
+        if error:
+            return error
+    return _kg_runs_page_input_error(limit, cursor)
+
+
+def _kg_runs_cell(value: Any) -> str:
+    """Keep run identities intact while making them safe flat TSV cells."""
+    if value is None:
+        return ""
+    return " ".join(sanitize_text(str(value)).split())
+
+
+def _kg_runs_key_cell(value: Any) -> str:
+    """Bound the echoed key by UTF-8 bytes, without splitting a code point."""
+    return _clip_utf8(_kg_runs_cell(value), KG_RUNS_RUN_KEY_MAX)
+
+
+def _kg_runs_row(row: Mapping[str, Any], run_key: str) -> str:
+    """Render the stable id and the requested exact key, even if attrs were clipped."""
+    run_id = _kg_runs_cell(row.get("id", ""))
+    return "\t".join((run_id, run_id, _kg_runs_key_cell(run_key)))
+
+
+def _kg_runs_header(payload: Mapping[str, Any], run_key: str, shown: int) -> str:
+    hidden = payload.get("hidden")
+    invalidated = hidden.get("invalidated", 0) if isinstance(hidden, Mapping) else 0
+    return (
+        f"#kg_runs graph={_kgl_node_cell(payload.get('graph_id', ''))} "
+        f"run_key={_kg_runs_key_cell(run_key)} → {shown} of "
+        f"{_kgl_node_cell(payload.get('total', 0))} hidden={_kgl_node_cell(invalidated)}"
     )
-    return "\t".join(_kgl_cell(value) for value in values)
 
 
-def _kg_runs_kgl(loops: list[dict[str, Any]], total_running: int) -> str:
-    """Render at most 20 rows, reserving bytes for the truncation marker."""
-    selected = loops[:KG_RUNS_LIMIT]
-    lines = [f"#kg_runs status=running → {len(selected)} of {total_running}", KG_RUNS_COLUMNS]
-    truncated = total_running > len(selected)
-    for loop in selected:
-        row = _kg_runs_row(loop)
-        if len("\n".join([*lines, row]).encode("utf-8")) > KG_RUNS_CAP_BYTES:
-            truncated = True
+def _kg_runs_kgl(payload: Mapping[str, Any], run_key: str) -> str:
+    rows = payload["rows"]
+    lines = [_kg_runs_header(payload, run_key, 0), KG_RUNS_COLUMNS]
+    output_truncated = False
+    for row in rows:
+        line = _kg_runs_row(row, run_key)
+        if len("\n".join([*lines, line]).encode("utf-8")) > KG_RUNS_CAP_BYTES:
+            output_truncated = True
             break
-        lines.append(row)
-    if truncated:
-        marker = "# [truncated]"
-        while len("\n".join([*lines, marker]).encode("utf-8")) > KG_RUNS_CAP_BYTES:
-            if len(lines) <= 2:
-                break
+        lines.append(line)
+    shown = len(lines) - 2
+    lines[0] = _kg_runs_header(payload, run_key, shown)
+    if not rows:
+        lines.append("# no exact run_key matches")
+    marker = _kg_runs_kgl_marker(payload, output_truncated)
+    if marker:
+        while len("\n".join([*lines, marker]).encode("utf-8")) > KG_RUNS_CAP_BYTES and shown:
             lines.pop()
+            shown -= 1
+            output_truncated = True
+            marker = _kg_runs_kgl_marker(payload, output_truncated)
+        while (
+            len("\n".join([*lines, marker]).encode("utf-8")) > KG_RUNS_CAP_BYTES and len(lines) > 2
+        ):
+            lines.pop()
+            output_truncated = True
+            marker = _kg_runs_kgl_marker(payload, output_truncated)
+        lines[0] = _kg_runs_header(payload, run_key, shown)
         lines.append(marker)
-    shown = len(lines) - 2 - int(truncated)
-    lines[0] = f"#kg_runs status=running → {shown} of {total_running}"
     return "\n".join(lines)
+
+
+def _kg_runs_kgl_marker(payload: Mapping[str, Any], output_truncated: bool) -> str:
+    if output_truncated:
+        return "# [truncated] output cap reached; request a smaller limit"
+    cursor = payload.get("next_cursor")
+    if payload.get("more") and isinstance(cursor, str) and cursor:
+        return f"# [truncated] next_cursor={_kgl_cell(cursor)}"
+    return ""
 
 
 def _kg_runs_error(code: str, message: Any) -> str:
     return _structured_error(code, _clip_utf8(sanitize_text(str(message)), 512))
 
 
-def _kg_runs_json(loops: list[dict[str, Any]], total_running: int) -> str:
-    selected = loops[:KG_RUNS_LIMIT]
-    return json.dumps(
-        {
-            "type": "kg_runs",
-            "loops": selected,
-            "count": len(selected),
-            "total_running": total_running,
-            "truncated": total_running > len(selected),
-        },
-        ensure_ascii=False,
-        default=str,
+def _kg_runs_json_dump(payload: Mapping[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _kg_runs_json(payload: Mapping[str, Any]) -> str:
+    page = dict(payload)
+    text = _kg_runs_json_dump(page)
+    if len(text.encode("utf-8")) <= KG_RUNS_CAP_BYTES:
+        return text
+    rows = list(page["rows"])
+    page["output_truncated"] = True
+    page["next_cursor"] = None
+    page["retry"] = "request a smaller limit"
+    while rows:
+        rows.pop()
+        page["rows"] = rows
+        page["shown"] = len(rows)
+        text = _kg_runs_json_dump(page)
+        if len(text.encode("utf-8")) <= KG_RUNS_CAP_BYTES:
+            return text
+    page["rows"] = []
+    page["shown"] = 0
+    page["output_truncated"] = True
+    page["graph_id"] = _clip_utf8(str(page.get("graph_id", "")), 180)
+    page["class"] = _clip_utf8(str(page.get("class", "")), 180)
+    text = _kg_runs_json_dump(page)
+    if len(text.encode("utf-8")) <= KG_RUNS_CAP_BYTES:
+        return text
+    return _kg_runs_error(
+        "kg_runs_output_too_large",
+        "Run page metadata exceeds the output cap; request a smaller limit.",
     )
 
 
+def _kg_runs_read(
+    client: "Client", graph_id: str, run_key: str, limit: int, cursor: str | None
+) -> Mapping[str, Any] | str:
+    try:
+        payload = client.knowledge.graph_runs(graph_id, run_key, limit=limit, cursor=cursor)
+    except Exception as exc:  # noqa: BLE001
+        return _kg_runs_error("kg_runs_failed", exc)
+    rows = payload.get("rows") if isinstance(payload, Mapping) else None
+    if not isinstance(rows, (list, tuple)) or any(not isinstance(row, Mapping) for row in rows):
+        return _kg_runs_error("kg_runs_invalid_response", "runs returned no row list.")
+    page = dict(payload)
+    page["rows"] = [dict(row) for row in rows]
+    return page
+
+
 def _build_kg_runs(client: "Client") -> dict[str, Any]:
-    """List running research loops through the existing read-only client route."""
+    """Read exact-run-key graph rows through the bounded UMRS route."""
     parameters = {
         "type": "object",
         "properties": {
+            "graph_id": {"type": "string", "description": "Knowledge graph id"},
+            "run_key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": KG_RUNS_RUN_KEY_MAX,
+                "description": "Exact r4:runKey value; near matches are not returned",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": KG_RUNS_MAX_LIMIT,
+                "default": KG_RUNS_LIMIT,
+            },
+            "cursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": KG_RUNS_CURSOR_MAX,
+                "description": "Opaque page cursor returned as next_cursor",
+            },
             "format": {
                 "type": "string",
                 "enum": ["kgl", "json"],
                 "default": "kgl",
                 "description": "Compact KGL (default) or structured JSON",
-            }
+            },
         },
+        "required": ["graph_id", "run_key"],
     }
 
-    def _runs(format: str = "kgl") -> str:
-        if format not in {"kgl", "json"}:
-            return _kg_runs_error("kg_runs_format_invalid", "format must be 'kgl' or 'json'.")
-        try:
-            payload = client.list_loops()
-        except Exception as exc:  # noqa: BLE001
-            return _kg_runs_error("kg_runs_failed", exc)
-        if not isinstance(payload, Mapping) or not isinstance(payload.get("loops"), (list, tuple)):
-            return _kg_runs_error("kg_runs_invalid_response", "loops returned no list.")
-        running = [
-            dict(loop)
-            for loop in payload["loops"]
-            if isinstance(loop, Mapping)
-            and str(loop.get("status", "")).strip().lower() == "running"
-        ]
+    def _runs(
+        graph_id: str = "",
+        run_key: str = "",
+        limit: int = KG_RUNS_LIMIT,
+        cursor: str | None = None,
+        format: str = "kgl",
+    ) -> str:
+        input_error = _kg_runs_input_error(graph_id, run_key, limit, cursor, format)
+        if input_error:
+            code = (
+                "kg_runs_format_invalid"
+                if format not in ("kgl", "json")
+                else "kg_runs_input_invalid"
+            )
+            return _kg_runs_error(code, input_error)
+        page = _kg_runs_read(client, graph_id, run_key, limit, cursor)
+        if isinstance(page, str):
+            return page
         if format == "json":
-            return _kg_runs_json(running, len(running))
-        return _kg_runs_kgl(running, len(running))
+            return _kg_runs_json(page)
+        return _kg_runs_kgl(page, run_key)
 
     tool = _tool(
         "kg_runs",
-        "List at most 20 running research loops through the existing loops read. "
-        "KGL is the bounded default; format=json returns the structured rows.",
+        "Read knowledge-graph runs whose r4:runKey exactly equals run_key. Returns bounded "
+        "server rows, counts, hidden.invalidated and an optional next_cursor as KGL or JSON. "
+        "Use research_loop_list for research-loop status.",
         parameters,
         _runs,
+    )
+    tool["requires_platform"] = True
+    tool["concurrency_safe"] = True
+    return tool
+
+
+KG_PROPOSALS_CAP_BYTES = 2_000
+KG_PROPOSALS_MAX_LIMIT = 100
+KG_PROPOSALS_COLUMNS = "proposal_id\tstatus\treason\tproposed_operations"
+_KG_PROPOSALS_STATUSES = frozenset({"pending", "approved", "declined", "executed"})
+
+
+def _kg_proposals_error(code: str, message: Any) -> str:
+    return json.dumps(
+        {
+            "type": "knowledge_error",
+            "code": code,
+            "message": _clip_utf8(sanitize_text(str(message)), 512),
+            "details": {},
+        },
+        ensure_ascii=False,
+    )
+
+
+def _kg_proposals_status_error(status: Any) -> tuple[str, str] | None:
+    if status is None:
+        return None
+    if not isinstance(status, str) or status.strip().casefold() not in _KG_PROPOSALS_STATUSES:
+        return (
+            "kg_proposals_input_invalid",
+            "status must be pending, approved, declined, or executed.",
+        )
+    return None
+
+
+def _kg_proposals_limit_error(limit: Any) -> tuple[str, str] | None:
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= KG_PROPOSALS_MAX_LIMIT
+    ):
+        return (
+            "kg_proposals_input_invalid",
+            f"limit must be an integer between 1 and {KG_PROPOSALS_MAX_LIMIT}.",
+        )
+    return None
+
+
+def _kg_proposals_input_error(
+    graph_id: Any, status: Any, limit: Any, format: Any
+) -> tuple[str, str] | None:
+    if not isinstance(graph_id, str) or not graph_id.strip():
+        return "kg_proposals_input_invalid", "graph_id must be a non-empty string."
+    error = _kg_proposals_status_error(status) or _kg_proposals_limit_error(limit)
+    if error is not None:
+        return error
+    if format not in ("kgl", "json"):
+        return "kg_proposals_format_invalid", "format must be 'kgl' or 'json'."
+    return None
+
+
+def _kg_proposals_shape_error(proposals: list[Mapping[str, Any]]) -> str | None:
+    if any(
+        "proposed_operations" in proposal
+        and not isinstance(proposal.get("proposed_operations"), list)
+        for proposal in proposals
+    ):
+        return "proposed_operations must be a list."
+    if any(
+        not isinstance(operation, (Mapping, str))
+        for proposal in proposals
+        for operation in proposal.get("proposed_operations", [])
+    ):
+        return "each proposed operation must be an object or string."
+    return None
+
+
+def _kg_proposals_read(
+    client: "Client", graph_id: str, status: str | None, limit: int
+) -> list[Mapping[str, Any]] | str:
+    try:
+        proposals = client.knowledge.graph_proposals(graph_id, status=status, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        return _kg_proposals_error("kg_proposals_failed", exc)
+    if not isinstance(proposals, list) or any(
+        not isinstance(proposal, Mapping) for proposal in proposals
+    ):
+        return _kg_proposals_error(
+            "kg_proposals_invalid_response", "proposals returned no object row list."
+        )
+    shape_error = _kg_proposals_shape_error(proposals)
+    if shape_error is not None:
+        return _kg_proposals_error("kg_proposals_invalid_response", shape_error)
+    return proposals
+
+
+def _kg_proposals_rows(
+    proposals: list[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], bool]:
+    rows = []
+    truncated = False
+    for proposal in proposals:
+        raw = {
+            "proposal_id": proposal.get("proposal_id") or proposal.get("id") or "",
+            "status": proposal.get("status") or "",
+            "reason": proposal.get("reason") or "",
+            "proposed_operations": proposal.get("proposed_operations") or [],
+        }
+        row = cast(dict[str, Any], _json_safe(raw))
+        truncated = truncated or row != raw
+        rows.append(row)
+    return rows, truncated
+
+
+def _kg_proposals_kgl_cell(value: Any) -> tuple[str, bool]:
+    cell = _kgl_cell(value)
+    if value is None:
+        return cell, False
+    text = " ".join(sanitize_text(str(value)).split())
+    return cell, cell != text
+
+
+def _kg_proposals_kgl_row(proposal: Mapping[str, Any]) -> tuple[str, bool]:
+    operations = json.dumps(
+        proposal["proposed_operations"],
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
+    values = (
+        proposal["proposal_id"],
+        proposal["status"],
+        proposal["reason"],
+        operations,
+    )
+    cells = [_kg_proposals_kgl_cell(value) for value in values]
+    return "\t".join(cell for cell, _ in cells), any(clipped for _, clipped in cells)
+
+
+def _kg_proposals_kgl(
+    graph_id: str,
+    status: str | None,
+    total: int,
+    rows: list[dict[str, Any]],
+    truncated: bool,
+) -> str:
+    graph = _kgl_cell(graph_id)
+    status_cell = _kgl_cell(status)
+    clipped_graph = _clip_utf8(graph, 128)
+    clipped_status = _clip_utf8(status_cell, 32)
+    truncated = truncated or graph != clipped_graph or status_cell != clipped_status
+    lines = [
+        f"#kg_proposals graph={clipped_graph} status={clipped_status} → 0 of {total}",
+        KG_PROPOSALS_COLUMNS,
+    ]
+    shown = 0
+    for proposal in rows:
+        row, row_truncated = _kg_proposals_kgl_row(proposal)
+        truncated |= row_truncated
+        if len("\n".join([*lines, row]).encode("utf-8")) > KG_PROPOSALS_CAP_BYTES:
+            truncated = True
+            break
+        lines.append(row)
+        shown += 1
+    omitted = total - shown
+    truncated = truncated or omitted > 0
+    if truncated:
+        marker = f"# [truncated] omitted={omitted} cap_bytes={KG_PROPOSALS_CAP_BYTES}"
+        while len("\n".join([*lines, marker]).encode("utf-8")) > KG_PROPOSALS_CAP_BYTES and shown:
+            lines.pop()
+            shown -= 1
+            omitted = total - shown
+            marker = f"# [truncated] omitted={omitted} cap_bytes={KG_PROPOSALS_CAP_BYTES}"
+        lines.append(marker)
+    lines[0] = f"#kg_proposals graph={clipped_graph} status={clipped_status} → {shown} of {total}"
+    return "\n".join(lines)
+
+
+def _kg_proposals_json_dump(
+    graph_id: str,
+    status: str | None,
+    limit: int,
+    total: int,
+    rows: list[dict[str, Any]],
+    truncated: bool,
+) -> str:
+    graph = _clip_utf8(sanitize_text(str(graph_id)), 128)
+    truncated = truncated or graph != graph_id
+    return json.dumps(
+        {
+            "type": "kg_proposals",
+            "graph_id": graph,
+            "status": status,
+            "limit": limit,
+            "total": total,
+            "shown": len(rows),
+            "proposals": rows,
+            "truncated": truncated,
+            "omitted": total - len(rows),
+            "cap_bytes": KG_PROPOSALS_CAP_BYTES,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def _kg_proposals_json(
+    graph_id: str,
+    status: str | None,
+    limit: int,
+    rows: list[dict[str, Any]],
+    total: int,
+    truncated: bool,
+) -> str:
+    selected = list(rows)
+    truncated = truncated or len(selected) < total
+    candidate = _kg_proposals_json_dump(graph_id, status, limit, total, selected, truncated)
+    while len(candidate.encode("utf-8")) > KG_PROPOSALS_CAP_BYTES and selected:
+        selected.pop()
+        candidate = _kg_proposals_json_dump(graph_id, status, limit, total, selected, True)
+    if len(candidate.encode("utf-8")) <= KG_PROPOSALS_CAP_BYTES:
+        return candidate
+    return _kg_proposals_error(
+        "kg_proposals_output_too_large", "proposal output exceeded the byte cap."
+    )
+
+
+def _build_kg_proposals(client: "Client") -> dict[str, Any]:
+    def execute(
+        graph_id: str = "",
+        status: str | None = None,
+        limit: int = KG_PROPOSALS_MAX_LIMIT,
+        format: str = "kgl",
+    ) -> str:
+        input_error = _kg_proposals_input_error(graph_id, status, limit, format)
+        if input_error is not None:
+            code, message = input_error
+            return _kg_proposals_error(code, message)
+        graph_id = graph_id.strip()
+        status = status.strip().casefold() if status is not None else None
+        proposals = _kg_proposals_read(client, graph_id, status, limit)
+        if isinstance(proposals, str):
+            return proposals
+        total = len(proposals)
+        rows, truncated = _kg_proposals_rows(proposals[:limit])
+        if format == "json":
+            return _kg_proposals_json(graph_id, status, limit, rows, total, truncated)
+        return _kg_proposals_kgl(graph_id, status, total, rows, truncated)
+
+    tool = _tool(
+        "kg_proposals",
+        "List a bounded page of graph-extension proposals, optionally filtered by "
+        "status. Proposal ids, reasons and proposed operations are read-only; a "
+        "person must use the existing decision path. KGL is the default.",
+        {
+            "type": "object",
+            "properties": {
+                "graph_id": {"type": "string", "description": "Exact graph id"},
+                "status": {
+                    "type": "string",
+                    "enum": ["pending", "approved", "declined", "executed"],
+                    "description": "Optional proposal status filter",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": KG_PROPOSALS_MAX_LIMIT,
+                    "default": KG_PROPOSALS_MAX_LIMIT,
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["kgl", "json"],
+                    "default": "kgl",
+                },
+            },
+            "required": ["graph_id"],
+        },
+        execute,
     )
     tool["requires_platform"] = True
     tool["concurrency_safe"] = True
@@ -2863,6 +3907,7 @@ def build_knowledge_graph_tools(
         knowledge_query,
         _build_kg_search(knowledge_query),
         _build_kg_schema(client),
+        _build_kg_content(client),
         _build_kg_find(client),
         _build_kg_node(client, _kg_node_error),
         _build_kg_neighbors(client),
@@ -2871,6 +3916,7 @@ def build_knowledge_graph_tools(
         _build_kg_path(client),
         _build_kg_lineage(client),
         _build_kg_runs(client),
+        _build_kg_proposals(client),
         _build_graph_propose(client),
         _build_graph_decide(client),
     ]

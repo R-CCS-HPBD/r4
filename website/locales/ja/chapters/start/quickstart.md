@@ -1,8 +1,12 @@
-<!-- r4-source-sha256: 0bac8b44d83316e105f7c77c10379f697180ed84d99da76147a0cf34bfd3bfc1 -->
+<!-- r4-source-sha256: 9547af85c33dd202ffc23212f20f81eeac7f14a87a9122ed1f88accc00a6fbaf -->
 
 # 2. クイックスタート
 
-**目標:** 約 5 分で利用可能なモデルとチャットできる状態にします。管理者が発行したトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。
+**目標:** 約 5 分で利用可能なモデルとチャットできる状態にします。管理者から受け取った Gateway のアドレスまたはトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。
+
+UMRS は、アカウント、プロジェクト、モデルの実行、ストレージ、永続ジョブを管理します。R4 は、必要に応じて使うエージェントクライアントです。
+HPC デプロイメントでは、UMRS がモデルサーバーを mini-RiVault モデルサンドボックスで実行します。
+スタンドアロンのローカルモデルサービスは、別の mini-RiVault ではありません。
 
 <ol class="doc-step-flow" aria-label="Quickstart at a glance">
   <li data-owner="R4">
@@ -15,8 +19,8 @@
   <li data-owner="R4">
     <a href="#step-2-authenticate">
       <span class="doc-step-flow__owner">Authenticate</span>
-      <strong>Connect with your token</strong>
-      <span>Usually <code>r4 login --api-key TOKEN</code></span>
+      <strong>Log in to your site</strong>
+      <span>In the browser, or with a token</span>
     </a>
   </li>
   <li data-owner="R4">
@@ -117,7 +121,16 @@ Ollama がインストールされたサポート対象の macOS ホストでは
 
 ## ステップ 2: 認証を行う
 
-### 統合ログイン（推奨）
+### 一度のログインですべてのサイトを使う
+
+管理者から Gateway のアドレスを受け取った場合は、この方法から始めてください。Gateway がログインサービスを
+案内していれば、ブラウザーで一度ログインするだけで、自分のアカウントがあるすべてのサイトを r4 から使えます。
+
+```bash
+r4 login --gateway-url "https://HOST/SITE"
+```
+
+### トークンでログインする
 
 管理者から送られたトークンで `TOKEN` を置き換えてください。フロントエンドで発行されたトークンには、
 そのサイトの Gateway URL とプロジェクトが含まれているため（2026-10-03）、トークンだけで認証できます。
@@ -136,25 +149,8 @@ r4 login --api-key TOKEN --full
 r4 login --gateway-url "https://HOST/SITE" --project PROJECT_ID --api-key TOKEN
 ```
 
-### API キー / JWT（代替方法）
-
-```bash
-r4 auth login --api-key TOKEN
-```
-
-### OIDC（共有デプロイメント）
-
-OIDC トークンには Gateway URL が含まれないため、`--gateway-url` は引き続き必須です。
-
-```bash
-export R4_OIDC_ISSUER="https://<your-okta-domain>/oauth2/default"
-export R4_OIDC_CLIENT_ID="<public-client-id>"
-
-r4 auth login \
-  --gateway-url "https://HOST/SITE" \
-  --project PROJECT_ID \
-  --oidc
-```
+これらの方法と、セキュリティキーや、デプロイメントの ID プロバイダーを使う OIDC などの他の方法は、
+[第 3 章](03-authentication.md)で説明しています。
 
 ### トークンを取得する
 
@@ -182,8 +178,9 @@ r4 health             # Platform health check
 r4 model list         # First authenticated call
 ```
 
-`r4 model list` が `Authentication failed` を返す場合、トークンが無効です。トークンを再生成し、
-`r4 auth login` を再実行してください。
+`r4 model list` が `Authentication failed` を返す場合、Gateway はログインを受け付けていません。
+`r4 auth status` で理由を確認し、`r4 auth login` をもう一度実行してください。トークンを使っている
+場合は、新しいトークンが必要です。
 
 ## ステップ 4: プラットフォームを使用する
 

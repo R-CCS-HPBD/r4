@@ -83,3 +83,12 @@ def test_without_the_flag_nothing_unsigned_is_asked_or_said(recorded, capsys) ->
     assert _run(["pa"]) == 0
     assert recorded[0]["allow_unsigned"] is False
     assert "UNSIGNED" not in capsys.readouterr().err
+
+
+def test_a_refused_export_is_the_exit_code_of_the_command(monkeypatch) -> None:
+    """The code was dropped on the way out: a refused export exited 0."""
+    from r4._cli.project import cmd_project
+
+    monkeypatch.setattr("r4._cli.project_knowledge.project_export", lambda *_a: 1)
+    monkeypatch.setattr("r4._cli.project.project_export", lambda *_a: 1)
+    assert cmd_project(_parse(["pa"])) == 1

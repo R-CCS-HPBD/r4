@@ -334,5 +334,15 @@ registration at the first run that needs it. The procedure, the keys, the gate a
 - On a hosted site `modes_allowed` becomes `[user_account]` and `allowed_projects` becomes empty, for ordinary users, administrators and demos. This ends the 2026-12-02 wildcard admission.
 - Platform lanes keep the site's platform login (D-2 is unchanged).
 - `hpc_script` and cluster-hosted loops have no gated form and end on hosted sites.
-- The switch is made site by site, after a signed run through the server and enrolment there. Until then the list is narrowed.
+- The switch is made site by site, after a signed run through the server and enrolment there. Until then the list is narrowed; where no project uses it, it is emptied at once (ADR-137 D-18 as amended 2026-12-24).
 - The `service_account` mode stays in the code for a stand-alone installation.
+
+## Amendment (2026-12-30): what gate version 6 adds to D-5
+
+**Authority:** maintainer, 2026-12-30: "please proceed with your recommendations". Record: [ADR-141](141-site-checkup-and-typed-builds.md), amendment of the same day; [ADR-139](139-agent-hpc-execution-boundary.md) D-4 and D-6.
+
+- **A build message.** Beside an intent and a grant the gate accepts a signed build (ADR-141 D-6). It composes the build's job script from its own template and from signed fields only.
+- **A build never sees the trust files.** The gate starts the build's commands only inside an unprivileged mount namespace in which the person's home, with the gate, `allowed_signers` and `authorized_keys`, is not visible. Where the node cannot make one, the job stops before any user command. This keeps the last line of D-5 true for code that is not in a step container.
+- **The run spec names the plan.** A signed run spec carries the UMRS plan digest it was made for; the gate writes it to its log.
+- **No host names in failure messages** of the job script; a node is named by its index.
+- **Rollout:** version 6 replaces version 5 on a site in one redeploy; every person enrols again (`r4 hpc add`). The maintainer does it, after a public r4 release that can enrol with version 6.

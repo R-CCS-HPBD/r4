@@ -238,7 +238,7 @@ async function boot(opts: JourneyOptions): Promise<TuiProcess> {
   const tui = await spawnTui({ fixture: true, rows: opts.rows, cols: opts.cols, extraEnv: { R4_PTY_FIXTURE_RICH: "1" } });
   const first = await tui.waitFor("esc to skip", 20_000);
   if (first.includes("esc to skip")) tui.send(KEYS.esc);
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   await tui.waitFor("workspace ready", 20_000);
   return tui;
 }
@@ -295,7 +295,11 @@ async function press(tui: TuiProcess, ...keys: string[]): Promise<void> {
 async function richToApproval(tui: TuiProcess): Promise<string> {
   await submit(tui, "fx rich");
   await expectScreen(tui, "Tool approval required");
-  return expectScreen(tui, "python src/fit.py --station all");
+  const card = await expectScreen(tui, "python src/fit.py --station all");
+  // A person reads the card first: a key in its first 600 ms is not an
+  // answer (lib/card-guard, UX review 2026-12-30 D1).
+  await tui.pump(750);
+  return card;
 }
 
 /** Answer the approval and the question, wait for the reply's last block. */
@@ -318,12 +322,13 @@ async function journey(name: string, opts: JourneyOptions, steps: (tui: TuiProce
   }
 }
 
-/** Rows between the chat title and the first row below the transcript. */
+/** Rows of the conversation on a short terminal: between the tab strip
+ * (row 0) and the first fixed row under the transcript (the cost row when
+ * a turn left one, else the key-hint row). */
 function transcriptRows(frame: string): number {
   const rows = frame.split("\n");
-  const top = rows.findIndex((row) => row.includes("Chat with R4"));
-  const bottom = rows.findIndex((row) => row.includes("Thought:"));
-  return bottom - top - 1;
+  const bottom = rows.findIndex((row) => row.includes("% ctx)") || row.includes("F12 help"));
+  return bottom - 1;
 }
 
 suite("pty journeys: the rich fixture on the classic shell", () => {
@@ -334,10 +339,10 @@ suite("pty journeys: the rich fixture on the classic shell", () => {
         const card = await richToApproval(tui);
         expectAll(card, [
           "$       python src/fit.py --station all",
-          "n reject with feedback",
+          "[n] Reject with feedback",
           "awaiting approval: shell_exec",
           // Classic prints these as separate notice cells, not in the turn.
-          "31 of 125 tools offered (family) · skills: code, residual-report",
+          "31 of 125 tools available this turn · skills: code, residual-report",
           "Tool web_fetch blocked by policy",
         ]);
         tui.send("y");
@@ -422,13 +427,19 @@ suite("pty journeys: the rich fixture on the classic shell", () => {
     () =>
       journey("fail", {}, async (tui) => {
         await submit(tui, "fx fail");
-        const failed = await expectScreen(tui, "Rate limit exceeded: 429 Too Many Requests");
+        const failed = await expectScreen(tui, "✗ turn failed (1 action)");
         expectAll(failed, [
           "Looking at the picks first.",
-          // Classic words a model 429 as the chat being down.
+          // The header says "✗ rate limited", the tail "✗ turn failed", and
+          // the next step is the console's own (UX review 2026-12-30,
+          // tui-classic-rubric-16; it was "chat down", "✓ done" and the
+          // server's "check /quota first (owner-scoped gauge)").
           "[Chat unavailable] Rate limit exceeded",
-          "→ Rate limited — check /quota first",
+          "✗ rate limited",
+          "→ Too many requests. Wait and send again",
+          "✗ turn failed (1 action)",
         ]);
+        expect(failed).not.toContain("✓ done");
         expectAbove(failed, "Looking at the picks first.", "[Chat unavailable]");
         await expectScreen(tui, "Message R4…");
         await submit(tui, "hello after the failure");
@@ -447,7 +458,7 @@ suite("pty journeys: the rich fixture on the classic shell", () => {
           "Looking at the picks first.",
           // Classic gives a quota refusal the same wording as a model 429.
           "[Chat unavailable] Request rate limit reached (60 requests/minute for user alice)",
-          "→ Rate limited — check /quota first",
+          "→ Too many requests. Wait and send again",
         ]);
         await expectScreen(tui, "Message R4…");
       }),
@@ -523,11 +534,11 @@ suite("pty journeys: the rich fixture on the classic shell", () => {
   );
 
   it(
-    "80x24: both cards stay answerable, and the transcript keeps under half of the screen",
+    "80x24: both cards stay answerable, and the conversation has most of the screen",
     () =>
       journey("80x24", { rows: 24, cols: 80 }, async (tui) => {
         const card = await richToApproval(tui);
-        expectAll(card, ["$       python src/fit.py --station all", "y/Enter once"]);
+        expectAll(card, ["$       python src/fit.py --station all", "[y] Allow once", "[r/Esc] Reject"]);
         tui.send("y");
         const question = await expectScreen(tui, "Which velocity model?");
         expectAll(question, ["1. 1-D ak135", "2. 3-D local"]);
@@ -535,10 +546,13 @@ suite("pty journeys: the rich fixture on the classic shell", () => {
         tui.send(KEYS.enter);
         // The reply is taller than the transcript here: only its tail shows.
         const done = await expectScreen(tui, "ak135 travel-time tables", 20_000);
-        // The plan's row budget (§2.2): classic leaves the transcript about
-        // 9 of 24 rows; shell2 must give it 20.
-        expect(transcriptRows(done)).toBeGreaterThan(4);
-        expect(transcriptRows(done)).toBeLessThan(12);
+        // UX review 2026-12-30 (tui-classic-rubric-28): a short terminal has
+        // no title, padding or blank rows, a one-row message box, and no
+        // "Thought:" row after the turn; the conversation had about 9 of
+        // the 24 rows and has 18 or more now.
+        expect(done).not.toContain("Chat with R4");
+        expect(done).not.toContain("Thought:");
+        expect(transcriptRows(done)).toBeGreaterThanOrEqual(18);
       }),
     JOURNEY_MS,
   );

@@ -13,16 +13,35 @@
  */
 
 import { type Rec } from "../view/fields";
+import { isStateChangeTool } from "../lib/ghost-gate";
 import { isWriteFamilyTool } from "../lib/modified-files";
 import { parseToolArgs } from "../lib/tool-args";
+import { recordEdit } from "./edits";
 import { type OpenTool, type Projection, type Thread, blockId, count, emit, firstLine, text } from "./state";
+import { isTodoTool, parseTodos, setTodos } from "./todos";
 import { endText, endThinking, ensureTurn } from "./turn";
 
 /** Calls another block stands for: a spawn is drawn as its task block, a
  * question as its ask block ("one owner per object", plan principle 3).
  * Their tool block is added only if the call fails. */
 function standsElsewhere(name: string): boolean {
-  return name === "ask_user" || name.endsWith("agent_spawn");
+  return name === "ask_user" || name.endsWith("agent_spawn") || isTodoTool(name);
+}
+
+/** A to-do call stands elsewhere only once its list became the plan block
+ * (`todos.ts`); one whose arguments held no list keeps its tool row. */
+function staysHidden(tool: OpenTool): boolean {
+  return !isTodoTool(tool.name) || tool.replaced === true;
+}
+
+/** The legacy `tool_call` of a `todo_write`: its list is the turn's plan
+ * block (parity row G15, 2026-12-24). */
+export function todoCall(p: Projection, thread: Thread, at: number, callId: string, name: string, rawArguments: unknown): void {
+  const items = isTodoTool(name) ? parseTodos(rawArguments) : null;
+  if (!items) return;
+  setTodos(p, thread, at, ensureTurn(p, thread, at), items);
+  const tool = thread.tools.findLast((open) => (callId ? open.callId === callId : open.name === name));
+  if (tool) tool.replaced = true;
 }
 
 /** Argument keys in the order they name what a call is about. */
@@ -131,7 +150,7 @@ function takeTool(p: Projection, thread: Thread, at: number, data: Rec, mustShow
   const name = text(data.name);
   const index = findTool(thread, callId, name);
   const tool = index >= 0 ? (thread.tools.splice(index, 1)[0] as OpenTool) : { blockId: "", callId, name, primaryArg: "", args: "", shown: false };
-  const hidden = index >= 0 && !mustShow && standsElsewhere(name);
+  const hidden = index >= 0 && !mustShow && standsElsewhere(name) && staysHidden(tool);
   if (!tool.shown && !hidden) addToolBlock(p, thread, at, tool);
   return tool;
 }
@@ -160,6 +179,8 @@ function closeOk(p: Projection, thread: Thread, at: number, tool: OpenTool, data
   const patch = { tool: { ...toolFields(tool), ...size }, body: result };
   emit(p, at, "block.close", { blockId: tool.blockId, state: "ok", patch });
   registerWrite(p, thread, at, tool);
+  // G01 (2026-12-24): the edit and its diff, a row when the turn closes.
+  if (isWriteFamilyTool(tool.name)) recordEdit(thread, tool, result);
 }
 
 const FAILED_STATUSES = ["error", "failed", "fail"];
@@ -176,6 +197,8 @@ function closeFailed(p: Projection, at: number, tool: OpenTool, data: Rec, messa
 export function toolResult(p: Projection, thread: Thread, at: number, data: Rec, message: string): void {
   const failed = FAILED_STATUSES.includes(text(data.status));
   const tool = takeTool(p, thread, at, data, failed);
+  // The ghost gate's evidence (G14): a tool that changes state ran.
+  if (data.status !== "cancelled" && isStateChangeTool(tool.name)) thread.facts.changed = true;
   if (!tool.shown) return;
   if (failed) closeFailed(p, at, tool, data, message);
   else if (data.status === "cancelled") emit(p, at, "block.close", { blockId: tool.blockId, state: "stopped" });

@@ -258,6 +258,35 @@ def test_dual_probe_pair_checks_each_twin_in_its_own_mode():
     assert report.paths == 2 and report.ok
 
 
+def test_declared_direct_only_paths_still_require_their_umrs_routes():
+    paths = [
+        crl.ClientPath(
+            file="_cli/admin_security.py",
+            line=1,
+            template=template,
+            method="POST",
+        )
+        for template in crl.DIRECT_ONLY_EDGE_PATHS
+    ]
+    label_path = next(path for path in paths if path.template.endswith("/label"))
+    routes = [
+        crl.Route(
+            path=label_path.template.replace(crl.PREFIX, "/umrs", 1),
+            methods=frozenset({"GET"}),
+        )
+    ]
+
+    report = crl.check(paths, crl.parse_nginx(NGINX), routes)
+
+    assert _kinds(report) == {
+        ("DIRECT_NO_ROUTE", "{@api}/admin/security/precision"),
+        (
+            "DIRECT_METHOD",
+            "{@api}/admin/security/incidents/{incident}/actions/{action}/label",
+        ),
+    }
+
+
 def test_cli_warn_exits_zero_and_strict_exits_one(tmp_path, capsys):
     (tmp_path / "server.conf").write_text(NGINX)
     (tmp_path / "routes.json").write_text(json.dumps({"routes": ROUTES}))

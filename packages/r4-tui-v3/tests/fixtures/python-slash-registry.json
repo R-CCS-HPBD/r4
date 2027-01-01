@@ -120,6 +120,12 @@
       "takesArgs": true
     },
     {
+      "category": "model",
+      "help": "Show or set the model's reasoning effort: /effort [LEVEL|default|unset]",
+      "name": "effort",
+      "takesArgs": true
+    },
+    {
       "category": "endpoint",
       "help": "Alias for /endpoint up",
       "name": "up",
@@ -528,6 +534,11 @@
         "list",
         "default"
       ]
+    },
+    {
+      "aliases": [],
+      "name": "effort",
+      "subcommands": []
     },
     {
       "aliases": [

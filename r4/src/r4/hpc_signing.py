@@ -121,7 +121,7 @@ def person_refusal(
 
     The Companion's tool shells carry ``R4_COMPANION_SESSION``: there the
     command is the assistant's hands, and this is the person's act."""
-    from .knowledge import COMPANION_SHELL_ENV, companion_shell
+    from .actor import COMPANION_SHELL_ENV, companion_shell
 
     if companion_shell():
         return (
@@ -486,7 +486,7 @@ def public_key_info(key: Path) -> tuple[str, str, str]:
 # ── signing ──────────────────────────────────────────────────────────────────
 
 
-_NAMESPACE_RE = re.compile(rf"umrs-(intent|grant|control)-v1@{_DOMAIN_RE.pattern}")
+_NAMESPACE_RE = re.compile(rf"umrs-(intent|grant|control|build)-v1@{_DOMAIN_RE.pattern}")
 
 
 def _signing_env() -> dict[str, str]:
@@ -502,6 +502,12 @@ def sign(payload: bytes, namespace: str, key: Path) -> str:
     if not _NAMESPACE_RE.fullmatch(namespace):
         raise HpcSigningError(f"not a UMRS signing namespace: {namespace!r}")
     _require_protected(Path(key))
+    return ssh_signature(payload, namespace, key)
+
+
+def ssh_signature(payload: bytes, namespace: str, key: Path) -> str:
+    """The armored signature that ``ssh-keygen`` makes with the key file. It asks
+    on the terminal; the caller has checked who signs, what and with which key."""
     with tempfile.TemporaryDirectory(prefix="r4-hpc-sign-") as tmp:
         message = Path(tmp) / "payload"
         message.write_bytes(payload)
@@ -782,13 +788,26 @@ class GateInstall:
     gate_sha256: str
 
 
+def _skew_advice(offer: TransportOffer) -> str:
+    """What to do. The same version with another sha means the gate's bytes
+    changed under one number, and the older side is usually the site: its
+    operator redeploys UMRS (2026-12-28: a site ran the gate of 12-22, r4 that
+    of 12-27). A different version number is the old advice."""
+    if offer.gate_version == hpc_gate.GATE_VERSION:
+        return (
+            "The version numbers are equal, so the gate files differ in content: the site "
+            "most likely runs an older UMRS. Ask its operator to redeploy UMRS, or use an r4 "
+            "release that matches the site, then retry."
+        )
+    return "Upgrade r4 (or ask the site operator which r4 release it serves) and retry."
+
+
 def _check_gate_skew(offer: TransportOffer, local_sha: str) -> None:
     if offer.gate_sha256 != local_sha or offer.gate_version != hpc_gate.GATE_VERSION:
         raise HpcSigningError(
             f"version skew: the site expects gate {offer.gate_version} "
             f"(sha256 {offer.gate_sha256[:16]}…) but this r4 ships gate "
-            f"{hpc_gate.GATE_VERSION} (sha256 {local_sha[:16]}…). Upgrade r4 (or ask the "
-            "site operator which r4 release it serves) and retry."
+            f"{hpc_gate.GATE_VERSION} (sha256 {local_sha[:16]}…). {_skew_advice(offer)}"
         )
 
 

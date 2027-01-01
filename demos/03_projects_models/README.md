@@ -38,7 +38,7 @@ Run `00_onboarding` first to provision the endpoint.
 3. Knowledge build-up (needs `umrs[client]` python package in env):
    ```bash
    uv pip install -e ./umrs/src      # required: knowledge package
-   r4 project import ../sample_data
+   r4 project import demo-project ../sample_data/papers ../sample_data/code ../sample_data/datasets
    r4 project init
    r4 project status    # Artifacts ingested: N, Extraction, Graph: nodes/edges
    r4 project verify "What does the knowledge say about …"

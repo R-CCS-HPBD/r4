@@ -8,6 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -110,15 +111,18 @@ def test_seatbelt_denies_network_with_web_none(ctx):
 
 def test_seatbelt_denies_unix_socket_connections(ctx):
     context, ws, _ = ctx
-    socket_path = ws / "host.sock"
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
-        server.bind(str(socket_path))
+    with (
+        tempfile.TemporaryDirectory(prefix="r4s-", dir="/tmp") as directory,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server,
+    ):
+        socket_path = str(Path(directory) / "host.sock")
+        server.bind(socket_path)
         server.listen(1)
         server.settimeout(0.2)
         code = (
             "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); "
             "print('TRY', flush=True); "
-            f"s.connect({str(socket_path)!r}); print('OPEN')"
+            f"s.connect({socket_path!r}); print('OPEN')"
         )
         result = _run(context, f'{sys.executable} -c "{code}"', ws)
         assert "TRY" in result.stdout, result.stderr

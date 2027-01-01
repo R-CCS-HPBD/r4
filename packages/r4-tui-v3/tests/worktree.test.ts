@@ -48,6 +48,8 @@ describe("parseWorktreeArgs", () => {
     expect(parseWorktreeArgs("feat --base=default")).toEqual({ verb: "enter", name: "feat", base: "default" });
     expect(parseWorktreeArgs("exit")).toEqual({ verb: "exit", action: "keep", discard: false });
     expect(parseWorktreeArgs("exit remove --discard")).toEqual({ verb: "exit", action: "remove", discard: true });
+    expect(parseWorktreeArgs("exit --discard remove")).toEqual({ verb: "exit", action: "remove", discard: true });
+    expect(parseWorktreeArgs("exit remove --discard wrong catalyst")).toEqual({ verb: "exit", action: "remove", discard: true, reason: "wrong catalyst" });
     expect(parseWorktreeArgs("help")).toEqual({ verb: "usage" });
   });
 });
@@ -86,6 +88,14 @@ describe("/worktree", () => {
     expect(activeTab().worktree).toBeNull();
     expect(resolveWorkspace()).toBe(launchWorkspace());
     expect(lastNotice()).toContain("kept");
+  });
+
+  it("exit --discard sends the reason and shows what became of the knowledge", async () => {
+    const message = "left and removed worktree feat\n✓ knowledge: archived 3 proposed item(s) of wt-1-feat (reason: dead end)";
+    const calls = fakeBridge({ "worktree.exit": { ok: true, message, workspace_root: "/repo", worktree_id: "feat", removed: true, changed: true } });
+    await dispatchSlashCommand("/worktree exit remove --discard dead end");
+    expect(calls[0]).toEqual({ method: "worktree.exit", params: { action: "remove", discard: true, reason: "dead end" } });
+    expect(lastNotice()).toBe(message);
   });
 
   it("a refusal is an error with the bridge's words; nothing changes", async () => {

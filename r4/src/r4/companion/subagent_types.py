@@ -1,8 +1,10 @@
-"""Typed background sub-agents (ADR-127 D-2, slice S2).
+"""Typed sub-agents (ADR-127 D-2, slices S2 and S3).
 
-A type is data: its name, system prompt, and the parent tools it may use.
+A type is data: its name, system prompt, the parent tools it may use, and the
+model role it runs on.
 Filtering preserves the parent's tool definitions and order; a type never
-adds a tool the parent did not already have.
+adds a tool the parent's turn was not allowed to use. A tool that family
+selection only left out of the parent's own requests is still handed on.
 """
 
 from __future__ import annotations
@@ -13,11 +15,14 @@ from typing import Any
 
 @dataclass(frozen=True)
 class SubagentType:
-    """The prompt and tool allow-list for one background sub-agent type."""
+    """The prompt, tool allow-list and model role of one sub-agent type."""
 
     name: str
     system_prompt: str
     tool_names: frozenset[str]
+    #: ``fast``: the platform's live fast role. ``review``: ``R4_REVIEW_MODEL``,
+    #: else the session's own model. A client-side role: no front advertises it.
+    model_role: str = "fast"
 
 
 SUBAGENT_TYPES = {
@@ -35,12 +40,14 @@ SUBAGENT_TYPES = {
             name="review",
             system_prompt=(
                 "You are a review sub-agent. Inspect the requested change and run read-only "
-                "checks as needed. Return only blocking findings, each with a file and line; "
-                "do not modify files."
+                "checks as needed. Return only blocking findings, each with a file and line where "
+                "one exists; for a check that does not run, name the command and what it said. "
+                "Do not modify files."
             ),
             tool_names=frozenset(
                 {"file_read", "grep_search", "glob_search", "list_dir", "shell_exec"}
             ),
+            model_role="review",
         ),
     )
 }
@@ -61,8 +68,8 @@ def unknown_type_error(name: str) -> str:
 
 
 def typed_tools(
-    wire_tools: list[dict[str, Any]] | None, spec: SubagentType
+    parent_tools: list[dict[str, Any]] | None, spec: SubagentType
 ) -> list[dict[str, Any]]:
     """Keep only parent tools allowed by ``spec`` (never synthesize tools)."""
 
-    return [tool for tool in wire_tools or [] if tool.get("name") in spec.tool_names]
+    return [tool for tool in parent_tools or [] if tool.get("name") in spec.tool_names]

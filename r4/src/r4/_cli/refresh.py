@@ -1,9 +1,7 @@
-"""``r4 refresh`` — refresh an access token using the stored refresh token.
+"""``r4 refresh`` — new site tokens for a login at a login service (ADR-137).
 
-This is a stub for Phase 2 token lifecycle.  Currently it validates
-that credentials exist and displays their expiry.  Actual refresh-token
-exchange will be implemented when the UMRS token-exchange endpoint
-(``REFRESH_TOKEN``) is available.
+It also reads the sites and the state of the caller's accounts again. Every
+other login cannot be renewed: the command shows how long it lasts.
 """
 
 from __future__ import annotations
@@ -31,56 +29,64 @@ class RefreshCommand(CommandHandler):
         return p
 
     def handle(self, args: Namespace) -> int:
-        from ..auth import decode_jwt_claims, get_auth_manager
+        from .site_login import refresh_sites
 
-        profile = args.profile
-        auth = get_auth_manager(profile)
-
-        # Mirror auth status: fall back to the profile serving the active
-        # source when the requested one has no credentials (e.g. the
-        # legacy "default" slug vs the source-matched rccs-cloud profile).
-        if not auth.is_authenticated():
-            try:
-                from ..source import resolve_login_source
-
-                active = resolve_login_source()
-            except Exception:
-                active = None
-            if active is not None and active.name != profile:
-                alt = get_auth_manager(active.name)
-                if alt.is_authenticated():
-                    profile = active.name
-                    auth = alt
-
-        if not auth.is_authenticated():
+        profile = _login_in_use(args.profile)
+        if profile is None:
             print(
-                f"✗ No credentials for profile '{profile}'. Run `r4 auth login` first.",
+                f"✗ No credentials for profile '{args.profile}'. Run `r4 auth login` first.",
                 file=sys.stderr,
             )
             return 1
+        done = refresh_sites(profile)
+        return _show_expiry(profile) if done is None else done
 
-        # Check if token is a JWT and display expiry.
-        token_info = auth.token_store.load(profile)
-        raw = token_info.access_token if token_info else auth.api_key_manager.get_api_key(profile)
 
-        if raw:
-            claims = decode_jwt_claims(raw)
-            if claims and "exp" in claims:
-                import time
+def _login_in_use(profile: str) -> str | None:
+    """``profile`` when it holds a login; else, as ``auth status`` does, the login
+    that serves the active source (e.g. the legacy "default" slug vs the
+    source-matched rccs-cloud profile). None = neither does."""
+    from ..source import resolve_login_source
 
-                remaining = claims["exp"] - time.time()
-                if remaining > 0:
-                    hours = int(remaining // 3600)
-                    mins = int((remaining % 3600) // 60)
-                    print(f"Current token expires in {hours}h {mins}m")
-                    print("Token refresh via UMRS is not yet implemented (Phase 2).")
-                    print(_RELOGIN_HINT.format(verb="update credentials"))
-                    return 0
-                else:
-                    print("Token is EXPIRED.")
-                    print(_RELOGIN_HINT.format(verb="re-authenticate"))
-                    return 1
+    try:
+        active = resolve_login_source()
+    except Exception:  # noqa: BLE001 — an unreadable registry names no source
+        active = None
+    names = [profile]
+    if active is not None:
+        names += [active.login_profile or active.name]
+    return next((name for name in names if _holds_login(name)), None)
 
-        print("Token refresh via UMRS is not yet implemented (Phase 2).")
-        print(_RELOGIN_HINT.format(verb="update credentials"))
-        return 0
+
+def _holds_login(profile: str) -> bool:
+    """A login without a token at this site counts, and so does an ended one: the
+    command then says how to log in again."""
+    from ..auth import get_auth_manager
+    from ..site_tokens import grant_behind, why_no_token
+
+    if grant_behind(profile) is not None or why_no_token(profile) is not None:
+        return True
+    return get_auth_manager(profile).is_authenticated()
+
+
+def _show_expiry(profile: str) -> int:
+    """No login service renews this login: show how long it lasts."""
+    import time
+
+    from ..auth import decode_jwt_claims, get_auth_manager
+
+    auth = get_auth_manager(profile)
+    token = auth.token_store.load(profile)
+    raw = token.access_token if token else auth.api_key_manager.get_api_key(profile)
+    claims = (decode_jwt_claims(raw) if raw else None) or {}
+    remaining = claims["exp"] - time.time() if "exp" in claims else None
+    if remaining is not None and remaining <= 0:
+        print("Token is EXPIRED.")
+        print(_RELOGIN_HINT.format(verb="re-authenticate"))
+        return 1
+    if remaining is not None:
+        hours, mins = int(remaining // 3600), int((remaining % 3600) // 60)
+        print(f"Current token expires in {hours}h {mins}m")
+    print("Token refresh via UMRS is not yet implemented (Phase 2).")
+    print(_RELOGIN_HINT.format(verb="update credentials"))
+    return 0

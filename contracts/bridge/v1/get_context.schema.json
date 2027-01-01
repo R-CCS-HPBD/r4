@@ -6,6 +6,23 @@
   "x-bridge-protocol": 1,
   "$ref": "#/$defs/GetContextResult",
   "$defs": {
+    "ContextCurrent": {
+      "type": "object",
+      "description": "Latest completed model-round prompt usage, shared with the ctx chip.",
+      "properties": {
+        "used_tokens": {
+          "type": "integer"
+        },
+        "limit_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "used_tokens",
+        "limit_tokens"
+      ],
+      "additionalProperties": true
+    },
     "ContextRequest": {
       "type": "object",
       "description": "Turn-initial request composition; later tool rounds are not re-measured.",
@@ -148,6 +165,16 @@
             }
           ]
         },
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextCurrent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "turns": {
           "type": "integer"
         },
@@ -170,6 +197,7 @@
         "budget",
         "compaction_threshold",
         "last_request",
+        "current",
         "turns",
         "messages",
         "prompt_tokens",

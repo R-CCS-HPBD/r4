@@ -93,6 +93,9 @@ probes:
 - id: files-download-media  # ADR-115 S1 (2026-11-13): the ranged media read route
   path: /gw/files/download/canary-nonexistent.mp4?bucket=canary-nonexistent&disposition=inline
   expect_denied: true
+- id: media-playable  # ADR-115 M-4: the anonymous half of the /umrs/media row
+  path: /gw/media/playable?bucket=canary-nonexistent&key=canary-nonexistent.mp4
+  expect_denied: true
 - id: files-metadata-raw-key  # ADR-115 D-4 (MB-S2b, 2026-11-27): raw-key metadata + provenance
   path: /gw/files/metadata/canary-nonexistent.mp4?bucket=canary-nonexistent
   expect_denied: true
@@ -166,6 +169,9 @@ probes:
   expect_denied: true
 - id: uploads
   path: /gw/uploads/manifests/canary-nonexistent
+  expect_denied: true
+- id: sources  # ADR-131 S-6: external data sources
+  path: /gw/sources
   expect_denied: true
 - id: user-buckets
   path: /gw/buckets

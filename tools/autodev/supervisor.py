@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -19,7 +21,9 @@ from typing import Any
 
 from . import (
     agents,
+    carry,
     cleanup,
+    course,
     github,
     health,
     pipeline,
@@ -41,6 +45,11 @@ LOG = logging.getLogger("autodev")
 EXIT_RESTART = 75
 SELF_PATH = "tools/autodev"
 _UPDATE_EVERY_SEC = 600
+#: Characters of a kept change shown on its issue; GitHub takes 65,536 in a comment.
+SHOWN_WORK = 50_000
+#: Tasks one planning turn is asked to write again (it is shown the record
+#: of each), and how much of each one's own text.
+PLAN_RECORDS, RECORD_BODY = 6, 8_000
 _LAND_EVERY_SEC = 120
 
 
@@ -70,6 +79,17 @@ class Snapshot:
 _LOOK_AGAIN_SEC = 1800
 #: How often the line looks at the watched workflows of each base branch.
 _BASE_WATCH_SEC = 300
+#: Planning turns that may pass over a task they were asked to write again.
+_PASSED_OVER = 2
+_PREMISE_CLOSED = (
+    "Closed: its premise does not hold, and the planning agent did not write it again. "
+    "It may propose the work anew."
+)
+_GOES_ON = (
+    "The planning agent did not write it again: attempts start again, from the change so far."
+)
+#: Times a pull request's checks are run again while they are only cancelled.
+_RERUNS = 3
 
 
 @dataclass
@@ -84,6 +104,8 @@ class Memory:
     plan: Future[tuple[list[dict[str, str]], str]] | None = None
     #: The tasks the running planning turn was asked to write again.
     plan_rewrites: tuple[int, ...] = ()
+    #: Planning turns that were shown a task to write again and did not.
+    passed_over: Counter[int] = field(default_factory=Counter)
     #: The running planning turn follows one whose proposals were all refused.
     plan_again: bool = False
     cleaning: Future[int] | None = None
@@ -91,6 +113,17 @@ class Memory:
     #: The tasks of the attempts that ended without a pull request since the
     #: last one that published; 0 stands for a planning turn.
     failed: list[int] = field(default_factory=list)
+    #: The same failures as the breaker weighs them (``_weight``).
+    failed_weight: float = 0.0
+    #: The weight of each attempt in ``failed``, kept when a trip trims it.
+    failed_weights: list[float] = field(default_factory=list)
+    #: Open tasks in no lane when the running planning turn began: nothing
+    #: will finish them, so a hold of theirs lasts until someone lifts it.
+    plan_idle: frozenset[int] = frozenset()
+    #: The running planning turns of the further seats, by their repository,
+    #: and when each last began (D-31c).
+    extra_plans: dict[str, Future[Any]] = field(default_factory=dict)
+    extra_last: dict[str, float] = field(default_factory=dict)
     #: Blocked tasks this run of the line retried by itself: their failures
     #: are the task's, not the line's, and do not count for the breaker
     #: (2026-12-20: five of them in a row paused the line after a restart).
@@ -104,8 +137,10 @@ class Memory:
     own_tree: str = ""
     #: The base branch has other code for this tool: start nothing, then restart.
     stale: bool = False
-    #: Pull request heads whose failed checks were already run a second time.
-    reran: set[str] = field(default_factory=set)
+    #: When the base first had other code for this tool than this process runs.
+    stale_since: float = 0.0
+    #: How often the failed checks of a pull request's head were run again.
+    reran: Counter[str] = field(default_factory=Counter)
     #: ``url@head`` of pull requests GitHub refused to merge, said once.
     land_failed: set[str] = field(default_factory=set)
     #: Red pull requests: "waits" for the base, or "done": brought up to date.
@@ -158,10 +193,37 @@ def _dated(items: list[dict[str, Any]], key: str, day: str) -> int:
     return sum(1 for item in items if str(item.get(key) or "").startswith(day))
 
 
+#: What a failure of the work counts for the breaker, against one of the line.
+WORK_WEIGHT = 1 / 3
+#: Refused proposals in a day after which the line says so on the holding issue.
+STARVED_AT = 10
+_LANES = frozenset({tasks.READY, tasks.RUNNING, tasks.IN_PR, tasks.BLOCKED})
+
+
+def _weight(outcome: Outcome) -> float:
+    """A fault of the line (the host, the endpoint, git, GitHub) counts whole;
+    a change that did not pass, or a task whose text was wrong, a third. The
+    breaker asks whether the line is broken, and half of all attempts fail for
+    their own reasons: replayed over the 2,804 attempts of 2026-12-15 to 28,
+    equal weights tripped 183 times, 106 of them on such a failure, and each
+    trip stops every start for 30 minutes or more; these weights trip 30
+    times, 29 on a fault of the line. A fault that shows as failed checks
+    everywhere still trips, after three times as many attempts."""
+    line = retro.layer(outcome.kind, outcome.code, outcome.detail) == retro.LINE
+    return 1.0 if line else WORK_WEIGHT
+
+
 def _blocked(snap: Snapshot) -> dict[int, bool]:
     """The blocked tasks, each with whether it waits to be written again."""
     found = snap.tasks.values()
     return {t.number: tasks.REWRITE in t.labels for t in found if tasks.BLOCKED in t.labels}
+
+
+def _unwinnable_reason(task: tasks.Task, comments: list[dict[str, Any]]) -> str:
+    reason = tasks.unwinnable(comments)
+    if task.replaces and reason.endswith("too large for one task"):
+        return ""  # a replacement step is never split recursively
+    return reason
 
 
 class Supervisor:
@@ -171,7 +233,8 @@ class Supervisor:
         self.git = Git(self.runner)
         self.gh = GitHub(self.runner)
         self.seats = agents.Seats(cfg, self.runner)
-        self.pool = ThreadPoolExecutor(max_workers=max(1, cfg.limits.max_parallel) + 1)
+        seats = max(1, cfg.limits.max_parallel) + max(1, cfg.limits.plan_seats)
+        self.pool = ThreadPoolExecutor(max_workers=seats)
         self.mem = Memory()
 
     # ── pause and breaker ───────────────────────────────────────────────────
@@ -236,7 +299,7 @@ class Supervisor:
         """A pull request was published: the line works. A breaker pause ends
         with it, also one written before a restart (the count of trips does
         not outlive the process; the pause file does)."""
-        self.mem.failed = []
+        self.mem.failed, self.mem.failed_weights, self.mem.failed_weight = [], [], 0.0
         held = self.paused().startswith("breaker:")
         if held:
             self.cfg.pause_file.unlink(missing_ok=True)
@@ -263,14 +326,19 @@ class Supervisor:
             return
         limits, failed = self.cfg.limits, self.mem.failed
         failed.append(number)
+        self.mem.failed_weights.append(_weight(outcome))
+        self.mem.failed_weight += self.mem.failed_weights[-1]
         spread = len(set(failed)) >= min(limits.breaker_tasks, limits.breaker_failures)
-        if len(failed) >= limits.breaker_failures * (1 if spread else 3):
-            del failed[: len(failed) - limits.breaker_failures + 1]
-            self.stuck(
-                f"{len(failed) + 1} attempts on {len(set(failed))} task(s) in a row ended "
-                f"without a pull request (last: {outcome.code})",
-                outcome.detail,
+        # A whisker under the limit is the limit: thirds do not add up exactly.
+        if self.mem.failed_weight + 1e-9 >= limits.breaker_failures * (1 if spread else 3):
+            why = (
+                f"{len(failed)} attempts on {len(set(failed))} task(s) in a row ended "
+                f"without a pull request (last: {outcome.code})"
             )
+            del failed[: len(failed) - limits.breaker_failures + 1]
+            del self.mem.failed_weights[: len(self.mem.failed_weights) - len(failed)]
+            self.mem.failed_weight = sum(self.mem.failed_weights)
+            self.stuck(why, outcome.detail)
 
     def fit(self) -> bool:
         """False, after pausing, when this host cannot run a worker turn. Asked
@@ -328,7 +396,7 @@ class Supervisor:
         states = [tasks.READY, tasks.RUNNING, tasks.IN_PR, tasks.BLOCKED]
         gone = [name for name in states if name != to]
         if to != tasks.BLOCKED:
-            gone.append(tasks.REWRITE)
+            gone.extend([tasks.REWRITE, tasks.GRAPH, tasks.GRAPH_HOLD, tasks.ACTIVATE])
         done = self.gh.relabel(self.cfg.queue, number, [to], gone)
         if not done.ok:
             LOG.warning("task %s: not moved to %s: %s", number, to, done.tail(300))
@@ -356,21 +424,63 @@ class Supervisor:
         self._mark(number, tasks.NOTE_MARK, "blocked", f"Blocked, needs a person: {why}")
         LOG.warning("task %s blocked: %s", number, why)
 
-    def _give_up(self, number: int, why: str, *, published: bool) -> None:
+    def _give_up(self, task: tasks.Task, why: str, *, published: bool, graph: bool = False) -> None:
         """A task that published did what it says: its text is not the fault,
         and it is neither written again nor closed (2026-12-16: tasks 1284
         and 1287 were, for a base branch that was red)."""
+        if published and self._merged_and_done(task):
+            return
         if published:
-            self.block(number, f"it published, but its pull request does not pass ({why})")
+            self.block(task.number, f"it published, but its pull request does not pass ({why})")
         else:
-            self.rewrite(number, why)
+            self._show_work(task)
+            self.rewrite(task.number, why, graph=graph)
 
-    def rewrite(self, number: int, why: str) -> None:
-        """Stop a task that cannot pass as written and ask the planning
-        agent to write it again (ADR-126 D-17)."""
+    def _merged_and_done(self, task: tasks.Task) -> bool:
+        """The last attempt found nothing to change and a pull request of the
+        task is merged: the work is done, and the issue is closed instead of
+        blocked (2026-12-28, #4808: UMRS#483 merged; three attempts then said
+        "already present")."""
+        comments = self.gh.comments(self.cfg.queue, task.number)
+        if tasks.outcomes(comments)[-1:] != ["no_change"]:
+            return False
+        merged = next(
+            (u for u in tasks.pr_urls(comments) if (self.gh.pr_view(u) or {}).get("mergedAt")), ""
+        )
+        if merged:
+            self.gh.close_issue(
+                self.cfg.queue,
+                task.number,
+                f"Done: merged with {merged}; nothing is left to change.",
+            )
+            LOG.info("task %s: closed, merged with %s and nothing left", task.number, merged)
+        return bool(merged)
+
+    def _show_work(self, task: tasks.Task) -> None:
+        """Put the change kept so far on the issue: the planner cuts it into
+        steps, and the workers of the steps start from it (D-29b)."""
+        patch = carry.Carry(self.cfg.state_dir, task.repo, task.number).text()
+        if not patch or policy.secret_lines(patch):
+            return
+        shown = patch[:SHOWN_WORK]
+        cut = f" (its first {SHOWN_WORK} characters)" if len(patch) > SHOWN_WORK else ""
+        self._mark(
+            task.number, tasks.NOTE_MARK, "kept-work",
+            f"The change so far{cut}. It did not pass: see the results above.\n\n"
+            f"~~~~~~diff\n{shown}\n~~~~~~",
+        )  # fmt: skip
+
+    def rewrite(self, number: int, why: str, *, graph: bool = False) -> None:
+        """Stop a task and ask the planning agent to replace its node or graph.
+        The supervisor supplies only measured evidence; slice and edge choices
+        belong to the planner (ADR-140)."""
+        marked = [tasks.REWRITE] + [tasks.GRAPH] if graph else [tasks.REWRITE]
+        if graph:
+            self._mark(number, tasks.GRAPH_REPLAN, "requested", f"Rebuild the work graph: {why}")
+            self.gh.ensure_label(self.cfg.queue, tasks.GRAPH, "autodev: rebuild its work graph")
         self.gh.ensure_label(self.cfg.queue, tasks.REWRITE, "autodev: to be written again")
         self.block(number, f"it cannot pass as written ({why}). The planning agent writes it again")
-        self.gh.relabel(self.cfg.queue, number, [tasks.REWRITE], [])
+        self.gh.relabel(self.cfg.queue, number, marked, [])
 
     # ── attempts ────────────────────────────────────────────────────────────
 
@@ -381,30 +491,56 @@ class Supervisor:
         never written again: the planner is not asked while the queue is
         full. It stops only when it found nothing it can change, which is how
         it says that a person has to."""
-        lost, stuck = tasks.unwinnable(counted), tasks.stuck_tests(counted)
+        lost = _unwinnable_reason(task, counted)
+        stuck = tasks.stuck_tests(counted)
+        escaped = "" if published else tasks.to_split(task, counted, self.cfg.limits)
+        escaped = escaped or self._sink(task, published)
         if repair.workflow_of(task.title):
             stuck = ()
             if lost:
                 self.block(task.number, lost)
+        elif escaped:
+            lost = self._split(task, escaped)
         elif lost:
-            self._give_up(task.number, lost, published=published)
+            self._give_up(task, lost, published=published)
         elif stuck:
-            self._stuck_on_tests(task.number, stuck, published=published)
+            self._stuck_on_tests(task, stuck, published=published)
         return bool(lost or stuck)
 
-    def _stuck_on_tests(self, number: int, stuck: tuple[str, ...], *, published: bool) -> None:
+    def _sink(self, task: tasks.Task, published: bool) -> str:
+        """Why a task that only uses tokens goes back to the planner (D-31b).
+        Not a step of a task written again, nor the fix of a pull request:
+        those get their attempts, then a person decides (D-29b)."""
+        limit = self.cfg.limits.task_tokens_m
+        if not limit or published or task.replaces:
+            return ""
+        attempts, used = retro.spent(self.cfg, task.number)
+        if used < limit:
+            return ""
+        return (
+            f"{attempts} attempts used {used:.0f} M tokens without a pull request: "
+            "it needs smaller steps"
+        )
+
+    def _split(self, task: tasks.Task, why: str) -> str:
+        if why:
+            self._give_up(task, why, published=False, graph=True)
+        return why
+
+    def _stuck_on_tests(self, task: tasks.Task, stuck: tuple[str, ...], *, published: bool) -> None:
         """Two attempts failed on the same tests. When other tasks fail on
         them too, the cause is outside this task (the base, the host, the
         line): it waits, and the line tries it again when it restarts."""
         why = "two attempts in a row failed on the same tests: " + ", ".join(stuck[:4])
-        others = retro.others_on(self.cfg, number, stuck)
+        others = retro.others_on(self.cfg, task.number, stuck)
         if others:
             shown = ", ".join(f"#{other}" for other in others[:4])
             self.block(
-                number, f"{why}. {shown} failed on them too: the cause may be outside this task"
+                task.number,
+                f"{why}. {shown} failed on them too: the cause may be outside this task",
             )
         else:
-            self._give_up(number, why, published=published)
+            self._give_up(task, why, published=published)
 
     def _job(self, task: tasks.Task, pr: dict[str, Any] | None) -> Job | None:
         """The next attempt on ``task``, or None after blocking it."""
@@ -433,7 +569,41 @@ class Supervisor:
             feedback=tasks.last_feedback(comments),
             ci_log=self.gh.failed_log(repo.slug, str(pr["headRefName"])) if pr else "",
             pr_number=int(pr["number"]) if pr else 0,
+            before=self._replaced_record(task.replaces) if task.replaces else "",
         )
+
+    def _replaced_record(self, number: int) -> str:
+        """The record of the task a step replaces, for its worker. The step's
+        text says that the record comes with it: when there is none, say so."""
+        found = self._record(number, diff=tasks.RECORD_DIFF_ONE)
+        return found or f"Nothing could be read from #{number}: work from this task's own text."
+
+    def _record(self, number: int, text: str = "", diff: int = tasks.RECORD_DIFF) -> str:
+        """A stopped task for a turn that cannot read GitHub: ``text`` (its
+        body, for the turn that writes it again) and what its issue holds."""
+        found = tasks.record(self.gh.comments(self.cfg.queue, number), self.cfg, diff)
+        return policy.redact("\n\n".join(part for part in (text.strip(), found) if part))
+
+    def _records(self, again: dict[int, str], snap: Snapshot) -> dict[int, str]:
+        """Text and record of the tasks a planning turn writes again."""
+        return {
+            number: self._record(number, tasks.cut(snap.tasks[number].body, RECORD_BODY))
+            for number in again
+        }
+
+    @staticmethod
+    def _to_write_again(snap: Snapshot) -> dict[int, str]:
+        """The tasks one planning turn is asked to write again: the oldest
+        ``PLAN_RECORDS``. A turn is asked only for tasks whose record it is
+        shown; the others wait for the next turn and are not passed over."""
+        waiting = sorted(
+            task.number
+            for task in snap.tasks.values()
+            if tasks.REWRITE in task.labels and tasks.GRAPH_HOLD not in task.labels
+        )
+        if len(waiting) > PLAN_RECORDS:
+            LOG.info("planning: %s of %s tasks to write again", PLAN_RECORDS, len(waiting))
+        return {number: snap.tasks[number].title for number in waiting[:PLAN_RECORDS]}
 
     def _attempt(self, job: Job) -> Outcome:
         return pipeline.Attempt(self.cfg, self.runner, self.git, self.gh, self.seats, job).run()
@@ -484,6 +654,8 @@ class Supervisor:
             "tests": list(tasks.failed_tests(outcome.detail)),
             "layer": retro.layer(outcome.kind, outcome.code, outcome.detail, fix=job.fix),
             "model": self.cfg.seat_model("work", job.turn),
+            "estimate": job.task.lines,
+            "whole": outcome.lines,
             **retro.turn_facts(report if isinstance(report, dict) else {}),
         }
         retro.record(self.cfg, entry)
@@ -502,7 +674,11 @@ class Supervisor:
             self.mem.cleaning = self.pool.submit(self._sweep)
 
     def _watch_host(self, conf: CleanupConfig) -> None:
-        """Warn about a nearly full ``/tmp`` or swap; changes nothing (D-16c, D-16d)."""
+        """Warn about a nearly full ``/tmp`` or swap (D-16c, D-16d), and end
+        leftover ``ssh-agent`` processes (D-16e)."""
+        ended = cleanup.end_agents(conf.leftover_agents_hours * 3600)
+        if ended:
+            LOG.info("cleanup: %s leftover ssh-agent processes ended", ended)
         used = cleanup.inodes_used(conf.watch)
         if used >= 85:
             LOG.warning("%s: %s%% of its inodes are in use", conf.watch, used)
@@ -680,6 +856,7 @@ class Supervisor:
         self.git.run(self.cfg.checkout, "fetch", "--quiet", repo.remote, repo.base)
         ref = f"{repo.remote}/{repo.base}"
         shown = self.git.run(self.cfg.checkout, "show", f"{ref}:{progress.GAP_DOC}")
+        listed = self.git.run(self.cfg.checkout, "show", f"{ref}:{course.FILE}")
         found = progress.rows(shown.out) if shown.ok else []
         if not found:
             return ""
@@ -691,6 +868,7 @@ class Supervisor:
             str(last.get("createdAt") or "")[:16].replace("T", " ") + " UTC",
             self._activity(repo),
             base,
+            course.told(course.parse(listed.out if listed.ok else "")),
         )
 
     def _activity(self, repo: RepoConfig) -> progress.Activity:
@@ -922,10 +1100,13 @@ class Supervisor:
         finds nothing to change (task 1152, 2026-12-15: a reset connection in
         one storage test cost two attempts and tripped the breaker)."""
         head = f"{repo.slug}#{pr.get('number')}@{pr.get('headRefOid')}"
-        if head in self.mem.reran:
+        branch, before = str(pr.get("headRefName")), self.mem.reran[head]
+        # A run cancelled before anything failed says nothing about the change
+        # (2026-12-25: task 4413 was done, and was blocked for one).
+        if before and (before >= _RERUNS or not self.gh.only_cancelled(repo.slug, branch)):
             return False
-        self.mem.reran.add(head)
-        again = self.gh.rerun_failed(repo.slug, str(pr.get("headRefName")))
+        self.mem.reran[head] += 1
+        again = self.gh.rerun_failed(repo.slug, branch)
         if again:
             LOG.info("pull request %s: red checks are run once more", pr.get("number"))
         return again
@@ -1267,41 +1448,168 @@ class Supervisor:
         }
 
     def _startable(self, task: tasks.Task, snap: Snapshot) -> bool:
-        """Free, and every task it comes after is finished: its issue is no
-        longer open in the queue (merged, or closed by a person)."""
-        waits = [number for number in task.after if number in snap.tasks]
+        """Free, with each predecessor and every node replacing it finished.
+        Closing an old issue must not release its successors while its
+        replacement graph is still open (ADR-140)."""
+        replacements = {root for found in snap.tasks.values() for root in found.ancestry()}
+        waits = [number for number in task.after if number in snap.tasks or number in replacements]
         return not waits and self._free(task, snap)
 
-    def _plan_room(self, snap: Snapshot) -> int:
-        limits = self.cfg.limits
-        idle = (
-            self.mem.plan is None
-            and time.time() - self.mem.last_plan >= limits.plan_interval_min * 60
+    def _graph_pending(self, snap: Snapshot) -> bool:
+        return any(
+            tasks.GRAPH in task.labels
+            and tasks.GRAPH_HOLD not in task.labels
+            and task.number not in self.mem.plan_rewrites
+            for task in snap.tasks.values()
         )
-        wanted = self.cfg.planner and idle and len(snap.ready()) < limits.queue_low_water
-        spent = (
+
+    def _plan_spent(self, snap: Snapshot) -> bool:
+        limits = self.cfg.limits
+        return (
             snap.tokens_today >= limits.max_tokens_per_day
             or snap.plan_tokens_today >= limits.max_plan_tokens_per_day
         )
-        if spent or not wanted:
+
+    def _refill_due(self, snap: Snapshot) -> bool:
+        limits = self.cfg.limits
+        elapsed = time.time() - self.mem.last_plan >= limits.plan_interval_min * 60
+        return elapsed and len(snap.ready()) < limits.queue_low_water
+
+    def _plan_room(self, snap: Snapshot) -> int:
+        if not self.cfg.planner or self.mem.plan is not None or self._plan_spent(snap):
             return 0
-        return max(0, min(limits.plan_max_new, limits.max_new_issues_per_day - snap.issues_today))
+        rescue = self._graph_pending(snap)
+        if not rescue and not self._refill_due(snap):
+            return 0
+        limits = self.cfg.limits
+        room = max(0, min(limits.plan_max_new, limits.max_new_issues_per_day - snap.issues_today))
+        return min(room, 1) if rescue else room
 
     def plan(self, snap: Snapshot) -> None:
-        self._file_plan()
+        self._file_plan(snap)
         count = self._plan_room(snap)
         if count <= 0:
             return
         queued = [task.title for task in snap.tasks.values()]
         held = [(task.number, task.scope) for task in snap.tasks.values()]
-        again = {t.number: t.title for t in snap.tasks.values() if tasks.REWRITE in t.labels}
+        again = self._to_write_again(snap)
         self.mem.last_plan, self.mem.plan_rewrites = time.time(), tuple(again)
+        self.mem.plan_idle = frozenset(
+            task.number for task in snap.tasks.values() if not _LANES & task.labels
+        )
+        graph = planner.current_graph(snap.tasks.values(), again)
         self.mem.plan = self.pool.submit(
-            planner.run, self.cfg, self.git, self.seats, queued, count, again, self.runner, held
+            planner.run,
+            self.cfg,
+            self.git,
+            self.seats,
+            queued,
+            count,
+            again,
+            self.runner,
+            held,
+            graph,
+            *self._first_area(),
+            records=self._records(again, snap),
         )
         LOG.info("planning: up to %s new tasks", count)
 
-    def _file_plan(self) -> None:
+    # ── further planning seats (D-31c) ──────────────────────────────────────
+
+    def planning(self) -> bool:
+        """True while any planning turn runs or waits to be filed."""
+        return self.mem.plan is not None or bool(self.mem.extra_plans)
+
+    def _first_area(self) -> tuple[planner.Area, ...]:
+        """The first seat's area, named only when further seats take a part."""
+        leave = tuple(self._extra_repos())
+        return (planner.Area(leave=leave),) if leave else ()
+
+    def _extra_repos(self) -> list[str]:
+        """The repositories that have a planning seat of their own."""
+        home = planner.home_repo(self.cfg).name
+        others = sorted(name for name in self.cfg.repos if name != home)
+        return others[: max(0, self.cfg.limits.plan_seats - 1)]
+
+    def plan_extra(self, snap: Snapshot) -> None:
+        """Run the further seats. Each plans one repository and nothing else:
+        no task is written again there and no graph is rebuilt, so two turns
+        side by side cannot propose the same files."""
+        self._file_extra_plans(snap)
+        for name in self._extra_repos():
+            if name not in self.mem.extra_plans and self._extra_due(name, snap):
+                self._start_extra(name, snap)
+
+    def _extra_due(self, name: str, snap: Snapshot) -> bool:
+        limits = self.cfg.limits
+        if not self.cfg.planner or self._plan_spent(snap):
+            return False
+        waited = time.time() - self.mem.extra_last.get(name, 0.0) >= limits.plan_interval_min * 60
+        room = limits.max_new_issues_per_day - snap.issues_today
+        return waited and room > 0 and len(snap.ready()) < limits.queue_low_water
+
+    def _start_extra(self, name: str, snap: Snapshot) -> None:
+        limits = self.cfg.limits
+        count = min(limits.plan_max_new, limits.max_new_issues_per_day - snap.issues_today)
+        queued = [task.title for task in snap.tasks.values()]
+        held = [(task.number, task.scope) for task in snap.tasks.values()]
+        self.mem.extra_last[name] = time.time()
+        self.mem.extra_plans[name] = self.pool.submit(
+            planner.run,
+            self.cfg,
+            self.git,
+            self.seats,
+            queued,
+            count,
+            {},
+            self.runner,
+            held,
+            planner.current_graph(snap.tasks.values(), {}),
+            planner.Area(only=name),
+        )
+        LOG.info("planning (%s): up to %s new tasks", name, count)
+
+    def _file_extra_plans(self, snap: Snapshot | None = None) -> None:
+        tasks_now = snap.tasks.values() if snap else ()
+        idle = frozenset(task.number for task in tasks_now if not _LANES & task.labels)
+        done = [name for name, future in self.mem.extra_plans.items() if future.done()]
+        for name in done:
+            self._file_extra(name, self.mem.extra_plans.pop(name), idle)
+
+    def _file_extra(self, name: str, future: Future[Any], idle: frozenset[int]) -> None:
+        error = future.exception()
+        found, why = ([], repr(error)) if error else future.result()
+        if why:
+            LOG.warning("planning (%s) did not run: %s", name, why)
+            self.mem.extra_last[name] = 0.0
+            self._count(Outcome(pipeline.INFRA, "planner_not_run", why))
+            return
+        self._file(found)
+        self._note_plan(len(found), planner.Area(only=name), idle)
+        if found:
+            # While the queue is short, the next turn follows at once.
+            self.mem.extra_last[name] = 0.0
+
+    def _still_waiting(
+        self, found: list[dict[str, str]], snap: Snapshot | None
+    ) -> list[dict[str, str]]:
+        """The proposals without the replacements of a task that stopped
+        waiting while the planning turn ran. 2026-12-29: #5007 was retried
+        by a person, its attempt ran, and a turn begun before the retry filed
+        #5071 to #5073 and closed it; the attempt's pull request (UMRS #583)
+        was then nobody's and its steps did the work a second time."""
+        gone = self._no_longer_waiting(snap) if snap else set()
+        if not gone:
+            return found
+        LOG.info("planning: %s no longer wait to be written again", sorted(gone))
+        self.mem.plan_rewrites = tuple(n for n in self.mem.plan_rewrites if n not in gone)
+        return [item for item in found if int(item.get("replaces") or 0) not in gone]
+
+    def _no_longer_waiting(self, snap: Snapshot) -> set[int]:
+        waits = {n for n, task in snap.tasks.items() if tasks.REWRITE in task.labels}
+        return set(self.mem.plan_rewrites) - waits
+
+    def _file_plan(self, snap: Snapshot | None = None) -> None:
         future = self.mem.plan
         if future is None or not future.done():
             return
@@ -1310,10 +1618,12 @@ class Supervisor:
         found, why = ([], repr(error)) if error else future.result()
         if why:
             LOG.warning("planning did not run: %s", why)
-            self.mem.last_plan = 0.0
+            self.mem.last_plan, self.mem.plan_rewrites = 0.0, ()
             self._count(Outcome(pipeline.INFRA, "planner_not_run", why))
             return
+        found = self._still_waiting(found, snap)
         self._replaced(self._file(found))
+        self._note_plan(len(found), planner.Area(), self.mem.plan_idle)
         # A turn that found work is followed by the next one at once while
         # the queue is short; an empty one waits out the interval. One whose
         # proposals were all refused is told why, at once but only once.
@@ -1321,10 +1631,69 @@ class Supervisor:
         self.mem.plan_again = again
         self.mem.last_plan = 0.0 if found or again else self.mem.last_plan
 
-    def _file(self, found: list[dict[str, str]]) -> dict[str, int]:
-        """File the proposals in order; the new issue of each task that was
-        written again, by the number of the one it replaces."""
-        return dict(self._create_tasks(found))
+    def _note_plan(self, filed: int, area: planner.Area, in_no_lane: frozenset[int]) -> None:
+        """Log what the planning turn yielded and what the holds cost it: the
+        line's review reads it (2026-12-29: for three days the workers were a
+        fifth busy and no report said that the planner was the cause)."""
+        refused = planner.last_refused(self.cfg, area)
+        held = planner.holders(refused)
+        idle = sorted(set(held) & in_no_lane)
+        health.note(
+            self.cfg,
+            "plan",
+            filed=filed,
+            refused=len(refused),
+            seat=area.only,
+            held={str(number): count for number, count in held.items()},
+            idle=idle,
+        )
+        for number in idle:
+            self._say_starving(number)
+
+    def _say_starving(self, number: int) -> None:
+        """Say once, on an issue in no lane whose hold keeps refusing plans,
+        what it costs. The hold stays: only its owner knows whether work on
+        those files is under way elsewhere."""
+        said = self.cfg.state_dir / "holds-said.json"
+        known = agents.read_json(said)
+        known = known if isinstance(known, dict) else {}
+        count = retro.plan_facts(self.cfg, 24)["held"][number]
+        if str(number) in known or count < STARVED_AT:
+            return
+        known[str(number)] = time.time()
+        said.write_text(json.dumps(known), encoding="utf-8")
+        self._mark(
+            number,
+            tasks.NOTE_MARK,
+            "starving",
+            f"This issue is in no lane, so the line never finishes it, and the files it names "
+            f"are held: in the last 24 hours {count} planned tasks were refused for them. "
+            "If work on them is under way elsewhere, name the single files it changes "
+            "(`## Files in scope`), not directories. If not, close this issue or remove the "
+            "`autodev` label. The line does not lift a hold by itself.",
+        )
+        LOG.warning("task %s holds files in no lane: %s proposals refused in a day", number, count)
+
+    def _file(self, found: list[dict[str, str]]) -> dict[str, list[int]]:
+        """File the proposals in order; the new issues of each task that was
+        written again, by the number of the one they replace."""
+        new: dict[str, list[int]] = {}
+        for replaced, number in self._create_tasks(found):
+            new.setdefault(replaced, []).append(number)
+        return new
+
+    def _block_partial_graph(self, replaced: str, made: list[tuple[str, int]]) -> None:
+        """Partial members were born blocked and held: never try to activate
+        them as a recovery action, which could turn a relabel error into work."""
+        members = [number for old, number in made if old == replaced and number > 0]
+        for number in members:
+            self._mark(
+                number,
+                tasks.NOTE_MARK,
+                "partial-graph",
+                "Another node of this replacement graph could not be created. "
+                "This partial graph must not run or close its predecessor.",
+            )
 
     def _create_tasks(
         self, found: list[dict[str, str]], urgent: bool = False
@@ -1332,29 +1701,138 @@ class Supervisor:
         """File the proposals in order: (what each replaces, its number)."""
         model, filed, made_all = self.cfg.seat_model("plan"), {}, []
         for item in found:
-            first = [filed[title] for title in planner.after_of(item) if filed.get(title)]
+            new_edges = [filed[title] for title in planner.after_of(item) if filed.get(title)]
+            old_edges = [int(number) for number in item.get("before", "").split(",") if number]
+            first = sorted(set(new_edges + old_edges))
+            replaced = item.get("replaces", "")
             made = self.gh.create_issue(
                 self.cfg.queue,
                 item["title"],
                 planner.issue_body(item, model, first),
-                planner.issue_labels(urgent),
+                planner.issue_labels(urgent, pending=bool(replaced)),
             )
             number = pipeline.pr_number(made.out.strip())
             filed[planner.normal(item["title"])] = number
-            made_all.append((item.get("replaces", ""), number))
-        LOG.info("planning: %s task(s) filed", len(found))
+            made_all.append((replaced, number))
+            if number <= 0:
+                if replaced:
+                    self._block_partial_graph(replaced, made_all)
+                break
+        LOG.info("planning: %s task(s) filed", sum(number > 0 for _, number in made_all))
         return made_all
 
-    def _replaced(self, new: dict[str, int]) -> None:
-        """Close only tasks with a successfully created replacement.
+    def _hold_publication(self, pending: list[tuple[int, list[int]]]) -> None:
+        """No replacement becomes ready after a closure could not be confirmed.
+        Scope holds protect against duplicate filing while GitHub is degraded."""
+        stopped = {number for number, _ in pending}
+        self.mem.passed_over = {
+            number: count for number, count in self.mem.passed_over.items() if number not in stopped
+        }
+        for number, _ in pending:
+            self.gh.ensure_label(self.cfg.queue, tasks.GRAPH_HOLD, "autodev: graph needs a person")
+            self.gh.relabel(self.cfg.queue, number, [tasks.GRAPH_HOLD], [tasks.GRAPH])
+            self._mark(
+                number,
+                tasks.NOTE_MARK,
+                "publication-failed",
+                "The old target could not be closed and confirmed. Replacement nodes stay "
+                "blocked; inspect them before activating or closing anything.",
+            )
 
-        Leave omitted or failed rewrites open without repeating comments.
-        """
+    def _close_replacements(self, pending: list[tuple[int, list[int]]]) -> bool:
+        for number, members in pending:
+            named = ", ".join(f"#{made}" for made in members)
+            if self.gh.close_issue(self.cfg.queue, number, f"Written again as {named}.").ok:
+                continue
+            LOG.error("task %s: replacement closure was not confirmed; no activation", number)
+            self._hold_publication(pending)
+            return False
+        return True
+
+    def _request_activation(self, number: int) -> None:
+        """Record retry permission only after every old target has closed."""
+        self.gh.ensure_label(self.cfg.queue, tasks.ACTIVATE, "autodev: complete graph to activate")
+        done = self.gh.relabel(self.cfg.queue, number, [tasks.ACTIVATE], [])
+        if not done.ok:
+            LOG.error("replacement %s: activation state was not recorded", number)
+
+    def activate_pending(self, snap: Snapshot) -> None:
+        """Retry transitions whose full graph closed, using state read from
+        GitHub on every tick. No process-local activation ledger is needed."""
+        required = {tasks.BLOCKED, tasks.HOLD, tasks.REWRITE, tasks.GRAPH_HOLD}
+        for task in snap.tasks.values():
+            if task.replaces and tasks.ACTIVATE in task.labels and required <= task.labels:
+                self._activate_replacement(task.number)
+
+    def _activate_replacement(self, number: int) -> None:
+        held = [
+            tasks.BLOCKED,
+            tasks.HOLD,
+            tasks.REWRITE,
+            tasks.GRAPH,
+            tasks.GRAPH_HOLD,
+            tasks.ACTIVATE,
+        ]
+        done = self.gh.relabel(self.cfg.queue, number, [tasks.READY], held)
+        if done.ok:
+            LOG.info("planning: replacement #%s activated", number)
+        else:
+            LOG.warning("replacement %s: activation failed; the saved request will retry", number)
+
+    def _replaced(self, new: dict[str, list[int]]) -> None:
+        """Create all members first, close confirmed targets next, activate last.
+        Quarantined replacements cannot escape through a failed edit or restart."""
         shown, self.mem.plan_rewrites = self.mem.plan_rewrites, ()
+        pending = []
         for number in shown:
-            by = new.get(str(number), 0)
-            if by > 0:
-                self.gh.close_issue(self.cfg.queue, number, f"Written again as #{by}.")
+            by = new.get(str(number), [])
+            if by and all(made > 0 for made in by):
+                pending.append((number, by))
+            else:
+                self.mem.passed_over[number] += 1
+                if self.mem.passed_over[number] >= _PASSED_OVER:
+                    self._not_rewritten(number)
+        if not self._close_replacements(pending):
+            return
+        for _, members in pending:
+            for number in members:
+                self._request_activation(number)
+                self._activate_replacement(number)
+
+    def _hold_text(self) -> str:
+        """Why the planner's last proposals were not filed, for the issue: a
+        person (or the next planning turn) must not need the host's journal
+        (2026-12-28, #4709)."""
+        why = planner.last_refused(self.cfg)
+        rows = "\n".join(f"- `{title}`: {reason}" for title, reason in sorted(why.items()))
+        return (
+            "No replacement graph after two planning turns; the graph waits for a person "
+            "(`/autodev retry` starts it again).\n\nNot filed from the last plan:\n"
+            + (rows or "- (nothing was proposed)")
+        )
+
+    def _not_rewritten(self, number: int) -> None:
+        """End the wait of a task the planner does not write again. It holds
+        its files as long as it is open, and proposals that need them are
+        refused (2026-12-25: eight such tasks, twelve proposals in five
+        hours). A false premise is closed. An escaped graph stays blocked;
+        another ordinary rewrite goes on only within its automatic retries."""
+        comments = self.gh.comments(self.cfg.queue, number)
+        if tasks.false_premise(tasks.since_retry(comments, self.cfg.trusted_authors)):
+            del self.mem.passed_over[number]
+            self.gh.close_issue(self.cfg.queue, number, _PREMISE_CLOSED)
+            LOG.info("task %s: closed, its premise does not hold", number)
+        elif tasks.graph_replan_pending(tasks.since_retry(comments, self.cfg.trusted_authors)):
+            del self.mem.passed_over[number]
+            self.gh.ensure_label(self.cfg.queue, tasks.GRAPH_HOLD, "autodev: graph needs a person")
+            self.gh.relabel(self.cfg.queue, number, [tasks.GRAPH_HOLD], [tasks.GRAPH])
+            self._mark(number, tasks.NOTE_MARK, "graph-hold", self._hold_text())
+            LOG.warning("task %s: no replacement graph after two planning turns", number)
+        elif tasks.auto_retries(comments) < self.cfg.limits.auto_retries:
+            del self.mem.passed_over[number]
+            self._move(number, tasks.READY)
+            self._mark(number, tasks.NOTE_MARK, "auto-retry", _GOES_ON)
+            LOG.info("task %s: not written again, goes on from its kept change", number)
 
     # ── the loop ────────────────────────────────────────────────────────────
 
@@ -1393,6 +1871,18 @@ class Supervisor:
             elif tasks.BLOCKED in task.labels:
                 self._retry_by_itself(task)
         self._sweep_trees()
+        self._announce_start()
+
+    def _announce_start(self) -> None:
+        """Say on the report issue which commit the line runs now, so that a
+        restart on new code is readable without the host's journal
+        (2026-12-28: waiting for #4709's planner fix)."""
+        found = self.gh.issues(self.cfg.queue, tasks.REPORT)
+        if found:
+            head = self.git.rev(self.cfg.checkout, "HEAD")[:9]
+            self.gh.comment(
+                self.cfg.queue, int(found[0]["number"]), f"autodev started on `{head}`."
+            )
 
     def _cut_off(self, number: int) -> None:
         """An attempt a restart interrupted gets a result, so that it is not
@@ -1431,11 +1921,13 @@ class Supervisor:
             LOG.warning("GitHub could not be read; nothing done this tick")
             return
         self.watch_base()
+        self.activate_pending(snap)
         self.revive(snap)
         self.babysit(snap)
         self.trains(snap)
         self.dispatch(snap)
         self.plan(snap)
+        self.plan_extra(snap)
 
     def _wait(self) -> None:
         """A tick that starts no work. While the line waits to restart on new
@@ -1444,6 +1936,7 @@ class Supervisor:
         no plan to be pending, so the line stood still."""
         if self.mem.stale or self.mem.ops_stale:
             self._file_plan()
+            self._file_extra_plans()
         self._merge_only()
 
     def _base_tree(self) -> str:
@@ -1467,18 +1960,43 @@ class Supervisor:
             return self.mem.stale
         if theirs != self.mem.own_tree and not self.mem.stale:
             LOG.info("own code changed on the base branch: starting nothing new until idle")
+            self.mem.stale_since = time.time()
         self.mem.stale = theirs != self.mem.own_tree
+        self.mem.stale_since = self.mem.stale_since if self.mem.stale else 0.0
         return self.mem.stale
 
     def updated(self) -> bool:
         """True when the process should end so that the service manager
         starts this tool's new code: the base branch has it, nothing runs, and
         the checkout holds it (moved here, or by someone else's pull)."""
-        if not self._stale() or self.mem.active or self.mem.plan is not None:
+        busy = bool(self.mem.active) or self.planning()
+        if not self._stale() or (busy and not self._drain_over()):
             return False
         repo = next(r for r in self.cfg.repos.values() if r.path == ".")
         self.git.fast_forward(self.cfg.checkout, repo.remote, repo.base)
-        return self.git.tree_id(self.cfg.checkout, SELF_PATH) != self.mem.own_tree
+        moved = self.git.tree_id(self.cfg.checkout, SELF_PATH) != self.mem.own_tree
+        if moved and busy:
+            self._keep_running_work()
+        return moved
+
+    def _drain_over(self) -> bool:
+        """True when the line has waited ``limits.drain_max_min`` for its
+        running attempts since its own code changed (0: it waits for them)."""
+        wait = self.cfg.limits.drain_max_min * 60
+        return bool(wait and self.mem.stale_since and time.time() - self.mem.stale_since >= wait)
+
+    def _keep_running_work(self) -> None:
+        """The drain limit is up: keep what each running attempt changed so
+        far, as a failed attempt's change is kept, before the restart ends it."""
+        LOG.warning(
+            "drain limit reached: restarting under %s running attempt(s)", len(self.mem.active)
+        )
+        for running in self.mem.active.values():
+            job = running.job
+            tree = self.cfg.state_dir / "worktrees" / job.repo.name / job.task_id
+            kept = carry.Carry(self.cfg.state_dir, job.repo.name, job.task.number)
+            if tree.is_dir() and carry.salvage(self.git, tree, kept, job.task_id, job.fix):
+                LOG.info("task %s: its change so far is kept for the next attempt", job.task.number)
 
     # ── labelled pull requests and the line's own configuration (D-11) ─────
 
@@ -1598,7 +2116,7 @@ class Supervisor:
         """True when the line's configuration was installed anew and the
         process should end so that it is read. Only while nothing runs."""
         ops = self.cfg.ops
-        if not self._ops_stale() or self.mem.active or self.mem.plan is not None:
+        if not self._ops_stale() or self.mem.active or self.planning():
             return False
         self.mem.ops_stale = False
         if not self.git.fast_forward(ops.dir, ops.remote, ops.base):
@@ -1611,6 +2129,17 @@ class Supervisor:
         if not done.ok:
             LOG.error("installing the new configuration failed: %s", done.tail(1500))
         return True
+
+    def _leave_running_attempts(self) -> None:
+        """Attempts that still run when the line restarts (drain limit) must
+        not hold the process: the pool's threads would wait for them, so the
+        exit is immediate; the service manager ends their processes with the
+        service, and the restart gives each a result that is not a try."""
+        if not self.mem.active:
+            return
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        logging.shutdown()
+        os._exit(EXIT_RESTART)
 
     def run_forever(self) -> int:
         health.note(self.cfg, "start")
@@ -1627,6 +2156,7 @@ class Supervisor:
             self.refresh_runtime()
             if self.ops_updated() or self.updated():
                 LOG.info("own code or configuration changed: restarting")
+                self._leave_running_attempts()
                 return EXIT_RESTART
             try:
                 self.tick()

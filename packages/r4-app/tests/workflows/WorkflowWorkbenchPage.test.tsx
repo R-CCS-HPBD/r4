@@ -62,6 +62,7 @@ function env(): AppEnv {
     now: () => 0,
     setTitle: () => undefined,
     assign: () => undefined,
+    open: () => false,
   };
 }
 
@@ -117,8 +118,9 @@ function successfulStatus(): ExpectedCall {
 
 function resultsCalls(): ExpectedCall[] {
   return [
-    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
     { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/outputs`, payload: declaredOutputsBody() },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
   ];
 }
 
@@ -161,7 +163,8 @@ describe("WorkflowWorkbenchPage definition, plan and explicit commit", () => {
     expect(one(container, ".r4-workflow-plan-resources").textContent).toContain("7200");
     expect(one(container, ".r4-workflow-plan-binding").textContent).toContain(PRINCIPAL);
     expect(one(container, ".r4-workflow-plan-binding").textContent).toContain(PROJECT);
-    expect(one(container, ".r4-workflow-plan-input-files").textContent).toContain("null");
+    // No input files were signed: said in a word, never as the wire value "null".
+    expect(one(container, ".r4-workflow-plan-input-files").textContent).toBe("None");
     expect(all(container, ".r4-workflow-plan-steps tbody tr")).toHaveLength(3);
   });
 
@@ -188,6 +191,9 @@ describe("WorkflowWorkbenchPage definition, plan and explicit commit", () => {
     await settle();
     click(one(container, ".r4-workflow-commit-button"));
     await settle();
+    await vi.waitFor(() => {
+      expect(one(container, ".r4-workflow-results").textContent).toContain("chained");
+    });
 
     const commit = transport.calls.find((call) => call.path.endsWith("/commit"));
     expect(commit?.body).toEqual({ signed: committedPlan.signed, digest: DIGEST, auto: false });

@@ -19,6 +19,7 @@ export const MGMT_CARD_QUERY_MAP: Partial<Record<string, MgmtCardQueryDef>> = {
   "wf-show": { method: "workflow_describe", acp: "workflows/describe", argParam: "workflow_name" },
   "wf-run": { method: "workflow.detail", acp: "workflows/detail", argParam: "execution_id" },
   "wf-results": { method: "workflow.results", acp: "workflows/results", argParam: "execution_id" },
+  "wf-export": { method: "workflow.export", argParam: "workflow_name" },
   "loop-list": { method: "research_loop.list", acp: "research/loops" },
   "loop-status": { method: "research_loop.status", acp: "research/loops", argParam: "loop_id" },
   "session-view": { method: "research_session.view", acp: "research/session" },

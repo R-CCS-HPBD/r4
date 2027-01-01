@@ -205,7 +205,9 @@ def test_a_split_of_zero_falls_back_to_the_tracked_total() -> None:
     p = _p()
     p.usage_base = {"tokIn": 500, "tokOut": 50}
     p.main.usage = UsageTrack(base_tokens=0, base_cost=0, tokens=77)
-    assert replies.usage_of_turn(p, {"state": _state(500, 50)}, 0) == {"tokIn": 77, "tokOut": 0}
+    # Unknown and free prices never add a synthetic cost field.
+    usage = {"tokIn": 77, "tokOut": 0}
+    assert replies.usage_of_turn(p, {"state": _state(500, 50)}, 0) == usage
 
 
 def test_the_split_wins_over_the_tracked_total_and_keeps_the_cost() -> None:
@@ -216,10 +218,17 @@ def test_the_split_wins_over_the_tracked_total_and_keeps_the_cost() -> None:
     assert usage == {"tokIn": 50, "tokOut": 20, "cost": 0.000013, "cited": 2}
 
 
-def test_an_unpriced_turn_has_no_cost() -> None:
+def test_an_unpriced_turn_and_a_turn_with_no_cost_line_have_no_cost() -> None:
     p = _p()
     p.main.usage = UsageTrack(base_tokens=0, base_cost=0, tokens=10, cost=0.5, priced=False)
-    assert replies.usage_of_turn(p, {}, 0) == {"tokIn": 10, "tokOut": 0}
+    usage = replies.usage_of_turn(p, {}, 0)
+    assert usage == {"tokIn": 10, "tokOut": 0}
+    free = _p()
+    free.main.usage = UsageTrack(base_tokens=0, base_cost=0, tokens=10, cost=0, priced=True)
+    assert replies.usage_of_turn(free, {}, 0) == {"tokIn": 10, "tokOut": 0}
+    split = _p()
+    split.usage_base = {"tokIn": 10, "tokOut": 5}
+    assert replies.usage_of_turn(split, {"state": _state(30, 9)}, 0) == {"tokIn": 20, "tokOut": 4}
 
 
 # -- turn_done ---------------------------------------------------------------

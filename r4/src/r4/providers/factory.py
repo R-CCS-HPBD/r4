@@ -8,7 +8,7 @@ treated equally through the Provider abstraction.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from . import Provider, ProviderRegistry
 
@@ -18,18 +18,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def provider_from_source(source: "Source") -> Optional[Provider]:
+def provider_from_source(source: "Source", config: Any = None) -> Optional[Provider]:
     """Create a Provider instance from a Source configuration.
+
+    A platform source's credential is resolved for every request, as a process
+    configured by ``config`` (None = the global one) sends it
+    (:func:`r4.source_context.source_credential`): its row may hold no key but
+    name a login. A public row's key is its own.
 
     Returns ``None`` when the source cannot be mapped to a known provider
     (e.g. missing URL or unsupported provider string).
     """
     if source.kind == "platform":
+        from ..source_context import source_credential
         from .litellm import LiteLLMProvider
 
         return LiteLLMProvider(
             gateway_url=source.url,
-            api_key=source.api_key,
+            credential=lambda: source_credential(source, config),
         )
 
     # Public sources
@@ -97,7 +103,7 @@ def build_registry(config=None) -> ProviderRegistry:
         from ..source import get_source_store
 
         for source in get_source_store().list():
-            provider = provider_from_source(source)
+            provider = provider_from_source(source, config)
             if provider is None:
                 continue
             # Use source name as registry key to avoid collisions

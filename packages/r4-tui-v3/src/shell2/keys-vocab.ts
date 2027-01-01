@@ -19,9 +19,26 @@
  *    that is not wired yet is left out until it works.
  * 5. **The help key is the one that works here** (`helpKey`): `? help`
  *    while the composer has the keys; `f1 help` where typed text is a
- *    filter or an answer, so `?` is a character; none where neither opens
- *    help (the Sessions inbox, the help page itself).
- * 6. At most `FOOTER_KEYS_MAX` keys before the help key (`footerKeys`).
+ *    filter or an answer, so `?` is a character (every pane, the Sessions
+ *    inbox since 2026-12-30); none where no key opens help: the help page
+ *    itself (`?` and F1 close it), and under a setup overlay, which keeps
+ *    every key.
+ * 6. At most `FOOTER_KEYS_MAX` keys before the help key (`footerKeys`), so
+ *    a footer is at most three keys and the help key, in that order.
+ *    **One exception, and only one:** a page that stands beside the chat,
+ *    or was given the whole width from there, names the key that moves it
+ *    between the two (`^W wide`, `^W side`) after Esc and before the help
+ *    key (`Pane.also`, `pane.ts`). It is a key of the page as a whole, not
+ *    of the focus; it is the first to go when the row is short, and no
+ *    other key may stand in that place. So `/status` beside the chat reads
+ *    `↑↓ scroll · . actions · esc close · ^W wide · f1 help` (written here
+ *    2026-12-31: the rule said three and the screen showed four;
+ *    `tests/shell2/ux-frame-shell2.test.ts` pins both).
+ * 7. **A narrow row gets fewer words, not fewer keys** (`terseKey`, UX
+ *    review 2026-12-30, decision D1): where the keys that answer a card do
+ *    not fit, `enter` is written `↵` and `or` is left out
+ *    (`1-3 ↑↓ ↵ · esc reject`). Only the dock's card does this. In the
+ *    ASCII set `enter` stays a word.
  */
 
 /** Every label a shell2 footer or hint row prints. */
@@ -30,8 +47,16 @@ export const KEY = {
   open: "enter open",
   choose: "enter choose",
   run: "enter run",
+  // The run form (UX review 2026-12-30, rubric-05): Enter on a field shows
+  // what would start; Enter there starts it.
+  review: "enter review",
+  start: "enter start",
   send: "enter send",
   confirm: "enter confirm",
+  // The note of an approval names the answer Enter sends (UX review
+  // 2026-12-30, finding persona-04).
+  approveOnce: "enter approve once",
+  rejectNote: "enter reject",
   rename: "enter rename",
   // Esc
   back: "esc back",
@@ -40,10 +65,19 @@ export const KEY = {
   clear: "esc clear",
   reject: "esc reject",
   revise: "esc revise",
+  // A question is not rejected (UX review 2026-12-30, finding rubric-21):
+  // Esc on its card asks `dismiss this question?`, and says so.
+  dismiss: "esc dismiss",
   toComposer: "esc composer",
   // Tab between a region beside the Thread and the composer (lane L4
   // 2026-12-04, plan P2; seam I15: the help page writes these words)
   tabChat: "tab chat",
+  // From the composer to the Thread's last object, where `.` lists its
+  // verbs (after a failed turn: retry, edit, details). 2026-12-24.
+  tabThread: "tab thread",
+  // Enter on an empty composer after a failed turn sends it again (lane
+  // chat's `enterEmpty`, keys audit row 5, 2026-12-24).
+  retryLast: "enter retry",
   tabTasks: "tab tasks",
   tabPane: "tab pane",
   // F5
@@ -53,13 +87,40 @@ export const KEY = {
   scroll: "↑↓ scroll",
   pageScroll: "pgup pgdn scroll",
   follow: "end follow",
+  // A viewer beside the Thread: Enter gives it the whole page, and back
+  // (2026-12-24)
+  wide: "enter wide",
+  side: "enter side",
+  // A page beside the chat (2026-12-30, rubric-06): Ctrl+W gives it the
+  // whole width, and back. Typed letters are the page's filter.
+  pageWide: "^W wide",
+  pageSide: "^W side",
+  // A viewer with rows (a sub-agent's events, the side questions):
+  // `enter open` on a folded row, this on an open one (2026-12-25)
+  fold: "enter fold",
+  // The interactive terminal (2026-12-24): Ctrl+] passes the keys between
+  // the shell and the console; Shift+PgUp pages its scrollback while typing
+  shellLeave: "^] leave shell",
+  shellType: "^] type",
+  shellScroll: "shift+pgup scroll",
+  // The live line under a card (2026-12-30, rubric-21): Esc is the card's
+  // there, so the key that stops the turn is Ctrl+C, and the line says so.
+  stopTurn: "^C stop",
+  restart: "enter restart",
+  // Lane knowledge, 2026-12-24 (audit C2): the science catalog asks the
+  // server for the typed words, and Esc leaves a search for the whole list.
+  search: "enter search",
+  // 2026-12-25 (audit K2): on Knowledge, typed words that are a question.
+  ask: "enter ask",
+  allRows: "esc all",
   nextField: "tab next",
   cardPage: "Pg↑↓ card",
   // A pane's own verbs
   actions: ". actions",
   renameSession: "^R rename",
   answer: "^G answer",
-  details: "^O details",
+  // The footer of a finished turn says it so (`r4-console-core` DETAIL_KEY).
+  details: "^O detail",
   // Help
   help: "? help",
   helpF1: "f1 help",
@@ -99,6 +160,18 @@ export function footerKeys(keys: readonly string[]): string[] {
   if (named.length <= FOOTER_KEYS_MAX) return named;
   return [...named.slice(0, FOOTER_KEYS_MAX - 1), named[named.length - 1] as string];
 }
+
+/** The label in fewer columns (rule 7): `1-3 or ↑↓ enter` → `1-3 ↑↓ ↵`,
+ * `enter confirm` → `↵ confirm`. The key stays named. With `ascii` the
+ * word `enter` stays (`1-3 ↑↓ enter`, drawn `1-3 ^v enter`): the ASCII set
+ * has no mark for `↵`, and a terminal that needs that set cannot show it. */
+export function terseKey(label: string, ascii = false): string {
+  const short = label.replace(" or ", " ");
+  return ascii ? short : short.replace(/\benter\b/u, "↵");
+}
+
+/** `Pg↑↓ card` in fewer columns: the key without its word. */
+export const TERSE_CARD_PAGE = "Pg↑↓";
 
 /** `1-3 or ↑↓ enter` for a card of options; `1 or enter` for one option.
  * Only 1 to 9 answer by digit, so a card of 12 options says `1-9`. */

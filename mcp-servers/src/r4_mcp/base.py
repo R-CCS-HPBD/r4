@@ -55,6 +55,7 @@ class ToolParameter:
     required: bool = True
     enum: Optional[list[str]] = None
     default: Any = None
+    items: Optional[dict[str, Any]] = None  # element schema of an array
 
     def to_json_schema(self) -> dict[str, Any]:
         """Convert to JSON Schema format."""
@@ -66,6 +67,8 @@ class ToolParameter:
             schema["enum"] = self.enum
         if self.default is not None:
             schema["default"] = self.default
+        if self.items is not None:
+            schema["items"] = self.items
         return schema
 
 
@@ -199,6 +202,7 @@ def Tool(
                         required=param_spec.get("required", True),
                         enum=param_spec.get("enum"),
                         default=param_spec.get("default"),
+                        items=param_spec.get("items"),
                     )
                 )
 

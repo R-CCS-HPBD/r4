@@ -246,6 +246,14 @@ class SlashRegistry:
         )
         self.register(
             SlashCommand(
+                "effort",
+                _cmd_effort,
+                "Show or set the model's reasoning effort: /effort [LEVEL|default|unset]",
+                "model",
+            )
+        )
+        self.register(
+            SlashCommand(
                 "endpoint",
                 _cmd_endpoint,
                 "Endpoint operations (list, up, down, status)",
@@ -704,6 +712,20 @@ def _cmd_models(app: "UnifiedTUI", args: List[str]) -> None:
     if args and args[0].lower() in {"list", "ls"}:
         args = args[1:]
     _list_or_select_models(app, args)
+
+
+def _cmd_effort(app: "UnifiedTUI", args: List[str]) -> None:
+    """``/effort [LEVEL|default|unset]``: this session's reasoning effort (ADR-129)."""
+    from r4.errors import R4Error
+    from r4.model_effort import EffortRefused
+
+    if len(args) > 1:
+        app.renderer.error("usage: /effort [LEVEL|default|unset]")
+        return
+    try:
+        app.renderer.system(app.session.set_effort(args[0] if args else ""))
+    except (EffortRefused, R4Error) as exc:
+        app.renderer.error(str(exc))
 
 
 def _cmd_model_default(app: "UnifiedTUI", args: List[str]) -> None:
@@ -1917,6 +1939,11 @@ def _cmd_job_action(app: "UnifiedTUI", args: List[str], *, action: str) -> None:
         job_record = method(args[0])
         app.renderer.system(f"job {action}: {_record_value(job_record, 'job_id', 'id')}")
         app.renderer.info(_job_line(job_record))
+        if action == "cancel":
+            # The job's status alone does not say the work has ended (ADR-139 D-5).
+            from ..cancel_state import cancel_sentence, cancel_state_of
+
+            app.renderer.info(cancel_sentence(cancel_state_of(job_record)))
     except Exception as exc:
         app.renderer.error(f"could not {action} job: {exc}")
 
@@ -2043,10 +2070,19 @@ _WORKFLOW_ENDED_STATUSES = frozenset({"succeeded", "failed", "completed"})
 
 
 def _render_workflow_cancel(app: "UnifiedTUI", execution_id: str, result: object) -> None:
-    """Report the status UMRS returned; the cancel route answers 200 for an ended run too."""
+    """Report the status UMRS returned; the cancel route answers 200 for an ended run too.
+
+    A status of ``cancelled`` means the cancel was requested (ADR-139 D-5):
+    only the answer's ``cancel_state`` says whether the work has ended.
+    """
+    from ..cancel_state import CANCELLED, cancel_sentence, cancel_state_of
+
     status = _record_value(result, "status").lower()
-    if status == "cancelled":
+    state = cancel_state_of(result)
+    if status == "cancelled" and state == CANCELLED:
         app.renderer.system(f"workflow cancelled: {execution_id}")
+    elif status == "cancelled":
+        app.renderer.system(f"workflow {execution_id}: {cancel_sentence(state)}")
     elif status in _WORKFLOW_ENDED_STATUSES:
         app.renderer.info(f"workflow {execution_id} already {status}; nothing to cancel")
     else:

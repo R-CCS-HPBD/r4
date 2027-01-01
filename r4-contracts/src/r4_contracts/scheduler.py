@@ -57,10 +57,49 @@ _CRON_FIELD_RANGES = [
     (0, 23),  # hour
     (1, 31),  # day of month
     (1, 12),  # month
-    (0, 6),  # day of week (0=Sun in classic cron; we accept Python Mon=0 too)
+    (0, 6),  # day of week (0=Sun in classic cron)
 ]
 
 _FIELD_NAMES = ["minute", "hour", "day_of_month", "month", "day_of_week"]
+
+_MONTH_ALIASES = {
+    "JAN": 1,
+    "FEB": 2,
+    "MAR": 3,
+    "APR": 4,
+    "MAY": 5,
+    "JUN": 6,
+    "JUL": 7,
+    "AUG": 8,
+    "SEP": 9,
+    "OCT": 10,
+    "NOV": 11,
+    "DEC": 12,
+}
+_WEEKDAY_ALIASES = {
+    "SUN": 0,
+    "MON": 1,
+    "TUE": 2,
+    "WED": 3,
+    "THU": 4,
+    "FRI": 5,
+    "SAT": 6,
+}
+_FIELD_ALIASES = {
+    "month": _MONTH_ALIASES,
+    "day_of_week": _WEEKDAY_ALIASES,
+}
+# The names are disjoint, so direct matcher callers need no field-name argument.
+_CRON_ALIASES = {**_MONTH_ALIASES, **_WEEKDAY_ALIASES}
+
+
+def _cron_value(token: str, field_name: str | None = None) -> int:
+    """Convert a numeric token or a field-appropriate named alias to an integer."""
+    aliases = _CRON_ALIASES if field_name is None else _FIELD_ALIASES.get(field_name, {})
+    normalized = token.upper()
+    if normalized in aliases:
+        return aliases[normalized]
+    return int(token)
 
 
 def _validate_step(part: str, field_name: str) -> str | None:
@@ -80,7 +119,8 @@ def _validate_range(token: str, field_name: str, lo: int, hi: int) -> str | None
     if len(bounds) != 2:
         return f"{field_name}: invalid range '{token}'"
     try:
-        a, b = int(bounds[0]), int(bounds[1])
+        a = _cron_value(bounds[0], field_name)
+        b = _cron_value(bounds[1], field_name)
     except ValueError:
         return f"{field_name}: non-numeric range '{token}'"
     if a < lo or b > hi or a > b:
@@ -91,7 +131,7 @@ def _validate_range(token: str, field_name: str, lo: int, hi: int) -> str | None
 def _validate_value(token: str, field_name: str, lo: int, hi: int) -> str | None:
     """Validate one numeric cron token."""
     try:
-        value = int(token)
+        value = _cron_value(token, field_name)
     except ValueError:
         return f"{field_name}: non-numeric value '{token}'"
     if value < lo or value > hi:
@@ -135,21 +175,31 @@ def validate_cron(expr: str) -> list[str]:
     return errors
 
 
-def _cron_field_matches(field_expr: str, value: int) -> bool:
+def _cron_field_matches(field_expr: str, value: int, minimum: int = 0) -> bool:
     """Check if a value matches a single cron field expression."""
     if field_expr == "*":
         return True
     if field_expr.startswith("*/"):
         step = int(field_expr[2:])
-        return value % step == 0
+        return value >= minimum and (value - minimum) % step == 0
     for token in field_expr.split(","):
         if "-" in token:
             a, b = token.split("-")
-            if int(a) <= value <= int(b):
+            if _cron_value(a) <= value <= _cron_value(b):
                 return True
-        elif int(token) == value:
+        elif _cron_value(token) == value:
             return True
     return False
+
+
+def _cron_day_matches(dom: str, dow: str, dt: datetime) -> bool:
+    """Match cron day fields with Sunday=0 and standard DOM/DOW semantics."""
+    dom_matches = _cron_field_matches(dom, dt.day, 1)
+    # datetime uses Monday=0; cron uses Sunday=0.
+    dow_matches = _cron_field_matches(dow, (dt.weekday() + 1) % 7)
+    if dom == "*" or dow == "*":
+        return dom_matches and dow_matches
+    return dom_matches or dow_matches
 
 
 def cron_matches(expr: str, dt: datetime) -> bool:
@@ -163,7 +213,6 @@ def cron_matches(expr: str, dt: datetime) -> bool:
     return (
         _cron_field_matches(minute, dt.minute)
         and _cron_field_matches(hour, dt.hour)
-        and _cron_field_matches(dom, dt.day)
-        and _cron_field_matches(month, dt.month)
-        and _cron_field_matches(dow, dt.weekday())
+        and _cron_field_matches(month, dt.month, 1)
+        and _cron_day_matches(dom, dow, dt)
     )

@@ -22,6 +22,7 @@ import { closeCitationPreview } from "../lib/citation-preview";
 import { closeContextPopup, contextPopupOpen } from "../lib/context-popup";
 import { CLAIM_RANK, claimKeys, type ClaimKey } from "./key-claims";
 import { respondToolApproval } from "../bridge/approval-bridge";
+import { clearHelpSearch } from "../lib/help-search";
 
 interface StoreLayer {
   owner: string;
@@ -187,8 +188,24 @@ const DETAIL_LAYERS: StoreLayer[] = [
   },
 ];
 
+/** Esc in help clears a typed search first; with none it closes help and
+ * nothing else: a question card that waits under it is not declined (the
+ * modal sweep answers it with "no answer"). */
+function helpEscape(): boolean {
+  if (!clearHelpSearch()) actions.closeHelp();
+  return true;
+}
+
 function modalLayer(owner: string, open: () => boolean, keys: readonly ClaimKey[]): StoreLayer {
   return { owner, open, keys: ["escape", ...keys], rank: CLAIM_RANK.modal, onEscape: closeModals };
+}
+
+/** A command surface (palette, slash bar, slash picker) closes itself on
+ * Esc and nothing else, as help does: a question card that waits under it
+ * is not declined by the Esc that leaves the list (UX review 2026-12-30,
+ * rubric-24; the modal sweep answered the question with "no answer"). */
+function commandLayer(owner: string, open: () => boolean, keys: readonly ClaimKey[], close: () => void): StoreLayer {
+  return { ...modalLayer(owner, open, keys), onEscape: closeWith(close) };
 }
 
 /** Esc on the approval card itself rejects that one ask (ADR-104 D-3),
@@ -211,12 +228,19 @@ const MODAL_LAYERS: StoreLayer[] = [
     rank: CLAIM_RANK.modal,
     onEscape: rejectApprovalCard,
   },
-  modalLayer("command-palette", () => workspace.commandPaletteOpen, [...MODAL_INPUT, ...LIST_NAV]),
-  modalLayer("slash-bar", () => workspace.slashBarOpen, MODAL_INPUT),
-  modalLayer("slash-picker", () => workspace.slashPickerOpen, [...MODAL_INPUT, ...LIST_NAV]),
-  modalLayer("help", () => workspace.helpOpen, MODAL_INPUT),
-  modalLayer("quit-dialog", () => workspace.quitDialogOpen, MODAL_INPUT),
+  // The question card is a chat card too: an overlay drawn over it takes
+  // Esc before it (help closes; the question still waits).
   modalLayer("ask-user", () => activeTab().askUser != null, [...MODAL_INPUT, ...LIST_NAV]),
+  commandLayer("command-palette", () => workspace.commandPaletteOpen, [...MODAL_INPUT, ...LIST_NAV], () =>
+    actions.closeCommandPalette(),
+  ),
+  commandLayer("slash-bar", () => workspace.slashBarOpen, MODAL_INPUT, () => actions.closeSlashBar()),
+  commandLayer("slash-picker", () => workspace.slashPickerOpen, [...MODAL_INPUT, ...LIST_NAV], () =>
+    actions.closeSlashPicker(),
+  ),
+  // Esc clears a typed search first; with none it closes help (rubric-24).
+  { ...modalLayer("help", () => workspace.helpOpen, MODAL_INPUT), onEscape: helpEscape },
+  modalLayer("quit-dialog", () => workspace.quitDialogOpen, MODAL_INPUT),
   modalLayer("list-overlay", () => workspace.listOverlay != null, [...MODAL_INPUT, ...LIST_NAV]),
   modalLayer("start-research", () => workspace.startResearch != null, MODAL_INPUT),
   modalLayer("connect-wizard", () => workspace.connectWizard != null, MODAL_INPUT),
@@ -268,6 +292,19 @@ export const STORE_LAYERS: readonly StoreLayer[] = [
  * typed letters, or list navigation. */
 function ownsKeyboard(layer: StoreLayer): boolean {
   return layer.rank > CLAIM_RANK.local && (layer.keys.includes("letters") || layer.keys.includes("ctrl+n"));
+}
+
+/** The cards drawn in the chat column: they wait under an overlay. */
+const CHAT_CARD_OWNERS: readonly string[] = ["tool-approval", "ask-user"];
+
+/** An overlay with its own typed letters is open over the chat column: a
+ * card that waits there must not read those letters as its answer (UX
+ * review 2026-12-30, rubric-24: "y" typed into the help search allowed the
+ * tool call behind it). The card answers again when the overlay closes. */
+export function overlayCoversCard(): boolean {
+  return STORE_LAYERS.some(
+    (l) => l.rank >= CLAIM_RANK.modal && l.keys.includes("letters") && !CHAT_CARD_OWNERS.includes(l.owner) && l.open(),
+  );
 }
 
 /** Owners of the keyboard-owning layers (pins enumerate them). */

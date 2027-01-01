@@ -14,26 +14,19 @@ import { For, Show } from "solid-js";
 import { workspace, actions } from "../stores";
 import { palette } from "../themes";
 import { truncate } from "../lib/text";
-import { paneContentWidth } from "../lib/term-width";
-import { paneBounds } from "../lib/pane-measure";
-import { PANE_CHROME_COLS, sessionRowCells } from "../lib/session-row";
+import { paneInnerCols } from "../lib/pane-cols";
+import { sessionRowCells } from "../lib/session-row";
 import {
-  archiveSession,
   exportSession,
   fetchSessions,
   pinSession,
 } from "../bridge/session-bridge";
-import { isRemoteOnly, venueGlyph, venueWord } from "../lib/session-filters";
+import { isRemoteOnly, venueFilterWord, venueGlyph, venueWord } from "../lib/session-filters";
 import type { SessionRecord } from "../types";
 import { isSubagentSession, openSessionRecord } from "../lib/subagent-navigation";
-
-/** Inner columns of the docked pane: its MEASURED box (the percentage
- * estimate lays out narrower — D-2), the estimate only before the first
- * measurement. */
-function paneInnerCols(): number {
-  const measured = paneBounds().width;
-  return measured > 0 ? measured - PANE_CHROME_COLS : paneContentWidth(PANE_CHROME_COLS);
-}
+import { askArchiveSession, askStopRemoteSession } from "../lib/session-confirm";
+import { PaneFeedback } from "../components/pane-feedback";
+import { fitHints, packRows } from "../lib/fit-hints";
 
 function stateChipColor(state: string | undefined): string {
   switch (state) {
@@ -70,6 +63,83 @@ export function remoteOnlyReasonLine(): string {
   return "remote-only (server journal) — resume pulls from journal · rename/pin/archive/export need a local row";
 }
 
+interface Chip {
+  label: string;
+  fg: string;
+  onMouseDown?: () => void;
+}
+
+/** Chips in as many rows as the pane's width needs (D7: wrap, never clip). */
+function ChipRows(props: { chips: Chip[]; cols: number }) {
+  const rows = () => packRows(props.chips.map((c) => c.label.length), props.cols, 2);
+  return (
+    <For each={rows()}>
+      {(row) => (
+        <box height={1} width="100%" overflow="hidden" flexDirection="row" gap={2} flexShrink={0}>
+          <For each={row}>
+            {(index) => (
+              <text flexShrink={0} fg={props.chips[index]!.fg} onMouseDown={props.chips[index]!.onMouseDown}>
+                {props.chips[index]!.label}
+              </text>
+            )}
+          </For>
+        </box>
+      )}
+    </For>
+  );
+}
+
+/** The cursor row in words: id, model, venue, state, sync (wrapped, not
+ * cut: "venue: local · …" lost the state at 120 columns). */
+export function sessionSummaryParts(record: SessionRecord): string[] {
+  return [
+    `${record.id.slice(0, 8)} — ${record.model}`,
+    `venue: ${venueWord(record.venue)}`,
+    record.state ?? "",
+    record.sync ?? "",
+  ];
+}
+
+/** What the one-letter venue mark of a row stands for: the rows end in a
+ *  bare "L" or "F" (UX review 2026-12-30, tui-classic-rubric-25). */
+const VENUE_LEGEND = ["L = this machine", "F = server"];
+
+/** The footer's key hints for the cursor row, one hint per part. */
+export function sessionFooterHints(record: SessionRecord): string[] {
+  if (isSubagentSession(record)) {
+    return ["Tab in", "↵ inspect child read-only", "n new", "s state", "v venue", "A archives"];
+  }
+  if (isRemoteOnly(record)) return remoteOnlyReasonLine().split(/ — | · /);
+  const hints = ["Tab in", "↵ resume", "n new", "r rename", "p pin", "d archive", "x export", "s state", "v venue", "A archives", ...VENUE_LEGEND];
+  // `t` stops the remote runtime of a Server session: a keyed (and asked)
+  // verb that only the mouse chip named (UX review 2026-12-30, persona-24).
+  if (record.venue === "frontend") hints.splice(6, 0, "t stop remote");
+  return hints;
+}
+
+/** The clickable verbs of a local row. */
+function verbChips(record: SessionRecord): Chip[] {
+  const chips: Chip[] = [
+    { label: "↵ resume", fg: palette.statusOk, onMouseDown: () => void actions.tabOpenSession(record.id, record.name) },
+    {
+      label: "r rename",
+      fg: palette.accent,
+      onMouseDown: () => actions.setPendingChatDraft(`/sessions rename ${record.id.slice(0, 8)} `),
+    },
+    {
+      label: record.pinned ? "p unpin" : "p pin",
+      fg: palette.accent,
+      onMouseDown: () => void pinSession(record.id, !record.pinned),
+    },
+    { label: "d archive", fg: palette.statusWarn, onMouseDown: () => askArchiveSession(record) },
+    { label: "x export", fg: palette.fg, onMouseDown: () => void exportSession(record.id) },
+  ];
+  if (record.venue === "frontend") {
+    chips.push({ label: "t stop remote", fg: palette.statusErr, onMouseDown: () => askStopRemoteSession(record) });
+  }
+  return chips;
+}
+
 export function SessionsRoute() {
   const selected = () => workspace.sessionsList[workspace.sessionsCursor];
   /** Selected row gated to local-usable rows (remote-only = no local verbs). */
@@ -96,37 +166,32 @@ export function SessionsRoute() {
     actions.toggleSessionArchived();
     void fetchSessions({ includeChildren: true });
   };
+  const remoteChip = (): Chip[] => {
+    if (remote().available === true) return [{ label: "remote: ok", fg: palette.fgDim }];
+    if (remote().available !== false) return [];
+    const why = remote().reason ? ` (${remote().reason})` : "";
+    return [{ label: truncate(`remote: unavailable${why}`, 40), fg: palette.statusWarn }];
+  };
+  const chipFg = (active: boolean) => (active ? palette.accent : palette.fgDim);
+  const filterChips = (): Chip[] => [
+    { label: "[n] new", fg: palette.statusOk, onMouseDown: () => actions.openVenuePicker() },
+    { label: `[s] state: ${filters().state}`, fg: chipFg(filters().state !== "all"), onMouseDown: cycleState },
+    { label: `[v] venue: ${venueFilterWord(filters().venue)}`, fg: chipFg(filters().venue !== "all"), onMouseDown: cycleVenue },
+    {
+      label: `[A] archives: ${filters().includeArchived ? "on" : "off"}`,
+      fg: chipFg(filters().includeArchived),
+      onMouseDown: toggleArchives,
+    },
+    ...remoteChip(),
+  ];
 
   return (
     <box flexDirection="column" overflow="hidden" flexGrow={1}>
       {/* Filter chips — each shows its key hint AND the active value
-          (console honesty: chips always show the active filter). */}
-      <box height={1} width="100%" overflow="hidden" flexDirection="row" gap={2}>
-        <text flexShrink={0} fg={palette.statusOk} onMouseDown={() => actions.openVenuePicker()}>
-          [n] new
-        </text>
-        <text flexShrink={0} fg={filters().state !== "all" ? palette.accent : palette.fgDim} onMouseDown={cycleState}>
-          {`[s] state: ${filters().state}`}
-        </text>
-        <text flexShrink={0} fg={filters().venue !== "all" ? palette.accent : palette.fgDim} onMouseDown={cycleVenue}>
-          {`[v] venue: ${filters().venue}`}
-        </text>
-        <text
-          flexShrink={0}
-          fg={filters().includeArchived ? palette.accent : palette.fgDim}
-          onMouseDown={toggleArchives}
-        >
-          {`[A] archives: ${filters().includeArchived ? "on" : "off"}`}
-        </text>
-        <Show when={remote().available === false}>
-          <text flexShrink={0} fg={palette.statusWarn}>
-            {truncate(`remote: unavailable${remote().reason ? ` (${remote().reason})` : ""}`, 40)}
-          </text>
-        </Show>
-        <Show when={remote().available === true}>
-          <text flexShrink={0} fg={palette.fgDim}>remote: ok</text>
-        </Show>
-      </box>
+          (console honesty: chips always show the active filter). They wrap
+          to the pane's width: "[A] archives" was cut off at 120 columns. */}
+      <ChipRows chips={filterChips()} cols={paneInnerCols()} />
+      <PaneFeedback cols={paneInnerCols()} />
       <Show
         when={workspace.sessionsList.length > 0}
         fallback={
@@ -146,23 +211,20 @@ export function SessionsRoute() {
       <Show when={selected()}>
         {(record) => (
           <box flexDirection="column" marginTop={1} paddingTop={1} overflow="hidden">
-            <box height={1} width="100%" overflow="hidden">
-              <text fg={palette.accent2}>
-                {truncate(
-                  `${record().id.slice(0, 8)} — ${record().model} · venue: ${venueWord(record().venue)}${record().state ? ` · ${record().state}` : ""}${record().sync ? ` · ${record().sync}` : ""}`,
-                  paneInnerCols(),
-                )}
-              </text>
-            </box>
-            <box height={1} width="100%" overflow="hidden">
-              <text fg={palette.fgDim}>
-                {isSubagentSession(record())
-                  ? "Tab in · ↵ inspect child read-only · n new · s state · v venue · A archives"
-                  : isRemoteOnly(record())
-                    ? remoteOnlyReasonLine()
-                    : "Tab in · ↵ resume · n new · r rename · p pin · d archive · x export · s state · v venue · A archives"}
-              </text>
-            </box>
+            <For each={fitHints(sessionSummaryParts(record()), paneInnerCols())}>
+              {(row) => (
+                <box height={1} width="100%" overflow="hidden">
+                  <text fg={palette.accent2}>{row}</text>
+                </box>
+              )}
+            </For>
+            <For each={fitHints(sessionFooterHints(record()), paneInnerCols())}>
+              {(row) => (
+                <box height={1} width="100%" overflow="hidden">
+                  <text fg={palette.fgDim}>{row}</text>
+                </box>
+              )}
+            </For>
           </box>
         )}
       </Show>
@@ -176,42 +238,7 @@ export function SessionsRoute() {
         )}
       </Show>
       {/* Verb rows are clickable too (mouse grammar == keyboard grammar). */}
-      <Show when={selectedLocal()}>
-        {(record) => (
-          <box flexDirection="row" gap={2} marginTop={0} overflow="hidden">
-            <text fg={palette.statusOk} onMouseDown={() => void actions.tabOpenSession(record().id, record().name)}>
-              ↵ resume
-            </text>
-            <text
-              fg={palette.accent}
-              onMouseDown={() => {
-                actions.setPendingChatDraft(`/sessions rename ${record().id.slice(0, 8)} `);
-              }}
-            >
-              r rename
-            </text>
-            <text fg={palette.accent} onMouseDown={() => void pinSession(record().id, !record().pinned)}>
-              {record().pinned ? "p unpin" : "p pin"}
-            </text>
-            <text fg={palette.statusWarn} onMouseDown={() => void archiveSession(record().id)}>
-              d archive
-            </text>
-            <text fg={palette.fg} onMouseDown={() => void exportSession(record().id)}>
-              x export
-            </text>
-            <Show when={record().venue === "frontend"}>
-              <text
-                fg={palette.statusErr}
-                onMouseDown={() =>
-                  void import("../bridge/venue-bridge").then((m) => m.stopRemoteSession(record().id))
-                }
-              >
-                t stop remote
-              </text>
-            </Show>
-          </box>
-        )}
-      </Show>
+      <Show when={selectedLocal()}>{(record) => <ChipRows chips={verbChips(record())} cols={paneInnerCols()} />}</Show>
     </box>
   );
 }

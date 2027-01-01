@@ -212,6 +212,24 @@ describe("listMediaTree", () => {
 });
 
 describe("listMediaTreeRecursive", () => {
+  it("confines recursive traversal to the requested subtree", async () => {
+    const requests: string[] = [];
+    handler = async (path) => {
+      requests.push(path);
+      return jsonResponse({
+        prefixes: path.includes("prefix=runs2%2F") ? [] : ["runs2/"],
+        objects: [],
+      });
+    };
+
+    await expect(listMediaTreeRecursive("project-output", "runs/")).rejects.toThrow(
+      "malformed file listing: child prefix outside requested subtree",
+    );
+    expect(requests).toEqual([
+      "/gw/files/list?bucket=project-output&prefix=runs%2F&delimiter=%2F",
+    ]);
+  });
+
   it("walks nested pages and retains raw keys, directories, and provenance", async () => {
     const rootObject = {
       key: "runs/root file.txt?version=1#raw",

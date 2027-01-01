@@ -1,8 +1,8 @@
-<!-- r4-source-sha256: 9e3d623ba12d06941e58443765b119db8c3e6811444124112b9b8e288e82d9a3 -->
+<!-- r4-source-sha256: 7c9fd9b417bc2092940c0f98a7475b286c6aae87526862607b431ef6189c61a8 -->
 
 # 18. HPC デプロイ
 
-Slurm と Podman サンドボックスを使用して、HPC クラスターに R4 をデプロイします。
+Slurm と Podman サンドボックスを使用して、HPC クラスターに UMRS をデプロイします。
 
 > **2026-12-03 訂正：** 汎用的な `slurm` オーケストレーターと
 > `SingularityWrapper` は
@@ -16,8 +16,8 @@ HPC デプロイではハイブリッドアーキテクチャを使用します�
 
 - **フロントエンドまたはログインノード：** NGINX + auth-sidecar エッジ、UMRS、
   PostgreSQL、SeaweedFS/S3 オブジェクトストアを、コンテナーまたはネイティブサービスとして実行します。
-- **計算ノード：** Slurm のアロケーション後に、mini-RiVault ワークロードを Podman
-  サンドボックス内で実行します。
+- **計算ノード：** Slurm のアロケーション後に、モデル提供ワークロードを mini-RiVault
+  モデルサンドボックス内で実行します。
 - **アイデンティティー：** 各サイトで `scheduler.hpc_access` を宣言します。Slurm の
   アカウンティングは利用先の帰属を示すものであり、別の Unix ログインへのフォールバックを
   許可するものではありません（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md)）。

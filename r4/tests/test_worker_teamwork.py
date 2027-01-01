@@ -99,6 +99,81 @@ def test_work_the_worker_says_remains_is_exhausted_and_not_checked(
     assert "remaining: add the test" in capsys.readouterr().out
 
 
+def test_the_prompt_names_the_helpers_and_switches_no_skill_on(
+    repo: Path, harness: Harness, task: str
+) -> None:
+    """ADR-127 T-5. The rules are part of every task: a keyword in them would
+    load that skill's text into every worker turn."""
+    from r4.companion.skills import SkillRegistry
+
+    worker_cli("run", "--task-file", task, "--id", "t1")
+
+    prompt = harness.session.prompts[0]
+    assert "`explore`" in prompt and "`review`" in prompt and "async_agent_spawn" in prompt
+    helpers = next(part for part in workers.RULES.split("\n\n") if part.startswith("Helpers:"))
+    assert SkillRegistry().auto_activate(helpers) == []
+
+
+def test_a_helper_left_running_is_stopped_before_the_tree_is_measured(
+    repo: Path, harness: Harness, task: str
+) -> None:
+    from r4.companion.async_agents import AsyncAgentPool
+
+    stopped: list[bool] = []
+
+    def helper(record: Any) -> str:
+        _until(record.cancel.is_set, "the helper's cancel")
+        stopped.append(True)
+        return "cut off"
+
+    def turn(session: FakeSession, _prompt: str) -> str:
+        pool = session.agent._async_pool = AsyncAgentPool()
+        cancel = session._turn_cancel
+        pool.spawn("look", helper, before_start=lambda r: cancel.register_close(r.cancel.request))
+        return "done"
+
+    harness.script = turn
+    measured = workers.measure_safely
+    seen: list[list[bool]] = []
+
+    def measure(path: str, base: str) -> dict[str, Any]:
+        seen.append(list(stopped))
+        return measured(path, base)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(workers, "measure_safely", measure)
+        worker_cli("run", "--task-file", task, "--id", "t1")
+
+    assert seen[0] == [True]
+    assert _report(repo, "t1")["status"] == "completed"
+
+
+def test_a_helper_that_does_not_stop_voids_the_measurement(
+    repo: Path, harness: Harness, task: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may still write: nothing is measured, checked or removed, and the
+    process ends without waiting for it."""
+    from r4.companion.async_agents import AsyncAgentPool
+
+    monkeypatch.setattr(workers, "HELPER_STOP_SEC", 0.1)
+    release = threading.Event()
+
+    def turn(session: FakeSession, _prompt: str) -> str:
+        pool = session.agent._async_pool = AsyncAgentPool()
+        pool.spawn("look", lambda _record: "late" if release.wait(20) else "")
+        return "done"
+
+    harness.script = turn
+    code = worker_cli("run", "--task-file", task, "--id", "t1", "--validate", "true")
+    release.set()
+
+    report = _report(repo, "t1")
+    assert "helper" in report["measure_error"] and "measure_failed" in report["issues"]
+    assert [check["ran"] for check in report["validation"]] == [False]
+    assert Path(report["worktree"]["path"]).is_dir()
+    assert (code, harness.hard_exits) == (workers.EXIT_ERROR, [workers.EXIT_ERROR])
+
+
 class _Running:
     """``r4 worker run`` on a thread, its turn waiting for a message."""
 

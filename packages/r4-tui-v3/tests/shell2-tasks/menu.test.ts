@@ -22,12 +22,14 @@ function menu(): MenuState {
 
 describe("menuItems", () => {
   test("the verbs of a run: one free letter each, in order", () => {
-    expect(RUN.map((verb) => verb.label)).toEqual(["stop", "logs", "traces", "open DAG", "copy run id"]);
+    // 2026-12-24 (lane runs): `graph` (it was `open DAG`) and `results` (audit WJ-03).
+    expect(RUN.map((verb) => verb.label)).toEqual(["logs", "traces", "graph", "results", "stop", "copy run id"]);
     expect(menuItems(RUN)).toEqual([
-      { id: "stop", label: "stop", key: "s" },
       { id: "logs", label: "logs", key: "l" },
       { id: "traces", label: "traces", key: "t" },
-      { id: "dag", label: "open DAG", key: "o" },
+      { id: "dag", label: "graph", key: "g" },
+      { id: "results", label: "results", key: "r" },
+      { id: "stop", label: "stop", key: "s" },
       { id: "copy_id", label: "copy run id", key: "c" },
     ]);
   });
@@ -63,8 +65,8 @@ describe("menuKey", () => {
   test("down and up move the highlight and wrap", () => {
     const down = menuKey(menu(), "down");
     expect(down).toEqual({ menu: { ...menu(), selected: 1 } });
-    expect(menuKey(menu(), "up").menu?.selected).toBe(4);
-    expect(menuKey({ ...menu(), selected: 4 }, "down").menu?.selected).toBe(0);
+    expect(menuKey(menu(), "up").menu?.selected).toBe(5);
+    expect(menuKey({ ...menu(), selected: 5 }, "down").menu?.selected).toBe(0);
     expect(Object.hasOwn(down, "run")).toBe(false);
   });
 
@@ -76,8 +78,8 @@ describe("menuKey", () => {
   });
 
   test("enter runs the highlighted item and closes", () => {
-    expect(menuKey(menu(), "enter")).toEqual({ menu: null, run: "stop" });
-    expect(menuKey({ ...menu(), selected: 3 }, "enter")).toEqual({ menu: null, run: "dag" });
+    expect(menuKey(menu(), "enter")).toEqual({ menu: null, run: "logs" });
+    expect(menuKey({ ...menu(), selected: 2 }, "enter")).toEqual({ menu: null, run: "dag" });
   });
 
   test("escape and a second dot close without running", () => {
@@ -95,13 +97,13 @@ describe("menuKey", () => {
   });
 
   test("a digit runs the item at that position", () => {
-    expect(menuKey(menu(), "1")).toEqual({ menu: null, run: "stop" });
-    expect(menuKey(menu(), "5")).toEqual({ menu: null, run: "copy_id" });
+    expect(menuKey(menu(), "1")).toEqual({ menu: null, run: "logs" });
+    expect(menuKey(menu(), "6")).toEqual({ menu: null, run: "copy_id" });
   });
 
   test("the menu keeps every other key: nothing happens", () => {
     const open = menu();
-    for (const chord of ["x", "6", "9", "0", "tab", "left", "right", "ctrl+t", "ctrl+s", "backspace", "space", "pageup", ""]) {
+    for (const chord of ["x", "7", "9", "0", "tab", "left", "right", "ctrl+t", "ctrl+s", "backspace", "space", "pageup", ""]) {
       const result = menuKey(open, chord);
       expect(result.menu).toBe(open);
       expect(result.run).toBeUndefined();
@@ -121,27 +123,56 @@ describe("turnVerbs", () => {
       { id: "retry", label: "retry" },
       { id: "edit", label: "edit" },
       { id: "details", label: "details" },
+      // 2026-12-25 (keys C6): a failed turn leads to the log.
+      { id: "log", label: "log" },
     ]);
   });
 
-  test("any other turn, and none, have no verbs", () => {
-    for (const status of ["running", "done", "stopped"] as const) expect(turnVerbs({ status })).toEqual([]);
+  // 2026-12-24 (parity rows G21, G22, keys C10 to C13): every turn has
+  // verbs; until then only a failed one had.
+  test("a running turn can only be looked into; no turn has no verbs", () => {
+    expect(turnVerbs({ status: "running", id: "t2", user: "go" })).toEqual([{ id: "details", label: "details" }]);
     expect(turnVerbs(undefined)).toEqual([]);
+  });
+
+  test("a finished turn of the session can be sent again, edited, saved and forked", () => {
+    expect(turnVerbs({ status: "done", id: "t2", user: "fit the residuals" })).toEqual([
+      { id: "retry", label: "resend" },
+      { id: "edit", label: "edit (rewinds to here)" },
+      { id: "details", label: "details" },
+      { id: "save", label: "save to knowledge" },
+      { id: "fork", label: "fork session" },
+    ]);
+    expect(turnVerbs({ status: "stopped", id: "t2", user: "fit" }).map((verb) => verb.id)).toEqual(["retry", "edit", "details", "fork"]);
+  });
+
+  test("a turn the server has no number for is not saved; one with no prompt is not sent again", () => {
+    expect(turnVerbs({ status: "done", id: "history-2", user: "fit" }).map((verb) => verb.id)).toEqual(["retry", "edit", "details", "fork"]);
+    expect(turnVerbs({ status: "done", id: "t3", user: "  " }).map((verb) => verb.id)).toEqual(["details", "save", "fork"]);
+  });
+
+  test("a sub-agent's turn has only its details", () => {
+    expect(turnVerbs({ status: "done", id: "t1", user: "check", taskId: "agent:1" })).toEqual([{ id: "details", label: "details" }]);
+  });
+
+  test("the letters of a finished turn's menu are the shared table's", () => {
+    const open = openMenu("turn", turnVerbs({ status: "done", id: "t2", user: "fit" })) as MenuState;
+    expect(open.items.map((item) => item.key)).toEqual(["y", "e", "d", "v", "f"]);
   });
 });
 
 describe("menuRows", () => {
   test("a title row, then one row per item", () => {
     const rows = menuRows(menu(), 80);
-    expect(rows.map(rowText)).toEqual([" . wf fit", " ▸ s stop", "   l logs", "   t traces", "   o open DAG", "   c copy run id"]);
+    expect(rows.map(rowText)).toEqual([" . wf fit", " ▸ l logs", "   t traces", "   g graph", "   r results", "   s stop", "   c copy run id"]);
     expect(rows.every((row) => row.region === "dock")).toBe(true);
   });
 
   test("the spans: lead, accelerator, label", () => {
     const rows = menuRows({ ...menu(), selected: 1 }, 80);
     expect(rows[0]!.spans).toEqual([{ text: " . wf fit", style: "bold" }]);
-    expect(rows[1]!.spans).toEqual([{ text: "   " }, { text: "s ", style: "dim" }, { text: "stop" }]);
-    expect(rows[2]!.spans).toEqual([{ text: " ▸ ", style: "bold" }, { text: "l ", style: "dim" }, { text: "logs", style: "bold" }]);
+    expect(rows[1]!.spans).toEqual([{ text: "   " }, { text: "l ", style: "dim" }, { text: "logs" }]);
+    expect(rows[2]!.spans).toEqual([{ text: " ▸ ", style: "bold" }, { text: "t ", style: "dim" }, { text: "traces", style: "bold" }]);
   });
 
   test("an item without a letter keeps its column", () => {
@@ -152,8 +183,8 @@ describe("menuRows", () => {
   });
 
   test("the ASCII set points with >", () => {
-    expect(menuRows(menu(), 80, { ascii: true }).map(rowText)[1]).toBe(" > s stop");
-    expect(menuRows(menu(), 80, { ascii: false }).map(rowText)[1]).toBe(" ▸ s stop");
+    expect(menuRows(menu(), 80, { ascii: true }).map(rowText)[1]).toBe(" > l logs");
+    expect(menuRows(menu(), 80, { ascii: false }).map(rowText)[1]).toBe(" ▸ l logs");
   });
 
   test("every row is cut to the width", () => {
@@ -164,9 +195,9 @@ describe("menuRows", () => {
 });
 
 describe("verbFooterKeys", () => {
-  test("the footer shows the same list, the dot first", () => {
-    expect(verbFooterKeys(RUN)).toEqual([". stop", "logs", "traces", "open DAG", "copy run id"]);
-    expect(verbFooterKeys(verbs("retry"))).toEqual([". retry"]);
+  test("an open menu's footer is the same for every menu: the verbs are above it (2026-12-25)", () => {
+    expect(verbFooterKeys(RUN)).toEqual(["enter run", "esc close"]);
+    expect(verbFooterKeys(verbs("retry"))).toEqual(["enter run", "esc close"]);
   });
 
   test("no verb, no keys", () => {

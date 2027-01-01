@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from dataclasses import fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TextIO
@@ -29,6 +30,39 @@ from r4.research_loop.state import (
     LoopPhase,
     ResearchLoopState,
 )
+
+
+def test_from_dict_treats_null_sections_as_empty() -> None:
+    """Explicit null optional sections restore like omitted sections."""
+    restored = ResearchLoopState.from_dict(
+        {
+            "loop_id": "test-null-sections",
+            "hypotheses": None,
+            "experiments": None,
+            "evidence_pool": None,
+            "agents": None,
+            "budget": None,
+            "decisions": None,
+            "phase_history": None,
+            "a2l_execution_ids": None,
+            "pipeline_job_ids": None,
+        }
+    )
+    empty = ResearchLoopState.from_dict({"loop_id": "test-null-sections"})
+
+    restored_data = restored.to_dict()
+    empty_data = empty.to_dict()
+    for key in ("created_at", "updated_at"):
+        restored_data.pop(key)
+        empty_data.pop(key)
+    restored_data["budget"].pop("started_at")
+    empty_data["budget"].pop("started_at")
+    assert restored_data == empty_data
+    mappings = (restored.hypotheses, restored.experiments, restored.evidence_pool, restored.agents)
+    assert mappings == ({}, {}, {}, {})
+    lists = (restored.decisions, restored.phase_history, restored.a2l_execution_ids)
+    assert lists + (restored.pipeline_job_ids,) == ([], [], [], [])
+
 
 # -- ResearchLoopState -----------------------------------------------------
 
@@ -84,6 +118,48 @@ class TestResearchLoopState:
         assert "EV-001" in state.hypotheses["H-001"].evidence_for
         assert len(state.hypotheses["H-001"].evidence_against) == 0
 
+    def test_new_record_ids_do_not_reuse_deleted_ids(self) -> None:
+        state = ResearchLoopState(loop_id="test-no-id-reuse")
+        state.add_hypothesis("Deleted hypothesis")
+        state.add_hypothesis("Kept hypothesis")
+        state.add_experiment("H-001", name="Deleted experiment")
+        state.add_experiment("H-002", name="Kept experiment")
+        state.add_evidence("E-001", "H-001", supports=True, strength=0.5)
+        state.add_evidence("E-002", "H-002", supports=True, strength=0.8)
+
+        del state.hypotheses["H-001"]
+        del state.experiments["E-001"]
+        del state.evidence_pool["EV-001"]
+        state = ResearchLoopState.from_dict(state.to_dict())
+
+        hypothesis_id = state.add_hypothesis("Next hypothesis")
+        experiment_id = state.add_experiment("H-003", name="Next experiment")
+        evidence_id = state.add_evidence("E-003", "H-003", supports=True, strength=0.7)
+        assert (hypothesis_id, experiment_id, evidence_id) == ("H-003", "E-003", "EV-003")
+
+        state.hypotheses["H-010"] = HypothesisRecord(id="H-010", statement="Sparse hypothesis")
+        state.experiments["E-010"] = ExperimentRecord(id="E-010", hypothesis_id="H-010")
+        state.evidence_pool["EV-010"] = EvidenceRecord(
+            id="EV-010",
+            experiment_id="E-010",
+            hypothesis_id="H-010",
+            supports=True,
+            strength=0.6,
+        )
+        state = ResearchLoopState.from_dict(state.to_dict())
+
+        hypothesis_id = state.add_hypothesis("After sparse hypothesis")
+        experiment_id = state.add_experiment("H-011", name="After sparse experiment")
+        evidence_id = state.add_evidence("E-011", "H-011", supports=True, strength=0.7)
+        assert (hypothesis_id, experiment_id, evidence_id) == ("H-011", "E-011", "EV-011")
+        assert (
+            state.hypotheses["H-002"].statement,
+            state.hypotheses["H-002"].evidence_for,
+            state.experiments["E-002"].hypothesis_id,
+            state.evidence_pool["EV-002"].experiment_id,
+            state.evidence_pool["EV-002"].hypothesis_id,
+        ) == ("Kept hypothesis", ["EV-002"], "H-002", "E-002", "H-002")
+
     def test_add_contradicting_evidence(self) -> None:
         state = ResearchLoopState(loop_id="test-001")
         state.add_hypothesis("Test hypothesis")
@@ -91,6 +167,28 @@ class TestResearchLoopState:
         _evid = state.add_evidence("E-001", "H-001", supports=False, strength=0.7)
         assert "EV-001" in state.hypotheses["H-001"].evidence_against
         assert len(state.hypotheses["H-001"].evidence_for) == 0
+
+    def test_evidence_sample_size_survives_state_round_trip(self) -> None:
+        assert "sample_size" in {field.name for field in fields(EvidenceRecord)}
+
+        state = ResearchLoopState(loop_id="test-evidence-sample-size")
+        state.add_hypothesis("Test hypothesis")
+        state.add_experiment("H-001")
+        evidence_id = state.add_evidence(
+            "E-001",
+            "H-001",
+            supports=True,
+            strength=0.8,
+            sample_size=24,
+        )
+
+        restored = ResearchLoopState.from_dict(state.to_dict())
+        assert restored.evidence_pool[evidence_id].sample_size == 24
+
+        legacy_data = state.to_dict()
+        del legacy_data["evidence_pool"][evidence_id]["sample_size"]
+        legacy_restored = ResearchLoopState.from_dict(legacy_data)
+        assert legacy_restored.evidence_pool[evidence_id].sample_size is None
 
     def test_save_and_load_roundtrip(self) -> None:
         state = ResearchLoopState(

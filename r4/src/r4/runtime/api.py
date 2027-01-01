@@ -118,6 +118,9 @@ class LoopSpec:
     # None = not declared: the loop inherits the level it starts in, or gets
     # none. Only a loop started with a platform holds a token at all.
     grants: Optional[tuple[str, ...]] = None
+    # Optional Scientific Catalog reference (``catalog_id@version``). UMRS
+    # resolves and validates it once at loop start; R4 only carries the ref.
+    catalog: str = ""
 
     def __post_init__(self) -> None:
         # Normalize session linkage: empty/None → "" (never None downstream).

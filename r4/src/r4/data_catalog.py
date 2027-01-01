@@ -14,6 +14,11 @@ if TYPE_CHECKING:
     from .client import Client
 
 
+def _require_positive(value: int, field: str) -> None:
+    if value <= 0:
+        raise R4Error(f"{field} must be positive (got {value})")
+
+
 class DataCatalogClient:
     """HTTP client for UMRS data catalog routes (``/gw/catalog/*``)."""
 
@@ -37,6 +42,9 @@ class DataCatalogClient:
         prefix: str | None = None,
     ) -> dict[str, Any]:
         """Lexical grep over catalog metadata for the configured project."""
+        _require_positive(limit, "limit")
+        if limit > 100:
+            raise R4Error(f"limit must be at most 100 (got {limit})")
         params: dict[str, Any] = {"q": query, "limit": limit}
         if modality:
             params["modality"] = modality
@@ -57,9 +65,10 @@ class DataCatalogClient:
         """List catalog objects for a project (metadata only).
 
         Uses ``GET /catalog/search`` with a project prefix filter. Fetches
-        ``ready`` and ``pending`` rows separately (API max 100 per call) and
-        merges by ``s3_key``.
+        ``ready`` and ``pending`` rows separately (API max 100 per call),
+        merges by ``s3_key``, and applies ``limit`` to the merged rows.
         """
+        _require_positive(limit, "limit")
         prefix = project_id if project_id.endswith("/") else f"{project_id}/"
         merged: dict[str, dict[str, Any]] = {}
         for state in ("ready", "pending"):
@@ -85,7 +94,7 @@ class DataCatalogClient:
                     key = str(item.get("s3_key", ""))
                     if key:
                         merged[key] = item
-        return list(merged.values())
+        return list(merged.values())[:limit]
 
     def read(
         self,
@@ -98,6 +107,9 @@ class DataCatalogClient:
         """Byte-bounded read of one catalog object (``auto`` prefers extracted text)."""
         if source not in {"auto", "raw", "extracted"}:
             raise R4Error(f"source must be auto, raw, or extracted (got {source!r})")
+        if offset < 0:
+            raise R4Error(f"offset must be non-negative (got {offset})")
+        _require_positive(length, "length")
         params: dict[str, Any] = {
             "s3_key": s3_key,
             "offset": offset,

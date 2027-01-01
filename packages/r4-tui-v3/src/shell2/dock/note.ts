@@ -4,6 +4,7 @@
  * here). Pure. Lengths are counted in code points (`[...text].length`).
  */
 
+import { ANSWER_EMPTY_HINT, NOTE_EMPTY_HINT } from "./hint";
 import { type Ask, type DockEffect, type DockState, type KeyResult, NOTE_MAX, isShellChord, released } from "./types";
 
 /** The text of a chord that types: the character itself, or one blank. */
@@ -36,7 +37,9 @@ function answerEffect(state: DockState, ask: Ask, text: string): DockEffect {
 
 function enter(state: DockState, ask: Ask): KeyResult {
   const text = state.note.trim();
-  if (state.pending === undefined && text === "") return { state, used: true };
+  // 2026-12-30 (finding persona-04): a note with no text sends nothing,
+  // and says so. The answer without a note is one Esc and its own key away.
+  if (text === "") return { state, used: true, hint: state.pending === undefined ? ANSWER_EMPTY_HINT : NOTE_EMPTY_HINT };
   return { state: released(state), used: true, effect: answerEffect(state, ask, text) };
 }
 
@@ -71,10 +74,11 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
  * - `backspace`: the last code point of `note` goes (nothing on "").
  * - `ctrl+u`: `note` becomes "".
  * - `enter`: let `text` be `note.trim()`.
+ *   - `text` is "": nothing is sent; `hint` is `NOTE_EMPTY_HINT`
+ *     (`ANSWER_EMPTY_HINT` when `pending` is absent). 2026-12-30: an empty
+ *     note used to send its option, so Tab, Enter approved a command.
  *   - `pending` is set: `effect` is `{ kind: "answer", askId: ask.id,
- *     optionId: pending }`, plus `note: text` only when `text` is not "";
- *     the new state is `released(state)`.
- *   - `pending` is absent and `text` is "": nothing happens.
+ *     optionId: pending, note: text }`; the new state is `released(state)`.
  *   - `pending` is absent and `text` is not "": `effect` is
  *     `{ kind: "answer", askId: ask.id, note: text }` (no `optionId` key);
  *     the new state is `released(state)`.

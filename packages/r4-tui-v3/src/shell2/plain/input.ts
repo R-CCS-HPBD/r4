@@ -6,7 +6,9 @@
 
 import type { AskInputRef, PlainCommand } from "./types";
 
-export const NOT_IN_PLAIN = "commands are not in plain mode: /quit, /stop, /reject";
+/** A command plain mode does not have: it names the ones it has, `/help`
+ * first (UX review 2026-12-30, rubric-18: `/help` itself was refused). */
+export const NOT_IN_PLAIN = "that command is not in plain mode. It has /help, /stop, /reject and /quit";
 export const NO_ASK = "nothing to reject: no question is open";
 
 /** `/name` or `/name args`. A path (`/home/me/x.csv …`) is not a command. */
@@ -17,7 +19,8 @@ export const COMMAND_SHAPE = /^\/[A-Za-z][\w-]*(?:\s|$)/u;
  * `t` below is `line.trim()`. First match wins:
  *
  * 1. `t === ""` → `{ kind: "none" }`.
- * 2. `t` is `/quit` or `/exit` → `{ kind: "quit" }`.
+ * 2. `t` is `/quit` or `/exit` → `{ kind: "quit" }`; `t` is `/help` or
+ *    `/?` → `{ kind: "help" }` (2026-12-30).
  * 3. `t` is `/stop` → `{ kind: "stop" }`.
  * 4. `t` is `/reject`: with an `ask`,
  *    `{ kind: "answer", effect: { kind: "reject", askId: ask.id } }`;
@@ -45,9 +48,10 @@ export function parsePlainLine(line: string, ask?: AskInputRef): PlainCommand {
   return ask.options.length > 0 ? numberedAnswer(t, ask) : freeAnswer(t, ask);
 }
 
-/** Rules 2–4: quit, stop and reject. Absent: the line is none of them. */
+/** Rules 2–4: quit, help, stop and reject. Absent: the line is none of them. */
 function fixedCommand(t: string, ask?: AskInputRef): PlainCommand | undefined {
   if (t === "/quit" || t === "/exit") return { kind: "quit" };
+  if (t === "/help" || t === "/?") return { kind: "help" };
   if (t === "/stop") return { kind: "stop" };
   if (t !== "/reject") return undefined;
   return ask

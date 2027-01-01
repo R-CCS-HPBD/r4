@@ -122,6 +122,6 @@ umrs ping --url http://<umrs-host>:8000
 4. `16_custom_workflow` — Workflow authoring
 5. `26_mcp_servers` — MCP integration
 
-For building custom workflows with Dockerfile-in-workflow, pre-built
-images, GPU support, and auto-trigger, see the
+For building custom workflows (step code, step images, GPU support and
+triggers), see the
 [Custom Workflow Guide](../guides/custom-workflows.md).

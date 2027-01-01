@@ -117,6 +117,11 @@ export function subagentLog(p: Projection, at: number, result: Rec): void {
   const child = text(result.session_id) || text(session.id);
   const taskId = text(session.agent_id) || (own(p.taskOfChild, child) ?? "");
   if (child === "" || taskId === "") return;
+  // 2026-12-24 (audit AGENT-4): a child no `agent_spawn` announced on this
+  // wire (it ran in an earlier session, or before this console attached) is
+  // known by its first page, so a client can ask for its next one by Task.
+  // No op: the ops of a page are what they were.
+  p.taskOfChild[child] ??= taskId;
   ensureTask(p, at, taskId, session);
   const log = childLog(p, child, taskId, session);
   for (const row of newRows(log, result.events)) {

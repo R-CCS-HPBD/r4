@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Dict, List, Optional, cast
@@ -64,6 +65,11 @@ def _workflow_ref(workflow_name: str, version: Optional[str] = None) -> tuple[st
 def _version_query(version: Optional[str]) -> Optional[Dict[str, str]]:
     """``?version=X`` for describe/delete/package/export; None = default."""
     return {"version": version} if version else None
+
+
+def _named(**fields: Optional[str]) -> Dict[str, str]:
+    """The optional request fields that were given."""
+    return {key: value for key, value in fields.items() if value}
 
 
 def _str_list(value: Any) -> List[str]:
@@ -477,7 +483,11 @@ def _download_result_output(files: Any, output: Dict[str, Any], target: Path) ->
     )
     os.close(fd)
     temporary = Path(temporary_name)
-    download_options: Dict[str, Any] = {"dest": temporary, "bucket": output["bucket"]}
+    download_options: Dict[str, Any] = {
+        "dest": temporary,
+        "bucket": output["bucket"],
+        "transfer": "relay",
+    }
     expected_sha256 = output.get("sha256")
     checksum = output.get("checksum")
     if expected_sha256 is None and isinstance(checksum, dict):
@@ -496,17 +506,32 @@ def _download_result_output(files: Any, output: Dict[str, Any], target: Path) ->
 
 def _validate_result_output_targets(targets: List[tuple[Dict[str, Any], Path]]) -> None:
     """Reject duplicate and file/directory collisions before writing any output."""
-    for index, (output, target) in enumerate(targets):
-        for other_output, other_target in targets[index + 1 :]:
-            if (
-                target == other_target
-                or target in other_target.parents
-                or other_target in target.parents
-            ):
-                raise R4Error(
-                    "Workflow output destination paths collide: "
-                    f"{output['key']} and {other_output['key']}"
-                )
+    first_at: Dict[Path, int] = {}
+    for index, (_output, target) in enumerate(targets):
+        _refuse_collision(targets, first_at.setdefault(target, index), index)
+    for index, (_output, target) in enumerate(targets):
+        for parent in target.parents:
+            _refuse_collision(targets, first_at.get(parent, index), index)
+
+
+def _refuse_collision(targets: List[tuple[Dict[str, Any], Path]], one: int, other: int) -> None:
+    """Raise when two different outputs were found at one place."""
+    if one != other:
+        first, second = sorted((one, other))
+        raise R4Error(
+            "Workflow output destination paths collide: "
+            f"{targets[first][0]['key']} and {targets[second][0]['key']}"
+        )
+
+
+def with_downloads(manifest: Dict[str, Any], downloaded: List[Path]) -> Dict[str, Any]:
+    """*manifest*, one page, with the paths of its outputs. A download fetches
+    every page: ``downloaded_total`` counts the files when there are more."""
+    shown = len(manifest.get("outputs", []))
+    answer = {**manifest, "downloaded_files": [str(path) for path in downloaded[:shown]]}
+    if len(downloaded) > shown:
+        answer["downloaded_total"] = len(downloaded)
+    return answer
 
 
 def _validate_result_manifest_version(manifest: Any) -> None:
@@ -611,7 +636,8 @@ class WorkflowClient:
             workflow_path: Local workflow directory or zip archive.
             workflow_name: Optional workflow name override (default: the
                 ``name`` in workflow.json).
-            force_http: Force Gateway HTTP even if direct ZMQ is available.
+            force_http: Retained for compatibility; workflow uploads always
+                use the authenticated HTTP multipart route.
             timeout: Request timeout in seconds.
             scope: Catalog scope, ``user`` (default) or ``system`` (every
                 user sees and may run it; UMRS accepts it from admins only).
@@ -636,6 +662,9 @@ class WorkflowClient:
                     resolved_workflow_name, archive_path, timeout, provenance, scope
                 )
 
+            # Uploads are HTTPS-only.  Keeping the router call preserves the
+            # common control-client path; zmq_fn=None makes its direct mode
+            # select the HTTP callable without connecting ZeroMQ.
             return self._router.execute(
                 "workflow_upload",
                 http_fn=lambda: self._upload_via_http(
@@ -643,8 +672,9 @@ class WorkflowClient:
                     archive_path,
                     timeout,
                     provenance,
+                    scope,
                 ),
-                zmq_fn=lambda: self._upload_via_zmq(resolved_workflow_name, archive_path),
+                zmq_fn=None,
             )
         finally:
             if should_cleanup:
@@ -663,6 +693,7 @@ class WorkflowClient:
         wait: bool = False,
         timeout: Optional[int] = None,
         version: Optional[str] = None,
+        graph_id: Optional[str] = None,
     ) -> WorkflowResult:
         """
         Trigger a workflow execution.
@@ -679,6 +710,10 @@ class WorkflowClient:
             project_id: Project context for the workflow.
             wait: Wait for completion before returning.
             timeout: Timeout in seconds when waiting (default: config timeout).
+            graph_id: Knowledge graph (id or name) the results are added to;
+                None uses the project's default graph. You must be able to
+                write it. A server that does not know the field is refused
+                before the run starts.
 
         Returns:
             WorkflowResult with execution ID and status.
@@ -694,9 +729,8 @@ class WorkflowClient:
         run_spec: Dict[str, Any] = {
             "workflow_name": workflow_id,
             "params": run_params,
+            **_named(version=version, graph_id=graph_id),
         }
-        if version:
-            run_spec["version"] = version
 
         result = self._trigger_via_http(workflow_id, run_spec, timeout)
 
@@ -714,6 +748,7 @@ class WorkflowClient:
         parameters: Optional[Dict[str, Any]] = None,
         input_files: Optional[List[str]] = None,
         version: Optional[str] = None,
+        graph_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Ask UMRS for a signed plan of a run (ADR-105 D-4); nothing runs.
 
@@ -721,18 +756,28 @@ class WorkflowClient:
         GPU steps, an upper-bound wall time, quota), ``signed`` + ``digest``
         to commit it, and whether the project allows an auto commit.
         ``version`` (or ``name@X``) plans that exact version (ADR-113 D-3).
+        ``graph_id``: as for :meth:`trigger`; the plan signs it, so the commit
+        uses the same graph.
         """
         workflow_name, version = _workflow_ref(workflow_name, version)
-        payload: Dict[str, Any] = {"parameters": dict(parameters or {})}
+        payload: Dict[str, Any] = {
+            "parameters": dict(parameters or {}),
+            **_named(version=version, graph_id=graph_id),
+        }
         if input_files:
             payload["input_files"] = list(input_files)
-        if version:
-            payload["version"] = version
+        # The plan signs the asking session; the commit sends the same one.
         return self._parent.http.post(
             self._wf_url(f"/{workflow_name}/plan"),
             json_body=payload,
             timeout=self._config.timeout,
+            headers=self._session_headers(),
         )
+
+    def _session_headers(self) -> Optional[Dict[str, str]]:
+        """``x-r4-session-id`` of the bound companion session, if any."""
+        companion_headers = getattr(self._parent, "_companion_headers", None)
+        return companion_headers() if callable(companion_headers) else None
 
     def commit(
         self,
@@ -741,15 +786,20 @@ class WorkflowClient:
         signed: Dict[str, Any],
         digest: str,
         auto: bool = False,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Run a plan UMRS signed (ADR-105 D-4). ``auto`` = no human approved
-        this call; UMRS then applies the project's auto-commit threshold."""
-        companion_headers = getattr(self._parent, "_companion_headers", None)
+        this call; UMRS then applies the project's auto-commit threshold.
+        ``approval``: a person's approval of an agent's plan
+        (:func:`r4.plan_approval.person_approval`, ADR-139 D-4)."""
+        body: Dict[str, Any] = {"signed": signed, "digest": digest, "auto": bool(auto)}
+        if approval:
+            body["approval"] = approval
         return self._parent.http.post(
             self._wf_url(f"/{workflow_name}/commit"),
-            json_body={"signed": signed, "digest": digest, "auto": bool(auto)},
+            json_body=body,
             timeout=self._config.timeout,
-            headers=companion_headers() if callable(companion_headers) else None,
+            headers=self._session_headers(),
         )
 
     def describe(self, workflow_name: str, version: Optional[str] = None) -> Dict[str, Any]:
@@ -1020,7 +1070,13 @@ class WorkflowClient:
         """POST ``/run-definitions/{name}/trigger``; R4Error on an error status."""
         url = self._wf_url(f"/run-definitions/{name}/trigger")
         try:
-            data = self._parent.http.post(url, json_body={}, timeout=self._config.timeout)
+            # The replay starts a run, so it names the session as a trigger does.
+            data = self._parent.http.post(
+                url,
+                json_body={},
+                timeout=self._config.timeout,
+                headers=self._session_headers(),
+            )
         except R4Error:
             raise
         except Exception as e:
@@ -1063,9 +1119,10 @@ class WorkflowClient:
             payload["input_files"] = input_files
         if project_id:
             payload["project_id"] = project_id
-        if run_spec.get("version"):
-            payload["version"] = run_spec["version"]
+        payload.update(_named(version=run_spec.get("version"), graph_id=run_spec.get("graph_id")))
         try:
+            if payload.get("graph_id"):
+                self.require_run_graphs(workflow_id, payload)
             # ADR-105 D-5: UMRS stamps the run's job with this session
             # (spec.origin.session_id), so its terminal event finds the
             # session even after a restart.
@@ -1082,6 +1139,30 @@ class WorkflowClient:
             raise R4Error(f"Workflow trigger failed: {e}")
         return self._workflow_result_from_response(data, workflow_id)
 
+    def require_run_graphs(self, workflow_id: str, body: Dict[str, Any]) -> None:
+        """Refuse a server that would drop ``graph_id`` and use another graph.
+
+        It is asked to plan the run (nothing is written) for a graph that
+        cannot exist. One that knows the field refuses that graph before it
+        looks at the selected files, so files still unchecked do not matter.
+        """
+        try:
+            self._parent.http.post(
+                self._wf_url(f"/{workflow_id}/plan"),
+                json_body={**body, "graph_id": f"r4-check-{uuid.uuid4().hex}"},
+                timeout=self._config.timeout,
+            )
+        except R4Error as exc:
+            code = str(exc.details.get("code") or "")
+            if code == "workflows.unknown_graph":
+                return
+            if not code.startswith("selection."):
+                raise
+        raise R4Error(
+            "This server does not support a named graph for a run's results; nothing was "
+            "started. Without the graph option the project's own graph is used."
+        )
+
     def _prepare_upload_archive(
         self,
         workflow_path: str,
@@ -1096,23 +1177,6 @@ class WorkflowClient:
         if path.is_file() and path.suffix.lower() == ".zip":
             return _zip_upload_archive(path, workflow_path, workflow_name)
         raise R4Error(f"Workflow path must be a directory or .zip archive: {workflow_path}")
-
-    def _upload_via_zmq(
-        self,
-        workflow_name: str,
-        archive_path: str,
-    ) -> WorkflowUploadResult:
-        if not self._parent._ensure_transport_connected():
-            raise R4ConnectionError("UMRS transport not available")
-
-        transport = self._parent.transport
-        username = self._parent._get_username()
-        data = transport.request_workflow_upload(username, workflow_name, archive_path)
-
-        if data.get("status") == "error":
-            raise R4Error(data.get("message", "Workflow upload failed via ZMQ"))
-
-        return self._workflow_upload_result_from_response(data, workflow_name)
 
     def _upload_via_http(
         self,
@@ -1169,7 +1233,7 @@ class WorkflowClient:
     ) -> WorkflowResult:
         workflow_name = data.get("workflow_name") or data.get("workflow_id") or workflow_id
         outputs = {}
-        for key in ("source_path", "steps", "params", "message"):
+        for key in ("source_path", "steps", "params", "message", "chunks"):
             if key in data:
                 outputs[key] = data[key]
 
@@ -1335,13 +1399,58 @@ class WorkflowClient:
             raise
         except Exception as e:
             raise R4Error(f"Failed to fetch execution results: {e}")
-        return self._workflow_result_from_results_response(data, execution_id)
+        return self._workflow_result_from_results_response(
+            self._with_chunks(data, execution_id), execution_id
+        )
+
+    def _with_chunks(self, data: Dict[str, Any], execution_id: str) -> Dict[str, Any]:
+        """The results of a chunked selection's parent with its ``chunks`` and
+        error (under ``results``), which only the status route sends (ADR-115
+        S8); any other answer unchanged."""
+        if not (data.get("durable_job") or {}).get("fan_out_child_job_ids"):
+            return data
+        execution = self.get_execution_detail(execution_id)
+        results = {**(data.get("results") or {}), "chunks": execution.get("chunks") or []}
+        error = data.get("error") or execution.get("error")
+        return {**data, "results": results, "error": error}
+
+    def get_errors(self, execution_id: str, *, tail: int = 50) -> Dict[str, Any]:
+        """Get the execution and its bounded native workflow error records."""
+        url = self._execution_url(execution_id, "errors")
+        try:
+            return self._parent.http.get(url, params={"tail": tail}, timeout=self._config.timeout)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to fetch execution errors: {e}")
 
     def get_result_manifest(self, execution_id: str) -> Dict[str, Any]:
-        """Return the versioned native-file result manifest unchanged (ADR-128 D-3)."""
+        """The versioned native-file result manifest (ADR-128 D-3): its first
+        page, 200 outputs; a ``next_cursor`` says that there are more."""
+        return self._result_manifest_page(execution_id, None)
+
+    def complete_result_manifest(
+        self, execution_id: str, manifest: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """*manifest* with the outputs of the pages after it."""
+        cursor = manifest.get("next_cursor")
+        if not cursor:
+            return manifest
+        outputs = list(manifest.get("outputs", []))
+        while cursor:
+            page = self._result_manifest_page(execution_id, cursor)
+            outputs += page.get("outputs", [])
+            if page.get("next_cursor") == cursor:
+                raise R4Error("Malformed workflow result manifest: next_cursor does not advance")
+            cursor = page.get("next_cursor")
+        return {**manifest, "outputs": outputs, "next_cursor": None}
+
+    def _result_manifest_page(self, execution_id: str, cursor: Optional[str]) -> Dict[str, Any]:
+        """One page of the result manifest, checked."""
         url = self._execution_url(quote(execution_id, safe=""), "manifest")
+        query: Dict[str, Any] = {"params": {"cursor": cursor}} if cursor else {}
         try:
-            manifest = self._parent.http.get(url, timeout=self._config.timeout)
+            manifest = self._parent.http.get(url, timeout=self._config.timeout, **query)
         except R4Error:
             raise
         except Exception as e:
@@ -1361,7 +1470,8 @@ class WorkflowClient:
         destination: str | Path,
         manifest: Optional[Dict[str, Any]] = None,
     ) -> List[Path]:
-        """Download or reuse verified native outputs below *destination* in manifest order."""
+        """Download or reuse verified native outputs below *destination* in manifest
+        order: those of every page, also when *manifest* is only the first."""
         if manifest is None:
             manifest = self.get_result_manifest(execution_id)
         _validate_result_manifest_version(manifest)
@@ -1369,6 +1479,7 @@ class WorkflowClient:
         outputs = manifest.get("outputs", [])
         if not isinstance(outputs, list):
             raise R4Error("Malformed workflow result manifest: outputs must be a list")
+        outputs = self.complete_result_manifest(execution_id, manifest).get("outputs", [])
         root = Path(destination).expanduser().resolve()
         files = getattr(self._parent, "files", None)
         if files is None:
@@ -1405,7 +1516,15 @@ class WorkflowClient:
         self,
         execution_id: str,
     ) -> WorkflowStatus:
-        """Request cancellation of a running execution."""
+        """Request cancellation of a running execution.
+
+        The answer means the cancel was requested (ADR-139 D-5). The returned
+        status carries a ``cancel_state`` attribute, how far the cancel got;
+        None when the server sent none (an older server, a run that had
+        ended). Read it with ``r4.cancel_state.cancel_state_of``.
+        """
+        from .cancel_state import cancel_state_of
+
         url = self._execution_url(execution_id, "cancel")
         try:
             data = self._parent.http.post(url, timeout=self._config.timeout)
@@ -1413,7 +1532,11 @@ class WorkflowClient:
             raise
         except Exception as e:
             raise R4Error(f"Failed to cancel execution: {e}")
-        return self._workflow_status_from_response(data, execution_id)
+        status = self._workflow_status_from_response(data, execution_id)
+        # WorkflowStatus is the shared contract's type and has no such field,
+        # so the state rides on this one returned object as an attribute.
+        setattr(status, "cancel_state", cancel_state_of(data.get("execution", data) or {}))
+        return status
 
     def approve_gate(
         self,

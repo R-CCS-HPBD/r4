@@ -32,3 +32,11 @@ def test_design_scopes_mcp_tools_and_profiles() -> None:
     _assert_component_scope(design)
     _assert_profile_scope(design)
     assert "not workflow jobs or agent sessions" in design
+
+
+def test_target_amendment_scopes_mini_rivault_to_model_serving() -> None:
+    design = _DESIGN.read_text(encoding="utf-8")
+    amendment = design.split("> **Target amendment, 2026-12-17:**", 1)[1].split("\n\n", 1)[0]
+    amendment_text = amendment.replace("\n> ", " ")
+    assert "mini-RiVault is the model-serving sandbox." in amendment_text
+    assert "mini-RiVault is the execution sandbox." not in amendment_text

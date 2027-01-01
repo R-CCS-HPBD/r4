@@ -12,6 +12,10 @@ import { appendPromptHistory, promptHistory } from "../../lib/prompt-history";
 import { createSlashAdapter } from "./slash-adapter";
 import type { ComposerPorts, ExternalEditorPort, HistoryPort, MentionPort } from "./types";
 
+/** The most `@file` matches ranked for one query: the popup holds 24 and
+ * counts the rest. */
+export const MENTION_RANK_MAX = 500;
+
 export const NO_EDITOR_HINT = "Ctrl+E needs $VISUAL or $EDITOR set (e.g. VISUAL=vim)";
 
 /** `<config home>/prompt-history.jsonl`: one file across the r4 surfaces. */
@@ -25,7 +29,9 @@ export function workspaceMentionPort(cwd: () => string = () => process.cwd()): M
   return {
     rank(query) {
       ensureWorkspaceIndex(cwd());
-      return rankMentions(workspaceFiles(), query) ?? [];
+      // Every match the popup may count, not the classic popup's 8
+      // (2026-12-24, audit G36: `N matches` must be the true number).
+      return rankMentions(workspaceFiles(), query, MENTION_RANK_MAX) ?? [];
     },
   };
 }

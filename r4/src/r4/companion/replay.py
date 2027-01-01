@@ -159,12 +159,15 @@ class SessionReplay:
             agent = event.get("agent_id", "")
             msg = event.get("message", "")
             tool = event.get("tool_name", "")
+            trace_id = (event.get("data") or {}).get("trace_id")
 
             parts: list[str] = [time_str, etype]
             if agent:
                 parts.append(f"[{agent}]")
             if tool:
                 parts.append(tool)
+            if trace_id:
+                parts.append(f"trace={trace_id}")
             if msg:
                 parts.append(msg[:60])
 

@@ -8,21 +8,40 @@
 import { displayWidth, wrapProseLine } from "../lib/markdown-wrap";
 import { type Line, type Span, type Style, pad, sliceSpans, span, spansText } from "./spans";
 
-/** `**bold**`, `` `code` ``, `[text](url)`, `*emphasis*`. An underscore is
- * never emphasis: file and tool names are full of them. */
-const INLINE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*([^*\s][^*]*)\*/g;
+/** `**bold**`, `` `code` ``, `[text](url)`, `*emphasis*`, and a bare
+ * `http(s)://` address. An underscore is never emphasis: file and tool
+ * names are full of them. */
+const INLINE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*([^*\s][^*]*)\*|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]])/g;
 
 const GROUP_STYLE: [number, Style][] = [
   [1, "bold"],
   [2, "code"],
   [3, "link"],
   [5, "italic"],
+  [6, "link"],
 ];
 
-function styled(match: RegExpMatchArray): Span {
+/** A link's address without what a label usually leaves out. */
+function bareAddress(url: string): string {
+  return url.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "");
+}
+
+/** `[text](url)` as `text (url)`: the address is on screen, so it can be
+ * read and copied where the terminal has no hyperlinks (parity row G02,
+ * 2026-12-24; the label alone was printed). A label that already is the
+ * address is printed once. Both parts carry `href` for a client that can
+ * make them a hyperlink. */
+function linkSpans(label: string, href: string): Span[] {
+  const head: Span = { text: label, style: "link", href };
+  if (bareAddress(label) === bareAddress(href)) return [head];
+  return [head, { text: " (" }, { text: href, style: "dim", href }, { text: ")" }];
+}
+
+function styled(match: RegExpMatchArray): Span[] {
   const [group, style] = GROUP_STYLE.find(([index]) => match[index] !== undefined) as [number, Style];
-  const out: Span = { text: match[group] as string, style };
-  return style === "link" ? { ...out, href: match[4] as string } : out;
+  const text = match[group] as string;
+  if (group === 3) return linkSpans(text, match[4] as string);
+  return [group === 6 ? { text, style, href: text } : { text, style }];
 }
 
 /** The spans of one line of prose. `base` is the style of the plain parts. */
@@ -32,7 +51,7 @@ export function parseInline(text: string, base?: Style): Span[] {
   for (const match of text.matchAll(INLINE)) {
     const start = match.index as number;
     if (start > at) out.push(span(text.slice(at, start), base));
-    out.push(styled(match));
+    out.push(...styled(match));
     at = start + match[0].length;
   }
   if (at < text.length) out.push(span(text.slice(at), base));

@@ -99,6 +99,29 @@ umrs-server admin user set-role alice admin
 umrs-server admin user set-role alice user
 ```
 
+## One Login for Every Site
+
+Where your sites have a login issuer, people log in at your institution's identity
+provider or with a security key, and need no token from you. Each site still
+decides by its own user record. At every site where the person works:
+
+```bash
+umrs-server admin user add alice --project team-alpha
+umrs-server admin user set-oidc-subject alice SUBJECT   # without a subject: unlink
+```
+
+`SUBJECT` is the person's identifier at the identity provider. A record that is
+missing, disabled or not linked gives no token for that site, and r4 tells the
+person which of the three it is. A site token names the projects of the record and
+no others, so give every record a project. After a change of the link or the role,
+the person runs `r4 auth refresh`; without it, the change comes with the next token,
+within an hour.
+
+Disabling the account at a site ends new tokens for that site at once. To end every
+login of a person, or to add or remove a security key, use the issuer's own
+commands. They are in the
+administrator guide.
+
 ## Token Management
 
 ### Generate Admin Token
@@ -115,7 +138,7 @@ plane; use `generate-jwt` for Gateway/r4 HTTP authentication.
 
 ### Generate JWT
 
-For Gateway/r4 authentication:
+For Gateway/r4 authentication where the sites have no login issuer:
 
 ```bash
 umrs-server admin token generate-jwt \
@@ -490,7 +513,9 @@ umrs-server admin token generate-jwt \
 # 1. Install client (Python 3.10+; from the repository checkout)
 ./scripts/setup_r4_client.sh
 
-# 2. Authenticate (the token carries the gateway URL and project)
+# 2. Authenticate. With a login issuer:
+#   r4 auth login --gateway-url "https://HOST/SITE"
+# With a token (it carries the gateway URL and project):
 r4 auth login --api-key TOKEN
 # A token without a gateway URL needs it named:
 #   r4 auth login --gateway-url "https://HOST/SITE" --api-key TOKEN

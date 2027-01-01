@@ -111,7 +111,19 @@ const BRIDGE_BOOT_MODULES = [
   "r4.companion.session_runtime",
 ] as const;
 
+const successfulImportProbes = new Map<string, Promise<ImportProbe>>();
+
 export async function probeBridgeImports(python: string): Promise<ImportProbe> {
+  const cached = successfulImportProbes.get(python);
+  if (cached) return cached;
+  const pending = probeBridgeImportsOnce(python);
+  successfulImportProbes.set(python, pending);
+  const result = await pending;
+  if (!result.ok) successfulImportProbes.delete(python);
+  return result;
+}
+
+async function probeBridgeImportsOnce(python: string): Promise<ImportProbe> {
   const script =
     "import importlib,sys\n" +
     "mods=%s\n" +
@@ -126,14 +138,20 @@ export async function probeBridgeImports(python: string): Promise<ImportProbe> {
     "    print(f'E:{type(e).__name__}:{e}')\n" +
     "    sys.exit(4)";
   const files = JSON.stringify([...BRIDGE_BOOT_MODULES]);
-  const proc = Bun.spawnSync([python, "-c", script.replace("%s", files)], {
+  const proc = Bun.spawn([python, "-c", script.replace("%s", files)], {
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env },
   });
-  if (proc.exitCode === 0) return { ok: true };
-  const out = new TextDecoder().decode(proc.stdout).trim();
-  const errText = new TextDecoder().decode(proc.stderr).trim().slice(-200);
+  const timeout = setTimeout(() => proc.kill(), 10_000);
+  const [exitCode, stdout, stderr] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]).finally(() => clearTimeout(timeout));
+  if (exitCode === 0) return { ok: true };
+  const out = stdout.trim();
+  const errText = stderr.trim().slice(-200);
   const missing = out.startsWith("E:") ? out.slice(2) : errText || out || "import failed";
   return {
     ok: false,

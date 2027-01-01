@@ -17,6 +17,8 @@ import { createPasteTracker } from "../../lib/paste-tracker";
 import { PLACEHOLDER } from "../../../../r4-console-core/src/render";
 import { applyMention, isSlashDraft, popupFor, slashCompletion, slashEnter, slashHint } from "./completion";
 import { POPUP_ROWS } from "./render";
+import { failedMark } from "../settings/active";
+import { unknownCommandText } from "./slash-order";
 import { createHistoryNav } from "./history-nav";
 import { chordOf } from "./keys";
 import type {
@@ -43,6 +45,16 @@ export const QUIT_HINT_CTRL_D = "press Ctrl+D again to quit";
 export const NO_SHELL_HINT = "shell commands are not available here";
 /** Ctrl+C on an empty composer while a turn runs (shell2 parity, K1). */
 export const STOPPING_HINT = "stopping the turn";
+/** A stop key (Esc, Ctrl+C) this long after the turn ended was meant for
+ * the turn: it is used up and says so. It never becomes the first key of a
+ * rewind or of a quit (2026-12-30, persona-07). */
+export const LATE_STOP_MS = 1_500;
+export const LATE_STOP_HINT = "the turn had already ended · nothing to stop";
+/** Ctrl+C again just after a stop, on text the stop put back in the
+ * composer (or a draft that was there): the key was for the turn, so the
+ * text is not cleared by it. */
+export const STOPPED_KEPT_HINT = "the turn is already stopped · your text stays in the composer";
+const STOP_CHORDS: ReadonlySet<string> = new Set(["escape", "ctrl+c"]);
 /** Esc Esc on an idle, empty composer (classic rewind, C5). */
 export const REWIND_LINE = "/rewind";
 
@@ -51,7 +63,16 @@ const MODE_ORDER: readonly ComposerMode[] = ["chat", "plan", "autopilot"];
 export const QUIT_WINDOW_MS = CTRL_C_WINDOW_MS;
 /** The plan's global chords: forwarded, never typed or used as edit keys. */
 export const GLOBAL_CHORDS: ReadonlySet<string> = new Set(["ctrl+t", "ctrl+k", "ctrl+g", "ctrl+o", "ctrl+p", "f1"]);
-const NEWLINE_CHORDS = ["shift+enter", "alt+enter", "ctrl+enter", "ctrl+j"];
+/** Ctrl+Enter is a new line too, but only while nothing is queued: with a
+ * queue it sends the queued messages now (`sendQueuedNow`, audit G20). */
+const NEWLINE_CHORDS = ["shift+enter", "alt+enter", "ctrl+j"];
+/** Ctrl+C while a local `!command` runs. */
+export const STOPPING_SHELL_HINT = "stopping the shell command";
+/** Esc on a typed draft (audit G34): it is cleared, and Up brings it back. */
+export const DRAFT_CLEARED_HINT = "draft cleared · ↑ brings it back";
+export const STASHED_HINT = "draft stashed · ^S on an empty line restores it";
+export const NOTHING_STASHED_HINT = "nothing stashed";
+export const RESTORED_HINT = "stashed draft restored";
 
 /** chat → plan → autopilot → chat; an unknown mode goes to chat (ADR-104). */
 export function nextMode(current: string): ComposerMode {
@@ -106,6 +127,13 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   let hint: string | null = null;
   /** A stop was asked of the running turn (Esc Esc or Ctrl+C). */
   let stopAsked = false;
+  /** The last key that was no stop key (Esc, Ctrl+C): once the user did
+   * something else after a turn, the next Esc or Ctrl+C is not a late stop. */
+  let otherKeyAt = Number.NEGATIVE_INFINITY;
+  /** When the user last asked for a stop. */
+  let stopKeyAt = Number.NEGATIVE_INFINITY;
+  /** Drafts parked with Ctrl+S, oldest first; they stack. */
+  let stash: string[] = [];
 
   const emit = () => {
     for (const listener of listeners) listener();
@@ -206,6 +234,12 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
       refresh();
       return true;
     }
+    if ("unknown" in enter) {
+      // Nothing runs and the draft stays (2026-12-30: it ran as typed, the
+      // answer was `Unknown slash command` and the draft was gone).
+      events.onToast?.(`${failedMark()} ${unknownCommandText(enter.unknown, enter.nearest, enter.tab && popup?.kind === "slash")}`);
+      return true;
+    }
     nav.note(enter.run);
     clear();
     dispatch(enter.run);
@@ -290,7 +324,9 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   const movePopup = (step: -1 | 1): boolean => {
     if (!popup || popup.rows.length === 0) return false;
     const count = popup.rows.length;
-    popup = { ...popup, index: (popup.index + step + count) % count, moved: true };
+    // From no highlighted row: Down is the first row, Up the last.
+    const from = popup.index < 0 && step > 0 ? -1 : Math.max(0, popup.index);
+    popup = { ...popup, index: (from + step + count) % count, moved: true };
     emit();
     return true;
   };
@@ -306,7 +342,8 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   };
 
   const completeMention = (open: ComposerPopup) => {
-    const done = applyMention(last, (open.rows[open.index]?.label ?? "").slice(1));
+    const row = open.rows[open.index];
+    const done = applyMention(last, row?.path ?? (row?.label ?? "").slice(1));
     if (!done) return;
     chips = [...chips, done.chip];
     replace(done.text);
@@ -344,6 +381,7 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   /** Ask the host to stop the turn; remembered until the composer sees it idle. */
   const stop = (): void => {
     stopAsked = true;
+    stopKeyAt = ports.now();
     events.onStop();
   };
 
@@ -371,7 +409,29 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
       return true;
     }
     const closed = events.onEscape?.() === true;
-    idleEsc = closed || last !== "" ? null : now;
+    if (!closed && last.trim() !== "") return clearTyped();
+    if (closed || last !== "") idleEsc = null;
+    else if (lateStop(now)) idleEsc = null;
+    else idleEsc = now;
+    return true;
+  };
+
+  /** The turn ended a moment ago and no other key came since: this key
+   * was a stop that came late. It is used up and says so. */
+  const lateStop = (now: number): boolean => {
+    const ended = host.turnEndedAt?.() ?? null;
+    if (ended === null || otherKeyAt >= ended || now < ended || now - ended > LATE_STOP_MS) return false;
+    events.onToast?.(LATE_STOP_HINT);
+    return true;
+  };
+
+  /** Esc on a typed draft that closed nothing else (audit G34, as the
+   * classic composer): the draft goes, and stays recallable with Up. */
+  const clearTyped = (): boolean => {
+    nav.note(pastes.expand(last));
+    clear();
+    idleEsc = null;
+    events.onToast?.(DRAFT_CLEARED_HINT);
     return true;
   };
 
@@ -395,21 +455,58 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
     return true;
   };
 
-  /** Clears the draft (it stays recallable with Up); on an empty composer
-   * it stops a running turn, and twice on an idle one quits. */
+  /** A local `!command` runs: Ctrl+C stops it, whatever the draft holds
+   * (the live line says `^C stop`), and never arms the quit (audit G18:
+   * a second press used to quit with the command still running). */
+  const stopShell = (): boolean => {
+    quitArm = null;
+    events.onStopShell?.();
+    events.onToast?.(STOPPING_SHELL_HINT);
+    return true;
+  };
+
+  /** Stops a local `!command` first. Else clears the draft (it stays
+   * recallable with Up); on an empty composer it stops a running turn, and
+   * twice on an idle one quits. */
   const ctrlC = (): boolean => {
-    if (last !== "") {
-      nav.note(pastes.expand(last));
-      clear();
+    if (host.shellRunning?.() && events.onStopShell) return stopShell();
+    if (last !== "") return justStopped(ports.now()) || clearByCtrlC();
+    // Idle, or a stop already asked of a turn that has not ended yet: the
+    // quit chord (a hung turn can still be left with Ctrl+C twice).
+    if (host.busy()) return stopAsked ? armQuit("ctrl+c", QUIT_WINDOW_MS, QUIT_HINT) : stopByCtrlC();
+    if (lateStop(ports.now())) {
       quitArm = null;
       return true;
     }
-    // Idle, or a stop already asked of a turn that has not ended yet: the
-    // quit chord (a hung turn can still be left with Ctrl+C twice).
-    if (!host.busy() || stopAsked) return armQuit("ctrl+c", QUIT_WINDOW_MS, QUIT_HINT);
+    return armQuit("ctrl+c", QUIT_WINDOW_MS, QUIT_HINT);
+  };
+
+  const clearByCtrlC = (): boolean => {
+    nav.note(pastes.expand(last));
+    clear();
     quitArm = null;
-    stop();
+    return true;
+  };
+
+  /** The turn the user stopped ended a moment ago and no other key came
+   * since: a Ctrl+C now is the stop pressed once more, not a wish to
+   * clear what the stop put back in the composer (2026-12-30: it cleared
+   * the returned message under a footer that said it was back). */
+  const justStopped = (now: number): boolean => {
+    const ended = host.turnEndedAt?.() ?? null;
+    if (ended === null || ended < stopKeyAt || otherKeyAt >= ended) return false;
+    if (now < ended || now - ended > LATE_STOP_MS) return false;
+    quitArm = null;
+    events.onToast?.(STOPPED_KEPT_HINT);
+    return true;
+  };
+
+  const stopByCtrlC = (): boolean => {
+    quitArm = null;
+    // Said before the stop: a stop that is over at once (a remote turn)
+    // says how it ended, and that line must be the one that stays.
     events.onToast?.(STOPPING_HINT);
+    stop();
     return true;
   };
 
@@ -440,6 +537,45 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
     return true;
   };
 
+  /** Ctrl+Up: to the Thread's last object, draft or not (keys audit row 9). */
+  const focusThread = (): boolean => {
+    events.onFocusThread?.(true);
+    return true;
+  };
+
+  /** Ctrl+S (audit G19, classic `stashToggle`): park a typed draft and
+   * empty the line; on an empty line bring the newest parked draft back.
+   * The parked text is the pasted text, never a bare chip. */
+  const toggleStash = (): boolean => {
+    if (last.trim() !== "") {
+      stash = [...stash, pastes.expand(last)];
+      clear();
+      events.onToast?.(stash.length > 1 ? `${STASHED_HINT} (${stash.length} stashed)` : STASHED_HINT);
+      return true;
+    }
+    const restored = stash.at(-1);
+    stash = stash.slice(0, -1);
+    if (restored !== undefined) replace(restored);
+    events.onToast?.(restored === undefined ? NOTHING_STASHED_HINT : stash.length > 0 ? `${RESTORED_HINT} (${stash.length} more stashed)` : RESTORED_HINT);
+    return true;
+  };
+
+  /** Ctrl+Enter (audit G20): with messages queued, the host stops the
+   * turn and sends them now; with none it is a new line, as before. */
+  const ctrlEnter = (): boolean => {
+    if (host.queued().length === 0 || !events.onSendQueuedNow) return newline();
+    events.onSendQueuedNow();
+    return true;
+  };
+
+  /** Ctrl+B (keys audit row 2): while a turn runs the host is told the
+   * user goes on; idle, the key is the text input's own (one character left). */
+  const background = (): boolean => {
+    if (!host.busy() || !events.onBackground) return false;
+    events.onBackground();
+    return true;
+  };
+
   const help = (): boolean => {
     if (last !== "") return false;
     events.onHelp?.();
@@ -466,6 +602,10 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
     "ctrl+d": ctrlD,
     "ctrl+r": startSearch,
     "ctrl+e": openEditor,
+    "ctrl+s": toggleStash,
+    "ctrl+enter": ctrlEnter,
+    "ctrl+b": background,
+    "ctrl+up": focusThread,
     "?": help,
   };
   for (const chord of NEWLINE_CHORDS) baseKeys[chord] = newline;
@@ -519,6 +659,7 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   /** Only presses in a row make a chord: another key between two Esc, or
    * between two Ctrl+C, disarms it. */
   const disarm = (chord: string) => {
+    if (!STOP_CHORDS.has(chord)) otherKeyAt = ports.now();
     if (chord !== "escape") {
       esc = NO_CHORD;
       idleEsc = null;
@@ -560,12 +701,18 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
       search: search ? { query: search.query, match: search.match?.text ?? null } : null,
       notice,
       shell: last.startsWith("!"),
+      stashed: stash.length,
     };
   };
 
   return {
     key,
     paste,
+    keyElsewhere() {
+      esc = NO_CHORD;
+      idleEsc = null;
+      otherKeyAt = ports.now();
+    },
     edited,
     refresh,
     view,

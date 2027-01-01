@@ -264,9 +264,9 @@ describe("rename", () => {
     expect(emptied.state).toEqual({ open: true, selectedId: "a", filter: "", rename: null });
   });
 
-  it("Enter with the row gone only ends the rename", () => {
+  it("Enter with the row gone ends the rename and says so", () => {
     const result = applyInboxKey(inboxState({ selectedId: "a", rename: "new name" }), "enter", []);
-    expect(result.effect).toBeUndefined();
+    expect(result.effect).toEqual({ kind: "gone", what: "rename" });
     expect(result.state.rename).toBeNull();
   });
 

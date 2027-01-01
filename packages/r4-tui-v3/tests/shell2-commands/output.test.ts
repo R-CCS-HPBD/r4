@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { OutputCollector, type Shown, TOAST_MAX, cardLines, errorCardLines, showText } from "../../src/shell2/commands";
+import { LATE_TITLE } from "../../src/shell2/commands/output";
 import { outputLines, textLines } from "../../src/shell2/help";
 import { rowText } from "../../src/shell2/sessions/render-kit";
 
@@ -140,5 +141,118 @@ describe("outputLines (QA 2026-12-14: /tour map output should be composed/styled
     const plain = ["themes: dark light", "a  b"];
     expect(outputLines(plain, 40)).toEqual(textLines(plain, 40));
     expect(rowText(outputLines(["  /x\x1b[2J — y"], 40)[0] ?? { spans: [] })).not.toContain("\x1b");
+  });
+});
+
+// 2026-12-24 (audit slash.md E, teams D8): lines that arrive with no
+// command running, and the keyed notices of the classic stores.
+describe("late lines and keyed notices", () => {
+  function late(open = { page: false }) {
+    const shown: Shown[] = [];
+    let flush: (() => void) | null = null;
+    const out = new OutputCollector(
+      (one) => {
+        shown.push(one);
+        if (one.kind === "page" && !one.keep) open.page = true;
+      },
+      { pageOpen: () => open.page, defer: (run) => (flush = run) },
+    );
+    return { out, shown, open, burst: () => flush?.() };
+  }
+
+  test("a burst of late lines is one page; before, each replaced the one before", () => {
+    const { out, shown, burst } = late();
+    out.add("job 7 done");
+    out.add("result: 3 files");
+    out.add("see /jobs");
+    expect(shown).toEqual([]);
+    burst();
+    expect(shown).toEqual([{ kind: "page", title: LATE_TITLE, lines: ["job 7 done", "result: 3 files", "see /jobs"] }]);
+  });
+
+  test("one late short line is a toast", () => {
+    const { out, shown, burst } = late();
+    out.add("saved");
+    burst();
+    expect(shown).toEqual([{ kind: "toast", text: "saved" }]);
+  });
+
+  test("a late line joins the command's page while that page is open, and keeps it", () => {
+    const { out, shown, burst } = late();
+    out.begin("/project readiness");
+    out.add("readiness started");
+    out.add("job fx-job-1");
+    out.end();
+    out.add("readiness: ready");
+    burst();
+    expect(shown.at(-1)).toEqual({ kind: "page", title: "/project readiness", lines: ["readiness started", "job fx-job-1", "readiness: ready"], keep: true });
+  });
+
+  test("a command that starts shows the late lines waiting first", () => {
+    const { out, shown } = late();
+    out.add("late one");
+    out.begin("/x");
+    expect(shown).toEqual([{ kind: "toast", text: "late one" }]);
+    out.add("x says");
+    out.end();
+    expect(shown.at(-1)).toEqual({ kind: "toast", text: "x says" });
+  });
+
+  test("a keyed notice replaces the one before inside a command", () => {
+    const { out, shown } = late();
+    out.begin("/loops detail fx-loop-1");
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 1");
+    out.details("loop:fx-loop-1", ["phase: plan", "venue: local"]);
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 2");
+    out.end();
+    expect(shown).toEqual([{ kind: "page", title: "/loops detail fx-loop-1", lines: ["loop fx-loop-1 · iteration 2", "phase: plan", "venue: local"] }]);
+  });
+
+  test("A9: a keyed notice on the open page is updated where it is; `showing` says so", () => {
+    const { out, shown } = late();
+    out.begin("/loops detail fx-loop-1");
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 1");
+    out.details("loop:fx-loop-1", ["phase: plan"]);
+    out.end();
+    expect(out.showing("loop:fx-loop-1")).toBe(true);
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 2");
+    out.details("loop:fx-loop-1", ["phase: run"]);
+    expect(shown.at(-1)).toEqual({ kind: "page", title: "/loops detail fx-loop-1", lines: ["loop fx-loop-1 · iteration 2", "phase: run"], keep: true });
+    expect(shown.filter((one) => one.kind === "page" && !one.keep)).toHaveLength(1);
+  });
+
+  test("a closed page is never opened again by its notice (a poller repeats it every few seconds)", () => {
+    const { out, shown, open } = late();
+    out.begin("/loops detail fx-loop-1");
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 1");
+    out.details("loop:fx-loop-1", ["phase: plan"]);
+    out.end();
+    open.page = false;
+    const before = shown.length;
+    out.upsert("loop:fx-loop-1", "loop fx-loop-1 · iteration 2");
+    out.details("loop:fx-loop-1", ["phase: run"]);
+    expect(shown.length).toBe(before);
+    expect(out.showing("loop:fx-loop-1")).toBe(false);
+  });
+
+  test("teams D8: a late keyed notice is one toast; the same text again says nothing; its rows open no page", () => {
+    const { out, shown, burst } = late();
+    out.upsert("team:fx-team-1", "team fx review · round 1");
+    out.details("team:fx-team-1", ["planner: drafted", "critic: reading", "writer: waiting"]);
+    burst();
+    expect(shown).toEqual([{ kind: "toast", text: "team fx review · round 1" }]);
+    out.upsert("team:fx-team-1", "team fx review · round 1");
+    out.details("team:fx-team-1", ["planner: done", "critic: reading", "writer: waiting"]);
+    expect(shown).toHaveLength(1);
+    out.upsert("team:fx-team-1", "team fx review · round 2");
+    expect(shown.at(-1)).toEqual({ kind: "toast", text: "team fx review · round 2" });
+    expect(shown.every((one) => one.kind === "toast")).toBe(true);
+  });
+
+  test("details of a key nothing printed are dropped", () => {
+    const { out, shown, burst } = late();
+    out.details("plan:fx-run-1", ["step 1"]);
+    burst();
+    expect(shown).toEqual([]);
   });
 });

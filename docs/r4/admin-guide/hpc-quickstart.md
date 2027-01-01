@@ -278,7 +278,8 @@ uses the `project_id` claim in the token as the caller's active project scope.
 If Alice needs to work in a different project, issue a different JWT for that
 project.
 
-> In production with OIDC/Okta enabled, users should authenticate with `r4 auth login --oidc`
+> In production with a login issuer or OIDC, users should log in with
+> `r4 auth login --gateway-url ...` ([chapter 3](../../user-manual/03-authentication.md))
 > instead of receiving locally generated JWTs. The target shared-deployment model
 > is one user login session plus server-side project membership checks, not one
 > manually generated JWT per project.

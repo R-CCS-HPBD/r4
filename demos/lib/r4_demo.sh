@@ -19,6 +19,9 @@ DEMO_MCP_SRC=""
 DEMO_PROJECT_DATA_SRC=""
 DEMO_RAG_INDEX_SRC=""
 DEMO_ENDPOINT_ARGS=()
+DEMO_FAILURES=()
+# How long a demo waits for a run it started (workflow, loop, job, vision task).
+DEMO_WAIT_SEC="${R4_DEMO_WAIT_SEC:-1800}"
 
 mkdir -p "$R4_DEMO_STATE_DIR"
 
@@ -37,6 +40,29 @@ demo_ok() {
 
 demo_note() {
     echo "[NOTE] $*"
+}
+
+# Record a failure and go on; the demo then exits 1 at its end.
+demo_fail() {
+    DEMO_FAILURES+=("$*")
+    echo "[FAIL] $*"
+}
+
+# Say why a run was not started when that is expected on this venue.
+demo_skip() {
+    echo "[SKIP] $*"
+}
+
+# Runs when a demo exits (set in demo_init).
+demo_report_failures() {
+    local exit_code=$?
+    if [[ ${#DEMO_FAILURES[@]} -gt 0 ]]; then
+        echo
+        echo "This demo failed:"
+        printf '  - %s\n' "${DEMO_FAILURES[@]}"
+        [[ $exit_code -ne 0 ]] || exit_code=1
+    fi
+    exit "$exit_code"
 }
 
 demo_header() {
@@ -78,6 +104,109 @@ demo_try_cmd() {
     fi
 }
 
+# Like demo_try_cmd, but the demo fails at its end when the command fails.
+demo_must_cmd() {
+    printf '+ '
+    printf '%q ' "$@"
+    printf '\n'
+    local exit_code=0
+    "$@" || exit_code=$?
+    [[ $exit_code -eq 0 ]] || demo_fail "'$(basename "$1") $(basename "${2:-}") ${3:-}' failed with exit code $exit_code."
+}
+
+# Start a run and wait for its end: demo_run_and_wait KIND COMMAND...
+# KIND is workflow, loop, job or vision. A refused start, a failed run and a
+# run that is not over in time all make the demo fail.
+demo_run_and_wait() {
+    local kind="$1" output run_id run_ids exit_code=0
+    shift
+    printf '+ '
+    printf '%q ' "$@"
+    printf '\n'
+    output="$("$@" 2>&1)" || exit_code=$?
+    printf '%s\n' "$output"
+    if [[ $exit_code -ne 0 ]]; then
+        demo_refused "$kind" "$output"
+        return 0
+    fi
+    run_ids="$(demo_run_ids "$kind" "$output")"
+    if [[ -z "$run_ids" ]]; then
+        demo_fail "The $kind was started, but the answer names no id to follow."
+    fi
+    for run_id in $run_ids; do
+        demo_wait_run "$kind" "$run_id"
+    done
+}
+
+# A start that the platform refused. A venue without a vision endpoint is
+# expected (see 09_vision_inference/README.md); everything else is a failure.
+demo_refused() {
+    local reason
+    reason="$(grep -m1 -iE 'error|failed|refused' <<<"$2" || awk 'NF {line = $0} END {print line}' <<<"$2")"
+    if [[ "$1" == "vision" && "$2" == *"No ready vision endpoint"* ]]; then
+        demo_skip "This venue has no ready vision endpoint."
+    else
+        demo_fail "The $1 was not started: $reason"
+    fi
+}
+
+demo_run_ids() {
+    local pattern
+    case "$1" in
+        workflow) pattern='wf-[0-9a-f]{6,}' ;;
+        loop) pattern='loop-[0-9a-f]{6,}' ;;
+        job) pattern='job-[0-9a-f]{6,}' ;;
+        vision) sed -n 's/^Task submitted: \([^ (]*\)$/\1/p' <<<"$2"; return 0 ;;
+    esac
+    { grep -oE "$pattern" <<<"$2" || true; } | awk '!seen[$0]++'
+}
+
+# The command that shows one run, in DEMO_STATUS_CMD.
+demo_status_command() {
+    case "$1" in
+        workflow) DEMO_STATUS_CMD=(r4 workflow status "$2") ;;
+        loop) DEMO_STATUS_CMD=(r4 project loop status "$2") ;;
+        job) DEMO_STATUS_CMD=(r4 job describe "$2") ;;
+        vision) DEMO_STATUS_CMD=(r4 vision status "$2") ;;
+    esac
+}
+
+demo_wait_run() {
+    local kind="$1" run_id="$2" state deadline=$((SECONDS + DEMO_WAIT_SEC))
+    demo_status_command "$kind" "$run_id"
+    demo_info "Waiting for $kind $run_id (at most ${DEMO_WAIT_SEC}s)"
+    while true; do
+        state="$({ "${DEMO_STATUS_CMD[@]}" --json 2>/dev/null || true; } |
+            python3 "$R4_DEMO_LIB_DIR/run_state.py" "$kind")"
+        [[ "$state" == running* && $SECONDS -lt $deadline ]] || break
+        sleep 5
+    done
+    demo_show_run "$kind" "$run_id" "$state"
+    case "$state" in
+        ok*) demo_ok "The $kind $run_id ended: ${state#ok }" ;;
+        failed*) demo_fail "The $kind $run_id ended ${state#failed }" ;;
+        *) demo_fail "The $kind $run_id was not over after ${DEMO_WAIT_SEC}s (last state: ${state#running }). It goes on; see '${DEMO_STATUS_CMD[*]}'. R4_DEMO_WAIT_SEC sets the limit." ;;
+    esac
+}
+
+# Show the steps of a workflow or the rounds of a loop, and a workflow's errors.
+demo_show_run() {
+    [[ "$1" == "workflow" || "$1" == "loop" ]] || return 0
+    demo_try_cmd "${DEMO_STATUS_CMD[@]}"
+    if [[ "$1" == "workflow" && "$3" == failed* ]]; then
+        demo_try_cmd r4 workflow errors "$2"
+    fi
+}
+
+# The Python next to r4: another python3 may not have the r4 package.
+demo_r4_python() {
+    local python
+    python="$(python3 -c 'import os, sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' \
+        "$(command -v r4)")/python3"
+    [[ -x "$python" ]] || python="python3"
+    printf '%s\n' "$python"
+}
+
 demo_pause() {
     if [[ "$DEMO_AUTO" -eq 1 ]]; then
         return 0
@@ -93,6 +222,7 @@ demo_scratch_project() {
 demo_init() {
     DEMO_STEP=0
     DEMO_AUTO=0
+    trap demo_report_failures EXIT
     for arg in "$@"; do
         if [[ "$arg" == "--auto" ]]; then
             DEMO_AUTO=1

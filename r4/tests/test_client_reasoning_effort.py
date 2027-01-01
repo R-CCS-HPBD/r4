@@ -34,6 +34,9 @@ _PAYLOAD = {
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    registry = tmp_path / "r4" / "sources.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text('{"sources": []}', encoding="utf-8")
 
 
 def _recording(base: type) -> Any:
@@ -67,6 +70,20 @@ def test_which_routes_honour_it() -> None:
     assert _client(OllamaProvider.__new__(OllamaProvider)).honours_reasoning_effort("m") is False
     assert _client(bare).honours_reasoning_effort("m") is False
     assert _client(object()).honours_reasoning_effort("m") is False
+
+
+def test_a_display_asks_without_a_gate_a_probe_or_a_lease(monkeypatch) -> None:
+    """Every snapshot of the console asks: only a named source can answer no."""
+    ollama = _client(OllamaProvider.__new__(OllamaProvider), model_routes={"m": "platform"})
+    for name in ("_resolve_gated_route", "_refuse_public_route_for_sensitive_project"):
+        monkeypatch.setattr(ollama, name, lambda *_a: pytest.fail("asked the gate"))
+    monkeypatch.setattr("r4.model_routing.discover_public_source", lambda *_a: pytest.fail("probe"))
+    monkeypatch.setattr(ollama, "_lease_relay_project", lambda _route: None)
+    assert ollama.drops_reasoning_effort("m") is True
+    assert ollama.drops_reasoning_effort("bare") is False  # only a probe could tell
+    monkeypatch.setattr(ollama, "_lease_relay_project", lambda _route: "p")
+    assert ollama.drops_reasoning_effort("m") is False  # the relay is plain HTTP
+    assert _client(None, model_routes={"m": "platform"}).drops_reasoning_effort("m") is False
 
 
 def test_the_bedrock_http_adapter_does_not_honour_it() -> None:

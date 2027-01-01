@@ -36,8 +36,8 @@ export const STATE_GLYPHS_ASCII: StateGlyphs = {
 
 export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 
-/** Marks that name a kind of row, not a state. They are the same in the
- * ASCII set: the plan swaps the state glyphs only. */
+/** Marks that name a kind of row, not a state. In the ASCII set a drawn row
+ * has them replaced in one pass (`ascii.ts`, 2026-12-25). */
 export const MARK = {
   user: "›",
   note: "·",

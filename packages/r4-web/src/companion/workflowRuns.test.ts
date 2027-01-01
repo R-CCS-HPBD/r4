@@ -2,8 +2,12 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   commitWorkflow,
+  fetchWorkflowErrors,
+  fetchWorkflowLogs,
   planWorkflow,
   type WorkflowCommitResult,
+  type WorkflowErrors,
+  type WorkflowLogs,
   type WorkflowPlan,
 } from "./workflowRuns";
 
@@ -102,6 +106,76 @@ describe("workflow plan and commit", () => {
 
     await expect(commitWorkflow("workflow", { plan_id: "plan-1" })).rejects.toThrow(
       "Malformed workflow commit response: invalid JSON",
+    );
+  });
+});
+
+describe("workflow diagnostics", () => {
+  test("reads workflow diagnostics through the gateway", async () => {
+    const executionId = "execution/one ?#%";
+    const errors: WorkflowErrors = {
+      execution_id: executionId,
+      errors: [{ step: "align", error: "failed" }],
+    };
+    const logs: WorkflowLogs = {
+      execution_id: executionId,
+      logs: [{ step: "align", lines: ["started", "failed"] }],
+    };
+    gatewayFetchMock
+      .mockImplementationOnce(async () => jsonResponse(errors))
+      .mockImplementationOnce(async () => jsonResponse(logs));
+
+    await expect(fetchWorkflowErrors(executionId, 25)).resolves.toEqual(errors);
+    await expect(fetchWorkflowLogs(executionId, 10)).resolves.toEqual(logs);
+
+    const encodedId = encodeURIComponent(executionId);
+    expect(gatewayFetchMock).toHaveBeenNthCalledWith(
+      1,
+      `/gw/workflows/executions/${encodedId}/errors?tail=25`,
+    );
+    expect(gatewayFetchMock).toHaveBeenNthCalledWith(
+      2,
+      `/gw/workflows/executions/${encodedId}/logs?tail=10`,
+    );
+  });
+
+  test("uses the bounded default tail for diagnostics reads", async () => {
+    await fetchWorkflowErrors("execution-1");
+    await fetchWorkflowLogs("execution-1");
+
+    expect(gatewayFetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/gw/workflows/executions/execution-1/errors?tail=50",
+    );
+    expect(gatewayFetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/gw/workflows/executions/execution-1/logs?tail=50",
+    );
+  });
+
+  test("surfaces diagnostics HTTP errors", async () => {
+    gatewayFetchMock
+      .mockImplementationOnce(async () => jsonResponse({ detail: "denied" }, 403))
+      .mockImplementationOnce(async () => jsonResponse({ detail: "missing" }, 404));
+
+    await expect(fetchWorkflowErrors("execution-1")).rejects.toThrow(
+      "Workflow errors request failed: 403",
+    );
+    await expect(fetchWorkflowLogs("execution-1")).rejects.toThrow(
+      "Workflow logs request failed: 404",
+    );
+  });
+
+  test("rejects invalid diagnostics JSON", async () => {
+    gatewayFetchMock
+      .mockImplementationOnce(async () => new Response("{", { status: 200 }))
+      .mockImplementationOnce(async () => new Response("{", { status: 200 }));
+
+    await expect(fetchWorkflowErrors("execution-1")).rejects.toThrow(
+      "Malformed workflow errors response: invalid JSON",
+    );
+    await expect(fetchWorkflowLogs("execution-1")).rejects.toThrow(
+      "Malformed workflow logs response: invalid JSON",
     );
   });
 });

@@ -109,6 +109,27 @@ class TestDualStoreVerbs:
         assert "loop-remote" in ids
         assert any(loop.startswith("local-") for loop in ids)
 
+    def test_list_loops_filters_remote_rows_by_project(self, hybrid):
+        hybrid_rt, remote = hybrid
+        local_state = hybrid_rt.start_loop(_spec(goal="local"))
+        remote.list_loops.return_value = {
+            "loops": [
+                {"loop_id": "loop-proj", "project_id": "proj", "status": "running"},
+                {"loop_id": "loop-other", "project_id": "other", "status": "running"},
+            ]
+        }
+
+        filtered = hybrid_rt.list_loops(project_id="proj")
+        assert {row.loop_id for row in filtered} == {local_state.loop_id, "loop-proj"}
+        assert all(row.project_id == "proj" for row in filtered)
+
+        unfiltered = hybrid_rt.list_loops()
+        assert {row.loop_id for row in unfiltered} == {
+            local_state.loop_id,
+            "loop-proj",
+            "loop-other",
+        }
+
     def test_unknown_loop_raises_when_both_stores_miss(self, tmp_path):
         """Lenient hybrid: falls through to second store; only raises when
         a loop is absent from BOTH runtimes (error = primary store's)."""

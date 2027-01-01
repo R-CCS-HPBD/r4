@@ -1,0 +1,39 @@
+version: "1.0.0"
+title: "Code Review"
+description: "Review local code changes for correctness, risks, and missing tests."
+instructions: >-
+  Inspect the requested local code and its existing tests. Report concrete
+  findings first, ordered by severity, with file and line references. Do not
+  edit files, execute project code, or speculate without identifying the
+  uncertainty.
+parameters:
+  - key: target
+    input_type: string
+    requirement: required
+    description: "File or directory to review."
+  - key: focus
+    input_type: string
+    requirement: optional
+    default: "correctness, error handling, and regressions"
+    description: "Review concerns to prioritize."
+  - key: max_files
+    input_type: integer
+    requirement: optional
+    default: 20
+    description: "Maximum number of relevant files to inspect."
+  - key: include_tests
+    input_type: boolean
+    requirement: optional
+    default: true
+    description: "Whether to assess test coverage and suggest focused tests."
+tools:
+  - file_read
+  - glob_search
+  - grep_search
+  - list_dir
+prompt: |
+  Review {{ target }}, inspecting no more than {{ max_files }} relevant files.
+  Prioritize {{ focus }}. When include_tests is {{ include_tests }}, assess
+  whether the existing tests cover the behavior and name any focused missing
+  tests; otherwise concentrate on implementation findings. If no actionable
+  issue is found, say so and identify any residual testing gaps.

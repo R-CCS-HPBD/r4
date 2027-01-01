@@ -313,7 +313,7 @@ export function Report() {
       </div>
 
       {/* Two-column */}
-      <div style={styles.twoCol}>
+      <div className="r4-two-col">
         <ReadinessPanel items={mockReadiness} />
         <ChatResults results={mockChatResults} />
       </div>
@@ -330,12 +330,6 @@ export function Report() {
 /* ── Styles ────────────────────────────────────────────────────────────── */
 
 const styles: Record<string, React.CSSProperties> = {
-  twoCol: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "1.5rem",
-    marginBottom: "1.5rem",
-  },
   summaryBar: {
     display: "flex",
     gap: "1.5rem",
@@ -448,6 +442,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontFamily: "monospace",
   },
   tableContainer: {
+    // A table wider than its card scrolls inside it, not with the page.
+    overflowX: "auto" as const,
     backgroundColor: "#0f172a",
     border: "1px solid #334155",
     borderRadius: "8px",

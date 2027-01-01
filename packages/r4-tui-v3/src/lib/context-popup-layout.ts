@@ -55,10 +55,10 @@ function compactTokens(value: number): string {
   return String(value);
 }
 
-/** A gauge of the turn-initial outbound request, not cumulative usage. */
+/** The gauge shown by the footer; before model usage arrives, the initial estimate. */
 export function contextGauge(data: ContextStatus, width = 32): ContextGauge | null {
-  const used = data.last_request?.total_tokens;
-  const limit = data.last_request?.window ?? data.window;
+  const used = data.current?.used_tokens ?? data.last_request?.total_tokens;
+  const limit = data.current?.limit_tokens || data.last_request?.window || data.window;
   if (used === undefined || limit === null || limit <= 0 || width <= 0) return null;
   const percent = Math.round((used / limit) * 1_000) / 10;
   const filled = Math.min(width, Math.max(0, Math.round((used / limit) * width)));
@@ -86,11 +86,13 @@ export function contextPartBar(tokensUsed: number, total: number, width = 14): s
   return "█".repeat(filled) + "░".repeat(width - filled);
 }
 
-function usageLine(gauge: ContextGauge, width: number): string {
+function usageLine(gauge: ContextGauge, width: number, estimated: boolean): string {
   const percent = gauge.percent.toFixed(1);
+  const prefix = estimated ? "~" : "";
+  const suffix = estimated ? " (estimate)" : " (latest model round)";
   if (width < 24) return `${compactTokens(gauge.used)}/${compactTokens(gauge.limit)} · ${Math.round(gauge.percent)}%`;
-  if (width < 52) return `~${tokens(gauge.used)}/${tokens(gauge.limit)} · ${percent}%`;
-  return `~${tokens(gauge.used)} / ${tokens(gauge.limit)} tokens · ${percent}% used (estimate)`;
+  if (width < 52) return `${prefix}${tokens(gauge.used)}/${tokens(gauge.limit)} · ${percent}%`;
+  return `${prefix}${tokens(gauge.used)} / ${tokens(gauge.limit)} tokens · ${percent}% used${suffix}`;
 }
 
 function budgetLine(data: ContextStatus, width: number): string {
@@ -132,7 +134,7 @@ function gaugeRows(data: ContextStatus, width: number): ContextPopupRow[] {
   if (!gauge) return missingGaugeRows(data, width);
   const rows = [
     row(gauge.bar, gauge.percent >= 90 ? "error" : gauge.percent >= 65 ? "warn" : "ok"),
-    row(usageLine(gauge, width), "bright"),
+    row(usageLine(gauge, width, data.current === null), "bright"),
   ];
   if (width >= 45) {
     rows.push(row(`${tokens(Math.max(0, gauge.limit - gauge.used))} tokens free · window: ${data.last_request?.window_basis || data.window_basis || "unknown"}`, "dim"));

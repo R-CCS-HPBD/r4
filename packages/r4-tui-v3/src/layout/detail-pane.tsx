@@ -9,7 +9,7 @@
  * sizing need the REAL columns, never the percentage estimate.
  */
 
-import { ErrorBoundary, createEffect, onCleanup, onMount } from "solid-js";
+import { ErrorBoundary, For, Show, createEffect, onCleanup, onMount } from "solid-js";
 import { CliRenderEvents } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import { workspace, setWorkspace } from "../stores";
@@ -26,8 +26,12 @@ import { CatalogRoute } from "../routes/catalog";
 import { ContextPanel } from "./context-panel";
 import { ActivityConsole } from "./activity-console";
 import { TerminalPane } from "../components/terminal-pane";
-import { publishPaneBounds } from "../lib/pane-measure";
+import { paneBounds, publishPaneBounds } from "../lib/pane-measure";
+import { demoPaneNote } from "../lib/demo-label";
+import { isOfflineBackend } from "../lib/console-mode";
 import { paneTitle } from "../lib/pane-title";
+import { paneStrayNotice } from "../lib/pane-stray-keys";
+import { wrapText } from "../lib/text";
 import { Panel } from "../ui/Panel";
 
 import { WorkRoute } from "../routes/work";
@@ -69,7 +73,7 @@ function routeFor(view: string) {
   }
 }
 
-export function DetailPane(props: { width?: number | `${number}%` } = {}) {
+export function DetailPane(props: { width?: number | `${number}%`; sheet?: boolean } = {}) {
   const view = () => workspace.paneView ?? "overview";
   const renderer = useRenderer();
   let boxEl: { x: number; width: number } | undefined;
@@ -86,7 +90,12 @@ export function DetailPane(props: { width?: number | `${number}%` } = {}) {
     renderer.on(CliRenderEvents.FRAME, frame);
     onCleanup(() => renderer.off(CliRenderEvents.FRAME, frame));
   });
-  const titleText = () => paneTitle(view(), workspace.paneFocus);
+  // The title's own row: the pane's columns less the bar and the padding.
+  const titleText = () =>
+    paneTitle(view(), workspace.paneFocus, {
+      sheet: props.sheet === true,
+      width: paneBounds().width > 0 ? paneBounds().width - 3 : undefined,
+    });
   return (
     <Panel
       width={props.width ?? "45%"}
@@ -113,6 +122,29 @@ export function DetailPane(props: { width?: number | `${number}%` } = {}) {
       }}
       ref={(el) => (boxEl = el)}
     >
+      {/* The demo adapter's rows are samples: every view says so on its
+          first row (not the terminal: that is the user's own shell). */}
+      <Show when={view() !== "term" && (workspace.demoMode || isOfflineBackend())}>
+        <box height={1} flexShrink={0} width="100%" overflow="hidden">
+          <text wrapMode="none" fg={palette.statusWarn}>
+            {demoPaneNote(paneBounds().width - 4)}
+          </text>
+        </box>
+      </Show>
+      {/* A key the pane has no use for: where the keys are, and the way
+          back (lib/pane-stray-keys.ts). Wrapped, never cut; under the title,
+          where a view taller than the pane cannot push it off. */}
+      <Show when={paneStrayNotice()}>
+        <box flexDirection="column" flexShrink={0} width="100%">
+          <For each={wrapText(paneStrayNotice(), Math.max(12, paneBounds().width - 4), 4)}>
+            {(row) => (
+              <box height={1} width="100%" overflow="hidden">
+                <text wrapMode="none" fg={palette.statusWarn}>{row}</text>
+              </box>
+            )}
+          </For>
+        </box>
+      </Show>
       <ErrorBoundary fallback={(err) => <text fg={palette.statusErr}>Pane error: {err.message}</text>}>
         {routeFor(view())}
       </ErrorBoundary>

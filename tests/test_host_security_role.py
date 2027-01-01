@@ -887,3 +887,54 @@ def test_playbook_passes_ansible_syntax_check(tmp_path: Path):
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- log retention (2026-12-23) -----------------------------------------------
+
+
+def _retention_task(fragment: str) -> dict:
+    tasks = _tasks("log-retention.yaml")
+    return tasks[_index([task["name"] for task in tasks], fragment)]
+
+
+def _expand(text: str) -> str:
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    values = _vars()
+    values["host_security_log_keep_weeks"] = env.from_string(
+        values["host_security_log_keep_weeks"]
+    ).render(**values)
+    return env.from_string(text).render(**values)
+
+
+def test_logs_are_kept_for_a_year_by_default() -> None:
+    """The package default (four weeks, a journal lost at reboot) was too short
+    for the incident review of 2026-12."""
+    journald = _expand(_retention_task("keep the journal")["ansible.builtin.copy"]["content"])
+    assert "Storage=persistent" in journald and "MaxRetentionSec=365day" in journald
+    block = _expand(_retention_task("rotation period")["ansible.builtin.blockinfile"]["block"])
+    assert block.split() == ["weekly", "rotate", "53", "compress"]
+
+
+def test_the_journal_directory_is_made_by_systemd_before_journald_writes_to_it() -> None:
+    """journald made the directory itself on 2026-12-24: root:root, no ACL, and
+    the wheel group could no longer read the system journal."""
+    names = [task["name"] for task in _tasks("log-retention.yaml")]
+    made = _index(names, "systemd's group and read access")
+    assert made < _index(names, "restart journald")
+    task = _retention_task("systemd's group and read access")
+    assert task["ansible.builtin.command"] == "systemd-tmpfiles --create --prefix /var/log/journal"
+    assert "gr_name != 'systemd-journal'" in task["when"]
+
+
+def test_the_conntrack_record_follows_the_retention_period() -> None:
+    tasks = _tasks("netlog.yaml")
+    task = tasks[_index([t["name"] for t in tasks], "rotate the conntrack record")]
+    assert "rotate 365\n" in _expand(task["ansible.builtin.copy"]["content"])
+
+
+def test_log_retention_is_a_component_the_inventory_opts_into() -> None:
+    main = (ROLE / "tasks/main.yaml").read_text()
+    assert "'log_retention' in host_security_components" in main
+    assert "log_retention" in (ROLE / "tasks/inputs.yaml").read_text()
+    files = _vars()["host_security_log_retention_logrotate_files"]
+    assert files == ["/etc/logrotate.d/rsyslog"]  # a site names its web server's file

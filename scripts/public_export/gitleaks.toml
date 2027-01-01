@@ -48,3 +48,17 @@ paths = [
 description = "JWKS URLs are public key locations (P5c dry run, 2026-11-07)"
 regexTarget = "line"
 regexes = ['''\bJWT_JWKS_URL=https?://\S+''']
+
+# False positives of the v0.3.5 dry run (2027-01-01, run 53148524703), each
+# reviewed with its value masked. Matched on the exact line shape, not on the
+# file, so a credential added to one of these files is still caught:
+# the object name of a video ("key" is the storage key), the name of an
+# environment variable, and the sha256 a test expects as a team call key.
+[[allowlists]]
+description = "video object names, a variable name, a call-key digest (v0.3.5 dry run, 2027-01-01)"
+regexTarget = "line"
+regexes = [
+  '''\bkey(=|: ")[a-z0-9-]{1,30}\.mp4("|\s*$)''',
+  '''parametrize\("variable", \["R4_API_KEY", "R4_[A-Z_]{1,20}"\]\)''',
+  '''\bassert request\.call_key == "[0-9a-f]{64}"''',
+]

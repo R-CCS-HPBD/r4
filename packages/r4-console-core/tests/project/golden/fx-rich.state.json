@@ -10,7 +10,7 @@
     "ctxPct": 10,
     "detail": "full"
   },
-  "lastSeq": 73,
+  "lastSeq": 76,
   "stale": false,
   "dropped": 0,
   "turns": {
@@ -28,7 +28,7 @@
             "state": "ok",
             "startedAt": 1795478400000,
             "summary": "3 passages · skills code, residual-report · 31/125 tools",
-            "body": "125 tool schemas in request (~18.9k tokens), 31 callable (family)"
+            "body": "125 tool schemas in request (~18.9k tokens), 31 callable (family)\nmodel: fixture-model"
           },
           {
             "id": "t1:b2",
@@ -257,12 +257,24 @@
             "endedAt": 1795478401940
           },
           {
+            "id": "t1:edit:fit_out/report.md",
+            "turnId": "t1",
+            "kind": "artifact",
+            "state": "ok",
+            "startedAt": 1795478401940,
+            "summary": "fit_out/report.md",
+            "ref": {
+              "artifactId": "diff:fit_out/report.md"
+            }
+          },
+          {
             "id": "t1:cite8",
             "turnId": "t1",
             "kind": "artifact",
             "state": "ok",
             "startedAt": 1795478401940,
             "summary": "ak135 travel-time tables",
+            "body": "Travel times for the ak135 one-dimensional velocity model.",
             "ref": {
               "artifactId": "cite:fx-artifact-ak135"
             }
@@ -275,13 +287,31 @@
           "tokIn": 45150,
           "tokOut": 0,
           "cost": 0.0169,
-          "cited": 1
+          "cited": 1,
+          "rounds": [
+            {
+              "tokIn": 9510,
+              "tokOut": 0
+            },
+            {
+              "tokIn": 10580,
+              "tokOut": 0
+            },
+            {
+              "tokIn": 12040,
+              "tokOut": 0
+            },
+            {
+              "tokIn": 13020,
+              "tokOut": 0
+            }
+          ]
         }
       },
       "fx-child-0001:t1": {
         "id": "fx-child-0001:t1",
         "sessionId": "fx-frozen",
-        "seq": 68,
+        "seq": 71,
         "user": "check the fit residuals",
         "blocks": [
           {
@@ -340,6 +370,7 @@
     "t1:task:fxagent00001": "t1",
     "t1:tool:call_fx_11": "t1",
     "t1:b7": "t1",
+    "t1:edit:fit_out/report.md": "t1",
     "t1:cite8": "t1",
     "fx-child-0001:t1:tool:call_fxc_01": "fx-child-0001:t1",
     "fx-child-0001:t1:b1": "fx-child-0001:t1"
@@ -429,6 +460,16 @@
           "turnId": "t1"
         }
       },
+      "diff:fit_out/report.md": {
+        "id": "diff:fit_out/report.md",
+        "sessionId": "fx-frozen",
+        "kind": "diff",
+        "title": "fit_out/report.md",
+        "ref": "fit_out/report.md",
+        "producedBy": {
+          "turnId": "t1"
+        }
+      },
       "cite:fx-artifact-ak135": {
         "id": "cite:fx-artifact-ak135",
         "sessionId": "fx-frozen",
@@ -442,6 +483,7 @@
     },
     "order": [
       "file:fit_out/report.md",
+      "diff:fit_out/report.md",
       "cite:fx-artifact-ak135"
     ]
   }

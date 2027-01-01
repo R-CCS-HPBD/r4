@@ -29,6 +29,7 @@ COPY main.py .
 COPY saml_sp.py .
 COPY otel.py .
 COPY site_tokens.py .
+COPY console_login.py .
 
 # Environment defaults
 ENV UMRS_URL=http://umrs:8000

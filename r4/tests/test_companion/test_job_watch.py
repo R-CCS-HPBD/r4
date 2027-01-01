@@ -352,3 +352,81 @@ def test_pending_does_not_poll_without_watched_handles(watch, feed, clock):
     clock.now = 10
     assert watch.pending() == []
     assert feed.reads == reads
+
+
+# ── a cancel that the scheduler has not confirmed (ADR-139 D-5) ──────────────
+
+_NOT_THE_END = "This is not the end of the work: check its status before relying on it."
+_UNCONFIRMED = [
+    ("cancel_requested", "Cancel requested; the work may still be running."),
+    (
+        "cancel_acknowledged",
+        "The scheduler accepted the cancel; the end of the work is not confirmed yet, "
+        "so it may still be running.",
+    ),
+]
+
+
+def _cancel_event(**detail) -> dict:
+    return {
+        "kind": "job.cancelled",
+        "title": "workflow relax cancel requested",
+        "detail": {"execution_id": "wf-1", "status": "cancelled", **detail},
+    }
+
+
+@pytest.mark.parametrize(("state", "sentence"), _UNCONFIRMED)
+def test_an_unconfirmed_cancel_is_not_announced_as_the_end(state, sentence):
+    """The event still says ``status: cancelled``; the note must not."""
+    note = jw.render_note(_cancel_event(cancel_state=state))
+    assert (
+        f"<status>{state}</status>" in note,
+        "<status>cancelled</status>" in note,
+        f"<summary>workflow relax cancel requested. {sentence} {_NOT_THE_END}</summary>" in note,
+    ) == (True, False, True)
+
+
+@pytest.mark.parametrize("detail", [{"cancel_state": "cancelled"}, {"cancel_state": None}, {}])
+def test_a_confirmed_or_older_cancel_is_announced_as_before(detail):
+    """A confirmed cancel, and an older server's event without the field."""
+    note = jw.render_note(_cancel_event(**detail))
+    assert (
+        "<status>cancelled</status>" in note,
+        "<summary>workflow relax cancel requested</summary>" in note,
+        "may still" in note,
+    ) == (True, True, False)
+
+
+@pytest.mark.parametrize(("state", "sentence"), _UNCONFIRMED)
+def test_the_drain_announces_an_unconfirmed_cancel_once(watch, feed, clock, state, sentence):
+    _submit(watch, feed)
+    feed.add("job.cancelled", execution_id="wf-1", status="cancelled", cancel_state=state)
+    clock.now = 10
+    notes = watch.drain()
+    clock.now = 20
+    assert (len(notes), sentence in notes[0], watch.drain()) == (1, True, [])
+
+
+@pytest.mark.parametrize(("state", "sentence"), _UNCONFIRMED)
+def test_job_wait_any_does_not_call_an_unconfirmed_cancel_an_end(watch, state, sentence):
+    found = [_cancel_event(cancel_state=state)]
+    out = json.loads(jw._wait_tool_result(watch, found, {"wf-1"}, 60))
+    assert (out["status"], out["events"], out["message"]) == (
+        "cancel_pending",
+        found,
+        f"wf-1: {sentence} {_NOT_THE_END}",
+    )
+
+
+def test_job_wait_any_reports_an_end_beside_an_unconfirmed_cancel(watch):
+    ended = {"kind": "job.succeeded", "title": "done", "detail": {"execution_id": "wf-2"}}
+    found = [_cancel_event(cancel_state="cancel_requested"), ended]
+    out = json.loads(jw._wait_tool_result(watch, found, {"wf-1", "wf-2"}, 60))
+    assert (out["status"], out["message"].startswith("wf-1: Cancel requested;")) == ("ended", True)
+
+
+@pytest.mark.parametrize("detail", [{"cancel_state": "cancelled"}, {"cancel_state": None}, {}])
+def test_job_wait_any_ends_on_a_confirmed_or_older_cancel(watch, detail):
+    found = [_cancel_event(**detail)]
+    out = json.loads(jw._wait_tool_result(watch, found, {"wf-1"}, 60))
+    assert out == {"status": "ended", "events": found}

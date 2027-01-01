@@ -238,6 +238,8 @@ class SubagentExecution:
         raw_type = getattr(event, "event_type", "event")
         kind = getattr(raw_type, "value", None) or str(raw_type)
         data = dict(getattr(event, "data", None) or {})
+        if kind in {"response_chunk", "reasoning_delta"}:
+            return  # one durable completed event per round, never per streamed token
         if kind == "tool_result" and data.get("result_truncated"):
             data["result_preview_cap"] = 2000
         message = str(getattr(event, "message", "") or "")
@@ -309,9 +311,12 @@ class SubagentSessionRecorder:
                 child_id = str(child["id"])
                 if child_id not in visited:
                     pending.append(child_id)
-                self._recover_orphaned_child(child_id)
+                self._recover_orphaned_child(child_id, child.get("metadata"))
 
     def _child_sessions(self, parent_session_id: str) -> list[dict[str, Any]]:
+        recovery_reader = getattr(self.store, "subagent_recovery_rows", None)
+        if callable(recovery_reader):
+            return cast("list[dict[str, Any]]", recovery_reader(parent_session_id))
         return cast(
             "list[dict[str, Any]]",
             self.store.list_sessions(
@@ -323,7 +328,11 @@ class SubagentSessionRecorder:
             ),
         )
 
-    def _recover_orphaned_child(self, child_session_id: str) -> None:
+    def _recover_orphaned_child(
+        self, child_session_id: str, metadata: dict[str, Any] | None = None
+    ) -> None:
+        if metadata is not None and not self._is_orphaned_local(metadata):
+            return
         record = self.store.get_session_record(child_session_id)
         if record is None:
             return

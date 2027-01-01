@@ -126,7 +126,6 @@ def test_send_and_inbox_append_their_verb() -> None:
         ("POST", f"{ROOT}/{SID}/session-bus/send"),
         ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
         ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
-        ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
     ]
     assert client.calls[0][2] == {
         "json": {
@@ -142,10 +141,6 @@ def test_send_and_inbox_append_their_verb() -> None:
     assert client.calls[1][2] == {"json": {"action": "peek"}, "timeout": 15}
     assert client.calls[2][2] == {
         "json": {"action": "take", "message_ids": [], "limit": 20},
-        "timeout": 15,
-    }
-    assert client.calls[3][2] == {
-        "json": {"action": "ack", "acked_message_ids": []},
         "timeout": 15,
     }
 

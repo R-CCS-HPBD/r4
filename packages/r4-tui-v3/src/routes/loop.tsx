@@ -10,10 +10,11 @@ import { loopStore, loopActions } from "../stores/autonomous-loop";
 import { actions, workspace } from "../stores";
 import { isDemoVisuals } from "../lib/console-mode";
 import { localTimeHHMMSS } from "../lib/time";
-import { LOOP_EMPTY } from "../lib/empty-hints";
+import { LOOP_DEMO_NOTE, LOOP_EMPTY } from "../lib/empty-hints";
 import { KeyTrap } from "../components/key-trap";
 import { palette, statusColor, statusIcon } from "../themes";
-import { truncate } from "../lib/text";
+import { truncate, wrapText } from "../lib/text";
+import { paneInnerCols } from "../lib/pane-cols";
 import { panePanelWidth } from "../lib/term-width";
 
 /** Row cap tracks the real pane width — was fixed 36/40/42. */
@@ -333,6 +334,12 @@ function LoopHistory() {
 
 // ── Main Route ──────────────────────────────────────────────────────────
 
+/** Columns of the builder's text: the pane less this route's own panel
+ *  (bar, padding each side). */
+function loopTextCols(): number {
+  return Math.max(16, paneInnerCols() - 4);
+}
+
 export function LoopRoute() {
   const templates = getStandardStepTemplates();
   const steps = createMemo(() => workflowStore.steps);
@@ -377,16 +384,32 @@ export function LoopRoute() {
             padding={1}
             overflow="hidden"
           >
-            <box height={1} width="100%" overflow="hidden">
-              <text fg={palette.statusWarn}>Local compositional demo — not RC1</text>
+            {/* Wrapped to the pane, never cut ("…a local compositional demo
+                (not RC1). For" ended mid-sentence; UX review 2026-12-30). */}
+            <For each={wrapText(LOOP_DEMO_NOTE, loopTextCols(), 3)}>
+              {(row) => (
+                <box height={1} width="100%" overflow="hidden">
+                  <text fg={palette.statusWarn}>{row}</text>
+                </box>
+              )}
+            </For>
+            <box flexDirection="column" width="100%" marginTop={1}>
+              <For each={wrapText(LOOP_EMPTY, loopTextCols(), 6)}>
+                {(row) => (
+                  <box height={1} width="100%" overflow="hidden">
+                    <text fg={palette.fg}>{row}</text>
+                  </box>
+                )}
+              </For>
             </box>
-            <box height={2} width="100%" overflow="hidden" marginTop={1}>
-              <text fg={palette.fg}>{LOOP_EMPTY}</text>
-            </box>
-            <box height={1} width="100%" overflow="hidden" marginTop={1}>
-              <text fg={palette.fgDim}>
-                Or restart with: r4 console --demo · open this space with F6
-              </text>
+            <box flexDirection="column" width="100%" marginTop={1}>
+              <For each={wrapText("Or restart with: r4 console --demo · open this pane with F6", loopTextCols(), 3)}>
+                {(row) => (
+                  <box height={1} width="100%" overflow="hidden">
+                    <text fg={palette.fgDim}>{row}</text>
+                  </box>
+                )}
+              </For>
             </box>
             <box
               height={1}

@@ -37,6 +37,23 @@ _NO_KEY_TYPED = (
 )
 
 
+def non_ascii_key_error(key: str | None) -> str | None:
+    """Why a key with non-ASCII characters is refused, with the next step; None
+    when it is plain ASCII. It is sent in an HTTP header, so such a key can
+    never work and only fails later with a codec error (2026-12-28: a pasted
+    placeholder was saved, then ``Invalid or missing API key``). The position
+    is named; the key text never is."""
+    if not key or key.isascii():
+        return None
+    at = next(i for i, ch in enumerate(key, 1) if not ch.isascii())
+    return (
+        f"the key has a character that is not plain ASCII (the {at}. one). That is usually "
+        "a placeholder or a paste from a document or chat app. Copy the key again from where "
+        "it was issued. Nothing was saved. Then run: "
+        "printf '%s' \"$KEY\" | r4 login --api-key-stdin"
+    )
+
+
 def _resolve_api_key_material(args) -> tuple[str | None, str | None, str | None]:
     """Resolve the key from env / stdin / flag.
 
@@ -50,7 +67,7 @@ def _resolve_api_key_material(args) -> tuple[str | None, str | None, str | None]
         key = os.environ.get(env_var)
         if not key:
             return None, None, f"environment variable {env_var!r} is empty or unset"
-        return key, None, None
+        return key, None, non_ascii_key_error(key)
     if getattr(args, "api_key_stdin", False):
         import getpass
         import sys as _sys
@@ -62,10 +79,10 @@ def _resolve_api_key_material(args) -> tuple[str | None, str | None, str | None]
             return None, None, f"failed to read API key: {exc}"
         if not key:
             return None, None, _NO_KEY_TYPED if typed else "empty API key on stdin"
-        return key, None, None
+        return key, None, non_ascii_key_error(key)
     key = getattr(args, "api_key", None)
     if key:
-        return key, _PLAIN_FLAG_WARNING, None
+        return key, _PLAIN_FLAG_WARNING, non_ascii_key_error(key)
     return None, None, None
 
 
@@ -295,6 +312,10 @@ def _source_is_authenticated(src) -> bool:
         return True
     try:
         from ..auth import get_auth_manager
+        from ..source_context import row_credential
+
+        if row_credential(src)[0]:
+            return True
 
         return get_auth_manager(src.name).is_authenticated()
     except Exception:
@@ -327,7 +348,7 @@ def _source_json_row(src: Any, active: str | None, platform: str | None = None) 
         "active_platform": src.name == platform,
         "provider": src.provider,
         "description": src.description,
-        "has_api_key": bool(src.api_key),
+        "has_api_key": bool(src.api_key or src.login_profile),
         "default_model": src.default_model,
         "project": src.project,
     }
@@ -769,6 +790,7 @@ class SourceCommand(CommandHandler):
 
         model_source = model_subparsers.add_parser(
             "source",
+            aliases=["sources"],
             help="Manage model sources (alias of r4 source)",
             description=(
                 "Manage model sources using the same SourceStore and handlers as "
@@ -974,7 +996,17 @@ class SourceCommand(CommandHandler):
 
         store = get_source_store()
         src = store.get(args.name)
-        if src is None or not store.remove(args.name):
+        if src is None:
+            print(f"Source '{args.name}' not found.", file=sys.stderr)
+            return 1
+        if getattr(args, "model_source_alias", False) and src.kind == "platform":
+            print(
+                "Error: platform sources cannot be removed with `r4 model source remove`; "
+                "use `r4 source remove` instead.",
+                file=sys.stderr,
+            )
+            return 1
+        if not store.remove(args.name):
             print(f"Source '{args.name}' not found.", file=sys.stderr)
             return 1
         as_json = getattr(args, "as_json", False)
@@ -1140,6 +1172,13 @@ class SourceCommand(CommandHandler):
         if not source:
             print(
                 f"Source '{name}' not found. Use `r4 source list` to see available sources.",
+                file=sys.stderr,
+            )
+            return 1
+        if getattr(args, "model_source_alias", False) and source.kind == "platform":
+            print(
+                "Error: platform sources cannot be selected with `r4 model source use`; "
+                "use `r4 source use` instead.",
                 file=sys.stderr,
             )
             return 1

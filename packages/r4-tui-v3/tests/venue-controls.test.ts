@@ -18,9 +18,11 @@ import { dispatchSlashCommand } from "../src/commands/slash";
 import { LOCAL_SESSION_REFUSAL, venueControlError } from "../src/lib/venue-control";
 import { formatVenueChip, type VenueRuntime } from "../src/lib/venue-runtime";
 import {
+  stopRemoteSession,
   stopVenueStatusPolling,
   trackVenueStatusPolling,
   venueStatusPollingActive,
+  venueStatusTick,
 } from "../src/bridge/venue-bridge";
 import { resetTabsRegistryForTests } from "../src/tabs/registry";
 
@@ -154,6 +156,77 @@ describe("a paused runtime stays polled", () => {
       trackVenueStatusPolling();
     });
     expect(venueStatusPollingActive()).toBe(true);
+    dispose();
+  });
+});
+
+describe("remote stop confirmation", () => {
+  function armPolling(): () => void {
+    stopVenueStatusPolling();
+    actions.setVenueRuntime(runningRuntime());
+    let dispose = () => {};
+    createRoot((d) => {
+      dispose = d;
+      trackVenueStatusPolling();
+    });
+    expect(venueStatusPollingActive()).toBe(true);
+    return dispose;
+  }
+
+  it("keeps polling an unconfirmed stop and lands the following stopped row", async () => {
+    const calls: string[] = [];
+    setCompanionBridgeForTests({
+      request: async (verb: string) => {
+        calls.push(verb);
+        if (verb === "session.venue_stop") {
+          return { venue: { state: "running", reason: "stopping: owner" } };
+        }
+        if (verb === "session.venue_status") {
+          return { venue: { state: "stopped", reason: "stopping: owner" } };
+        }
+        throw new Error(`unexpected verb: ${verb}`);
+      },
+    } as never);
+    const dispose = armPolling();
+
+    expect(await stopRemoteSession()).toBe(true);
+    expect(lastNotice()).toContain("remote session is stopping");
+    expect(lastNotice()).toContain("owner");
+    expect(lastNotice()).not.toContain("stopped");
+    expect(venueStatusPollingActive()).toBe(true);
+
+    venueStatusTick();
+    await flush();
+    expect(calls.filter((verb) => verb === "session.venue_status")).toHaveLength(1);
+    expect(workspace.venueRuntime?.state).toBe("stopped");
+    dispose();
+  });
+
+  it("keeps the confirmed-stop notice, transcript adoption, and polling shutdown", async () => {
+    const calls: string[] = [];
+    setCompanionBridgeForTests({
+      request: async (verb: string) => {
+        calls.push(verb);
+        if (verb === "session.venue_stop") {
+          return {
+            venue: { state: "stopped" },
+            adopted: true,
+            state: { messages: [{ role: "assistant", content: "REMOTE-DONE" }] },
+          };
+        }
+        throw new Error(`unexpected verb: ${verb}`);
+      },
+    } as never);
+    const dispose = armPolling();
+
+    expect(await stopRemoteSession()).toBe(true);
+    expect(lastNotice()).toBe("remote session stopped");
+    expect(workspace.chatMessages.some((message) => message.content === "REMOTE-DONE")).toBe(true);
+    expect(venueStatusPollingActive()).toBe(false);
+
+    venueStatusTick();
+    await flush();
+    expect(calls).toEqual(["session.venue_stop"]);
     dispose();
   });
 });

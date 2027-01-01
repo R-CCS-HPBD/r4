@@ -7,7 +7,7 @@ from ResearchLoopState.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
@@ -15,6 +15,19 @@ from typing import Any
 from .round_claims import evidence_linked, round_claims
 from .round_evidence import claim_evidence
 from .round_publication import build_round_publication
+from .state import EvidenceRecord, HypothesisRecord, ResearchLoopState
+
+_SOURCE_ARTIFACT_MARKDOWN_ESCAPES = str.maketrans(
+    {
+        "\\": "\\\\",
+        "[": "\\[",
+        "]": "\\]",
+        "(": "\\(",
+        ")": "\\)",
+        "<": "\\<",
+        ">": "\\>",
+    }
+)
 
 
 def _render_evidence_pool(state) -> list[str]:
@@ -33,15 +46,24 @@ def _render_evidence_pool(state) -> list[str]:
         lines.append(f"- **Strength:** {ev.strength:.2f}")
         lines.append(f"- **Experiment:** {safe_experiment_id}")
         if ev.source_artifact:
-            lines.append(f"- **Source:** {_escape_markdown_table_cell(ev.source_artifact)}")
+            lines.append(f"- **Source:** {_escape_source_artifact(ev.source_artifact)}")
         lines.append(f"- **Summary:** {_escape_markdown_table_cell(ev.summary)}")
-        if ev.p_value is not None:
-            lines.append(f"- **p-value:** {ev.p_value}")
-        if ev.effect_size is not None:
-            lines.append(f"- **Effect size:** {ev.effect_size}")
-        if ev.statistical_test:
-            lines.append(f"- **Test:** {_escape_markdown_table_cell(ev.statistical_test)}")
+        lines.extend(_render_evidence_statistics(ev))
         lines.append("")
+    return lines
+
+
+def _render_evidence_statistics(ev: Any) -> list[str]:
+    """Render recorded statistical evidence without inferring missing values."""
+    lines: list[str] = []
+    if ev.p_value is not None:
+        lines.append(f"- **p-value:** {ev.p_value}")
+    if ev.effect_size is not None:
+        lines.append(f"- **Effect size:** {ev.effect_size}")
+    if ev.sample_size is not None:
+        lines.append(f"- **Sample size:** {ev.sample_size}")
+    if ev.statistical_test:
+        lines.append(f"- **Test:** {_escape_markdown_table_cell(ev.statistical_test)}")
     return lines
 
 
@@ -55,6 +77,11 @@ def _escape_markdown_table_cell(value: str) -> str:
     )
 
 
+def _escape_source_artifact(value: str) -> str:
+    """Render an untrusted artifact identifier as literal inline Markdown."""
+    return _escape_markdown_table_cell(value.translate(_SOURCE_ARTIFACT_MARKDOWN_ESCAPES))
+
+
 def _render_evidence_table(state, evidence_items: list[str]) -> list[str]:
     """Claim → evidence table with the Source column (D-45)."""
     lines = [
@@ -64,13 +91,20 @@ def _render_evidence_table(state, evidence_items: list[str]) -> list[str]:
     for evid in evidence_items:
         ev = state.evidence_pool[evid]
         direction = "Supports" if ev.supports else "Contradicts"
-        source = _escape_markdown_table_cell(ev.source_artifact or "—")
+        source = _escape_source_artifact(ev.source_artifact or "—")
         summary = _escape_markdown_table_cell(ev.summary[:60])
         lines.append(
             f"| {_escape_markdown_table_cell(evid)} | {direction} | "
             f"{ev.strength:.2f} | {source} | {summary} |"
         )
     lines.append("")
+    for evid in evidence_items:
+        ev = state.evidence_pool[evid]
+        statistics = _render_evidence_statistics(ev)
+        if statistics:
+            lines.append(f"**Evidence {_escape_markdown_table_cell(evid)} statistics:**")
+            lines.extend(statistics)
+            lines.append("")
     return lines
 
 
@@ -122,7 +156,8 @@ def _report_experiments(state) -> list[str]:
         safe_name = _escape_markdown_table_cell(e.name)
         lines.append(f"### {safe_eid}: {safe_name}")
         lines.append(f"- **Status:** {e.status.value}")
-        lines.append(f"- **Hypothesis:** {e.hypothesis_id}")
+        safe_hypothesis_id = _escape_markdown_table_cell(e.hypothesis_id)
+        lines.append(f"- **Hypothesis:** {safe_hypothesis_id}")
         if e.pipeline_ref:
             safe_pipeline_ref = _escape_markdown_table_cell(e.pipeline_ref)
             lines.append(f"- **Pipeline:** {safe_pipeline_ref}")
@@ -184,12 +219,17 @@ def _report_budget_and_log(state) -> list[str]:
         lines.append("## Iteration Log")
         lines.append("")
         for d in state.decisions[-10:]:
+            safe_iteration = _escape_markdown_table_cell(
+                str(d["iteration"]).replace("[", "\\[").replace("]", "\\]")
+            )
             safe_decision = _escape_markdown_table_cell(
                 str(d["decision"]).replace("[", "\\[").replace("]", "\\]")
             )
+            safe_confidence = _escape_markdown_table_cell(
+                str(d.get("confidence", "N/A")).replace("[", "\\[").replace("]", "\\]")
+            )
             lines.append(
-                f"- **Iter {d['iteration']}:** {safe_decision} "
-                f"(confidence={d.get('confidence', 'N/A')})"
+                f"- **Iter {safe_iteration}:** {safe_decision} (confidence={safe_confidence})"
             )
         lines.append("")
     return lines
@@ -399,10 +439,81 @@ def _paper_discussion_and_tail(state, hyp) -> list[str]:
 
     lines.append("## References")
     lines.append("")
+    lines.extend(_paper_references(state, state.hypotheses.values(), include_unlinked=True))
     lines.append("*Generated by R4 Research Loop. This is an automated draft.*")
     lines.append(f"*State: {_escape_markdown_table_cell(str(state._state_path()))}*")
     lines.append("")
     return lines
+
+
+def _paper_references(
+    state: ResearchLoopState,
+    hypotheses: Iterable[HypothesisRecord],
+    include_unlinked: bool = False,
+) -> list[str]:
+    """Render cited evidence in Results order, optionally including unlinked pool rows."""
+    emitted: set[str] = set()
+    lines = _paper_owned_references(state, hypotheses, emitted)
+    if include_unlinked:
+        lines.extend(_paper_unlinked_references(state, emitted))
+    if lines:
+        lines.append("")
+    return lines
+
+
+def _paper_owned_references(
+    state: ResearchLoopState,
+    hypotheses: Iterable[HypothesisRecord],
+    emitted: set[str],
+) -> list[str]:
+    lines: list[str] = []
+    for hyp in hypotheses:
+        for evidence_id in _paper_reference_ids(state, hyp):
+            evidence = state.evidence_pool.get(evidence_id)
+            if evidence is None or evidence.hypothesis_id != hyp.id:
+                continue
+            if evidence_id in emitted:
+                continue
+            emitted.add(evidence_id)
+            lines.append(_paper_reference_entry(evidence_id, evidence))
+    return lines
+
+
+def _paper_unlinked_references(state: ResearchLoopState, emitted: set[str]) -> list[str]:
+    lines: list[str] = []
+    for evidence_id, evidence in state.evidence_pool.items():
+        if evidence.hypothesis_id is not None or evidence_id in emitted:
+            continue
+        emitted.add(evidence_id)
+        lines.append(_paper_reference_entry(evidence_id, evidence))
+    return lines
+
+
+def _paper_reference_entry(evidence_id: str, evidence: EvidenceRecord) -> str:
+    safe_id = _escape_markdown_table_cell(evidence_id)
+    safe_experiment_id = _escape_markdown_table_cell(evidence.experiment_id)
+    entry = f"- {safe_id}. Experiment {safe_experiment_id}."
+    if evidence.source_artifact:
+        safe_artifact = _escape_source_artifact(evidence.source_artifact)
+        entry += f" Source artifact: {safe_artifact}."
+    return entry
+
+
+def _paper_reference_ids(state: ResearchLoopState, hyp: HypothesisRecord) -> list[str]:
+    """Include pool-backed citations omitted from the hypothesis's ID lists."""
+    supporting = list(hyp.evidence_for)
+    contradicting = list(hyp.evidence_against)
+    listed = set(supporting) | set(contradicting)
+    for evidence_id, evidence in state.evidence_pool.items():
+        if evidence_id in listed:
+            continue
+        if evidence.hypothesis_id != hyp.id:
+            continue
+        if evidence.supports:
+            supporting.append(evidence_id)
+        else:
+            contradicting.append(evidence_id)
+    return list(dict.fromkeys((*supporting, *contradicting)))
 
 
 def _paper_title(state) -> str:
@@ -523,6 +634,9 @@ def build_publication(
     record = {
         "id": pub.id,
         "project_id": pub.project_id,
+        "loop_id": state.loop_id,
+        "iteration": state.iteration_number,
+        "untrusted": True,
         "title": pub.title,
         "status": pub.status.value,
         "abstract": pub.abstract,
@@ -567,7 +681,11 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
         owner_id,
         uri,
         project_id=pub.get("project_id") or None,
-        metadata={"publication_id": pub["id"], "kind": "draft"},
+        metadata={
+            "publication_id": pub["id"],
+            "kind": "draft",
+            **({"loop_id": pub["loop_id"]} if "loop_id" in pub else {}),
+        },
     )
     artifact_id = artifact.get("id") or artifact.get("artifact_id")
     if not artifact_id:
@@ -580,13 +698,14 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
     return stored
 
 
-def store_publication_record(client: Any, pub: dict[str, Any], *, owner_id: str) -> None:
+def store_publication_record(client: Any, pub: dict[str, Any], *, owner_id: str) -> dict[str, str]:
     """Upload and register the typed Publication JSON beside its draft.
 
     The record is serialized only after the Markdown receipt has been added to
     ``pub``, so its ``content_uri`` and ``artifact_id`` identify that draft.
     Registration keeps the same publication id while distinguishing this
-    independently retrievable JSON artifact from the Markdown draft.
+    independently retrievable JSON artifact from the Markdown draft.  Return
+    the record artifact's registered id and storage URI from that response.
     """
     record_json = json.dumps(pub, indent=2, default=str) + "\n"
     receipt = client.upload_file_bytes(
@@ -607,12 +726,27 @@ def store_publication_record(client: Any, pub: dict[str, Any], *, owner_id: str)
         owner_id,
         uri,
         project_id=pub.get("project_id") or None,
-        metadata={"publication_id": pub["id"], "kind": "record"},
+        metadata={
+            "publication_id": pub["id"],
+            "kind": "record",
+            **({"loop_id": pub["loop_id"]} if "loop_id" in pub else {}),
+            "title": pub["title"],
+            "content_uri": pub["content_uri"],
+            "claims": len(pub.get("claims", [])),
+            "evidence": sum(len(claim.get("evidence", [])) for claim in pub.get("claims", [])),
+        },
     )
-    if not (artifact.get("id") or artifact.get("artifact_id")):
+    artifact_id = artifact.get("id") or artifact.get("artifact_id")
+    if not artifact_id:
         raise ValueError(
             f"artifact registration for publication record {pub['id']} is missing artifact id"
         )
+    content_uri = artifact.get("content_uri") or artifact.get("uri")
+    if not content_uri:
+        raise ValueError(
+            f"artifact registration for publication record {pub['id']} is missing content uri"
+        )
+    return {"artifact_id": artifact_id, "content_uri": content_uri}
 
 
 # ── D-32: a published loop round's Publication (plan-run loops) ─────────────

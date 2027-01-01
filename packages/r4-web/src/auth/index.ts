@@ -1,1 +1,2 @@
-export { useAuth, type UserInfo, type AuthStatus } from "./AuthProvider";
+export { useAuth, type AuthStatus } from "./AuthProvider";
+export { loginHref, type UserInfo } from "./session";

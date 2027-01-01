@@ -4,15 +4,18 @@ import type { EmbeddingDiagnostic as DiagnosticState } from "../hooks/useModelSe
 import { MAX_EMBEDDING_INPUT_CHARS } from "../transport";
 import type { ModelServiceRow } from "../types";
 
+/** One plain sentence and a next step that exists on this page; the
+ * server's own words are never shown. */
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
-  timeout: "The embedding request exceeded its time limit. No retry was attempted.",
-  network_error: "The embedding owner could not be reached. This does not establish model health.",
-  http_error: "The embedding owner refused the request. No owner error detail or credential is displayed.",
-  invalid_json: "The embedding owner returned a non-JSON response.",
-  response_too_large: "The embedding response exceeded the browser limit.",
-  invalid_request: "Enter non-empty bounded text and select an embedding route.",
-  invalid_embedding_response: "The owner response did not contain a valid, consistent numeric vector result.",
+  timeout: "The model did not answer in time. Press “Test embedding” to try again.",
+  network_error: "The model could not be reached. Press “Test embedding” to try again; one failure does not mean the model is down.",
+  http_error: "The server refused the test. Press Refresh above, then try again; if it keeps failing, tell the project's administrator.",
+  invalid_json: "The model's answer could not be read. Press “Test embedding” to try again.",
+  response_too_large: "The model's answer was too large to read in the browser. Try a shorter text.",
+  invalid_request: "Enter some text to test with.",
+  invalid_embedding_response: "The model's answer was not a usable embedding. Press “Test embedding” to try again.",
 };
+const UNKNOWN_FAILURE = "The test failed. Press “Test embedding” to try again.";
 
 interface Props {
   row: ModelServiceRow;
@@ -20,9 +23,27 @@ interface Props {
   onRun(row: ModelServiceRow, input: string): Promise<void>;
 }
 
+function vectors(count: number): string {
+  return count === 1 ? "1 vector" : `${count} vectors`;
+}
+
+function TestResult({ current }: Readonly<{ current: DiagnosticState | null }>): ReactElement | null {
+  if (current?.kind === "success") {
+    return (
+      <p className="r4-ms-receipt" data-testid="embedding-receipt">
+        The model answered: <strong>{vectors(current.receipt.vectorCount)}, {current.receipt.dimension} dimensions</strong>. The numbers themselves are not shown or kept. One answer does not prove the model is healthy.
+      </p>
+    );
+  }
+  if (current?.kind === "failure") {
+    return <p role="alert" className="r4-ms-error">{FAILURE_MESSAGES[current.code] ?? UNKNOWN_FAILURE}</p>;
+  }
+  return null;
+}
+
 export function EmbeddingDiagnostic({ row, diagnostic, onRun }: Readonly<Props>): ReactElement {
   const inputId = useId();
-  const [input, setInput] = useState("Bounded embedding diagnostic");
+  const [input, setInput] = useState("A short sentence to test the embedding model.");
   const current = diagnostic?.rowKey === row.key ? diagnostic : null;
   const running = current?.kind === "running";
   const submit = (event: FormEvent) => {
@@ -31,19 +52,14 @@ export function EmbeddingDiagnostic({ row, diagnostic, onRun }: Readonly<Props>)
   };
   return (
     <form className="r4-ms-diagnostic" onSubmit={submit}>
-      <h3>Embedding diagnostic</h3>
-      <p>Uses the owner’s real <code>/gw/llm/v1/embeddings</code> route. This is not <code>/rag/retrieve</code>, chat, or a health check.</p>
-      <label htmlFor={inputId}>Diagnostic text (up to {MAX_EMBEDDING_INPUT_CHARS} characters)</label>
+      <h3>Test embedding</h3>
+      <p>Sends the text below to this embedding model once and reports the size of its answer.</p>
+      <label htmlFor={inputId}>Text to send (up to {MAX_EMBEDDING_INPUT_CHARS} characters)</label>
       <textarea id={inputId} value={input} maxLength={MAX_EMBEDDING_INPUT_CHARS} required rows={3} disabled={running} onChange={(event) => setInput(event.target.value)} />
       <span className="r4-ms-muted">{input.length} / {MAX_EMBEDDING_INPUT_CHARS} characters</span>
-      <button type="submit" className="r4-ms-primary" disabled={running || !input.trim()}>{running ? "Running diagnostic…" : "Run bounded embedding diagnostic"}</button>
+      <button type="submit" className="r4-ms-primary" disabled={running || !input.trim()}>{running ? "Testing…" : "Test embedding"}</button>
       <div aria-live="polite" className="r4-ms-diagnostic-result">
-        {current?.kind === "success" ? (
-          <p className="r4-ms-receipt" data-testid="embedding-receipt">
-            Owner accepted the request: <strong>{current.receipt.vectorCount} vector(s), {current.receipt.dimension} dimensions</strong>. Vector coordinates are not retained or displayed. Acceptance is not a health claim.
-          </p>
-        ) : null}
-        {current?.kind === "failure" ? <p role="alert" className="r4-ms-error">{FAILURE_MESSAGES[current.code] ?? "The diagnostic failed safely without owner details."}</p> : null}
+        <TestResult current={current} />
       </div>
     </form>
   );

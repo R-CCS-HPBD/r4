@@ -8,6 +8,7 @@ import { workspace } from "../stores";
 import { palette } from "../themes";
 import { t, dim } from "@opentui/core";
 import { StyledTextView } from "../ui/StyledTextView";
+import { decorativeInterval } from "../lib/motion";
 
 export interface ConstellationNode {
   id: string;
@@ -28,7 +29,7 @@ export function Constellation(props: {
   edges: ConstellationEdge[];
 }) {
   const [angle, setAngle] = createSignal(0);
-  const timer = setInterval(() => setAngle((a) => (a + 0.03) % (Math.PI * 2)), 120);
+  const timer = decorativeInterval(() => setAngle((a) => (a + 0.03) % (Math.PI * 2)), 120);
   onCleanup(() => clearInterval(timer));
 
   const W = () => Math.max(8, Math.floor(props.width / 2) * 2);

@@ -70,7 +70,7 @@ describe("shell2 runtime on CompanionBridgeClient and the fixture bridge", () =>
         expect(runtime.view().dropped).toBe(0);
         const text = renderText(runtime.view(), 80, { now: Date.now() });
         expect(text).toContain("✓ file_read data/picks.csv · 40 lines");
-        expect(text).toContain("the bridge and your session are fine");
+        expect(text).toContain("R4 and your session are fine");
       } finally {
         await runtime.shutdown();
       }
@@ -79,22 +79,29 @@ describe("shell2 runtime on CompanionBridgeClient and the fixture bridge", () =>
   );
 
   it(
-    "Esc Esc on the wire: a stopped turn closes, and the queue goes out after it",
+    "Esc Esc on the wire: a stopped turn closes, and what was queued comes back unsent (rubric-22)",
     async () => {
       const bridge = new CompanionBridgeClient();
-      const runtime = new SessionRuntime({ bridge });
+      const stops: string[][] = [];
+      const runtime = new SessionRuntime({ bridge, onStopped: (_end, returned) => stops.push([...returned]) });
       try {
         await runtime.start();
         runtime.submit("fx slow");
         await until(() => turnsOf(runtime.view()).at(-1)?.blocks.some((block) => block.kind === "text") ?? false);
         expect(runtime.submit("after the stop")).toBe("queued");
         expect(runtime.stop()).toBe(true);
-        await until(() => turnsOf(runtime.view()).length === 2 && !runtime.busy());
-        const [stopped, next] = turnsOf(runtime.view());
-        expect(stopped?.status).toBe("stopped");
-        expect(next?.user).toBe("after the stop");
-        expect(next?.status).toBe("done");
+        await until(() => !runtime.busy());
+        expect(turnsOf(runtime.view()).map((turn) => turn.status)).toEqual(["stopped"]);
+        expect(stops).toEqual([["after the stop"]]);
         expect(runtime.queued()).toEqual([]);
+        // Ctrl+Enter still means: stop, then send what is queued.
+        runtime.submit("fx slow");
+        await until(() => turnsOf(runtime.view()).at(-1)?.blocks.some((block) => block.kind === "text") ?? false);
+        runtime.submit("sent now");
+        expect(runtime.sendQueuedNow()).toBe(true);
+        await until(() => turnsOf(runtime.view()).length === 3 && !runtime.busy());
+        expect(turnsOf(runtime.view()).at(-1)?.user).toBe("sent now");
+        expect(stops.length).toBe(1);
       } finally {
         await runtime.shutdown();
       }

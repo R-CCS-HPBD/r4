@@ -26,12 +26,26 @@ import {
   umrsWorkflowStore,
   type UmrsWorkflowResultManifest,
 } from "../stores/umrs-workflow";
+import { cancelSentence } from "../lib/cancel-state";
 import { progressSuffix } from "../lib/workflow-activity";
 import { waitingApprovalStepName } from "../lib/workflow-graph-projection";
 import { catalogRowLabel, runLabelWithDigest } from "../lib/workflow-versions";
-import { truncate } from "../lib/text";
+import { truncate, wrapText } from "../lib/text";
+import { armConfirm, confirmText, pendingConfirmOf } from "../lib/confirm-action";
+import { executionCancelAsk, workConfirm, workflowRunAsk, type WorkAsk } from "../lib/work-confirm";
 import { mergeSkillInventories, visibleSkillRows } from "../lib/skill-inventory";
 import { Floating } from "../ui/Floating";
+import { plainErrorRows } from "../lib/error-words";
+import { authViewOf, connectRows, connectTitle, refreshNotice, type AuthView } from "../lib/connect-menu";
+import {
+  emptyJobOverlay,
+  jobOverlayFailureText,
+  jobOverlayFooter,
+  jobOverlayRows,
+  jobOverlayTitle,
+  loadJobDetails,
+  type JobOverlayState,
+} from "../lib/job-overlay";
 import { sourceRowLabel, type SourceHealth } from "../lib/source-health";
 import { workflowResultsNotice } from "../lib/workflow-result-notice";
 
@@ -74,12 +88,21 @@ type OverlayKind =
   | "sources"
   | "connect";
 
-interface JobGraphState {
-  loading: boolean;
-  error: string | null;
-  jobId: string | null;
-  state: string;
-  attempts: Array<Record<string, unknown>>;
+/** Overlays that are read, not acted on: Enter on a row does nothing (it
+ * fell through to the workflow notice, "trigger 0: press [t]…", printed
+ * under the overlay; UX review 2026-12-30, tui-classic-rubric-23). */
+const READ_ONLY_KINDS: ReadonlySet<string> = new Set(["jobgraph", "governance"]);
+
+/** The timeline half of the job overlay, from the bridge's get_job. */
+async function loadJobTimeline(jobId: string): Promise<Pick<JobOverlayState, "state" | "attempts" | "error">> {
+  try {
+    const res = (await getCompanionBridge().request("get_job", { job_id: jobId }, 20_000)) as Record<string, unknown>;
+    const job = (res.job ?? res) as Record<string, unknown>;
+    const attempts = Array.isArray(job.attempts) ? (job.attempts as Array<Record<string, unknown>>) : [];
+    return { state: String(job.state ?? job.status ?? "?"), attempts, error: null };
+  } catch (err) {
+    return { state: "", attempts: [], error: plainErrorRows(err, "This job's timeline").join("\n") };
+  }
 }
 
 /** Source rows for the source-switch overlay. */
@@ -313,13 +336,7 @@ export function ListOverlay() {
   /** Armed revert (path) — r arms, R fires (two-step destructive confirm). */
   const [revertArmPath, setRevertArmPath] = createSignal<string | null>(null);
   /** W3: job attempt timeline rows loaded from bridge get_job. */
-  const [jobGraph, setJobGraph] = createSignal<JobGraphState>({
-    loading: false,
-    error: null,
-    jobId: null,
-    state: "",
-    attempts: [],
-  });
+  const [jobGraph, setJobGraph] = createSignal<JobOverlayState>(emptyJobOverlay());
   /** Active-source rows for the /source overlay. */
   const [sourceState, setSourceState] = createSignal<SourceState>({
     loading: false,
@@ -330,20 +347,30 @@ export function ListOverlay() {
    *  Ollama /api/tags, keyless /models; a keyed public source is "unknown"). */
   const [sourceHealth, setSourceHealth] = createSignal<Record<string, SourceHealth>>({});
   /** Auth identity line for the connect overlay. */
-  const [authIdentity, setAuthIdentity] = createSignal<string | null>(null);
+  const [authView, setAuthView] = createSignal<AuthView>({ state: "checking" });
+  /** True once the "check again" row ran in this menu: its row then shows
+   * what the check found (it used to change nothing visible). */
+  const [authChecked, setAuthChecked] = createSignal(false);
 
-  const fetchAuthIdentity = async () => {
+  const fetchAuthIdentity = async (): Promise<AuthView> => {
+    let view: AuthView = { state: "unknown" };
     try {
       const { authStatus } = await import("../lib/connect");
-      const status = await authStatus();
-      setAuthIdentity(
-        status.ok
-          ? (status.identity ?? status.raw.split("\n")[0]?.slice(0, 60) ?? "signed in")
-          : "not signed in",
-      );
+      view = authViewOf(await authStatus());
     } catch {
-      setAuthIdentity("auth unavailable");
+      /* unknown */
     }
+    setAuthView(view);
+    return view;
+  };
+
+  /** /connect → Check again: the title and the row update, and the
+   * transcript gets the result. */
+  const recheckAuth = async () => {
+    setAuthView({ state: "checking" });
+    const view = await fetchAuthIdentity();
+    setAuthChecked(true);
+    actions.sendSystemNotice(refreshNotice(view));
   };
 
   const fetchSourceRows = async () => {
@@ -373,34 +400,12 @@ export function ListOverlay() {
     }
   };
 
+  /** Both halves of the job overlay: its attempts and its details. */
   const fetchJobGraph = async (jobId: string): Promise<void> => {
-    setJobGraph({ loading: true, error: null, jobId, state: "", attempts: [] });
-    try {
-      const res = (await getCompanionBridge().request(
-        "get_job",
-        { job_id: jobId },
-        20_000,
-      )) as Record<string, unknown>;
-      if (workspace.overlayTargetId !== jobId) return; // a newer /job <id> owns the overlay
-      const job = (res.job ?? res) as Record<string, unknown>;
-      const attempts = Array.isArray(job.attempts) ? job.attempts : [];
-      setJobGraph({
-        loading: false,
-        error: null,
-        jobId,
-        state: String(job.state ?? job.status ?? "?"),
-        attempts: attempts as Array<Record<string, unknown>>,
-      });
-    } catch (err) {
-      if (workspace.overlayTargetId !== jobId) return;
-      setJobGraph({
-        loading: false,
-        error: err instanceof Error ? err.message : String(err),
-        jobId,
-        state: "",
-        attempts: [],
-      });
-    }
+    setJobGraph(emptyJobOverlay(jobId, true));
+    const [timeline, details] = await Promise.all([loadJobTimeline(jobId), loadJobDetails(jobId)]);
+    if (workspace.overlayTargetId !== jobId) return; // a newer /job <id> owns the overlay
+    setJobGraph({ loading: false, jobId, ...timeline, ...details });
   };
   const dims = useTerminalDims();
   /** Overlay is 70% of the terminal — row caps + diff width track it live
@@ -455,12 +460,9 @@ export function ListOverlay() {
     if (kind() === "mcp") return `mcp servers (${workspace.mcpServers?.length ?? "—"})`;
     if (kind() === "changes") return `session changes (${activeTab().sessionChanges.length} file${activeTab().sessionChanges.length === 1 ? "" : "s"})`;
     if (kind() === "governance") return "governance — ownership / quotas / audit";
-    if (kind() === "jobgraph") {
-      const graph = jobGraph();
-      return `job ${workspace.overlayTargetId ?? "?"} — attempt timeline ${graph.loading ? "(loading)" : `${graph.attempts.length} attempts`}`;
-    }
+    if (kind() === "jobgraph") return jobOverlayTitle(jobGraph(), workspace.overlayTargetId);
     if (kind() === "sources") return "sources — active gateway switch";
-    if (kind() === "connect") return `connect — ${authIdentity() ?? "…"}`;
+    if (kind() === "connect") return connectTitle(authView());
     return "umrs workflows";
   });
 
@@ -509,54 +511,8 @@ export function ListOverlay() {
         detail: row.description ?? row.url,
       }));
     }
-    if (kind() === "connect") {
-      return [
-        {
-          key: "connect:login",
-          label: "🔑 Login with JWT / onboarding token — guided",
-          detail: "Enter asks for the token once (masked) and runs /login",
-        },
-        {
-          key: "connect:ollama",
-          label: "🦙 Add local Ollama (one-shot) → r4 source add-ollama",
-          detail: "Public OpenAI-compatible local endpoint on :11434",
-        },
-        {
-          key: "connect:custom",
-          label: "➕ Add public endpoint — guided",
-          detail: "Enter asks name → url → key (optional) and registers it",
-        },
-        {
-          key: "connect:logout",
-          label: "🚪 Log out of the active profile (r4 auth logout)",
-          detail: "Clears credentials only — sources stay registered",
-        },
-        {
-          key: "connect:refresh",
-          label: "↻ Refresh connection status",
-          detail: "Re-fetch auth identity for the overlay title",
-        },
-      ];
-    }
-    if (kind() === "jobgraph") {
-      const graph = jobGraph();
-      if (graph.loading) return [{ key: "load", label: "loading…", detail: null }];
-      if (graph.error) return [{ key: "err", label: graph.error, detail: null }];
-      if (graph.attempts.length === 0) {
-        return [{ key: "empty", label: `job ${graph.state || "unknown"} · no attempts recorded`, detail: null }];
-      }
-      return graph.attempts.map((attempt, i) => {
-        const state = String(attempt.state ?? attempt.status ?? "?");
-        const started = localTimeHHMMSS(String(attempt.started_at ?? attempt.started ?? ""));
-        const ended = localTimeHHMMSS(String(attempt.ended_at ?? attempt.ended ?? ""));
-        const glyph = statusGlyph(state);
-        return {
-          key: `attempt:${i}`,
-          label: `${glyph} attempt ${i + 1} · ${state} · ${started}${ended ? ` → ${ended}` : ""}`,
-          detail: typeof attempt.error === "string" ? attempt.error : typeof attempt.detail === "string" ? attempt.detail : null,
-        };
-      });
-    }
+    if (kind() === "connect") return connectRows(authView(), authChecked());
+    if (kind() === "jobgraph") return jobOverlayRows(jobGraph());
     if (kind() === "mcp") {
       out = (workspace.mcpServers ?? []).map((server) => {
         const isLocal = String(server.source ?? "").startsWith("user-config");
@@ -638,7 +594,7 @@ export function ListOverlay() {
     }
     if (key === "connect:ollama") return addOllamaWithProbe();
     if (key === "connect:logout") return logoutAndReconnect();
-    if (key === "connect:refresh") void fetchAuthIdentity();
+    if (key === "connect:refresh") return recheckAuth();
   };
 
   const primaryAction = async (index: number) => {
@@ -751,11 +707,6 @@ export function ListOverlay() {
         }
         return true;
       }
-      if (key === "c" && row.key.startsWith("exec:")) {
-        const exec = await umrsWorkflowActions.cancel(row.key.slice(5));
-        actions.sendSystemNotice(`cancel ${exec.execution_id.slice(0, 12)} → ${exec.status}`);
-        return true;
-      }
       if (key === "a" && row.key.startsWith("exec:")) {
         // Manual-approval gate (W5): discover the waiting step from the live
         // detail, then submit the decision — the only path to this verb in
@@ -775,13 +726,6 @@ export function ListOverlay() {
         );
         return true;
       }
-      if (key === "t" && row.key.startsWith("wf:")) {
-        const exec = await umrsWorkflowActions.run(row.key.slice(3));
-        actions.sendSystemNotice(
-          `triggered ${row.key.slice(3)} → ${exec.execution_id.slice(0, 12)} (${exec.status})`,
-        );
-        return true;
-      }
     } catch (err) {
       actions.sendSystemNotice(
         `workflow action failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -792,6 +736,52 @@ export function ListOverlay() {
     }
     return false;
   };
+
+  /** The overlay's two verbs that end a run or start one (c on a run row,
+   * t on a workflow row): what is asked and what `y` then does. Null for a
+   * row the key does not apply to. */
+  const workflowVerbAsk = (key: string, row: OverlayRow): { ask: WorkAsk; run: () => Promise<void> } | null => {
+    if (key === "c" && row.key.startsWith("exec:")) {
+      const execId = row.key.slice(5);
+      const exec = umrsWorkflowStore.activeExecutions[execId];
+      return {
+        ask: executionCancelAsk(execId, exec ? runLabelWithDigest(exec) : "workflow"),
+        run: async () => {
+          const done = await umrsWorkflowActions.cancel(execId);
+          // The status alone reads `cancelled` for a cancel that was only
+          // requested (ADR-139 D-5): say how far the cancel got.
+          actions.sendSystemNotice(`cancel ${done.execution_id.slice(0, 12)}: ${cancelSentence(done.cancel_state)}`);
+        },
+      };
+    }
+    if (key === "t" && row.key.startsWith("wf:")) {
+      const name = row.key.slice(3);
+      return {
+        ask: workflowRunAsk(name),
+        run: async () => {
+          const exec = await umrsWorkflowActions.run(name);
+          actions.sendSystemNotice(`Workflow ${name}: run ${exec.execution_id} started (${exec.status}).`);
+        },
+      };
+    }
+    return null;
+  };
+
+  /** D5 (UX review 2026-12-30): c and t ask first here too, as they do in
+   * the Work pane. The question is the overlay's footer and the overlay
+   * holds the keys, so the next key answers it (lib/confirm-action.ts). */
+  const askWorkflowVerb = (key: string, index: number): void => {
+    const row = rows()[index];
+    const verb = row && !busy() ? workflowVerbAsk(key, row) : null;
+    if (!verb) return;
+    armConfirm(workConfirm(verb.ask, verb.run, setBusy), "overlay:workflow");
+  };
+
+  /** The pending question of this overlay, wrapped to its width. */
+  const confirmRows = createMemo(() => {
+    const pending = kind() === "workflow" ? pendingConfirmOf("overlay:workflow") : null;
+    return pending ? wrapText(confirmText(pending), overlayCap() - 2, 4) : [];
+  });
 
   const footerHint = createMemo(() => {
     if (kind() === "workflow")
@@ -804,12 +794,18 @@ export function ListOverlay() {
       }
       return "↑↓ select · Enter side-by-side diff · r arm revert · Esc close";
     }
-    if (kind() === "governance" || kind() === "jobgraph") return "↑↓ select · Esc close";
+    if (kind() === "jobgraph") return jobOverlayFooter(jobGraph());
+    if (kind() === "governance") return "↑↓ select · Esc close";
     if (kind() === "sources") return "↑↓ select · Enter switch · p push · u unpush · h recheck health · Esc close";
     if (kind() === "connect") return "↑↓ select · Enter run · Esc close";
     if (kind() === "mcp") return "↑↓ select · Enter toggle ●/○ (local rows) / detail (registry rows) · Esc close";
     return "↑↓ select · Enter detail · Esc close";
   });
+
+  /** Enter on a row; a read-only overlay has no row action. */
+  const runPrimary = (index: number): void => {
+    if (!READ_ONLY_KINDS.has(kind() ?? "")) void primaryAction(index);
+  };
 
   const onKey = (event: KeyEvent) => {
     if (theLetterAction(event)) {
@@ -826,7 +822,7 @@ export function ListOverlay() {
       },
       onEnter: (index) => {
         event.preventDefault();
-        void primaryAction(index);
+        runPrimary(index);
       },
       onEscape: () => {
         event.preventDefault();
@@ -853,13 +849,11 @@ export function ListOverlay() {
   /** Letter-driven actions (workflow + changes verbs) must run before list nav. */
   const theLetterAction = (event: KeyEvent): boolean => {
     if (kind() === "workflow") {
-      if (
-        event.name === "s" ||
-        event.name === "r" ||
-        event.name === "c" ||
-        event.name === "t" ||
-        event.name === "a"
-      ) {
+      if (event.name === "c" || event.name === "t") {
+        askWorkflowVerb(event.name, cursor());
+        return true;
+      }
+      if (event.name === "s" || event.name === "r" || event.name === "a") {
         void workflowKeyAction(event.name, cursor());
         return true;
       }
@@ -912,6 +906,9 @@ export function ListOverlay() {
     return "No workflows yet — trigger with /workflow run <name> or see catalog.";
   });
 
+  /** No rows: the job overlay's failed load is a message of its own. */
+  const emptyMessage = () => (kind() === "jobgraph" ? jobOverlayFailureText(jobGraph()) : emptyText());
+
   return (
     <Floating
       position="absolute"
@@ -924,7 +921,7 @@ export function ListOverlay() {
       padding={1}
     >
       <scrollbox flexGrow={1} scrollY stickyScroll stickyStart="top" overflow="hidden">
-        <Show when={!empty()} fallback={<text fg={palette.fgDim}>{emptyText()}</text>}>
+        <Show when={!empty()} fallback={<text fg={palette.fgDim}>{emptyMessage()}</text>}>
           <For each={rows()}>
             {(row, idx) => (
               <>
@@ -1000,11 +997,26 @@ export function ListOverlay() {
           <text fg={palette.fgDim}>{truncate(rows()[cursor()]?.detail ?? "", overlayCap() - 2)}</text>
         </box>
       </Show>
-      <box height={1} width="100%" marginTop={1} overflow="hidden">
-        <text fg={busy() ? palette.statusWarn : palette.fgDim}>
-          {busy() ? "working…" : footerHint()}
-        </text>
-      </box>
+      <Show
+        when={confirmRows().length > 0}
+        fallback={
+          <box height={1} width="100%" marginTop={1} overflow="hidden">
+            <text fg={busy() ? palette.statusWarn : palette.fgDim}>
+              {busy() ? "working…" : footerHint()}
+            </text>
+          </box>
+        }
+      >
+        <box flexDirection="column" flexShrink={0} width="100%" marginTop={1}>
+          <For each={confirmRows()}>
+            {(row) => (
+              <box height={1} width="100%" overflow="hidden">
+                <text fg={palette.accent}>{row}</text>
+              </box>
+            )}
+          </For>
+        </box>
+      </Show>
       <box height={1} width={1} overflow="hidden">
         <KeyTrap focused onKeyDown={onKey} />
       </box>

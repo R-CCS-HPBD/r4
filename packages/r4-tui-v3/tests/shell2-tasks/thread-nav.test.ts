@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { renderLines, rowText } from "../../../r4-console-core/src/render/index";
+import { gateActivity } from "../../../r4-console-core/src/tasks/index";
 import {
   MAX_PATH,
   NO_OPEN_ASK,
@@ -10,6 +11,7 @@ import {
   canEnter,
   currentTaskId,
   enterTask,
+  GATE_WAITS,
   gotoAsk,
   leaveTask,
   readOnlyLabel,
@@ -160,6 +162,11 @@ describe("readOnlyLabel", () => {
 describe("gotoAsk (Ctrl+G)", () => {
   test("nothing waits: a toast", () => {
     expect(gotoAsk(fold(mouse()), undefined, "s2")).toEqual({ kind: "none", toast: NO_OPEN_ASK });
+  });
+
+  test("2026-12-25: a run parked at a gate is not nothing: the toast says where to answer it", () => {
+    const run = { id: "workflow:r1", kind: "workflow", title: "fx", state: "waiting", activity: gateActivity("train") };
+    expect(gotoAsk(fold(new Log("s1").task(run)), undefined, "s1")).toEqual({ kind: "none", toast: GATE_WAITS });
   });
 
   test("the oldest open Ask of the session on screen, with the path to its Task", () => {

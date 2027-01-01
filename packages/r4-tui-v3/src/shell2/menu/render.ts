@@ -1,9 +1,10 @@
 /**
- * The verb menu as rows, and the footer form of a verb list (plan section
- * 2.6: "The footer shows the same list"). Pure.
+ * The verb menu as rows, and the footer's keys while it is open (plan
+ * section 2.6). Pure.
  */
 
 import { type Row, type Span, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
+import { KEY } from "../keys-vocab";
 import type { MenuItem, MenuState, MenuVerb } from "./types";
 
 export const MENU_POINTER = "▸";
@@ -46,9 +47,10 @@ function itemSpans(item: MenuItem, highlighted: boolean, ascii: boolean): Span[]
   ];
 }
 
-/** The footer keys for the verbs of the focused node (`ThreadUi.keys`): the
- * labels in order, the first with `. ` before it, so the footer reads
- * `. stop · logs · traces · copy job id`. No verb: `[]`. */
+/** The footer keys while a verb menu is open: `enter run · esc close`, the
+ * same for every menu (2026-12-25, UX review finding 10). The verbs are on
+ * screen with their letters; the footer used to list them again, the first
+ * as `. stop`, as if the dot stopped it. No verb: `[]`. */
 export function verbFooterKeys(verbs: readonly MenuVerb[]): string[] {
-  return verbs.map((verb, index) => (index === 0 ? `. ${verb.label}` : verb.label));
+  return verbs.length === 0 ? [] : [KEY.run, KEY.close];
 }

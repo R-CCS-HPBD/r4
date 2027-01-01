@@ -25,13 +25,26 @@ def _compactable_payload(session: Any, keep_recent: int) -> list[dict[str, Any]]
     return payload
 
 
+def _restore_kept_metadata(previous: list[Any], kept: list[SessionMessage]) -> None:
+    """Restore metadata while the non-system tail is verbatim."""
+    for old, new in zip(reversed(previous), reversed(kept)):
+        if old.role != new.role or old.content != new.content:
+            break
+        new.metadata = dict(getattr(old, "metadata", {}) or {})
+
+
 def _apply_compacted_messages(session: Any, compacted: list[dict[str, Any]]) -> None:
     """Write the compacted slice back during the session (persisted by caller)."""
+    previous = [
+        message for message in session.messages if message.role != "system" and message.content
+    ]
     session.messages = [
         SessionMessage(role=message["role"], content=message.get("content") or "")
         for message in compacted
         if message.get("content")
     ]
+    kept = [message for message in session.messages if message.role != "system"]
+    _restore_kept_metadata(previous, kept)
 
 
 def _emit_compact_mark(agent: Any, kept_messages: int) -> None:

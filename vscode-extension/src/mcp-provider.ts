@@ -1,5 +1,5 @@
 /**
- * VS Code MCP definitions for R4 Platform tools.
+ * VS Code MCP definitions for UMRS Platform tools.
  *
  * Agent Window and Copilot agent mode discover these definitions through
  * VS Code's MCP provider API. Tokens are added only when VS Code resolves a
@@ -12,7 +12,7 @@ import { AuthManager } from "./auth";
 export const R4_MCP_PROVIDER_ID = "r4";
 
 const DEFAULT_MCP_COMMAND = "r4-mcp";
-const PLATFORM_LABEL = "R4 Platform";
+const PLATFORM_LABEL = "UMRS Platform";
 const RAG_LABEL = "R4 RAG";
 const VISION_LABEL = "R4 Vision";
 const MCP_APPS_LABEL = "R4 MCP Apps";

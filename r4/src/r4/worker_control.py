@@ -61,6 +61,7 @@ class TurnControl:
         self._close_at: Optional[float] = None
         self._closing_said = False
         self._deadline = clock() + self._limit
+        self._wait_until = self._deadline
         #: Every message taken from the inbox, for the report. ``delivered``
         #: is False for one the turn ended without reading.
         self.received: list[dict[str, Any]] = []
@@ -73,6 +74,7 @@ class TurnControl:
         began, limit = self._clock(), self._limit
         with self._lock:
             self._deadline = began + limit
+            self._wait_until = began + _CLOSE * limit
             if limit >= _NOTICE_FROM_SEC:
                 self._stages = [
                     (began + _WARN * limit, "Start nothing new that cannot be finished in it."),
@@ -150,6 +152,32 @@ class TurnControl:
         with self._lock:
             self.closed = self._closes(self._clock())
             return self.closed
+
+    def may_wait(self) -> bool:
+        """The turn may wait for a helper: nothing was said to it meanwhile,
+        and :meth:`time_to_wait` holds."""
+        with self._lock:
+            return not self._pending and self._has_time()
+
+    def time_to_wait(self) -> bool:
+        """Time is left before the closing answer, and no ``stop`` came."""
+        with self._lock:
+            return self._has_time()
+
+    def _has_time(self) -> bool:
+        now = self._clock()
+        return not self.stopping and not self._closes(now) and now < self._wait_until
+
+    def wait_over(self) -> bool:
+        """After a wait that brought no result: whether the turn goes on, for a
+        message or its closing answer. If not (a turn too short for a closing
+        answer, or one that already answered a ``stop``), it ends with the
+        answer it already has."""
+        with self._lock:
+            closes = self._closes(self._clock()) and not self.stopping
+            goes_on = bool(self._pending) or closes
+            self.closed = self.closed or not goes_on
+            return goes_on
 
     def _closes(self, now: float) -> bool:
         return self._close_at is not None and now >= self._close_at

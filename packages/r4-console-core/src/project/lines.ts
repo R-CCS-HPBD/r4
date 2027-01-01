@@ -65,11 +65,16 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   "channel:ask_user_request": { ops: "block.add (ask), ask.open, session.patch" },
   "channel:turn_stopped": { ops: "ask.resolve (expired), turn.close stopped, session.patch; none for the repeat the bridge writes" },
   "channel:session_title": { ops: "session.patch (title)" },
+  // 2026-12-24 (next-shell parity, audit TEAM-2): still no op of project().
+  // The native emitter has no port of it and the recorded ops of fx-work
+  // (contracts/view/v1/fixtures) are held equal across both, so a client
+  // that wants the Thread notes of a team-up calls projectTeamEvent() beside
+  // project(), as it calls projectBridgeExit(). The Tasks rows: src/tasks/live.ts.
   "channel:team_event": { dropped: TASKS_LANE },
-  "channel:project_job_event": { dropped: TASKS_LANE },
+  "channel:project_job_event": { dropped: `${TASKS_LANE}; its start and end are a Thread note the console adds itself (r4-tui-v3 shell2 state/wire-notices.ts, 2026-12-24)` },
   "channel:worktree_event": { dropped: "UI state of the worktree picker, not conversation" },
   "channel:search_server_event": { dropped: "connection health: a footer exception and /status, not a block" },
-  "channel:job_notification": { dropped: "TUI v3 owning-tab status notice, not conversation" },
+  "channel:job_notification": { dropped: "not conversation: the console adds a Thread note and a toast itself (r4-tui-v3 shell2 state/wire-notices.ts, 2026-12-24; it was the classic tab's status notice)" },
   "channel:session_inbox": { ops: "a Thread note (turn.open, block.add notice, turn.close; block.patch when it is already there), for this session's own inbox only" },
 
   // ── What the console sent ──

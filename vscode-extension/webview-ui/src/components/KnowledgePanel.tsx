@@ -24,6 +24,7 @@ import {
   semanticKind,
   typeColor,
 } from './knowledge-visual';
+import PaneError from './PaneError';
 import KnowledgeConstellationSigma from './KnowledgeConstellationSigma';
 import type {
   CatalogSearchHit,
@@ -153,7 +154,7 @@ function KnowledgeInspector(props: {
   );
 }
 
-// ── Science catalogue card (project data objects, /gw/catalog/search) ──────
+// ── Data catalogue card (project data objects, /gw/catalog/search) ──────
 
 const MODALITY_ICONS: Record<string, string> = {
   text: '📄',
@@ -272,7 +273,7 @@ function CatalogueRow(props: {
   );
 }
 
-/** Science catalogue card: what data objects exist for this project. */
+/** Data catalogue card: what data objects exist for this project. */
 function ScienceCatalogCard(props: { projectId: string | null }): ReactElement | null {
   const { studio } = useApp();
   const [query, setQuery] = useState('');
@@ -328,15 +329,19 @@ function ScienceCatalogCard(props: { projectId: string | null }): ReactElement |
   return (
     <section className="r4-studio-card">
       <div className="r4-studio-card-header">
-        <span>Science catalogue{hits.length > 0 ? ` (${hits.length})` : ''}</span>
+        <span>Data catalogue{hits.length > 0 ? ` (${hits.length})` : ''}</span>
         <button
           type="button"
           className="r4-btn"
           title="Reload catalogue"
+          aria-label="Reload catalogue"
           onClick={() => searchCatalog('', projectId)}
         >
           ⟳
         </button>
+      </div>
+      <div className="r4-studio-hint">
+        former science catalog label now means the data catalogue; Scientific Catalog is a separate object.
       </div>
       <div className="r4-studio-start-row">
         <input
@@ -370,7 +375,7 @@ function ScienceCatalogCard(props: { projectId: string | null }): ReactElement |
         <div className="r4-studio-empty">Loading catalogue…</div>
       )}
       {hits.length > 0 && (
-        <ul className="r4-studio-list" aria-label="Science catalogue">
+        <ul className="r4-studio-list" aria-label="Data catalogue">
           {hits.map((hit) => (
             <CatalogueRow
               key={hit.s3_key}
@@ -1177,6 +1182,7 @@ export default function KnowledgePanel(): ReactElement {
 
   return (
     <div className="r4-studio-knowledge-panel">
+      <PaneError pane="knowledge" onRetry={refreshKnowledge} />
       {!studio.gatewayOnline && (
         <div className="r4-studio-offline-banner" role="status">
           <span className="r4-loop-pulse" aria-hidden="true" />
@@ -1193,7 +1199,7 @@ export default function KnowledgePanel(): ReactElement {
       <section className="r4-studio-card">
         <div className="r4-studio-card-header">
           <span>Knowledge graph</span>
-          <button type="button" className="r4-btn" title="Reload" onClick={refreshKnowledge}>
+          <button type="button" className="r4-btn" title="Reload the knowledge graph" aria-label="Reload the knowledge graph" onClick={refreshKnowledge}>
             ⟳
           </button>
         </div>
@@ -1268,7 +1274,7 @@ export default function KnowledgePanel(): ReactElement {
       <section className="r4-studio-card">
         <div className="r4-studio-card-header">
           <span>Research loops</span>
-          <button type="button" className="r4-btn" title="Reload" onClick={refreshKnowledge}>
+          <button type="button" className="r4-btn" title="Reload research loops" aria-label="Reload research loops" onClick={refreshKnowledge}>
             ⟳
           </button>
         </div>

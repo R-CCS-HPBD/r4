@@ -20,11 +20,14 @@
     {"name": "sessions.create", "method": "POST", "path": "/sessions", "hosted": "served", "local": "served"},
     {"name": "session.row", "method": "GET", "path": "/sessions/{sid}", "hosted": "served", "local": "served"},
     {"name": "session.close", "method": "DELETE", "path": "/sessions/{sid}", "hosted": "served", "local": "served"},
+    {"name": "session.archive", "method": "POST", "path": "/sessions/{sid}/archive", "hosted": "planned", "local": "served", "body": {}},
     {"name": "session.events", "method": "GET", "path": "/sessions/{sid}/events", "hosted": "served", "local": "served"},
     {"name": "session.queue", "method": "POST", "path": "/sessions/{sid}/queue", "hosted": "served", "local": "served"},
     {"name": "approval.decision", "method": "POST", "path": "/sessions/{sid}/approvals/{aid}/decision", "hosted": "served", "local": "served"},
     {"name": "question.answer", "method": "POST", "path": "/sessions/{sid}/questions/{qid}/answer", "hosted": "served", "local": "served"},
     {"name": "venue.start", "method": "POST", "path": "/sessions/{sid}/venue/start", "hosted": "served", "local": "served"},
+    {"name": "venue.pause", "method": "POST", "path": "/sessions/{sid}/venue/pause", "hosted": "served", "local": "planned"},
+    {"name": "venue.resume", "method": "POST", "path": "/sessions/{sid}/venue/resume", "hosted": "served", "local": "planned"},
     {"name": "venue.stop", "method": "POST", "path": "/sessions/{sid}/venue/stop", "hosted": "served", "local": "served"},
     {"name": "task.verb", "method": "POST", "path": "/sessions/{sid}/tasks/{tid}/{verb}", "hosted": "planned", "local": "planned"}
   ],
@@ -41,6 +44,14 @@
     {
       "command": {"kind": "venue.start", "sid": "s1"},
       "route": "venue.start", "url": "/sessions/s1/venue/start", "body": {}
+    },
+    {
+      "command": {"kind": "venue.pause", "sid": "s1"},
+      "route": "venue.pause", "url": "/sessions/s1/venue/pause", "body": {}
+    },
+    {
+      "command": {"kind": "venue.resume", "sid": "s1"},
+      "route": "venue.resume", "url": "/sessions/s1/venue/resume", "body": {}
     },
     {
       "command": {"kind": "ask.answer", "sid": "s1", "askId": "approval:a7", "askKind": "approval", "optionId": "always"},
@@ -75,6 +86,10 @@
       "command": {"kind": "session.create", "project": "p1", "title": "Notes"},
       "route": "sessions.create", "url": "/sessions",
       "body": {"name": "Notes", "project": "p1"}
+    },
+    {
+      "command": {"kind": "session.archive", "sid": "s1"},
+      "route": "session.archive", "url": "/sessions/s1/archive", "body": {}
     }
   ],
   "unserved": [

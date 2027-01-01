@@ -16,6 +16,9 @@ import pytest
 def isolate_xdg_config(tmp_path, monkeypatch):
     """Keep auth-backed client tests isolated from host config."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    registry = tmp_path / "r4" / "sources.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text('{"sources": []}', encoding="utf-8")
 
 
 # =============================================================================
@@ -861,8 +864,9 @@ class TestClient:
             "status": "deprovisioned",
         }
 
-    def test_stop_endpoint_preserves_http_error_details(self):
+    def test_stop_endpoint_preserves_http_error_details(self, monkeypatch):
         """Test endpoint stop preserves wrapped HTTP error details for CLI hints."""
+        monkeypatch.setattr("time.sleep", lambda *_: None)  # the 404 retries wait 4 s
         from r4.client import Client
         from r4.config import Config
         from r4.errors import R4Error

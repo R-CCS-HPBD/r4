@@ -19,7 +19,7 @@ Field lists used below:
   startedAt endedAt wakeAt askId external``; the optional eight are
   ``parentId activity progress startedAt endedAt wakeAt askId external``.
 * ASK_KEYS: ``taskId blockId kind prompt preview reason`` (``ask.open``),
-  plus ``state answer note openedAt`` in a snapshot row.
+  plus ``state answer note dismissed openedAt`` in a snapshot row.
 * ARTIFACT_KEYS: ``kind title ref producedBy``.
 
 Values of the listed keys are copied as they are (the ops come from r4's
@@ -66,7 +66,7 @@ TASK_OPTIONAL = (
 )
 TASK_KEYS = ("kind", "title", "state", "steerable", *TASK_OPTIONAL)
 ASK_OPEN_KEYS = ("taskId", "blockId", "kind", "prompt", "preview", "reason")
-ASK_ROW_KEYS = (*ASK_OPEN_KEYS, "state", "answer", "note", "openedAt")
+ASK_ROW_KEYS = (*ASK_OPEN_KEYS, "state", "answer", "note", "dismissed", "openedAt")
 ARTIFACT_KEYS = ("kind", "title", "ref", "producedBy")
 
 # The schema's closed lists (contracts/view/v1/view.schema.json).
@@ -349,7 +349,8 @@ class SnapshotFold:
         * ``ask.open``: adds ``op["ask"]`` unless its id exists.
         * ``ask.resolve``: on an ``open`` ask: ``state`` ``op["state"]``
           (default ``answered``; ``answered`` or ``expired``, else no
-          change) and ``answer`` / ``note`` when they are strings.
+          change), ``answer`` / ``note`` when they are strings and
+          ``dismissed`` when it is True (the user closed the Ask).
         * ``artifact.add``: adds or replaces ``op["artifact"]`` by id.
         """
         if not self._accepts(op):
@@ -491,6 +492,8 @@ class SnapshotFold:
         for key in ("answer", "note"):
             if isinstance(op.get(key), str):
                 ask[key] = op[key]
+        if op.get("dismissed") is True:
+            ask["dismissed"] = True
 
     def _artifact_add(self, op: Op) -> None:
         row = op.get("artifact")

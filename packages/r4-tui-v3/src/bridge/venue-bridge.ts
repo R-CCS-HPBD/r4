@@ -15,6 +15,7 @@ import { mapSnapshotMessages } from "./session-bridge";
 import { actions, setScopedField, workspace, activeTab, eventScopedTab } from "../stores";
 import { applyOnTab, waitForTabTurn } from "../tabs/registry";
 import {
+  ENDED_VENUE_STATES,
   START_POLL_MAX_MS,
   START_POLL_MS,
   mapRemoteSourceRow,
@@ -245,12 +246,18 @@ function applyStopResult(
   sessionId?: string,
 ): void {
   if (result.state) applyBridgeStatePatch(mapBridgeStateToWorkspace(result.state, undefined));
+  const runtime = mapVenueRuntime(result.venue);
+  const which = sessionId ? " (" + sessionId.slice(0, 8) + ")" : "";
+  if (!ENDED_VENUE_STATES.has(runtime.state) && runtime.reason.startsWith("stopping: ")) {
+    if (ownSession(sessionId)) actions.setVenueRuntime(runtime);
+    actions.sendSystemNotice(`remote session is stopping${which}: ${runtime.reason.slice("stopping: ".length)}`);
+    return;
+  }
   if (ownSession(sessionId)) {
     adoptVenueTranscript(result);
-    actions.setVenueRuntime(mapVenueRuntime(result.venue));
+    actions.setVenueRuntime(runtime);
     stopVenueStatusPolling();
   }
-  const which = sessionId ? " (" + sessionId.slice(0, 8) + ")" : "";
   actions.sendSystemNotice("remote session stopped" + which);
 }
 
@@ -506,10 +513,10 @@ function awaitingRemoteAnswer(): boolean {
   return tab.sessionVenue === "frontend" && tab.venueRuntime?.phase === "awaiting_user";
 }
 
-/** A stopped or failed session's worker waits on nothing, whatever phase
- * its last heartbeat left behind. */
+/** An ended session's worker waits on nothing, whatever phase its last
+ * heartbeat left behind. */
 function runtimeEnded(state: string | undefined): boolean {
-  return state === "stopped" || state === "failed";
+  return state !== undefined && ENDED_VENUE_STATES.has(state);
 }
 
 /**

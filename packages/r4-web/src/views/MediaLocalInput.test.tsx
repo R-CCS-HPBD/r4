@@ -7,6 +7,8 @@ import type {
   LocalFilesWorkerResponse,
 } from "../companion/localFiles.worker";
 import type { UploadLookupResult } from "../companion/mediaTree";
+import { plainRouterLinks } from "../test-support/routerLinks";
+import { plainShell } from "../test-support/plainShell";
 
 declare const require: {
   (id: string): any;
@@ -122,7 +124,7 @@ function renderMedia() {
 
 function renderLocalInput() {
   hookCursor = 0;
-  return LocalInput();
+  return LocalInputPanel();
 }
 
 async function click(elementToClick: TestElement) {
@@ -276,10 +278,16 @@ mock.module("../companion/workflowRuns", () => ({
 }));
 mock.module("../companion/workflowDefinition", () => ({
   fetchWorkflowSelection: mock(async () => null),
+  fetchWorkflowPackage: mock(async () => ({
+    selection: null, parameterSchema: null, description: "", version: "", versions: [],
+  })),
 }));
+mock.module("../companion/workflowCatalog", () => ({ listWorkflows: mock(async () => []) }));
+mock.module("react-router-dom", () => plainRouterLinks(react.createElement));
+mock.module("../components/Shell", () => plainShell(react.createElement));
 
 const { collectLocalFiles } = await import("../companion/localFiles");
-const { LocalInput } = await import("./LocalInput");
+const { LocalInput, LocalInputPanel } = await import("./LocalInput");
 const { Media, ProjectBucketPane, RunPane } = await import("./Media");
 
 beforeEach(() => {
@@ -329,8 +337,23 @@ describe("media This computer intake", () => {
     const localPanel = requiredElement(tree, (node) => node.props.id === "media-local-panel");
     expect(localPanel.props.hidden).toBe(false);
     expect(react.Children.toArray(localPanel.props.children as ReactNode).some(
-      (child) => isElement(child) && child.type === LocalInput,
+      (child) => isElement(child) && child.type === LocalInputPanel,
     )).toBe(true);
+  });
+
+  test("the page of its own puts one title bar around the same content", () => {
+    const page = LocalInput() as unknown as TestElement;
+    expect(page.props.title).toBe("This computer");
+    expect((page.props.children as TestElement).type).toBe(LocalInputPanel);
+  });
+
+  test("opens the external sources in their own tab", async () => {
+    const panel = () => requiredElement(renderMedia(), (node) => node.props.id === "media-sources-panel");
+    expect(panel().props.hidden).toBe(true);
+    await click(findButton(renderMedia(), "Sources")!);
+    expect(panel().props.hidden).toBe(false);
+    expect(findElement(renderMedia(), (node) => node.props.id === "media-local-panel")?.props.hidden)
+      .toBe(true);
   });
 
   test("uses showDirectoryPicker recursively and feeds the existing lookup and durable push", async () => {
@@ -351,6 +374,13 @@ describe("media This computer intake", () => {
     const fileInput = requiredElement(tree, (node) => node.props.type === "file");
     expect(fileInput.props.webkitdirectory).toBe("");
 
+    // Nothing looked up yet: the push is disabled and says what to do first.
+    const idleForm = requiredElement(tree, (node) => node.props["aria-label"] === "Push selected files");
+    const idlePush = requiredElement(idleForm, (node) => node.type === "button");
+    expect(idlePush.props.disabled).toBe(true);
+    const reason = requiredElement(idleForm, (node) => node.props.id === idlePush.props["aria-describedby"]);
+    expect(reason.props.children).toBe("Look up upload status first, then tick the files to push.");
+
     change(findField(tree, "project bucket"), "bucket");
     tree = renderLocalInput();
     const form = requiredElement(tree, (node) => node.type === "form");
@@ -368,6 +398,8 @@ describe("media This computer intake", () => {
     const pushForm = requiredElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const push = requiredElement(pushForm, (node) => node.type === "button");
     expect(push.props.disabled).toBe(false);
+    expect(push.props["aria-describedby"]).toBeUndefined();
+    expect(findElement(pushForm, (node) => node.props.id === "local-push-reason")).toBeNull();
     await (pushForm.props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault: () => {} });
     expect(durableCalls).toBe(3);
     expect(durableFiles.map((file) => file.name).sort()).toEqual([

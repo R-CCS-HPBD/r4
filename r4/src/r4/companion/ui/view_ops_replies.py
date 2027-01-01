@@ -12,7 +12,10 @@ from __future__ import annotations
 import math
 
 from r4.companion.ui import view_ops_session as plan_session
+from r4.companion.ui.view_ops_closing import timing_of
+from r4.companion.ui.view_ops_edits import flush_edits
 from r4.companion.ui.view_ops_errors import classify_error
+from r4.companion.ui.view_ops_lib import RETRIEVED_SUFFIX, citation_body
 from r4.companion.ui.view_ops_state import (
     Projection,
     Rec,
@@ -79,7 +82,10 @@ def cost_envelope(p: Projection, at: int, payload: Rec) -> None:
        not above 0. ``model`` is ``payload["model"]``, or None when it is
        empty or not a string.
     2. Nothing more when the session's turn is not open.
-    3. Else track the turn's usage in ``p.main.usage``. Only the session
+    3. Else a non-empty ``model`` is kept as the turn's model
+       (``p.main.facts.model``, 2026-12-25; a closing turn writes it under
+       its context block), and the turn's usage is tracked in
+       ``p.main.usage``. Only the session
        totals are safe to use. On the first envelope of a turn (``usage is
        None``) make ``UsageTrack(base_tokens = total_tokens - turn_tokens,
        base_cost = cost_usd_total - cost_usd_turn)``. On every envelope:
@@ -92,6 +98,8 @@ def cost_envelope(p: Projection, at: int, payload: Rec) -> None:
     patch_session(p, at, {"ctxPct": _ctx_pct(payload), "model": model or None})
     if p.main.turn_id is None:
         return
+    if model:
+        p.main.facts.model = model
     total = count(payload.get("total_tokens"))
     cost_total = count(payload.get("cost_usd_total"))
     track = p.main.usage
@@ -140,8 +148,10 @@ def usage_of_turn(p: Projection, result: Rec, cited: int) -> Rec | None:
     * Without a split, and with ``p.main.usage`` whose ``tokens > 0``: the
       whole count is ``tokIn`` (``{"tokIn": tokens, "tokOut": 0}``).
     * With neither: None.
-    * ``cost`` is added when ``p.main.usage`` is priced: its ``cost``
-      rounded half up to 6 decimals (``math.floor(cost * 1e6 + 0.5) / 1e6``).
+    * The timing of ``view_ops_closing.timing_of`` joins the split:
+      ``ttftMs`` and ``rounds``, each when the turn has it (2026-12-25).
+    * ``cost`` is added only for a positive, authoritative charge. Free and
+      unpriced turns keep the token split without a synthetic cost field.
     * ``cited`` is added when it is above 0.
     """
     split = _split_of(p, result)
@@ -149,13 +159,25 @@ def usage_of_turn(p: Projection, result: Rec, cited: int) -> Rec | None:
         split = _tracked_split(p.main.usage)
     if split is None:
         return None
-    usage: Rec = dict(split)
+    usage: Rec = {**split, **timing_of(p.main)}
     track = p.main.usage
-    if track is not None and track.priced:
+    if track is not None and track.priced and track.cost > 0:
         usage["cost"] = math.floor(track.cost * 1e6 + 0.5) / 1e6
     if cited > 0:
         usage["cited"] = cited
     return usage
+
+
+def _is_retrieved(cite: Rec) -> bool:
+    """The passage was shown to the model and the answer did not cite it
+    (wire ``Citation.kind``)."""
+    return cite.get("kind") == "retrieved"
+
+
+def _citation_body(cite: Rec) -> str:
+    return citation_body(
+        text(cite.get("preview")), text(cite.get("source_id")), text(cite.get("project_id"))
+    )
 
 
 def _add_citations(p: Projection, at: int, turn_id: str, citations: list[Rec]) -> None:
@@ -170,14 +192,20 @@ def _add_citations(p: Projection, at: int, turn_id: str, citations: list[Rec]) -
             "producedBy": {"turnId": turn_id},
         }
         emit(p, at, "artifact.add", {"artifact": artifact})
-        block = {
+        suffix = RETRIEVED_SUFFIX if _is_retrieved(cite) else ""
+        block: Rec = {
             "id": block_id(p.main, "cite"),
             "turnId": turn_id,
             "kind": "artifact",
             "state": "ok",
-            "summary": artifact["title"],
+            "summary": f"{artifact['title']}{suffix}",
             "ref": {"artifactId": artifact["id"]},
         }
+        # Ci1, Ci3 (2026-12-25): the preview and the source id the wire gave
+        # were dropped; they are the block's body (``view_ops_lib``).
+        body = _citation_body(cite)
+        if body != "":
+            block["body"] = body
         emit(p, at, "block.add", {"block": block})
 
 
@@ -193,10 +221,15 @@ def _finish_done(p: Projection, at: int, result: Rec, response: str) -> None:
     """Finish a normal reply, including its text, citations and usage."""
     turn_id = ensure_turn(p, p.main, at)
     if not p.main.spoke:
-        append_text(p, p.main, at, response)
+        append_text(p, p.main, at, response, whole=True)
     citations = records(result.get("citations"))
+    # The files the turn edited come before its sources (G01).
+    flush_edits(p, p.main, at)
     _add_citations(p, at, turn_id, citations)
-    close_turn(p, p.main, at, "done", usage_of_turn(p, result, len(citations)))
+    # Ci2 (2026-12-25): ``cited`` counts what the answer cited, not what its
+    # turn was shown; every row used to count.
+    cited = sum(1 for cite in citations if not _is_retrieved(cite))
+    close_turn(p, p.main, at, "done", usage_of_turn(p, result, cited))
     patch_from_reply(p, at, result)
     plan_session.settle_plan(p, at, result)
 
@@ -213,12 +246,19 @@ def turn_done(p: Projection, at: int, result: Rec) -> None:
        ``p.pending_user = None``, then ``patch_from_reply``.
     3. Else, in this order: make sure the session's turn is open; when the
        turn has no text block yet (``not p.main.spoke``) append
-       ``result["response"]`` as text; one ``artifact.add`` per object of
+       ``result["response"]`` as text (``whole``: no first token); the rows
+       of the files the turn edited (``view_ops_edits.flush_edits``); one
+       ``artifact.add`` per object of
        ``result["citations"]``: ``{"id": "cite:<artifact_id or sid>",
        "kind": "citation", "title": <title or sid>, "ref": <sid>,
        "producedBy": {"turnId"}}``, immediately followed by its
-        ``block.add`` Artifact row; close the turn as ``done`` with
-       ``usage_of_turn(p, result, <number of citations>)``; then
+       ``block.add`` Artifact row ``{"id": block_id(p.main, "cite"),
+       "turnId", "kind": "artifact", "state": "ok", "summary": <title>,
+       "ref": {"artifactId"}}``, whose summary ends with `` (retrieved, not
+       cited)`` for a citation of ``kind`` ``retrieved`` and whose ``body``
+       is ``citation_body(preview, source_id, project_id)`` when that is
+       not empty; close the turn as ``done`` with ``usage_of_turn(p,
+       result, <number of citations that are not retrieved>)``; then
        ``patch_from_reply``.
     """
     stopped = p.stopped or result.get("cancelled") is True

@@ -174,13 +174,18 @@ def test_the_review_cli_refuses_to_decide_in_a_companion_shell(monkeypatch, caps
         "r4 knowledge review establish art-1",
         "r4 knowledge review -p proj approve gp-1",
         "R4_COMPANION_SESSION= r4 knowledge review reject gp-2",
+        "r4 knowledge review show art-1",
+        "env -i HOME=/h PATH=/bin r4 knowledge review show art-1",
+        "r4 knowledge review --json show art-1",
+        "r4 --debug knowledge review --rows -g=g1 establish art-1",
     ],
 )
 def test_review_decisions_through_the_shell_always_ask(command):
     from r4.companion.permissions import _shell_command_fence
 
     assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto"
-    assert _shell_command_fence("shell_exec", {"command": "r4 knowledge review"}) is None
+    for listing in ("r4 knowledge review", "r4 knowledge review list --rows -p proj"):
+        assert _shell_command_fence("shell_exec", {"command": listing}) is None
 
 
 # ── product 3: a refused external search keeps the queued ingest ────────────

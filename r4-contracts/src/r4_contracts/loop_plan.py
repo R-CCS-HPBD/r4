@@ -15,9 +15,10 @@ the run itself:
   model;
 - ``plan_within_wallclock``: the plan's wall clock is the smaller of its
   own and what the loop has left (ADR-067);
-- ``review_record`` / ``round_line`` / ``context_text``: the loop's own,
-  code-derived record of a round (verdicts and scores, never an agent's
-  words: a plan parameter renders outside the untrusted envelope);
+- ``review_record`` / ``round_record`` / ``round_line`` / ``context_text``:
+  the loop's bounded record of a round (verdicts and scores, plus a picked
+  hypothesis in its explicit untrusted envelope: a plan parameter is not
+  automatically untrusted, ADR-092 D-4);
 - ``finding_operation`` / ``catalog_candidate``: the proposed-only finding
   and the Catalog candidate a published round yields (ADR-050, D-39).
 
@@ -27,6 +28,7 @@ Stdlib only (INV-10).
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -41,6 +43,8 @@ MAX_REASON = 300
 MAX_TEXT = 2000
 MAX_CONTEXT = 1500
 CONTEXT_ROUNDS = 5
+_CLOSE_TAG_RE = re.compile(r"<(\s*)/(\s*step_output)", re.IGNORECASE)
+_HYPOTHESIS_SOURCE = "research_loop.prior_hypothesis"
 
 
 @dataclass(frozen=True)
@@ -149,6 +153,16 @@ def review_record(review: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def round_record(iteration: int, review: Mapping[str, Any]) -> dict[str, Any]:
+    """The bounded record carried into a later round's context."""
+    record: dict[str, Any] = {"iteration": iteration, "review": review_record(review)}
+    winner = picked_winner(review)
+    hypothesis = str(winner.get("hypothesis") or "")[:MAX_TEXT] if winner else ""
+    if hypothesis:
+        record["hypothesis"] = hypothesis
+    return record
+
+
 def round_line(entry: Mapping[str, Any]) -> str:
     review = entry.get("review") or {}
     scores = ", ".join(
@@ -162,9 +176,30 @@ def round_line(entry: Mapping[str, Any]) -> str:
 
 
 def context_text(rounds: Sequence[Mapping[str, Any]]) -> str:
-    """The loop's own record of its last rounds, for the next round's plan."""
-    lines = [round_line(entry) for entry in list(rounds)[-CONTEXT_ROUNDS:]]
-    return "\n".join(lines)[:MAX_CONTEXT]
+    """The last rounds, with agent-written hypotheses explicitly untrusted."""
+    lines = []
+    remaining = MAX_CONTEXT
+    for entry in list(rounds)[-CONTEXT_ROUNDS:]:
+        if remaining <= 0:
+            break
+        line = _context_entry(entry, remaining)
+        lines.append(line)
+        remaining -= len(line) + 1
+    return "\n".join(lines)
+
+
+def _context_entry(entry: Mapping[str, Any], limit: int = MAX_CONTEXT) -> str:
+    line = round_line(entry)
+    hypothesis = entry.get("hypothesis")
+    if not hypothesis:
+        return line[:limit]
+    opening = f'<step_output source="{_HYPOTHESIS_SOURCE}" untrusted="true">\n'
+    closing = "\n</step_output>"
+    budget = limit - len(line) - 1 - len(opening) - len(closing)
+    if budget < 0:
+        return line[:limit]
+    safe = _CLOSE_TAG_RE.sub(r"<\1\\/\2", str(hypothesis)[:MAX_TEXT])
+    return f"{line}\n{opening}{safe[:budget]}{closing}"
 
 
 def finding_operation(
@@ -232,5 +267,6 @@ __all__ = [
     "plan_within_wallclock",
     "review_of",
     "review_record",
+    "round_record",
     "round_line",
 ]

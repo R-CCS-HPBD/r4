@@ -1,5 +1,5 @@
 /**
- * Shared R4 platform constants — extracted from companion CLI and extension.
+ * Shared R4 client constants — extracted from companion CLI and extension.
  *
  * These constants are used by both the companion agent (Python r4) and the
  * VSCode extension (TypeScript) to ensure consistent behavior.
@@ -7,14 +7,14 @@
 
 // ── Known R4 tools (always available regardless of MCP endpoint) ──
 
-/** Known R4 platform tools — injected as system prompt fallback.
+/** Known R4 tools — injected as system prompt fallback.
  *  These tools exist in the R4 ecosystem regardless of whether the MCP
  *  tools endpoint returns results. */
 export const KNOWN_R4_TOOLS: ReadonlyArray<{ name: string; description: string }> = [
   { name: "knowledge_search", description: "Search project knowledge objects with keyword query" },
   { name: "rag_search", description: "Search indexed documents with rag query and optional filters" },
   { name: "rag_status", description: "Check RAG index status and progress" },
-  { name: "list_models", description: "List available models from the R4 registry" },
+  { name: "list_models", description: "List available models from the UMRS registry" },
   { name: "list_endpoints", description: "List active inference endpoints with status and model info" },
   { name: "endpoint_health", description: "Check health status of specific endpoints" },
   { name: "list_jobs", description: "Monitor platform jobs with filters and status" },
@@ -83,9 +83,9 @@ export function buildR4SystemPrompt(
     .join("\n");
 
   return [
-    "You are the R4 Platform Agent — an AI assistant for HPC researchers.",
+    "You are an R4 agent using the UMRS platform — an AI assistant for HPC researchers.",
     "",
-    "You have access to these tools through the R4 Gateway:",
+    "You have access to these tools through the UMRS Gateway:",
     "",
     toolsList.length > 0 ? toolsList : "(No tools available — use general knowledge only)",
     "",

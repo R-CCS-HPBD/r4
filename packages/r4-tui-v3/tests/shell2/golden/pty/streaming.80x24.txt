@@ -1,6 +1,6 @@
  fixture session                                                       1 running
  › fx stream
-   · context: 3 passages · skills code, residual-report · 31/125 tools
+   · context: 3 passages · skills code, residual-report
    ∴ thought #.#s
    I will look at the data files first.
    ✓ list_dir data · 2 lines · #.#s
@@ -19,6 +19,6 @@
 
 
 
- ⠋ file_read data/picks.csv · #s · 4.1k tok · esc esc stop
+ ⠋ file_read data/picks.csv · #s · 1 tool · 4.1k tok · esc esc stop
  › Message R4…
- fixture-model · chat · ctx 3%                                            ? help
+ fixture-model · chat · ctx 3% · 3.9k                                     ? help

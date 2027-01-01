@@ -82,9 +82,10 @@ def _knowledge_type_counts(nodes: list[dict]) -> dict[str, int]:
 def _knowledge_active_loop_count(client: "Client", project_id: str) -> tuple[int, int]:
     """(active_loop_count, total_loops) — swallows older-gateway failures."""
     try:
-        loops = client.knowledge.list_loops(project_id) or []
+        response = client.knowledge.list_loops(project_id) or {}
     except Exception:  # noqa: BLE001 - older gateway may lack loop list
         return 0, 0
+    loops = [loop for loop in (response.get("loops") or []) if loop.get("project_id") == project_id]
     active = sum(
         1
         for loop in loops

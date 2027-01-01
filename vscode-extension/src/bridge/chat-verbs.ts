@@ -4,20 +4,37 @@
  * returns to the composer and the next send first cuts the session history
  * at that turn, `session.truncate`), `/btw` (a side question: no tools, not
  * in the history, works mid-turn), `/bg` (background `!` commands),
- * `/explain <error.id>`, `/evidence [status]`, `/quota`, `/source`, `/tasks`, `/usage`, `/grants`,
- * `/catalog <query>`, `/palette`, and `/files` transfers, including single-file and recursive bucket uploads/downloads.
+ * `/explain <error.id>`, `/evidence [status]`, `/quota`, `/source`, `/tasks`, `/usage`, `/grants`, bare `/governance` and `/admin`, its two corpus reads, `/circles` reads and membership writes,
+ * `/catalog <query>` and `/catalog read <s3_key> [length]`, `/connect`, bare `/login`, `/palette`, `/keybindings`, `/settings`, `/statusline`, `/codeview`, bare `/term`, `/tour [map | chapter | step]`, and `/files` transfers, including single-file and recursive bucket uploads/downloads.
  * No vscode import (hooks; tests).
  */
 
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
+import { governanceOverviewLines } from "./governance-overview";
+import { SettingsRulesVerb } from "./settings-rules";
 import { parseAcquisitionArgs } from "../../../packages/r4-tui-v3/src/lib/acquisition";
 import { bridgeErrorHint } from "../../../packages/r4-tui-v3/src/bridge/wire";
 import { EXPLAIN_USAGE, explainText, type ExplainAnswer } from "../../../packages/r4-tui-v3/src/lib/explain-text";
 import { redactSecretFlags } from "../../../packages/r4-tui-v3/src/lib/secret-redact";
+import {
+  TOUR_CHAPTERS,
+  TOUR_STEPS,
+  tourChapterLines,
+  tourChapterPosition,
+  tourChapterStart,
+  tourStepAt,
+  type TourStep,
+} from "../../../packages/r4-tui-v3/src/lib/tour-steps";
+import { buildTourLines } from "../../../packages/r4-tui-v3/src/lib/tour";
+import {
+  ENDPOINT_SUBCOMMANDS,
+  PROJECT_SUBCOMMANDS,
+} from "../../../packages/r4-tui-v3/src/commands/subcommand-catalog";
 import { formatClockSeconds, parseStamp } from "../../../packages/r4-console-core/src/render/format";
 import { safeText } from "../../../packages/r4-console-core/src/render/safe";
-import type { CatalogSearchResult, GrantRow, GrantsMineResult, ListTasksResult, SourceListRemoteResult, TaskRow, UsageMeResult } from "../../../packages/r4-tui-v3/src/bridge/rpc-types.gen";
+import type { CatalogEntry } from "./console-tools";
+import type { AdminCorpusAttritionResult, AdminRagStatsResult, CatalogSearchResult, CircleMemberRow, CircleRow, CirclesListResult, CirclesMembersResult, GrantRow, GrantsMineResult, ListTasksResult, SourceListRemoteResult, TaskRow, UsageMeResult } from "../../../packages/r4-tui-v3/src/bridge/rpc-types.gen";
 
 export type OutputLine = { kind: "info" | "error"; text: string };
 
@@ -27,6 +44,51 @@ const BG_KEEP = 20;
 const FILES_TRANSFER_TIMEOUT = 120_000;
 /** Rows one read-only card lists; the rest are counted. */
 const CARD_ROWS = 30;
+const TOUR_USAGE = "usage: /tour [map | chapter | step] — chapter id or 1-based global step number";
+
+/** The merged wire catalog carries names; project/endpoint rows are shared with the console. */
+function tourSubEntries(entry: CatalogEntry): Array<{ name: string; help: string }> {
+  const shared = entry.name === "project" ? PROJECT_SUBCOMMANDS
+    : entry.name === "endpoint" ? ENDPOINT_SUBCOMMANDS : [];
+  const rows = new Map(shared.map((sub) => [sub.name, { name: sub.name, help: sub.help }]));
+  for (const name of entry.subcommands ?? []) {
+    if (!rows.has(name)) rows.set(name, { name, help: "" });
+  }
+  return [...rows.values()];
+}
+
+function tourFunctionIndex(catalog: readonly CatalogEntry[] | undefined): string {
+  const entries = (catalog ?? []).map((entry) => ({
+    ...entry,
+    takesArgs: false,
+    subs: tourSubEntries(entry),
+  }));
+  return buildTourLines({
+    entries,
+    projectSubs: entries.find((entry) => entry.name === "project")?.subs ?? PROJECT_SUBCOMMANDS,
+    endpointSubs: entries.find((entry) => entry.name === "endpoint")?.subs ?? ENDPOINT_SUBCOMMANDS,
+  }).join("\n");
+}
+
+const CIRCLES_USAGE = "usage: /circles [PROJECT] · /circles PROJECT CIRCLE · /circles members PROJECT CIRCLE";
+export const CIRCLE_WRITE_VERBS = new Set(["enter", "create", "add", "remove", "retire"]);
+type CircleWrite = "enter" | "create" | "add" | "remove" | "retire";
+type CircleReadRequest = { method: "circles.list" | "circles.members"; params: Record<string, string>; projectId?: string; circleId?: string };
+type CircleWriteRequest = {
+  method: "circles.create" | "circles.member_add" | "circles.member_remove" | "circles.retire";
+  params: Record<string, string>;
+  projectId: string;
+  circleId: string;
+  write: CircleWrite;
+};
+type CircleRequest = CircleReadRequest | CircleWriteRequest;
+const CIRCLE_WRITE_USAGE: Record<CircleWrite, string> = {
+  enter: "usage: /circles enter PROJECT",
+  create: "usage: /circles create PROJECT CIRCLE [NAME…]",
+  retire: "usage: /circles retire PROJECT CIRCLE",
+  add: "usage: /circles add PROJECT CIRCLE USER [--role member|admin]",
+  remove: "usage: /circles remove PROJECT CIRCLE USER",
+};
 
 /** Keep in step with the console's commands/files-command.ts. */
 const FILES_USAGE =
@@ -47,6 +109,7 @@ export interface ChatVerbsDeps {
   request(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   post(message: Record<string, unknown>): void;
   sessionId(): string;
+  identityUsername?(): string;
   output(command: string, lines: OutputLine[]): void;
   isRemote(): boolean;
   /** Adopt the session snapshot returned by a session-scoped RPC. */
@@ -54,6 +117,22 @@ export interface ChatVerbsDeps {
   /** `/rewind`: the user's prompts, newest first (null = backed out). */
   pickPrompt?(rows: PromptRow[]): Promise<string | null>;
   openPalette?(): void | Thenable<unknown>;
+  openKeybindings?(): void | Thenable<unknown>;
+  openSettings?(): void | Thenable<unknown>;
+  /** `/statusline`: read (undefined) or write the editor's native setting. */
+  statusline?(command?: string): string | Promise<string>;
+  /** `/codeview`: the editor's native Source Control view. */
+  openCodeview?(): void | Thenable<unknown>;
+  /** Bare `/term`: the existing R4 Console editor terminal. */
+  openTerminal?(): void | Thenable<unknown>;
+  /** `/connect`: the editor's add-source command. */
+  addSource?(): void | Thenable<unknown>;
+  /** Bare `/login`: the editor's authentication command. */
+  login?(): void | Thenable<unknown>;
+  /** `/source use NAME`: the editor's established source-switch command. */
+  switchSource?(name: string): void | Thenable<unknown>;
+  /** The live merged slash catalog, exposed as an immutable snapshot. */
+  tourCatalog?(): readonly CatalogEntry[];
   now?(): number;
 }
 
@@ -197,6 +276,166 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
+function replyRows(reply: unknown, key: "circles" | "members"): Record<string, unknown>[] {
+  const rows = record(reply)[key];
+  if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || Array.isArray(row))) {
+    throw new Error(`the bridge sent no valid ${key} rows`);
+  }
+  return rows as Record<string, unknown>[];
+}
+
+function circleRowLine(row: Record<string, unknown>): string {
+  const circle = row as CircleRow & { role?: string; member_count?: number };
+  const ref = `${fieldText(circle.project_id) || "?"}/${fieldText(circle.circle_id) || "?"}`;
+  const count = typeof circle.member_count === "number" ? `${circle.member_count} members` : "";
+  return rowLine([ref, fieldText(circle.name), fieldText(circle.role), count, fieldText(circle.status)]);
+}
+
+function circleMemberLine(row: Record<string, unknown>): string {
+  const member = row as CircleMemberRow & { account?: string; username?: string; status?: string };
+  const account = fieldText(member.account) || fieldText(member.user_id) || fieldText(member.username) || "?";
+  return rowLine([account, fieldText(member.role), fieldText(member.status), fieldText(member.added_at)]);
+}
+
+function circlesListText(rows: Record<string, unknown>[]): string {
+  if (!rows.length) return "circles — none visible to this caller (verified identity)";
+  return cardText(`circles (${rows.length}):`, rows.map(circleRowLine));
+}
+
+function circleMembersText(projectId: string, circleId: string, rows: Record<string, unknown>[]): string {
+  if (!rows.length) return `circle ${projectId}/${circleId}: no visible members`;
+  return cardText(`circle ${projectId}/${circleId} (${rows.length}):`, rows.map(circleMemberLine));
+}
+
+function circleMembersRequest(projectId: string, circleId: string): CircleReadRequest {
+  return { method: "circles.members", params: { project_id: projectId, circle_id: circleId }, projectId, circleId };
+}
+
+function circlesReadRequest(args: string): CircleReadRequest {
+  const argv = args.trim().split(/\s+/).filter(Boolean);
+  const head = (argv[0] ?? "").toLowerCase();
+  if (head === "members") {
+    if (argv.length !== 3) throw new Error(CIRCLES_USAGE);
+    return circleMembersRequest(argv[1]!, argv[2]!);
+  }
+  if (argv.length > 2) throw new Error(CIRCLES_USAGE);
+  if (argv.length === 2) return circleMembersRequest(argv[0]!, argv[1]!);
+  return { method: "circles.list", params: argv[0] ? { project_id: argv[0] } : {} };
+}
+
+function circleWriteUsage(verb: CircleWrite): Error {
+  return new Error(CIRCLE_WRITE_USAGE[verb]);
+}
+
+function circleEnterRequest(rest: string[], identityUsername: string): CircleWriteRequest {
+  if (rest.length !== 1) throw circleWriteUsage("enter");
+  if (!identityUsername) throw new Error("the caller id is unknown (no JWT decoded) — sign in first");
+  return {
+    method: "circles.create",
+    params: { project_id: rest[0]!, circle_id: identityUsername },
+    projectId: rest[0]!,
+    circleId: identityUsername,
+    write: "enter",
+  };
+}
+
+function circleCreateRequest(rest: string[]): CircleWriteRequest {
+  if (rest.length < 2) throw circleWriteUsage("create");
+  const [projectId, circleId] = rest;
+  return {
+    method: "circles.create",
+    params: { project_id: projectId!, circle_id: circleId!, name: rest.slice(2).join(" ") },
+    projectId: projectId!,
+    circleId: circleId!,
+    write: "create",
+  };
+}
+
+function circleRetireRequest(rest: string[]): CircleWriteRequest {
+  if (rest.length !== 2) throw circleWriteUsage("retire");
+  const [projectId, circleId] = rest;
+  return {
+    method: "circles.retire",
+    params: { project_id: projectId!, circle_id: circleId! },
+    projectId: projectId!,
+    circleId: circleId!,
+    write: "retire",
+  };
+}
+
+function circleAddRequest(rest: string[]): CircleWriteRequest {
+  const ids: string[] = [];
+  let role = "member";
+  for (let index = 0; index < rest.length; index += 1) {
+    const word = rest[index]!;
+    if (word === "--role") role = rest[++index] ?? "";
+    else if (word.startsWith("--role=")) role = word.slice("--role=".length);
+    else ids.push(word);
+  }
+  if (ids.length !== 3 || (role !== "member" && role !== "admin")) throw circleWriteUsage("add");
+  const [projectId, circleId, userId] = ids;
+  return {
+    method: "circles.member_add",
+    params: { project_id: projectId!, circle_id: circleId!, user_id: userId!, role },
+    projectId: projectId!,
+    circleId: circleId!,
+    write: "add",
+  };
+}
+
+function circleRemoveRequest(rest: string[]): CircleWriteRequest {
+  if (rest.length !== 3) throw circleWriteUsage("remove");
+  const [projectId, circleId, userId] = rest;
+  return {
+    method: "circles.member_remove",
+    params: { project_id: projectId!, circle_id: circleId!, user_id: userId! },
+    projectId: projectId!,
+    circleId: circleId!,
+    write: "remove",
+  };
+}
+
+function circlesWriteRequest(args: string, identityUsername: string): CircleWriteRequest | null {
+  const argv = args.trim().split(/\s+/).filter(Boolean);
+  const head = (argv[0] ?? "").toLowerCase();
+  if (!CIRCLE_WRITE_VERBS.has(head)) return null;
+  const rest = argv.slice(1);
+  if (head === "enter") return circleEnterRequest(rest, identityUsername);
+  if (head === "create") return circleCreateRequest(rest);
+  if (head === "retire") return circleRetireRequest(rest);
+  if (head === "add") return circleAddRequest(rest);
+  return circleRemoveRequest(rest);
+}
+
+function circleResult(reply: unknown): Record<string, unknown> {
+  const circle = record(reply).circle;
+  if (!circle || typeof circle !== "object" || Array.isArray(circle) || !Object.keys(circle).length) {
+    throw new Error("the bridge sent no valid circle");
+  }
+  return circle as Record<string, unknown>;
+}
+
+function circleWriteMembersText(projectId: string, circleId: string, rows: Record<string, unknown>[]): string {
+  if (!rows.length) return `circle ${projectId}/${circleId}: no visible members`;
+  return cardText(`circle ${projectId}/${circleId} members (${rows.length}):`, rows.map(circleMemberLine));
+}
+
+function circleWriteText(request: CircleWriteRequest, reply: unknown): string {
+  if (request.write === "add" || request.write === "remove") {
+    return circleWriteMembersText(request.projectId, request.circleId, replyRows(reply, "members"));
+  }
+  const circle = circleResult(reply);
+  const projectId = fieldText(circle.project_id) || request.projectId;
+  const circleId = fieldText(circle.circle_id) || request.circleId;
+  if (request.write === "enter") return `Entered ${projectId}/${circleId} — your personal cell.`;
+  if (request.write === "retire") {
+    const status = fieldText(circle.status);
+    if (!fieldText(circle.circle_id) || status !== "retired") throw new Error("the bridge sent no valid circle");
+    return `Circle ${projectId}/${circleId} ${status}.`;
+  }
+  return `Circle ${projectId}/${circleId} (owner ${fieldText(circle.owner_id) || "?"}) ready.`;
+}
+
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -254,6 +493,14 @@ function sourceUrlText(value: unknown): string {
   return fieldText(stripSourceCredentials(raw));
 }
 
+/** `/source use NAME` is local; other subcommands stay on the bridge. */
+export function sourceUseName(args: string): string | null {
+  const match = /^use(?:\s+(.*))?$/i.exec(args.trim());
+  if (!match) return null;
+  const name = match[1]?.trim() ?? "";
+  return /^\S+$/.test(name) ? name : "";
+}
+
 /** Fail closed when an error names a secret; never retain its prefix. */
 function sourceErrorText(error: unknown): string {
   const raw = errText(error);
@@ -287,14 +534,37 @@ function cardText(header: string, lines: string[]): string {
   return [header, ...lines.slice(0, CARD_ROWS), ...more].join("\n");
 }
 
+/** Match the console's compact admin report values. */
+function adminValueText(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
+  return JSON.stringify(value).slice(0, 120);
+}
+
+function adminReportText(kind: "rag-stats" | "corpus-attrition", projectId: string, report: Record<string, unknown>): string {
+  const lines = Object.entries(report).slice(0, 14).map(([key, value]) => `  ${key} ${adminValueText(value)}`);
+  if (kind === "rag-stats") {
+    if (lines.length === 0) return "rag/stats — empty";
+    return `rag/stats${projectId ? ` (${projectId})` : ""}:\n${lines.join("\n")}`;
+  }
+  if (lines.length === 0) return `corpus-attrition — no rows for ${projectId}`;
+  return `corpus-attrition for ${projectId}:\n${lines.join("\n")}`;
+}
+
 /** A `usage.me` row: the group's column, then the server's summed counters. */
 function usageRowLine(row: Record<string, unknown>, groupBy: string): string {
+  const cost = row.estimated_cost_usd;
+  const estimate = typeof cost === "number" && Number.isFinite(cost)
+    ? `est. cost $${cost.toFixed(6)}`
+    : "";
   return rowLine([
     fieldText(row[groupBy] ?? row.model) || "?",
     labelled("requests", row.request_count),
     labelled("prompt", row.total_prompt_tokens),
     labelled("completion", row.total_completion_tokens),
     labelled("total", row.total_tokens),
+    estimate,
   ]);
 }
 
@@ -499,6 +769,46 @@ function catalogRowText(row: Record<string, unknown>): string {
   return `${key}${metadata.length ? ` · ${metadata.join(" · ")}` : ""}${summary ? `\n  ${summary}` : ""}`;
 }
 
+type CatalogReadParams = { s3_key: string; length?: number };
+
+function catalogReadParams(args: string): CatalogReadParams | null {
+  const parts = args.trim().split(/\s+/);
+  if (parts.length < 2 || parts.length > 3) return null;
+  if (parts.length === 2) return { s3_key: parts[1] };
+  const rawLength = parts[2];
+  if (!/^\d+$/.test(rawLength)) return null;
+  const length = Number(rawLength);
+  if (!Number.isSafeInteger(length) || length <= 0) return null;
+  return { s3_key: parts[1], length };
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function catalogByteText(reply: Record<string, unknown>): string {
+  const length = finiteNumber(reply.length);
+  const total = finiteNumber(reply.total_size);
+  if (length !== null && total !== null) return `${length} of ${total} bytes`;
+  if (length !== null) return `${length} bytes`;
+  if (total !== null) return `${total} bytes total`;
+  return "";
+}
+
+function catalogPreviewText(key: string, reply: Record<string, unknown>): string {
+  const heading = `catalog preview — ${key}`;
+  if (typeof reply.text !== "string" || reply.text.length === 0) {
+    return `${heading}\n(no preview available)`;
+  }
+  const source = typeof reply.read_source === "string" ? reply.read_source.trim() : "";
+  const metadata = [
+    catalogByteText(reply),
+    reply.truncated === true ? "truncated" : "",
+    source === "" ? "" : `source ${source}`,
+  ].filter((part) => part !== "").join(" · ");
+  return `${heading}${metadata === "" ? "" : `\n${metadata}`}\n\n${reply.text}`;
+}
+
 /** Why the history cannot be cut at this prompt, or null (the console's rewindRefusal). */
 export function rewindRefusal(remote: boolean, text: string, turnId: string): string | null {
   if (remote) {
@@ -519,12 +829,60 @@ export function promptRows(messages: unknown): PromptRow[] {
     .reverse();
 }
 
+function tourChapterText(chapterId: string): string {
+  const chapterIndex = TOUR_CHAPTERS.findIndex((chapter) => chapter.id === chapterId);
+  const chapter = TOUR_CHAPTERS[chapterIndex]!;
+  const steps = TOUR_STEPS
+    .map((step, index) => ({ step, number: index + 1 }))
+    .filter(({ step }) => step.chapter === chapterId);
+  const navigation = steps.map(({ step, number }) =>
+    `  ${String(number).padStart(2, " ")}. ${step.title} — /tour ${number}`);
+  return [
+    `R4 tour — chapter ${chapterIndex + 1}/${TOUR_CHAPTERS.length}: ${chapter.title}`,
+    `Chapter selector: /tour ${chapter.id}`,
+    "",
+    ...navigation,
+    "",
+    "Open a step with /tour <step>; return with /tour map.",
+  ].join("\n");
+}
+
+function tourStepGuidanceLines(step: TourStep): string[] {
+  const lines = [...step.body];
+  if (step.command) lines.push("", `Command: ${step.command}`);
+  if (step.commandHint) lines.push(`Hint: ${step.commandHint}`);
+  if (step.shell?.length) lines.push("", ...step.shell.map((line) => `Shell: ${line}`));
+  return lines;
+}
+
+function tourStepText(index: number): string {
+  const step = tourStepAt(index);
+  const chapter = tourChapterPosition(index);
+  const navigation = [
+    index > 0 ? `Previous: /tour ${index}` : null,
+    index < TOUR_STEPS.length - 1 ? `Next: /tour ${index + 2}` : null,
+    `Chapter: /tour ${step.chapter}`,
+    "Map: /tour map",
+  ].filter((line): line is string => line !== null).join(" · ");
+  return [
+    `R4 tour — step ${index + 1}/${TOUR_STEPS.length}: ${step.title}`,
+    `Chapter ${chapter.number}/${TOUR_CHAPTERS.length}: ${chapter.title} (/tour ${step.chapter}) · chapter step ${chapter.stepInChapter}/${chapter.stepsInChapter}`,
+    "",
+    ...tourStepGuidanceLines(step),
+    "",
+    navigation,
+  ].join("\n");
+}
+
 export class ChatVerbs {
   private rewind: PromptRow | null = null;
   private readonly bgTasks: BgTask[] = [];
   private nextTask = 1;
+  private readonly settingsRules: SettingsRulesVerb;
 
-  constructor(private readonly deps: ChatVerbsDeps) {}
+  constructor(private readonly deps: ChatVerbsDeps) {
+    this.settingsRules = new SettingsRulesVerb(deps);
+  }
 
   private now(): number {
     return this.deps.now?.() ?? Date.now();
@@ -600,8 +958,25 @@ export class ChatVerbs {
     }
   }
 
-  /** `/source`: the local inventory and sealed-remote badges (read-only). */
-  async source(): Promise<void> {
+  private async useSource(name: string): Promise<void> {
+    if (!name) {
+      this.deps.output("/source use", [{ kind: "error", text: "usage: /source use NAME" }]);
+      return;
+    }
+    if (!this.deps.switchSource) {
+      this.deps.output(`/source use ${name}`, [{ kind: "error", text: "source switching is unavailable in this editor" }]);
+      return;
+    }
+    await this.deps.switchSource(name);
+  }
+
+  /** `/source`: inventory; `/source use NAME`: the editor's switch flow. */
+  async source(args = ""): Promise<void> {
+    const name = sourceUseName(args);
+    if (name !== null) {
+      await this.useSource(name);
+      return;
+    }
     try {
       const out = (await this.deps.request("source.list_remote", {}, 15_000)) as Partial<SourceListRemoteResult> | null;
       if (!Array.isArray(out?.rows)) throw new Error("the bridge sent no source rows");
@@ -635,6 +1010,59 @@ export class ChatVerbs {
     });
   }
 
+  /** Bare `/governance`: the caller's read-only governance overview. */
+  async governance(command = "/governance"): Promise<void> {
+    const verb = command.replace(/^\/+/, "");
+    try {
+      const reply = await this.deps.request("get_governance_overview", {}, 20_000);
+      this.deps.output(command, governanceOverviewLines(reply));
+    } catch (error) {
+      const hint = bridgeErrorHint(error);
+      this.deps.output(command, [{ kind: "error", text: `${verb}: ${errText(error)}${hint ? `\n  → ${hint}` : ""}` }]);
+    }
+  }
+
+  /** `/admin`: the governance overview and read-only corpus reports, never an admin write. */
+  async admin(args = ""): Promise<void> {
+    const command = `/admin ${args.trim()}`.trim();
+    const [rawSubcommand = "", projectId = ""] = args.trim().split(/\s+/).filter(Boolean);
+    const subcommand = rawSubcommand.toLowerCase();
+    if (subcommand === "rag-stats") {
+      await this.readCard("admin", async () => {
+        const out = (await this.deps.request(
+          "admin.rag_stats",
+          projectId ? { project_id: projectId } : {},
+          15_000,
+        )) as AdminRagStatsResult;
+        return adminReportText("rag-stats", projectId, record(out.stats));
+      }, command);
+      return;
+    }
+    if (subcommand === "corpus-attrition") {
+      if (!projectId) {
+        this.deps.output(command, [{ kind: "error", text: "usage: /admin corpus-attrition <project-id>" }]);
+        return;
+      }
+      await this.readCard("admin", async () => {
+        const out = (await this.deps.request(
+          "admin.corpus_attrition",
+          { project_id: projectId },
+          20_000,
+        )) as AdminCorpusAttritionResult;
+        return adminReportText("corpus-attrition", projectId, record(out.report));
+      }, command);
+      return;
+    }
+    if (subcommand) {
+      this.deps.output(command, [{
+        kind: "error",
+        text: `admin: unknown subcommand "${subcommand}" — use rag-stats | corpus-attrition; admin mutations are not supported in VS Code chat`,
+      }]);
+      return;
+    }
+    await this.governance(command);
+  }
+
   /** `/logs` and `/log`: the session's events, oldest first, as chat text. */
   async logs(command = "/logs"): Promise<void> {
     await this.readCard("logs", async () => {
@@ -662,10 +1090,11 @@ export class ChatVerbs {
     }
   }
 
-  /** `/catalog <query>`: read-only science catalogue search. */
+  /** `/catalog <query>` searches; `/catalog read <s3_key> [length]` previews one asset. */
   async catalog(args: string): Promise<void> {
     const query = args.trim();
     const command = `/catalog ${query}`.trim();
+    if (/^read(?:\s|$)/i.test(query)) return this.catalogRead(query, command);
     if (!query) {
       this.deps.output(command, [{ kind: "error", text: "usage: /catalog <query>" }]);
       return;
@@ -682,6 +1111,40 @@ export class ChatVerbs {
     } catch (error) {
       const hint = bridgeErrorHint(error);
       this.deps.output(command, [{ kind: "error", text: `catalog search failed: ${errText(error)}${hint ? `\n  → ${hint}` : ""}` }]);
+    }
+  }
+
+  /** `/catalog read <s3_key> [length]`: a byte-bounded asset preview. */
+  private async catalogRead(args: string, command: string): Promise<void> {
+    const params = catalogReadParams(args);
+    if (!params) {
+      this.deps.output(command, [{ kind: "error", text: "usage: /catalog read <s3_key> [length]" }]);
+      return;
+    }
+    try {
+      const reply = record(await this.deps.request("catalog_read", params, 15_000));
+      this.deps.output(command, [{ kind: "info", text: catalogPreviewText(params.s3_key, reply) }]);
+    } catch (error) {
+      const hint = bridgeErrorHint(error);
+      this.deps.output(command, [{ kind: "error", text: `catalog read failed: ${errText(error)}${hint ? `\n  → ${hint}` : ""}` }]);
+    }
+  }
+
+  /** `/circles`: roster reads and server-authorized membership writes. */
+  async circles(args: string): Promise<void> {
+    const command = `/circles ${args.trim()}`.trim();
+    try {
+      const request = circlesWriteRequest(args, this.deps.identityUsername?.() ?? "") ?? circlesReadRequest(args);
+      const reply = await this.deps.request(request.method, request.params, 15_000);
+      const text = "write" in request
+        ? circleWriteText(request, reply)
+        : request.method === "circles.list"
+          ? circlesListText(replyRows(reply as CirclesListResult, "circles"))
+          : circleMembersText(request.projectId ?? "?", request.circleId ?? "?", replyRows(reply as CirclesMembersResult, "members"));
+      this.deps.output(command, [{ kind: "info", text }]);
+    } catch (error) {
+      const hint = bridgeErrorHint(error);
+      this.deps.output(command, [{ kind: "error", text: `circles: ${errText(error)}${hint ? `\n  → ${hint}` : ""}` }]);
     }
   }
 
@@ -978,5 +1441,111 @@ export class ChatVerbs {
   async palette(): Promise<void> {
     if (this.deps.openPalette) await this.deps.openPalette();
     else this.deps.output("/palette", [{ kind: "error", text: "the command palette is not available here" }]);
+  }
+
+  /** `/keybindings`: VS Code's Keyboard Shortcuts editor. */
+  async keybindings(): Promise<void> {
+    if (this.deps.openKeybindings) await this.deps.openKeybindings();
+    else this.deps.output("/keybindings", [{ kind: "error", text: "the keyboard shortcuts editor is not available here" }]);
+  }
+
+  /** Bare `/settings` stays native; only its `rules` form uses the bridge. */
+  async settings(args = ""): Promise<void> {
+    const command = args.trim() ? `/settings ${args.trim()}` : "/settings";
+    if (args.trim().split(/\s+/)[0]?.toLowerCase() === "rules") {
+      return this.settingsRules.command(args, command);
+    }
+    if (this.deps.openSettings) await this.deps.openSettings();
+    else this.deps.output("/settings", [{ kind: "error", text: "the settings editor is not available here" }]);
+  }
+
+  /** `/statusline [<cmd>|off]`: the editor's native configuration, never a shell. */
+  async statusline(args = ""): Promise<void> {
+    const command = `/statusline ${args}`.trim();
+    if (!this.deps.statusline) {
+      this.deps.output(command, [{ kind: "error", text: "the statusline configuration is not available here" }]);
+      return;
+    }
+    const value = args.trim();
+    try {
+      if (!value) {
+        const current = await this.deps.statusline();
+        const text = current
+          ? `statusline: ${current} (r4.statusline.command; /statusline off clears it)`
+          : "no statusline set — /statusline <command>";
+        this.deps.output(command, [{ kind: "info", text }]);
+        return;
+      }
+      const next = value === "off" ? "" : value;
+      await this.deps.statusline(next);
+      const text = next
+        ? `statusline set: ${next}`
+        : "statusline cleared";
+      this.deps.output(command, [{ kind: "info", text }]);
+    } catch (error) {
+      this.deps.output(command, [{ kind: "error", text: `statusline configuration failed: ${errText(error)}` }]);
+    }
+  }
+
+  /** `/codeview`: VS Code's native Source Control view. */
+  async codeview(): Promise<void> {
+    if (this.deps.openCodeview) await this.deps.openCodeview();
+    else this.deps.output("/codeview", [{ kind: "error", text: "the source control view is not available here" }]);
+  }
+
+  /** Bare `/term`: the existing R4 Console editor terminal. */
+  async term(): Promise<void> {
+    if (this.deps.openTerminal) await this.deps.openTerminal();
+    else this.deps.output("/term", [{ kind: "error", text: "the R4 Console terminal is not available here" }]);
+  }
+
+  /** `/tour [map | chapter | step]`: shared tour content, rendered locally. */
+  tour(args: string): void {
+    const command = `/tour ${args}`.trim();
+    const selector = args.trim().toLowerCase();
+    if (selector.split(/\s+/).length > 1) {
+      this.deps.output(command, [{ kind: "error", text: TOUR_USAGE }]);
+      return;
+    }
+    if (!selector) {
+      const text = [
+        "R4 tour — chapters and console functions",
+        ...tourChapterLines(),
+        "",
+        "For the interactive wizard, open the R4 Console with /term, then run /tour, /tour <chapter> or /tour <step>.",
+        "In the console, /tour map also lists the full command and function index.",
+      ].join("\n");
+      this.deps.output(command, [{ kind: "info", text }]);
+      return;
+    }
+    if (["map", "index"].includes(selector)) {
+      this.deps.output(command, [{ kind: "info", text: tourFunctionIndex(this.deps.tourCatalog?.()) }]);
+      return;
+    }
+    const chapterStart = tourChapterStart(selector);
+    if (chapterStart >= 0) {
+      this.deps.output(command, [{ kind: "info", text: tourChapterText(selector) }]);
+      return;
+    }
+    if (/^\d+$/.test(selector)) {
+      const index = Number(selector) - 1;
+      if (index >= 0 && index < TOUR_STEPS.length) {
+        this.deps.output(command, [{ kind: "info", text: tourStepText(index) }]);
+        return;
+      }
+    }
+    this.deps.output(command, [{ kind: "error", text: TOUR_USAGE }]);
+  }
+
+  /** `/connect`: the extension's existing add-source command. */
+  async connect(): Promise<void> {
+    if (this.deps.addSource) await this.deps.addSource();
+    else this.deps.output("/connect", [{ kind: "error", text: "the add-source command is not available here" }]);
+  }
+
+  /** Bare `/login`: the extension's existing authentication command. */
+  async login(): Promise<void> {
+    if (this.deps.login) await this.deps.login();
+    else this.deps.output("/login", [{ kind: "error", text: "the login command is not available here" }]);
   }
 }

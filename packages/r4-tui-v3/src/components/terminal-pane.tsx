@@ -92,9 +92,9 @@ export function TerminalPane() {
     const s = status();
     if (s.state === "unsupported") return s.reason ?? "terminal unsupported on this host";
     if (s.state === "exited") return `shell exited (code ${s.exitCode ?? "?"}) — r restarts · Esc closes the pane`;
-    if (termSession.alternateActive) return workspace.paneFocus ? null : "shell running — click to focus";
+    if (termSession.alternateActive) return workspace.paneFocus ? null : "shell running · F8 to focus";
     if (termSession.scrollOffset > 0) return `scrolled ${termSession.scrollOffset} — Shift+PgDn returns to the live tail`;
-    return workspace.paneFocus ? null : "shell running — click to focus · drag the left bar to resize";
+    return workspace.paneFocus ? null : "F8 to focus · drag the left bar to resize";
   });
 
   return (

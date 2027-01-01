@@ -6,6 +6,7 @@
  * seed layout — physics in the view animates away from it.
  */
 
+import { httpFailure } from "./format";
 import { gatewayFetch } from "./gateway";
 
 /* ── wire shapes (mirror umrs.api.knowledge /graph response) ─────────────── */
@@ -38,43 +39,48 @@ export interface KnowledgeGraphPayload {
   edges?: KnowledgeEdgePayload[];
 }
 
-/** Fetch one project's knowledge graph; throws on HTTP error. */
+/** Fetch one project's knowledge graph; throws `HttpFailure` on an error status. */
 export async function fetchProjectKnowledgeGraph(
   projectId: string,
 ): Promise<KnowledgeGraphPayload> {
   const resp = await gatewayFetch(
     `/gw/knowledge/graph?project_id=${encodeURIComponent(projectId)}`,
   );
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    const detail = text.slice(0, 120) || `HTTP ${resp.status}`;
-    throw new Error(detail);
-  }
+  if (!resp.ok) throw await httpFailure(resp);
   return (await resp.json()) as KnowledgeGraphPayload;
 }
 
-/* ── Real node kind → color (r4-tui-v3/webview parity vocabulary) ────────── */
+/* ── Real node kind → color (r4-tui-v3/webview parity vocabulary) ──────────
+   One colour per kind (2026-12-30: evidence/paper, task/experiment,
+   code/method, model/candidate and finding/knowledge shared one), and no two
+   close enough to be taken for each other in the legend (task/result,
+   hypothesis/property and dataset/process were): graphFit.test.ts holds the
+   distance. The legend names each kind beside its colour. */
+
+/** A kind this list does not know. */
+export const OTHER_KIND_COLOR = "#94a3b8";
+
 
 export const TYPE_COLORS: Record<string, string> = {
   goal: "#9b51e0",
   hypothesis: "#b088f9",
   task: "#f2c94c",
-  experiment: "#f2c94c",
+  experiment: "#c08457",
   evidence: "#6fcf97",
   finding: "#56ccf2",
-  result: "#fbbf24",
-  paper: "#6fcf97",
+  result: "#ffa500",
+  paper: "#a3e635",
   dataset: "#f2994a",
-  code: "#34d399",
-  notebook: "#bb6bd9",
+  code: "#0fe196",
+  notebook: "#d269d2",
   figure: "#eb5757",
   material: "#f472b6",
-  property: "#a78bfa",
-  method: "#34d399",
-  model: "#38bdf8",
-  process: "#fb923c",
-  candidate: "#38bdf8",
-  knowledge: "#56ccf2",
+  property: "#96a5ff",
+  method: "#2dd4bf",
+  model: "#00b4ff",
+  process: "#f07800",
+  candidate: "#4b87ff",
+  knowledge: "#d2e1f0",
 };
 
 const TYPE_RADIUS: Record<string, number> = {
@@ -94,7 +100,7 @@ export function normalizeNodeType(node: KnowledgeNodePayload): string {
 }
 
 export function typeColor(nodeType: string | undefined): string {
-  return TYPE_COLORS[(nodeType ?? "knowledge").toLowerCase()] ?? "#94a3b8";
+  return TYPE_COLORS[(nodeType ?? "knowledge").toLowerCase()] ?? OTHER_KIND_COLOR;
 }
 
 export function typeRadius(nodeType: string | undefined): number {

@@ -83,7 +83,9 @@ export function errorMessage(status: number, body: string): string {
  *
  * - `sid`: `session_id`.
  * - `title`: `name` when a string, else "".
- * - `state`: `state` when a string, else "".
+ * - `state`: `archived` when `archived_at` is a non-empty string (the
+ *   local server keeps the run state in `state` and stamps the archive
+ *   beside it); else `state` when a string, else "".
  * - `venue`: `venue` when a string, else "".
  * - `updatedAt`: `updated_at` read as a time: a finite number is epoch
  *   SECONDS (× 1000); a string goes through `Date.parse`; anything else, or
@@ -100,7 +102,7 @@ export function parseSessionList(json: unknown): SessionSummary[] {
       {
         sid,
         title: textField(row, "name"),
-        state: textField(row, "state"),
+        state: textField(row, "archived_at") !== "" ? "archived" : textField(row, "state"),
         venue: textField(row, "venue"),
         updatedAt: timeField(row.updated_at),
       },
@@ -179,8 +181,9 @@ export async function logout(fetch: ApiFetch, signal?: AbortSignal): Promise<boo
  *
  * - ok, JSON body → `{ ok: true, sessions: parseSessionList(json) }`.
  * - ok but not JSON → `{ ok: false, error: "unreadable session list" }`.
- * - Not ok → `{ ok: false, error: errorMessage(status, body) }`.
- * - fetch throws → `{ ok: false, error }` with the Error's message.
+ * - Not ok → `{ ok: false, error: errorMessage(status, body), status }`.
+ * - fetch throws → `{ ok: false, error }` with the Error's message (no
+ *   `status`).
  */
 export async function listSessions(
   fetch: ApiFetch,
@@ -188,16 +191,47 @@ export async function listSessions(
   base: string = API_BASE,
   signal?: AbortSignal,
 ): Promise<ListResult> {
+  return readSessions(fetch, "", headers, base, signal);
+}
+
+/**
+ * The archived conversations: `listSessions` with
+ * `&state=archived&include_archived=true`. The hosted list leaves archived
+ * rows out unless it is asked for them (UMRS
+ * `umrs_r4/api/companion_sessions.py`), so after a reload they were listed
+ * nowhere (UX review 2026-12-30, web-next-rubric-15). It is a question of
+ * its own so that old archived rows never take the places of the
+ * `SESSION_LIST_LIMIT` conversations in use. `r4 web` knows no such filter
+ * and answers with its whole list: only the archived rows of an answer are
+ * returned.
+ */
+export async function listArchived(
+  fetch: ApiFetch,
+  headers: Record<string, string> = {},
+  base: string = API_BASE,
+  signal?: AbortSignal,
+): Promise<ListResult> {
+  const result = await readSessions(fetch, "&state=archived&include_archived=true", headers, base, signal);
+  return result.ok ? { ok: true, sessions: result.sessions.filter((row) => row.state === "archived") } : result;
+}
+
+async function readSessions(
+  fetch: ApiFetch,
+  filter: string,
+  headers: Record<string, string>,
+  base: string,
+  signal?: AbortSignal,
+): Promise<ListResult> {
   const root = base.endsWith("/") ? base.slice(0, -1) : base;
   try {
-    const res = await fetch(`${root}/sessions?limit=${SESSION_LIST_LIMIT}`, {
+    const res = await fetch(`${root}/sessions?limit=${SESSION_LIST_LIMIT}${filter}`, {
       method: "GET",
       headers: { accept: "application/json", ...headers },
       credentials: "same-origin",
       ...(signal === undefined ? {} : { signal }),
     });
     const body = await res.text();
-    if (!res.ok) return { ok: false, error: errorMessage(res.status, body) };
+    if (!res.ok) return { ok: false, error: errorMessage(res.status, body), status: res.status };
     const json = parseJson(body);
     if (json === undefined) return { ok: false, error: "unreadable session list" };
     return { ok: true, sessions: parseSessionList(json) };

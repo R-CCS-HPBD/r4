@@ -54,6 +54,10 @@ export interface ThreadUi extends GlyphOptions {
   newBelow?: number;
   /** Footer exceptions: `umrs down`, `signed out`, `✗ bridge down`. */
   exceptions?: readonly string[];
+  /** The key line of the idle welcome, by the client that draws it: each
+   * names only keys that work there. Default: the terminal's
+   * (`TERMINAL_WELCOME_KEYS`). Empty: no line. */
+  welcomeKeys?: readonly string[];
   /** The keys valid for the focus; default: derived from the view. */
   keys?: readonly string[];
   /** The help key the footer ends in. Default `? help`: true while the

@@ -66,7 +66,9 @@ describe("contracts/web/v1/routes.json", () => {
 
   test("every POST route the client builds is in an example", () => {
     const covered = new Set(contract.commands.map((example) => example.route));
-    const posts = contract.routes.filter((entry) => entry.method === "POST" && entry.name !== "session.queue");
+    // Served routes the browser client has no command for yet.
+    const notBuilt = new Set(["session.queue", "venue.pause", "venue.resume"]);
+    const posts = contract.routes.filter((entry) => entry.method === "POST" && !notBuilt.has(entry.name));
     for (const entry of posts) expect(covered.has(entry.name)).toBe(true);
     expect(covered.has("session.queue")).toBe(true);
   });

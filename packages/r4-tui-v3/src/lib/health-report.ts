@@ -2,7 +2,10 @@
  * Platform health summary for /health slash command.
  */
 
-import { workspace } from "../stores";
+import { activeTab, workspace } from "../stores";
+import { demoHealthLines as demoNextStepLines } from "./demo-label";
+import { demoReason } from "./console-mode";
+import { accountSentence, type IdentityFacts } from "./identity-words";
 import { fetchSources, type SourceRow } from "./sources";
 import {
   healthState,
@@ -72,34 +75,51 @@ export async function sourceAvailabilityLines(
   return formatSourceHealthLines(rows, health);
 }
 
-export async function buildHealthReportLines(): Promise<string[]> {
+/** Who is signed in on the active tab (the status bar's facts). */
+function healthIdentity(): IdentityFacts {
+  const tab = activeTab();
+  return {
+    username: workspace.identityUsername,
+    project: tab.identityProjectId,
+    credential: tab.identityCredential,
+    profile: tab.identityProfile,
+  };
+}
+
+function endpointLine(label: string): string[] {
+  if (workspace.endpoints.length === 0) return [];
+  const ready = workspace.endpoints.filter((e) => e.status === "ready").length;
+  return [`${label}: ${ready}/${workspace.endpoints.length} ready`];
+}
+
+/** The demo adapter: nothing is connected and no check is run (its
+ * "connected" and "Platform check: good" were a fixture's answers, UX
+ * review 2026-12-30, tui-classic-rubric-07). */
+function demoHealthLines(): string[] {
+  return [
+    "Gateway, UMRS, HPC: not connected (sample data)",
+    ...endpointLine("Sample endpoints"),
+    ...demoNextStepLines(demoReason()),
+  ];
+}
+
+async function liveHealthLines(): Promise<string[]> {
   const conn = workspace.connection;
   const lines = [
-    `Backend: ${workspace.dataSource?.name ?? "—"} (${workspace.demoMode ? "demo/offline" : "live"})`,
-    `GW: ${conn.gateway} | UMRS: ${conn.umrs} | HPC: ${conn.hpc}`,
+    `Gateway: ${conn.gateway} | UMRS: ${conn.umrs} | HPC: ${conn.hpc}`,
+    `Account: ${accountSentence(healthIdentity())}`,
+    ...endpointLine("Endpoints"),
+    // Public-source availability: the endpoint list covers UMRS-managed
+    // endpoints only; a dead public source must surface here too.
+    ...(await sourceAvailabilityLines()),
   ];
-
-  if (workspace.endpoints.length > 0) {
-    const ready = workspace.endpoints.filter((e) => e.status === "ready").length;
-    lines.push(`Endpoints: ${ready}/${workspace.endpoints.length} ready`);
-  }
-
-  // Public-source availability: the endpoint list covers UMRS-managed
-  // endpoints only; a dead public source must surface here too.
-  lines.push(...(await sourceAvailabilityLines()));
-
-  if (workspace.platform) {
-    const quality = await workspace.platform.healthCheck();
-    lines.push(`Platform check: ${quality}`);
-  }
-
-  if (workspace.demoMode) {
-    lines.push(
-      "Demo fixtures — channels shown as connected for local UX. Set R4_TUI_BACKEND=cli for live gateway checks.",
-    );
-  } else if (workspace.backendError) {
-    lines.push(`Backend note: ${workspace.backendError}`);
-  }
-
+  if (workspace.platform) lines.push(`Platform check: ${await workspace.platform.healthCheck()}`);
+  if (workspace.backendError) lines.push(`Backend note: ${workspace.backendError}`);
   return lines;
+}
+
+export async function buildHealthReportLines(): Promise<string[]> {
+  const demo = workspace.demoMode;
+  const head = `Backend: ${workspace.dataSource?.name ?? "—"} (${demo ? "demo/offline" : "live"})`;
+  return [head, ...(demo ? demoHealthLines() : await liveHealthLines())];
 }

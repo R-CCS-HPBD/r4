@@ -90,6 +90,13 @@ def _session_item(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _valid_session_payload(data: Any) -> bool:
+    if not isinstance(data, dict):
+        return False
+    sessions = data.get("sessions")
+    return isinstance(sessions, list) and all(isinstance(s, dict) for s in sessions)
+
+
 def _durable_sessions(client: Any, project_id: str | None, location: str) -> Dict[str, Any]:
     """Durable sessions from UMRS (ADR-025) — graceful when offline.
 
@@ -108,7 +115,9 @@ def _durable_sessions(client: Any, project_id: str | None, location: str) -> Dic
         data = list_fn(project_id)
     except Exception as exc:  # noqa: BLE001 - view must tolerate pre-ADR-025 gateways
         return _sessions_unavailable(str(exc))
-    items = [_session_item(s) for s in (data.get("sessions") or [])]
+    if not _valid_session_payload(data):
+        return _sessions_unavailable("malformed durable session data")
+    items = [_session_item(session) for session in data["sessions"]]
     return {"available": True, "count": len(items), "items": items}
 
 

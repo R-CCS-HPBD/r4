@@ -33,6 +33,7 @@ from typing import Any, Callable, List
 
 from ..companion.permissions import TEAM_AGENT_DENY
 from ..companion.tools import _CONCURRENCY_SAFE_TOOLS
+from ..model_effort import for_agent
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +198,7 @@ def _default_factory(
     permission_manager: Any,
     usage_callback: Callable[[str, dict[str, Any]], None] | None = None,
     pre_llm_call: Callable[[str], None] | None = None,
+    reasoning_effort: str | None = None,
 ) -> Any:
     """Default role companion factory (one mini companion per turn).
 
@@ -206,18 +208,23 @@ def _default_factory(
     (ADR-092 D-7).
     """
     from ..companion.agent import ResearchCompanion
+    from ..companion.tool_selection import CODING_TOOLS
 
-    return ResearchCompanion(
+    companion = ResearchCompanion(
         client,
         skill_registry=None,
         permission_manager=permission_manager,
         model=model,
         temperature=temperature,
         max_tool_rounds=max(1, int(max_tool_rounds)),
+        reasoning_effort=reasoning_effort,
         usage_callback=usage_callback,
         pre_llm_call=pre_llm_call,
         call_type="subagent",
     )
+    # The context of a role turn is a status report: it names no tool family.
+    companion.needed_tools = CODING_TOOLS
+    return companion
 
 
 def _session_factory(session: Any) -> Callable[..., Any]:
@@ -256,13 +263,15 @@ def _new_companion(
     permission_manager: Any,
     usage_callback: Callable[[str, dict[str, Any]], None] | None,
     pre_llm_call: Callable[[str], None] | None,
+    reasoning_effort: str | None,
 ) -> Any:
     """Call ``factory`` the way every factory understands; the per-round hooks
-    are passed only when set, so injected legacy factories keep working."""
-    hooks = {
-        name: hook
-        for name, hook in (("usage_callback", usage_callback), ("pre_llm_call", pre_llm_call))
-        if hook is not None
+    and the effort are passed only when set, so injected legacy factories keep
+    working."""
+    optional = {
+        "usage_callback": usage_callback,
+        "pre_llm_call": pre_llm_call,
+        "reasoning_effort": reasoning_effort,
     }
     return factory(
         client,
@@ -270,7 +279,7 @@ def _new_companion(
         temperature=0.7,
         max_tool_rounds=max_tool_rounds,
         permission_manager=permission_manager,
-        **hooks,
+        **{name: value for name, value in optional.items() if value is not None},
     )
 
 
@@ -311,13 +320,15 @@ def run_agent_turn(
     on_activity: Callable[[RoleActivityEvent], None] | None = None,
     factory: Callable[..., Any] | None = None,
     stream: bool = True,
+    reasoning_effort: str | None = None,
 ) -> tuple[str | None, list[RoleActivityEvent]]:
     """Run one agent turn as one fresh companion (ADR-092 D-3).
 
     The one runtime for every agent turn: a team role (``run_role_turn``)
     and a plan agent (the plan broker) differ only in what they pass. The
     caller decides the tools and the permission manager (an agent's own
-    fork, D-6); ``system`` rides as the companion's extra-system. Returns
+    fork, D-6); ``system`` rides as the companion's extra-system.
+    ``reasoning_effort`` None follows the model's default (ADR-129). Returns
     (final text, activity entries); the ``final`` activity is pushed even
     when the turn raises.
     """
@@ -330,6 +341,7 @@ def run_agent_turn(
         permission_manager=permission_manager,
         usage_callback=usage_callback,
         pre_llm_call=pre_llm_call,
+        reasoning_effort=reasoning_effort,
     )
     companion.on_event(activities.listener())
     _attach_cancel(companion, cancel)
@@ -477,15 +489,17 @@ def run_role_turn(
     # ADR-092 MD-7: the plan agents' per-round hooks (the lead session's usage
     # records and caps, the ADR-062 preflight of the role's model).
     hooks = _RoleTurnHooks(session.client, model, getattr(session, "_usage_hooks", None))
+    reader = _role_reader(session.client, model)
     # Role toolkit: full host parity when the session's PermissionManager is
     # wired (2026-10-01); otherwise the concurrency-safe subset.
     tools, _notice = _default_toolkit(
         session.client,
         full_parity=host is not None,
-        reader=_role_reader(session.client, model),
+        reader=reader,
         hooks=hooks,
         web_access=getattr(session, "_web_access", None),
     )
+    lead = getattr(session, "_lead_effort", None)
     return run_agent_turn(
         session.client,
         label=role.value,
@@ -498,6 +512,7 @@ def run_role_turn(
         on_activity=lambda event: _publish(session, role, event, state),
         factory=_session_factory(session),
         stream=stream,
+        reasoning_effort=for_agent(session.client, reader or "", None, lead),
         **hooks.round_hooks(),
     )
 

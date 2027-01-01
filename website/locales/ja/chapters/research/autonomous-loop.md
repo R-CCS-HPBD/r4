@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 21612bdb4ede8cbb10aee57abc2f90aec0482a77db90bb543a8e7c50b475ec07 -->
+<!-- r4-source-sha256: 214c3b5c68953d52b804ade21d7c7b3058e6d0eadb80542c286e27b249813644 -->
 
 # 26. 自律的研究 — プロジェクト → ナレッジ → ループ
 
@@ -173,7 +173,9 @@ Evidence (3):
 
 まず `r4 doctor`（または `r4 health full`）で `knowledge_models` の行を確認してください。
 サーバーイメージやモデルサービスが古すぎる場合や利用できない場合は、フォールバックであることが
-正直に報告されます。それでも図内のテキストが失われる可能性があるため、研究課題にとって重要な
+正直に報告されます。スキャンされた PDF は、プラットフォームに対応するモデルがある場合は OCR で読み取られ、
+そのテキストはレビューを待ちます（[ナレッジ管理](27-knowledge-management.md#how-documents-are-read-docling-and-gliner)の
+「スキャンされた PDF」を参照）。それでも図内のテキストが失われる可能性があるため、研究課題にとって重要な
 スキャン資料や図の多い資料は検査してください。
 
 これらのモデルは、運用者設定によってプラットフォーム全体で制御されます。PDF 抽出を変更するためだけに、
@@ -262,6 +264,13 @@ r4 project plan demo "What research should we perform next?"
 ループは**人間による承認が条件**です。準備状況が承認されるまで実行されません。
 初回実行時は `--approve` で承認します。ループは UMRS 上の永続的ジョブであるため、
 ループが作成されるとすぐにコマンドが戻ります。その後は監視してください。
+
+> **オプションのエンジンホスト（ADR-128 D-5）:** オプションの **R4 セッションアドオン**
+> （パッケージ **`umrs-r4`**）は、既存のループエンジンの承認済みの移行先です。
+> **エンジンはまだ移行していません:** 移行が完了するまで、既存の UMRS ループエンジンが
+> 唯一のエンジンです。以下のコマンドは、引き続き永続的な UMRS ジョブを開始します。アドオンが
+> 2 つ目のエンジンを提供することはありません。
+> [ADR-128 D-5](../adr/128-umrs-client-and-r4-separation.md#d-5-one-optional-loop-engine-c7) を参照してください。
 
 ```bash
 r4 project loop start demo --approve --max-iterations 10   # add --workflow NAME when several are registered

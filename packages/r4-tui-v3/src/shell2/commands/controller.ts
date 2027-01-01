@@ -38,16 +38,24 @@ import { routedHelp } from "../composer/slash-adapter";
 import { type MigratedOverrides, SHELL2_ACTIONS, loadMigratedOverrides, migrationToast, overrideTarget, removedKeyToast } from "../keymap";
 import type { PaneChrome } from "../pane";
 import type { Screen } from "../state/screen";
-import { type Classic, type ClassicHost, type ClassicRail, loadClassic } from "./classic";
+import type { Severity } from "../state/nav";
+import { type Classic, type ClassicHost, type ClassicRail, OFFLINE_REFUSAL, loadClassic } from "./classic";
 import { CommandOverlays, type OverlayEntry, openOverlays } from "./overlays";
-import { OutputCollector, type Shown } from "./output";
+import { overlayKeys } from "./overlay-footer";
+import { OutputCollector, type Shown, burstDefer } from "./output";
 import { createCommandPort } from "./port";
-import { type PageName, type Route, navigationRows, pageNotYet } from "./routes";
+import type { SinkHost } from "./sinks";
+import { type LocalCommand, type PageName, type Route, TAB_TOAST, type TabVerb, navigationRows, pageNotYet } from "./routes";
+import type { BackgroundTask } from "./background";
+import { TOUR_FOLLOW, type TourFollow } from "./tour-follow";
+import { LOCAL_TITLES, localLines } from "./local";
+import { activeAccount, activeCredential } from "../state/account";
+import { failedMark } from "../settings/active";
 
 export interface CommandHost {
   /** shell2's bridge client; null offline. */
   bridge(): ClassicRail | null;
-  toast(text: string): void;
+  toast(text: string, severity?: Severity): void;
   quit(): void;
   openTasks(): void;
   /** Lane UX-S6b: the DAG of a workflow run; absent: Tasks open instead. */
@@ -81,6 +89,30 @@ export interface CommandHost {
   resume?(id: string): void;
   /** Ctrl+N, `/new`, `/tab new`; absent: Sessions open with a hint. */
   newSession?(): void;
+  /** `/tab next|prev|<n>|close|reopen` (A5, 2026-12-24): a move between
+   * sessions; absent: Sessions open with the tab hint. */
+  tab?(verb: TabVerb, index?: number): void;
+  /** `/teamup status <id>` (A24): Tasks with that team's row; absent: Tasks. */
+  openTeam?(id: string): void;
+  /** `/loops detail|status <id>` (LOOP-3): that loop's viewer; absent: the
+   * frozen command prints its page (A9). */
+  openLoop?(id: string): void;
+  /** `/btw <question>`, bare `/btw` (2026-12-25): the side questions' page. */
+  sideQuestion?(question: string): void;
+  /** A page shows this project job's result (2026-12-25, `SinkHost`). */
+  jobShown?(raw: unknown): boolean;
+  /** The project's jobs are on screen (the Research page, the viewer of the
+   * loop a run started): the classic `[project …]` lines that report them
+   * again are dropped, they opened the output page over it. */
+  jobsOnScreen?(): boolean;
+  /** `/bg` (A13): this console's background work; absent: none. */
+  background?(): readonly BackgroundTask[];
+  /** The clock of `/bg`'s durations; absent: the system's. */
+  now?(): number;
+  /** The session's mode, for bare `/mode`; absent: not known. */
+  mode?(): string;
+  /** The tour's place (tests); absent: the process's (`TOUR_FOLLOW`). */
+  tour?: TourFollow;
   /** Tests replace the loaders and the overrides file. */
   loadClassic?(host: ClassicHost): Promise<Classic>;
   loadOverlays?(): Promise<readonly OverlayEntry[]>;
@@ -93,11 +125,18 @@ export type KeyVerdict = "used" | "overlay" | "none";
 export interface CommandLayer {
   /** The composer's `SlashPort`. */
   port: SlashPort;
+  /** Run a line for the page on screen (2026-12-25, the Research page's
+   * actions): what the command prints as it starts is a toast, never the
+   * output page over that page. */
+  runForPage(line: string): Promise<unknown>;
   /** A page or a setup overlay has the keys: the composer is not focused. */
   hasKeys(): boolean;
   /** The text page (help, a command's output) is on screen. It is a pane
    * (`../pane.ts`): the frame under it has one composer row (`paneBase`). */
   pageOpen(): boolean;
+  /** The keys the footer names while a setup overlay has them
+   * (`overlay-footer.ts`); undefined: no overlay is open. */
+  overlayKeys(): readonly string[] | undefined;
   /** A key, before the rest of the shell: "used" (prevent it), "overlay"
    * (the overlay's input takes it: stop here, do not prevent it), "none". */
   keyboard(key: ComposerKey): KeyVerdict;
@@ -151,12 +190,34 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
   const overrides = host.overrides ?? loadMigratedOverrides();
   let classic: Classic | null = null;
 
+  /** The output page on screen (the collector's own: help is another kind). */
+  const outputOpen = (): boolean => page()?.kind === "output";
+  /** An update of the page on screen keeps where it is scrolled; with the
+   * page closed it shows nothing (a keyed notice never re-opens it). */
+  const showPage = (shown: Extract<Shown, { kind: "page" }>): void => {
+    const lines = outputLines(shown.lines, width);
+    const current = page();
+    if (!shown.keep) setPage(openPage("output", shown.title, lines));
+    else if (current?.kind === "output") setPage({ ...current, lines });
+  };
+  /** Lines for a page on screen (`runForPage`) that run now. */
+  let forPage = 0;
+  /** The toast the running command's output made, for `afterTour`. */
+  let saidLast = "";
+  const repeatsJob = (shown: Shown): boolean => {
+    const first = shown.kind === "toast" ? shown.text : shown.kind === "page" ? (shown.lines[0] ?? "") : "";
+    return first.startsWith("[project ") && (host.jobsOnScreen?.() ?? false);
+  };
   const show = (shown: Shown): void => {
-    if (shown.kind === "toast") host.toast(shown.text);
-    if (shown.kind === "page") setPage(openPage("output", shown.title, outputLines(shown.lines, width)));
+    if (repeatsJob(shown)) return;
+    if (shown.kind === "toast") host.toast((saidLast = shown.text));
+    if (shown.kind === "page" && forPage > 0) host.toast(shown.lines[0] ?? "");
+    else if (shown.kind === "page") showPage(shown);
     host.onChange();
   };
-  const output = new OutputCollector(show);
+  // Late lines of one burst are one toast or page; a keyed notice follows
+  // its page while it is open (audit slash.md E, 2026-12-24).
+  const output = new OutputCollector(show, { pageOpen: outputOpen, defer: burstDefer });
 
   // The help page: the keys, where the verbs go, every catalog command.
   let catalog: readonly CatalogEntry[] = [];
@@ -164,9 +225,10 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
   const helpText = (focus: HelpFocus): Line[] =>
     helpPageLines({
       version: SHELL_VERSION,
-      sections: [...helpSections(focus), FOCUS_KEYS, WHERE_MOVED, GETTING_STARTED],
+      sections: [...helpSections(focus), FOCUS_KEYS, GETTING_STARTED],
       commands: { title: "Commands that take you somewhere", rows: navigationRows() },
       catalog: catalogSection(catalog, routedHelp),
+      last: [WHERE_MOVED],
       width,
     });
   const showHelp = (topic: string | undefined, focus: HelpFocus): void => {
@@ -218,6 +280,30 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     host.toast(NEW_SESSION_HINT);
   };
 
+  /** A classic tab verb: the host's move between sessions, else Sessions. */
+  const tabMove = (verb: TabVerb, index: number | undefined): void => {
+    if (host.tab) return host.tab(verb, index);
+    host.openSessions();
+    host.toast(TAB_TOAST);
+  };
+
+  /** A command shell2 answers itself: its lines are command output. */
+  const runLocal = async (command: LocalCommand): Promise<void> => {
+    const title = LOCAL_TITLES[command];
+    const bridge = host.bridge();
+    const request = (method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> =>
+      bridge ? bridge.request(method, params, timeoutMs) : Promise.reject(new Error(OFFLINE_REFUSAL));
+    output.begin(title);
+    try {
+      const lines = await localLines(command, { request, background: () => host.background?.() ?? [], now: host.now ?? Date.now, mode: () => host.mode?.() ?? "", offline: () => bridge === null, signIn: () => ({ credential: activeCredential(), account: activeAccount() }) });
+      output.add(lines.join("\n"));
+    } catch (error) {
+      output.add(`${failedMark()} ${title}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      output.end();
+    }
+  };
+
   const ROUTES: Readonly<Record<Route["kind"], (route: Route) => boolean>> = {
     tasks: always(() => host.openTasks()),
     sessions: always(() => host.openSessions()),
@@ -231,6 +317,10 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     resume: (one) => one.kind === "resume" && optional(host.resume !== undefined, () => host.resume?.(one.id)),
     undo: () => optional(host.undo !== undefined, () => host.undo?.()),
     rewind: () => optional(host.rewind !== undefined, () => host.rewind?.()),
+    tab: (one) => one.kind === "tab" && always(() => tabMove(one.verb, one.index))(),
+    team: (one) => one.kind === "team" && always(() => (host.openTeam ? host.openTeam(one.id) : host.openTasks()))(),
+    loop: (one) => one.kind === "loop" && optional(host.openLoop !== undefined, () => host.openLoop?.(one.id)),
+    local: (one) => one.kind === "local" && always(() => void runLocal(one.command))(),
   };
   const route = (one: Route): boolean => ROUTES[one.kind](one);
   /** A route of the frozen code: a page that is not mounted says so. */
@@ -238,16 +328,59 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     if (!route(one) && one.kind === "page") host.toast(pageNotYet(one.page));
   };
 
-  const sinks = {
+  /** A6: the Ask a frozen command fetched (`/venue approvals|questions`)
+   * is in the dock once its reply is projected, one task later. */
+  const openAsk = (): void => void setTimeout(() => host.viewKey("ctrl+g"), 0);
+  /** A classic tab is a session here (`tabCreate`): open it, or start one. */
+  const openSession = (id: string): void => {
+    if (id === "") return newSession();
+    if (host.resume) host.resume(id);
+    else host.openSessions();
+  };
+
+  const sinks: SinkHost = {
     output,
     route: sayRoute,
-    toast: (text: string) => host.toast(text),
+    toast: (text: string, severity?: Severity) => host.toast(text, severity),
     submit: (text: string) => void host.submit(text),
     relay: (text: string) => void (host.relay ? host.relay(text) : host.submit(text)),
     setDraft: (text: string) => host.setDraft(text),
+    // A33: a palette row, a picker's Enter and the connect wizard run their
+    // line as a typed one does (`port` is made below, before any call).
+    dispatch: (line: string) => port.dispatch(line),
+    openAsk,
+    openSession,
+    sideQuestion: (question: string) => host.sideQuestion?.(question),
+    jobShown: (raw) => host.jobShown?.(raw) ?? false,
   };
 
-  const port = createCommandPort({ host: { route, prose: (line) => host.submit(line) }, output, load: backend });
+  const typedPort: SlashPort = createCommandPort({ host: { route, prose: (line) => host.submit(line) }, output, load: backend });
+  /** persona-15: the command the tour offered has run; say where the tour
+   * is, after what the command itself said. */
+  const afterTour = (line: string): void => {
+    const said = (host.tour ?? TOUR_FOLLOW).ran(line);
+    if (said !== undefined) host.toast(saidLast === "" ? said : `${saidLast} · ${said}`);
+  };
+  const port: SlashPort = {
+    ...typedPort,
+    dispatch: (line) => {
+      saidLast = "";
+      const result = typedPort.dispatch(line);
+      void Promise.resolve(result).then(
+        () => afterTour(line),
+        () => undefined,
+      );
+      return result;
+    },
+  };
+  const runForPage = async (line: string): Promise<unknown> => {
+    forPage += 1;
+    try {
+      return await port.dispatch(line);
+    } finally {
+      forPage -= 1;
+    }
+  };
   const overlayOpen = (): boolean => openOverlays(entries()).length > 0;
 
   const pageChord = (current: TextPage, chord: string): KeyVerdict => {
@@ -318,6 +451,9 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     const chord = chordOf(key);
     if (overlayOpen()) {
       if (chord !== OVERLAY_ESCAPE) return "overlay";
+      // 2026-12-24 (audit slash.md E): an overlay in a step of its own (a
+      // pending confirm) takes its Esc; the sweep closed the whole overlay.
+      if (classic?.ownsEscape?.()) return "overlay";
       const current = entries().filter((entry) => entry.open()).at(-1);
       if (current?.close) current.close();
       else classic?.closeOverlays();
@@ -340,8 +476,10 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
 
   return {
     port,
+    runForPage,
     hasKeys: () => page() !== null || overlayOpen(),
     pageOpen: () => page() !== null,
+    overlayKeys: () => (overlayOpen() ? overlayKeys(classic?.ownsEscape?.() ?? false) : undefined),
     keyboard,
     globalKey,
     screen,

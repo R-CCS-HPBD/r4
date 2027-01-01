@@ -87,6 +87,8 @@ def test_nginx_forwards_verified_auth_headers_to_umrs():
         "location /gw/components/",
         "location /gw/files/upload",
         "location /gw/uploads/",
+        "location = /gw/sources",
+        "location /gw/sources/",
         "location /gw/catalog/",
         "location /gw/vision/",
         "location /gw/batch/",
@@ -221,6 +223,50 @@ def test_uploads_intake_route_is_authenticated_and_streams_parts():
     assert int(size.group(1)) * multiplier >= 65 * 1024 * 1024
 
 
+def test_download_capability_route_is_exact_and_post_only():
+    """ADR-128 D-2: expose one-object download capabilities, never uploads."""
+    config = _nginx_server_config_text()
+    route = "location = /gw/files/download-capability {"
+    block = _location_block(config, route)
+    relay = _location_block(config, "location /gw/files/download/ {")
+
+    assert config.count(route) == 1
+    assert "location /gw/files/download-capability" not in config
+    route_directives = (
+        "limit_except POST { deny all; }",
+        "rewrite ^ /umrs/files/download-capability break;",
+        "proxy_pass http://umrs;",
+        "proxy_cache off;",
+        'add_header Cache-Control "private, no-store" always;',
+        "access_log off;",
+    )
+    assert all(directive in block for directive in route_directives)
+
+    # Keep the relay's authentication and verified identity contract intact.
+    identity_directives = (
+        "auth_request /auth/validate;",
+        "auth_request_set $auth_error $upstream_http_x_auth_error;",
+        "auth_request_set $auth_user_id $upstream_http_x_user_id;",
+        "auth_request_set $auth_project_id $upstream_http_x_project_id;",
+        "auth_request_set $auth_verified_project_id $upstream_http_x_verified_project_id;",
+        "auth_request_set $auth_verified_is_admin $upstream_http_x_verified_is_admin;",
+        "auth_request_set $auth_verified_hmac $upstream_http_x_verified_hmac;",
+        "auth_request_set $auth_verified_project_memberships $upstream_http_x_verified_project_memberships;",
+        "auth_request_set $auth_verified_memberships_hmac $upstream_http_x_verified_memberships_hmac;",
+        "proxy_set_header X-UMRS-Venue $umrs_venue;",
+        "proxy_set_header X-User-ID $auth_user_id;",
+        "proxy_set_header X-Project-ID $auth_project_id;",
+        "proxy_set_header X-Verified-Project-ID $auth_verified_project_id;",
+        "proxy_set_header X-Verified-Is-Admin $auth_verified_is_admin;",
+        "proxy_set_header X-Verified-HMAC $auth_verified_hmac;",
+        "proxy_set_header X-Verified-Project-Memberships $auth_verified_project_memberships;",
+        "proxy_set_header X-Verified-Memberships-HMAC $auth_verified_memberships_hmac;",
+        "proxy_set_header Authorization $http_authorization;",
+    )
+    assert all(directive in relay and directive in block for directive in identity_directives)
+    assert not re.search(r"/umrs/files/presign(?:/batch)?", config)
+
+
 def test_media_playable_route_requires_gateway_authentication():
     """ADR-115 D-12: playable lookups cross the authenticated gateway."""
     block = _location_block(_nginx_server_config_text(), "location /gw/media/ {")
@@ -247,6 +293,41 @@ def test_media_playable_route_requires_gateway_authentication():
         "proxy_read_timeout 30s;",
     ):
         assert directive in block
+
+
+@pytest.mark.parametrize(
+    ("route", "rewrite", "body_limit"),
+    [
+        ("location = /gw/sources {", "rewrite ^ /umrs/sources break;", "64k"),
+        (
+            "location /gw/sources/ {",
+            "rewrite ^/gw/sources/(.*)$ /umrs/sources/$1 break;",
+            "8m",
+        ),
+    ],
+    ids=["root", "below"],
+)
+def test_sources_routes_carry_the_verified_identity_like_buckets(route, rewrite, body_limit):
+    """ADR-131 S-6: no source route without login, and the same identity
+    headers, from the same auth answer, as the buckets route beside it."""
+    config = _nginx_server_config_text()
+    block = _location_block(config, route)
+    neighbour = _location_block(config, "location /gw/buckets/ {")
+
+    assert "auth_request /auth/validate;" in block
+    assert rewrite in block
+    assert f"client_max_body_size {body_limit};" in block
+    carried = ("auth_request", "proxy_set_header", "proxy_pass")
+    for line in (line.strip() for line in neighbour.splitlines()):
+        if line.startswith(carried):
+            assert line in block
+
+
+def test_sources_tree_outlasts_the_transfer_workers_listing():
+    """UMRS waits 45 s for a listing; the edge must not give up before it."""
+    block = _location_block(_nginx_server_config_text(), "location /gw/sources/ {")
+    timeout = re.search(r"proxy_read_timeout (\d+)s;", block)
+    assert timeout is not None and int(timeout.group(1)) > 45
 
 
 def test_nginx_llm_and_companion_routes_allow_two_hour_upstream_reads():
@@ -354,13 +435,59 @@ def test_web_login_is_rate_limited_per_client_address():
     block = _named_location(_nginx_server_config_text(), "= /auth/web-login")
     assert "limit_req zone=web_login_limit burst=10 nodelay;" in block
     config = _nginx_config_text()
-    assert "limit_req_zone $web_login_client zone=web_login_limit:10m rate=6r/m;" in config
-    key = config.split("map $http_x_forwarded_for $web_login_client {", 1)[1].split("}", 1)[0]
+    assert "limit_req_zone $web_login_guesser zone=web_login_limit:10m rate=6r/m;" in config
+    guesser = config.split("map $request_method $web_login_guesser {", 1)[1].split("}", 1)[0]
+    assert guesser.split() == ["GET", '"";', "default", "$web_login_client;"]
+    key = config.split("map $http_x_forwarded_for $web_login_address {", 1)[1].split("}", 1)[0]
     pattern = re.search(r'"~(.+)"\s+\$web_login_last_hop;', key).group(1).replace("(?<", "(?P<")
     last_hop = lambda header: re.search(pattern, header).group("web_login_last_hop")  # noqa: E731
     assert last_hop("203.0.113.9") == "203.0.113.9"
     assert last_hop("10.0.0.1, 198.51.100.7,203.0.113.9") == "203.0.113.9"
     assert "default $remote_addr;" in key
+
+
+@pytest.mark.parametrize(
+    ("address", "key"),
+    [
+        ("203.0.113.9", "203.0.113.9"),
+        ("::ffff:203.0.113.9", "::ffff:203.0.113.9"),
+        ("::1", "::1"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2:"),
+        ("2001:db8:1:2::6", "2001:db8:1:2:"),
+        ("2001:DB8:1::6", "2001:DB8:1::"),
+        ("2001:db8::3:4:5:6", "2001:db8::"),
+    ],
+)
+def test_web_login_counts_an_ipv6_network_as_one_client(address, key):
+    """Runtime proof: test_nginx_audit_runtime.py."""
+    block = _nginx_config_text().split("map $web_login_address $web_login_client {", 1)[1]
+    pattern = re.search(r'"~\*(.+)"\s+\$web_login_net;', block).group(1).replace("(?<", "(?P<")
+    found = re.search(pattern, address, re.IGNORECASE)
+    assert (found.group("web_login_net") if found else address) == key
+
+
+def test_the_console_login_has_the_login_limits_and_no_code_in_a_log():
+    """ADR-137. Runtime proof of the logs:
+    test_nginx_audit_runtime.py::test_a_login_code_is_in_no_log."""
+    server = _nginx_server_config_text()
+    for path in ("/auth/web-login/start", "/auth/web-login/callback"):
+        block = _named_location(server, f"= {path}")
+        assert "limit_req zone=web_login_pages burst=90 nodelay;" in block
+        assert "zone=web_login_limit" not in block  # that one is for guessed tokens
+        assert "client_max_body_size 16k;" in block
+        assert f"proxy_pass http://auth_sidecar{path};" in block
+    for path in ("/auth/web-login/callback", "/auth/cli-callback"):
+        assert "error_log /var/log/nginx/error.log emerg;" in _named_location(server, f"= {path}")
+
+
+def test_each_access_log_leaves_the_same_parameters_out():
+    config = _nginx_config_text()
+    names = re.findall(r"\((code\|[^)]*)\)=", config)
+    assert len(names) == 3
+    assert len(set(names)) == 1
+    formats = config[config.index("log_format main") : config.index("access_log ")]
+    assert "$request " not in formats and '"$request"' not in formats
+    assert "$http_referer" not in formats
 
 
 def test_health_backend_bucket_is_split_by_lane():

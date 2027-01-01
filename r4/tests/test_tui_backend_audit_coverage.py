@@ -172,8 +172,9 @@ EXPECTED_BRIDGE_METHODS = {
     "quota.units",
     "circles.list",
     "circles.members",
-    # ADR-086 amendment 2026-10-19: console roster write verbs.
+    # ADR-086 amendment 2026-10-19: console circle write verbs.
     "circles.create",
+    "circles.retire",
     "circles.member_add",
     "circles.member_remove",
     "usage.me",
@@ -185,6 +186,8 @@ EXPECTED_BRIDGE_METHODS = {
     "sweep.templates",
     "sweep.preview",
     "evidence.list",
+    "evidence.search",
+    "evidence.get",
     "citation.open",
     "knowledge.save",
     "grants.mine",
@@ -222,6 +225,8 @@ EXPECTED_BRIDGE_METHODS = {
     "get_session_plan",
     # ADR-075 G2 (2026-09-30): session workflow arm toggle.
     "set_workflow_armed",
+    # ADR-129 E4 (2026-12-25): /effort, the session's reasoning effort.
+    "set_reasoning_effort",
     # 2026-10-01: one role agent → its own chat session (agent tabs).
     # W2 (2026-09-08): persist server-side trust rows from the approval overlay.
     "trust_grant",
@@ -238,6 +243,18 @@ EXPECTED_BRIDGE_METHODS = {
     # D-70 S3: read-only durable child inspection (2026-11-10).
     "inspect_subagent",
     "knowledge_graph_content",
+    "knowledge_graph_neighbors",
+    "knowledge_graph_find",
+    "knowledge.artifacts",
+    "knowledge.graphs",
+    "knowledge.graph_proposals",
+    "knowledge.graph_decide",
+    "catalog_read",
+    "knowledge.verify",
+    "knowledge.readiness",
+    "catalog_stats",
+    "catalog_consistency",
+    "scientific_catalogs",
     "list_active_agents",
     "list_checkpoints",
     "list_jobs",
@@ -292,9 +309,11 @@ EXPECTED_BRIDGE_METHODS = {
     "workflow.executions.list",
     "workflow.status",
     "workflow.run",
+    "workflow.delete",
     "workflow.cancel",
     "workflow.results",
     "workflow.detail",
+    "workflow.logs",
     "workflow.approve_gate",
     "workflow_describe",
     # 2026-10-01: definition+codes package for the work-pane card.
@@ -328,6 +347,10 @@ EXPECTED_BRIDGE_METHODS = {
     # read-only cards served to the TUI (2026-08-31 wave).
     "research_loop.list",
     "research_loop.status",
+    # D-45: read the Publication already stored on one loop iteration.
+    "research_loop.publication",
+    # D-32: start a durable loop through the existing research-loop tool.
+    "research_loop.start",
     "research_session.view",
     # Knowledge management (M3): knowledge graph status projection.
     "research_knowledge.status",
@@ -543,6 +566,7 @@ def _patch_auth(monkeypatch, token_info, api_key, claims):
         return claims.get(raw)
 
     monkeypatch.setattr(r4auth, "AuthManager", lambda profile="default": manager)
+    monkeypatch.setattr(r4auth, "get_auth_manager", lambda profile="default": manager)
     monkeypatch.setattr(r4auth, "decode_jwt_claims", _decode)
 
 
@@ -753,12 +777,21 @@ _SHELL2_TASK_VERBS = (
     "workflow.cancel session.venue_stop session.venue_pause session.venue_resume"
 )
 
+# Next-shell parity wave (2026-12-25): what a team-up, a research loop or a
+# plan run can be told (tasks/team-verbs.ts, viewers/verbs-team.ts).
+_SHELL2_TEAM_VERBS = (
+    "teamup.run teamup.pause teamup.resume teamup.cancel teamup.tailor "
+    "teamup.spawn_agent_session loops.pause loops.resume loops.stop team.plan_cancel"
+)
+
 # Lane UX-S6a: the reads of the pages (pages/controller.ts `ask`, `askAll`),
 # sent through `PagesHost.request`, which app.tsx hands `runtime.request`.
 _SHELL2_PAGE_VERBS = (
     "workflow.list list_skills list_mcp_servers get_knowledge list_models "
     "list_stoppable_endpoints list_jobs get_resources get_state project_list "
-    "get_status get_event_log workflow_describe"
+    "get_status get_event_log workflow_describe "
+    "knowledge.verify knowledge.readiness catalog_stats catalog_consistency "
+    "scientific_catalogs project_verify"
 )
 
 _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] = {
@@ -834,6 +867,13 @@ _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] 
     # viewers' load plans (viewers/targets.ts `rpcPlan`).
     ("src/shell2/app.tsx", "m"): ("expand", _SHELL2_PAGE_VERBS, None),
     ("src/shell2/pages/controller.ts", "method"): ("expand", _SHELL2_PAGE_VERBS, None),
+    # 2026-12-25 (parity wave, lane pages): the rows' own actions
+    # (pages/row-actions.ts, `kind: "rpc"`).
+    ("src/shell2/pages/controller.ts", "action.method"): (
+        "expand",
+        "session.sandbox_set set_model project_register project_delete",
+        None,
+    ),
     ("src/shell2/viewers/controller.ts", "plan.method"): (
         "expand",
         "get_session_changes workflow.detail get_job_log citation.open workflow.package",
@@ -845,6 +885,20 @@ _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] 
     # is the slash command it sends raw beside a turn.
     ("src/shell2/commands/rail.ts", "method"): ("expand", "dispatch_slash_command", None),
     ("src/shell2/index.tsx", "method"): ("expand", "dispatch_slash_command", None),
+    # Next-shell parity wave (2026-12-25). `/teamup list` (commands/local.ts)
+    # through the command layer's bridge; the frozen-state mirror's reads.
+    ("src/shell2/commands/controller.ts", "method"): ("expand", "teamup.list", None),
+    ("src/shell2/commands/mirror.ts", "method"): ("expand", "get_state get_status", None),
+    # A team, loop or plan-run verb from Tasks (tasks/team-verbs.ts SAID) and
+    # from its viewer's menu (viewers/verbs-team.ts), and the viewers' reads
+    # (viewers/targets-team.ts, each also scanned at its literal site).
+    ("src/shell2/tasks/team-verbs.ts", "method"): ("expand", _SHELL2_TEAM_VERBS, None),
+    ("src/shell2/viewers/controller.ts", "run.method"): ("expand", _SHELL2_TEAM_VERBS, None),
+    ("src/shell2/viewers/controller.ts", "method"): (
+        "expand",
+        "teamup.logs teamup.status research_loop.status loops.status team.plan_result",
+        None,
+    ),
     # The remote-turn watcher (state/remote-watch.ts quiet("…")).
     ("src/shell2/state/remote-watch.ts", "method"): ("wrapper", "quiet", None),
     # The runtime's remote answers, its refresh, and the watcher's port.

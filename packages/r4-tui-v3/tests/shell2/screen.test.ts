@@ -140,9 +140,104 @@ describe("composeScreen", () => {
     const runtime = new SessionRuntime({ bridge, now: time.now });
     await runtime.start();
     await playRecording(recording("fx-fail"), bridge, runtime, (ms) => (time.state.at = ms));
-    const footer = rowText(composeScreen(input(runtime)).footer[0]!);
-    expect(footer).toContain("^O details");
-    expect(footer).not.toContain("retry");
+    // 2026-12-24 (chat audit C3): what works from the composer, in order;
+    // before, `^O details` alone, and no way named to retry or edit.
+    const footer = rowText(composeScreen(input(runtime, { width: 120 })).footer[0]!);
+    expect(footer).toEndWith("enter retry · tab thread · ^O detail · ? help");
+    // The core's own `. retry · edit · details` is not a composer key.
+    expect(footer).not.toContain(". retry");
+  });
+
+  // ── next-shell parity 2026-12-24, lane chrome ──────────────────────────
+  it("G07, G27, G18: the runtime's facts reach the footer and the live line", async () => {
+    const runtime = await idleRuntime();
+    const plain = composeScreen(input(runtime, { width: 120 }));
+    expect(plain.live).toHaveLength(0);
+    const chrome = { ctxTokens: 12_345, modeNote: "(policy)", shell: { command: "make test", startedAt: NOW - 12_000 } };
+    const screen = composeScreen(input(runtime, { width: 120, chrome }));
+    expect(rowText(screen.footer[0]!)).toContain(" · 12.3k ");
+    expect(rowText(screen.footer[0]!)).toContain("chat (policy)");
+    expect(screen.live.map(rowText)).toEqual([" ⠋ ! make test · 12s · ^C stop"]);
+    expect(screenRows(screen)).toHaveLength(24);
+  });
+
+  it("a toast longer than the footer row is shown whole above it; the frame keeps its height", async () => {
+    const runtime = await richRuntime();
+    const long = "✗ teamup.start failed: the gateway refused the request because the project fx-proj has no compute allocation; ask the project owner, then /teamup start again";
+    const frame = input(runtime, { nav: withToast(initialNav(), long, NOW) });
+    const screen = composeScreen(frame);
+    const footer = screen.footer.map(rowText);
+    expect(footer.length).toBeGreaterThan(2);
+    expect(footer.slice(0, -1).join(" ").replace(/\s+/gu, " ").trim()).toBe(long);
+    expect(footer.join("\n")).not.toContain("…");
+    // The last row is the ordinary footer: the mode and the keys are not lost.
+    expect(footer.at(-1)).toStartWith(" fixture-model · chat · ctx ");
+    expect(footer.at(-1)).toEndWith("? help");
+    expect(screenRows(screen)).toHaveLength(24);
+    for (const row of screenRows(screen)) expect(rowText(row).length).toBeLessThanOrEqual(80);
+    // The Thread gave the rows: its tail is still the tail.
+    const plain = composeScreen(input(runtime));
+    expect(textOf(screen.thread).at(-1)).toBe(textOf(plain.thread).at(-1));
+    // A toast that fits stays on the footer row, as before.
+    const short = composeScreen(input(runtime, { nav: withToast(initialNav(), "detail off", NOW) }));
+    expect(short.footer).toHaveLength(1);
+    expect(rowText(short.footer[0]!)).toStartWith(" detail off · ");
+  });
+
+  it("a toast of a page of text is three rows and an ellipsis, never more; a screen too short keeps the cut", async () => {
+    const runtime = await idleRuntime();
+    const page = Array.from({ length: 60 }, (_, at) => `word${at}`).join(" ");
+    const tall = composeScreen(input(runtime, { nav: withToast(initialNav(), page, NOW) }));
+    expect(tall.footer).toHaveLength(4);
+    expect(rowText(tall.footer[2]!)).toEndWith("…");
+    expect(screenRows(tall)).toHaveLength(24);
+    const short = composeScreen(input(runtime, { height: 8, nav: withToast(initialNav(), page, NOW) }));
+    expect(short.footer).toHaveLength(1);
+    expect(screenRows(short)).toHaveLength(8);
+  });
+
+  it("a frame short only because the command list is open still shows a long toast whole (2026-12-31, rubric-10)", async () => {
+    // 40x16 with the six-row list and its key row: the frame is 9 rows and
+    // `no command /hlep · did you mean /help?` was cut before the suggestion.
+    const runtime = await idleRuntime();
+    const said = "✗ no command /hlep · did you mean /help? tab completes it";
+    const frame = input(runtime, { width: 40, height: 16, composerRows: 8, nav: withToast(initialNav(), said, NOW) });
+    const screen = composeScreen(frame);
+    const footer = screen.footer.map(rowText);
+    expect(footer.slice(0, -1).join(" ").replace(/\s+/gu, " ").trim()).toBe(said);
+    expect(footer.at(-1)).toContain("? help");
+    for (const row of screenRows(screen)) expect(rowText(row).length).toBeLessThanOrEqual(40);
+    // A screen that is short itself keeps the cut, as before.
+    const short = composeScreen(input(runtime, { width: 40, height: 9, nav: withToast(initialNav(), said, NOW) }));
+    expect(short.footer).toHaveLength(1);
+  });
+
+  it("G12: warnings and errors not looked at yet are counted after the session's own exceptions", async () => {
+    const runtime = await idleRuntime();
+    let nav = withToast(initialNav(), "✗ job j1 failed", T0);
+    nav = withToast({ ...nav, toast: "", sticky: false }, "fx warning", T0 + 1, "warning");
+    nav = { ...nav, toast: "", sticky: false };
+    const footer = rowText(composeScreen(input(runtime, { width: 120, nav, exceptions: ["sandbox off"] })).footer[0]!);
+    // 2026-12-30 (rubric-14): the count names the command that lists them.
+    expect(footer).toContain("sandbox off · /log: 2 notices · ");
+    expect(rowText(composeScreen(input(runtime, { width: 120 })).footer[0]!)).not.toContain("notice");
+  });
+
+  it("G26: scrolled up with no turn running, the footer counts the rows below and names the key back", async () => {
+    const runtime = await richRuntime();
+    const frame = input(runtime, { height: 12 });
+    expect(composeScreen(frame).live).toHaveLength(0);
+    const most = maxScroll(frame);
+    expect(most).toBeGreaterThan(3);
+    const up = composeScreen({ ...frame, nav: { ...initialNav(), scroll: 3 } });
+    expect(rowText(up.footer[0]!)).toEndWith(" 3 new ↓ · pgup pgdn scroll · ? help");
+    expect(up.footer).toHaveLength(1);
+    // At the tail, and in a Thread that fits, it says nothing.
+    expect(rowText(composeScreen(frame).footer[0]!)).not.toContain("new ↓");
+    expect(rowText(composeScreen(input(runtime, { height: 200, nav: { ...initialNav(), scroll: 3 } })).footer[0]!)).not.toContain("new ↓");
+    // Whoever has the keys names its own; the count stays.
+    const focused = composeScreen({ ...frame, keys: ["esc composer"], nav: { ...initialNav(), scroll: 3 } });
+    expect(rowText(focused.footer[0]!)).toContain(" 3 new ↓ · esc composer");
   });
 
   it("a terminal smaller than the smallest layout is drawn as the smallest", async () => {

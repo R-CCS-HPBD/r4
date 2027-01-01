@@ -5,9 +5,11 @@
  * go through the same code.
  */
 
+import { fileChipLabels } from "../lib/file-chip";
 import type { BlockError, TurnStatus, TurnUsage } from "../view/types";
 import { type Rec } from "../view/fields";
-import { type Projection, type Thread, blockId, emit, syncRunState } from "./state";
+import { ANSWER_KEEP, beforeClose, markToken } from "./closing";
+import { type Projection, type Thread, blockId, emit, newTurnFacts, syncRunState } from "./state";
 
 /** The open turn's id; a turn is opened first when the wire named none
  * (a line that arrives before, or without, `turn_opened`). */
@@ -23,7 +25,9 @@ export function takeUser(p: Projection, thread: Thread): string {
   return user;
 }
 
-function resetTurn(thread: Thread, turnId: string): void {
+function resetTurn(thread: Thread, turnId: string, at: number): void {
+  thread.facts = newTurnFacts(at);
+  thread.contextBody = "";
   thread.turnId = turnId;
   thread.nextBlock = 0;
   thread.textId = null;
@@ -41,9 +45,12 @@ function resetTurn(thread: Thread, turnId: string): void {
 export function openTurn(p: Projection, thread: Thread, at: number, id: string, user: string): string {
   thread.turnNo += 1;
   const turnId = id || `${thread.key}${thread.turnNo}`;
-  resetTurn(thread, turnId);
+  resetTurn(thread, turnId, at);
   const turn: Rec = { id: turnId, user };
   if (thread.taskId) turn.taskId = thread.taskId;
+  // G37 (2026-12-24): the images and PDFs the message names, as chips.
+  const chips = fileChipLabels(user);
+  if (chips.length > 0) turn.attachments = chips;
   emit(p, at, "turn.open", { turn });
   if (thread === p.main) {
     p.failed = false;
@@ -67,6 +74,7 @@ export function closeTurn(p: Projection, thread: Thread, at: number, status: Tur
   if (thread.turnId === null) return;
   const main = thread === p.main;
   if (main) expireAsks(p, at);
+  beforeClose(p, thread, at, status);
   const fields: Rec = { turnId: thread.turnId, status };
   if (usage) fields.usage = usage;
   emit(p, at, "turn.close", fields);
@@ -81,12 +89,16 @@ export function closeTurn(p: Projection, thread: Thread, at: number, status: Tur
 
 // ── Text and thinking ───────────────────────────────────────────────────────
 
-/** Streamed text: a new text block, or more of the open one. */
-export function appendText(p: Projection, thread: Thread, at: number, chunk: string): void {
+/** Streamed text: a new text block, or more of the open one. `whole` is
+ * the answer of a turn that streamed nothing, given with its reply: text,
+ * and not a first token (the time to it would be the whole turn). */
+export function appendText(p: Projection, thread: Thread, at: number, chunk: string, whole = false): void {
   if (chunk === "") return;
   const turnId = ensureTurn(p, thread, at);
   endThinking(p, thread, at);
   thread.spoke = true;
+  if (!whole) markToken(thread, at);
+  thread.facts.answer = `${thread.facts.answer}${chunk}`.slice(-ANSWER_KEEP);
   if (thread.textId !== null) {
     emit(p, at, "block.patch", { blockId: thread.textId, append: chunk });
     return;
@@ -105,6 +117,7 @@ export function endText(p: Projection, thread: Thread, at: number): void {
 export function appendThinking(p: Projection, thread: Thread, at: number, chunk: string): void {
   if (chunk === "") return;
   const turnId = ensureTurn(p, thread, at);
+  markToken(thread, at);
   if (thread.thinkingId !== null) {
     emit(p, at, "block.patch", { blockId: thread.thinkingId, append: chunk });
     return;
@@ -134,6 +147,7 @@ export function setContext(p: Projection, thread: Thread, at: number, parts: Rec
   const summary = CONTEXT_ORDER.map((key) => thread.contextParts[key]).filter(Boolean).join(" · ");
   if (summary === thread.contextSummary) return;
   thread.contextSummary = summary;
+  if (body) thread.contextBody = body;
   const fields: Rec = body ? { summary, body } : { summary };
   if (thread.contextId !== null) {
     emit(p, at, "block.patch", { blockId: thread.contextId, patch: fields });

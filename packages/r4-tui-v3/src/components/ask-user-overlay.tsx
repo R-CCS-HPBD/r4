@@ -18,6 +18,7 @@ import { palette } from "../themes";
 import { truncate } from "../lib/text";
 import { chatWidth } from "../lib/term-width";
 import { KeyTrap, keyTrapWouldInsert, keyTrapInsertChar } from "./key-trap";
+import { overlayCoversCard } from "../keymap/store-claims";
 import type { KeyEvent } from "@opentui/core";
 import { Panel } from "../ui/Panel";
 
@@ -164,7 +165,7 @@ export function AskUserOverlay() {
   const keySteps = [onSubmitKeys, onNavKeys, onNumberKey, onDraftKeys];
 
   const handleKey = (event: KeyEvent) => {
-    if (!pending()) return;
+    if (!pending() || overlayCoversCard()) return;
     if (keySteps.some((step) => step(event))) event.preventDefault();
   };
 
@@ -274,8 +275,10 @@ export function AskUserOverlay() {
                 ? "› type a custom answer (optional)…"
                 : truncate(displayDraft(), draftCols())}
           </text>
+          {/* Under an overlay with its own letters (help's search) the
+              trap lets go; it takes the keys back when the overlay closes. */}
           <KeyTrap
-            focused={true}
+            focused={!overlayCoversCard()}
             captureText
             onKeyDown={handleKey}
             onPaste={(text) => {

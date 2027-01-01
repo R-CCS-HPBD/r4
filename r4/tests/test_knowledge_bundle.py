@@ -368,6 +368,17 @@ class TestKnowledgeBundleManifest:
         ):
             KnowledgeBundleManifest.from_dict({"embedding_dimension": value})
 
+    @pytest.mark.parametrize("dimensions", [-1, -768])
+    def test_from_dict_rejects_negative_legacy_embedding_dimensions(self, dimensions: int) -> None:
+        """Reject negatives; zero remains valid legacy unpinned metadata."""
+        with pytest.raises(
+            ValueError, match="Manifest field 'embedding_dimension' must be a nonnegative integer"
+        ):
+            KnowledgeBundleManifest.from_dict({"embedding_dimension": dimensions})
+
+        unpinned = KnowledgeBundleManifest.from_dict({"embedding_dimension": 0})
+        assert unpinned.embedding_dimension == 0
+
     @pytest.mark.parametrize("dimensions", [0, -1])
     def test_from_dict_rejects_non_positive_non_pending_embedding_dimensions(
         self, dimensions: int
@@ -534,7 +545,7 @@ class TestKnowledgeBundleManifest:
                     "graphs": [{"ref": "graph-1"}],
                     "skills": [{"ref": "skill-1"}],
                     "mcp_servers": [{"ref": "mcp-1"}],
-                    "embedding_models": [{"model": "example-model"}],
+                    "embedding_models": ["example-model"],
                 },
             },
         }
@@ -665,8 +676,8 @@ class TestKnowledgeBundleManifest:
 
             assert str(exc_info.value) == f"Manifest field '{field_path}' must be {requirement}"
 
-    def test_d41_catalog_contributor_entries_must_be_objects(self) -> None:
-        for entry in ("contributor-1", 7, [], None):
+    def test_d41_catalog_contributor_entries_are_names_or_objects(self) -> None:
+        for entry in ("", 7, [], None):
             with pytest.raises(ValueError) as exc_info:
                 KnowledgeBundleManifest.from_dict(
                     {
@@ -677,10 +688,11 @@ class TestKnowledgeBundleManifest:
                 )
 
             assert str(exc_info.value) == (
-                "Manifest catalog.contributors entry 1 must be an object"
+                "Manifest catalog.contributors entry 1 must be a non-empty string or an object"
             )
 
         contributors = [
+            "Example name",
             {"name": "Example contributor"},
             {"name": "Extension contributor", "extension": {"preserved": True}},
         ]
@@ -692,8 +704,8 @@ class TestKnowledgeBundleManifest:
         assert KnowledgeBundleManifest.from_dict(serialized).to_dict() == serialized
 
 
-def test_validate_manifest_rejects_non_object_ownership_contributors() -> None:
-    for entry in ("contributor-1", 7, [], None):
+def test_ownership_contributor_entries_are_names_or_objects() -> None:
+    for entry in ("", 7, [], None):
         with pytest.raises(ValueError) as exc_info:
             KnowledgeBundleManifest.from_dict(
                 {
@@ -703,9 +715,12 @@ def test_validate_manifest_rejects_non_object_ownership_contributors() -> None:
                 }
             )
 
-        assert str(exc_info.value) == ("Manifest ownership.contributors entry 1 must be an object")
+        assert str(exc_info.value) == (
+            "Manifest ownership.contributors entry 1 must be a non-empty string or an object"
+        )
 
     contributors = [
+        "Example name",
         {"name": "Example contributor"},
         {"name": "Extension contributor", "extension": {"preserved": True}},
     ]
@@ -749,13 +764,11 @@ def test_validate_manifest_rejects_non_object_reference_entries(
 @pytest.mark.parametrize(
     "collection",
     [
-        "ownership.contributors",
         "catalog.redaction_rules",
         "catalog.change_notes",
         "catalog.members.graphs",
         "catalog.members.skills",
         "catalog.members.mcp_servers",
-        "catalog.members.embedding_models",
     ],
 )
 @pytest.mark.parametrize(
@@ -773,6 +786,14 @@ def test_validate_manifest_rejects_non_object_nested_metadata_entries(
     target[parts[-1]] = [entry]
 
     with pytest.raises(ValueError, match=rf"Manifest {collection} entry 0 must be an object"):
+        KnowledgeBundleManifest.from_dict(manifest)
+
+
+@pytest.mark.parametrize("entry", [None, "", 1, {"model": "m"}])
+def test_validate_manifest_rejects_embedding_members_that_are_not_ids(entry: object) -> None:
+    manifest = {"catalog": {"members": {"embedding_models": [entry]}}}
+
+    with pytest.raises(ValueError, match="embedding_models entry 0 must be a non-empty string"):
         KnowledgeBundleManifest.from_dict(manifest)
 
 
@@ -1377,6 +1398,102 @@ def _pin_table(bundle: Path, table: str = "nodes", *, count: int | None = None) 
     manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2), "utf-8")
 
 
+@pytest.mark.parametrize(
+    ("table", "vector_field"),
+    [("embeddings", "vector"), ("node_embeddings", "embedding")],
+)
+def test_validate_bundle_rejects_embedding_row_dimension_mismatch(
+    tmp_path: Path, table: str, vector_field: str
+) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb")
+    table_path = bundle / f"{table}.jsonl"
+    row = {"id": "vector-1", "node_id": "node-chunk-art-a-0", vector_field: [0.1, 0.2, 0.3]}
+    _write_rows(table_path, [row])
+    _pin_table(bundle, table, count=1)
+
+    assert validate_bundle(bundle).embedding_dimension == 3
+
+    row[vector_field] = [0.1, 0.2]
+    _write_rows(table_path, [row])
+    _pin_table(bundle, table, count=1)
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            rf"table '{table}' line 1: embedding dimension mismatch "
+            r"\(manifest declares 3, found 2\)"
+        ),
+    ):
+        validate_bundle(bundle)
+
+
+@pytest.mark.parametrize(
+    ("table", "vector_field"),
+    [("embeddings", "vector"), ("node_embeddings", "embedding")],
+)
+@pytest.mark.parametrize("pinned", [True, False], ids=["typed", "legacy-unpinned"])
+@pytest.mark.parametrize(
+    "invalid_value",
+    ["bad", True, None, float("nan"), float("inf")],
+    ids=["string", "boolean", "null", "nan", "infinity"],
+)
+def test_validate_bundle_rejects_non_numeric_embedding_values(
+    tmp_path: Path,
+    table: str,
+    vector_field: str,
+    pinned: bool,
+    invalid_value: object,
+) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", version="1.2" if pinned else "1.1")
+    table_path = bundle / f"{table}.jsonl"
+    row = {"id": "vector-1", "node_id": "node-chunk-art-a-0", vector_field: [0, 1.5, -2]}
+    _write_rows(table_path, [row])
+    _pin_table(bundle, table, count=1)
+    if not pinned:
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text("utf-8"))
+        manifest.pop("embedding")
+        manifest.pop("embedding_dimension", None)
+        manifest["tables"][table] = {"file": f"{table}.jsonl", "count": 1}
+        manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    validate_bundle(bundle)
+
+    row[vector_field] = [0.1, invalid_value, 0.3]
+    _write_rows(table_path, [row])
+    if pinned:
+        _pin_table(bundle, table, count=1)
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            rf"Bundle table '{table}' line 1: "
+            r"embedding value at index 1 must be a finite real number"
+        ),
+    ):
+        validate_bundle(bundle)
+
+
+@pytest.mark.parametrize(
+    ("table", "vector_field"),
+    [("embeddings", "vector"), ("node_embeddings", "embedding")],
+)
+def test_validate_bundle_accepts_embedding_rows_without_dimension_declaration(
+    tmp_path: Path, table: str, vector_field: str
+) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", version="1.1")
+    row = {"id": "vector-1", "node_id": "node-chunk-art-a-0", vector_field: [0.1, 0.2]}
+    _write_rows(bundle / f"{table}.jsonl", [row])
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest.pop("embedding")
+    manifest.pop("embedding_dimension", None)
+    manifest["tables"][table] = {"file": f"{table}.jsonl", "count": 1}
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    validate_bundle(bundle)
+
+
 def _rewrite_raw_row(bundle: Path, **changes: object) -> dict:
     """Replace the single raw-object row in a test bundle."""
     path = bundle / "raw_objects.jsonl"
@@ -1408,7 +1525,12 @@ def _write_raw(root: Path, artifacts: list[dict], raw: dict[str, bytes]) -> dict
     (root / "raw_objects.jsonl").write_text(
         "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), "utf-8"
     )
-    return {"included": True, "count": len(rows), "bytes": 0, "skipped": {}}
+    return {
+        "included": True,
+        "count": len(rows),
+        "bytes": sum(row["size_bytes"] for row in rows),
+        "skipped": {},
+    }
 
 
 @pytest.mark.parametrize(
@@ -1448,6 +1570,14 @@ def test_validate_bundle_rejects_non_object_raw_manifest(tmp_path: Path, raw: ob
         ("count", None, "a nonnegative integer"),
         ("count", [], "a nonnegative integer"),
         ("count", {}, "a nonnegative integer"),
+        ("bytes", True, "a nonnegative integer"),
+        ("bytes", False, "a nonnegative integer"),
+        ("bytes", -1, "a nonnegative integer"),
+        ("bytes", 1.5, "a nonnegative integer"),
+        ("bytes", "1", "a nonnegative integer"),
+        ("bytes", None, "a nonnegative integer"),
+        ("bytes", [], "a nonnegative integer"),
+        ("bytes", {}, "a nonnegative integer"),
     ],
     ids=[
         "included-null",
@@ -1463,6 +1593,14 @@ def test_validate_bundle_rejects_non_object_raw_manifest(tmp_path: Path, raw: ob
         "count-null",
         "count-array",
         "count-object",
+        "bytes-true",
+        "bytes-false",
+        "bytes-negative",
+        "bytes-float",
+        "bytes-string",
+        "bytes-null",
+        "bytes-array",
+        "bytes-object",
     ],
 )
 def test_validate_bundle_rejects_invalid_raw_manifest_scalars(
@@ -1554,6 +1692,20 @@ def test_validate_bundle_rejects_raw_count_mismatch(tmp_path: Path) -> None:
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(ValueError, match="raw object count mismatch: manifest declares 2, found 1"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_raw_byte_count_mismatch(tmp_path: Path) -> None:
+    payload = _DOC_A.encode()
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": payload})
+    validate_bundle(bundle)
+
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["raw"]["bytes"] += 1
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="raw byte-count mismatch"):
         validate_bundle(bundle)
 
 
@@ -1917,6 +2069,60 @@ class TestFlatLayoutValidation:
 
         with pytest.raises(ValueError, match="digest mismatch.*nodes.jsonl"):
             validate_bundle(bundle)
+
+    @pytest.mark.parametrize(
+        ("field", "count_name", "actual"),
+        [
+            ("chunk_count", "chunks", 3),
+            ("entity_count", "entities", 5),
+            ("relation_count", "relations", 1),
+            ("catalog_object_count", "catalog objects", 1),
+        ],
+    )
+    def test_validate_rejects_false_schema_final_legacy_count_claim(
+        self, tmp_path: Path, field: str, count_name: str, actual: int
+    ) -> None:
+        declared = actual + 1
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _write_rows(bundle / "edges.jsonl", [{"edge_id": "edge-1"}])
+        _write_rows(bundle / "catalog.jsonl", [{"catalog_id": "catalog-1"}])
+        _pin_table(bundle, "edges", count=1)
+        _pin_table(bundle, "catalog", count=1)
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest[field] = declared
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                rf"Bundle count mismatch: manifest reports {declared} {count_name}, "
+                rf"found {actual}"
+            ),
+        ):
+            validate_bundle(bundle)
+
+    def test_validate_accepts_matching_schema_final_legacy_count_claims(
+        self, tmp_path: Path
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _write_rows(bundle / "edges.jsonl", [{"edge_id": "edge-1"}])
+        _write_rows(bundle / "catalog.jsonl", [{"catalog_id": "catalog-1"}])
+        _pin_table(bundle, "edges", count=1)
+        _pin_table(bundle, "catalog", count=1)
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest.update(chunk_count=3, entity_count=5, relation_count=1, catalog_object_count=1)
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        validated = validate_bundle(bundle)
+
+        assert (
+            validated.chunk_count,
+            validated.entity_count,
+            validated.relation_count,
+            validated.catalog_object_count,
+        ) == (3, 5, 1, 1)
 
     def test_validate_legacy_top_level_count_mismatch_only_warns(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture

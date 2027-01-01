@@ -32,6 +32,9 @@ export interface OpenTool {
   /** False for a call another block stands for (a spawn, a question):
    * its tool block is added only if the call fails. */
   shown: boolean;
+  /** A `todo_write` call whose list became the turn's plan block
+   * (`todos.ts`): it keeps no tool row of its own. */
+  replaced?: boolean;
 }
 
 export interface UsageTrack {
@@ -40,6 +43,49 @@ export interface UsageTrack {
   tokens: number;
   cost: number;
   priced: boolean;
+}
+
+/** One model round of the open turn (`response_start`): what the turn's
+ * usage reports per round (view contract `TurnRound`; parity row G06). */
+export interface RoundTrack {
+  startedAt: number;
+  /** When the round's first token arrived; null before it. */
+  firstAt: number | null;
+  /** The turn's token count when the round began. */
+  tokensAtStart: number;
+}
+
+/** A file the open turn edited (parity row G01): the unified diff the write
+ * tool reported, two edits of one file joined. */
+export interface EditTrack {
+  path: string;
+  diff: string;
+}
+
+/** What `project()` knows of the open turn beside its blocks (2026-12-24,
+ * next-shell parity): reset by every `openTurn`, read when the turn closes. */
+export interface TurnFacts {
+  /** When the turn opened. */
+  openedAt: number;
+  /** When its first token arrived (text or thinking); null before it. */
+  firstTokenAt: number | null;
+  rounds: RoundTrack[];
+  /** The files it edited, in the order of their first edit. */
+  edits: EditTrack[];
+  /** Its to-do block (`todos.ts`); null without one. */
+  todoId: string | null;
+  /** That to-do list still has an item that is not done. */
+  todoOpen: boolean;
+  /** A tool that changes state ran (the ghost gate's evidence). */
+  changed: boolean;
+  /** The answer text so far, cut to `ANSWER_KEEP` characters. */
+  answer: string;
+  /** The model the `cost` envelopes of the turn named; "" before one. */
+  model: string;
+}
+
+export function newTurnFacts(at = 0): TurnFacts {
+  return { openedAt: at, firstTokenAt: null, rounds: [], edits: [], todoId: null, todoOpen: false, changed: false, answer: "", model: "" };
 }
 
 /** One stream of turns: the session's own, or one sub-agent's event log. */
@@ -56,12 +102,16 @@ export interface Thread {
   contextId: string | null;
   contextParts: Record<string, string>;
   contextSummary: string;
+  /** The body last sent for the context block; "" without one. */
+  contextBody: string;
   /** The current round streamed text (a later `response_done` repeats it). */
   streamed: boolean;
   /** The current turn has a text block. */
   spoke: boolean;
   tools: OpenTool[];
   usage: UsageTrack | null;
+  /** The open turn's facts; those of the last turn once it closed. */
+  facts: TurnFacts;
 }
 
 export function newThread(key: string, taskId?: string): Thread {
@@ -75,10 +125,12 @@ export function newThread(key: string, taskId?: string): Thread {
     contextId: null,
     contextParts: {},
     contextSummary: "",
+    contextBody: "",
     streamed: false,
     spoke: false,
     tools: [],
     usage: null,
+    facts: newTurnFacts(),
   };
   if (taskId) thread.taskId = taskId;
   return thread;

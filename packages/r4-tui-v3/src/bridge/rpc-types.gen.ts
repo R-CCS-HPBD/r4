@@ -166,6 +166,12 @@ export type CirclesMembersResult = {
   circle_id: string;
 };
 
+/** circles.retire: the tombstoned circle row returned by the client. */
+export type CirclesRetireResult = {
+  status: string;
+  circle: CircleRow;
+};
+
 /** One passage a turn's answer cited (``turn_citations``). */
 export type Citation = {
   sid: string;
@@ -209,6 +215,12 @@ export type ConfirmPlanResult = {
   cancelled?: boolean;
 };
 
+/** Latest completed model-round prompt usage, shared with the ctx chip. */
+export type ContextCurrent = {
+  used_tokens: number;
+  limit_tokens: number;
+};
+
 /** Turn-initial request composition; later tool rounds are not re-measured. */
 export type ContextRequest = {
   system_tokens: number;
@@ -239,6 +251,7 @@ export type ContextStatus = {
   budget: number;
   compaction_threshold: number | null;
   last_request: ContextRequest | null;
+  current: ContextCurrent | null;
   turns: number;
   messages: number;
   prompt_tokens: number;
@@ -318,6 +331,7 @@ export type DurableJobRow = {
   job_type: string;
   project_id: string;
   attempts: JobAttemptRow[];
+  cancel_state?: string;
 };
 
 /** One ADR-025 durable session row. */
@@ -1077,6 +1091,14 @@ export type ResearchKnowledgeStatusResult = {
   edges?: number;
 };
 
+/** research_loop.publication error preserved from the research-loop tool. */
+export type ResearchLoopError = {
+  type: "research_loop_error";
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+};
+
 /** research_loop.list: live loops for the project. */
 export type ResearchLoopListResult = {
   type: "research_loop_list";
@@ -1087,6 +1109,40 @@ export type ResearchLoopListResult = {
   durable: boolean;
   distributed: boolean;
   backends: string[];
+};
+
+/** research_loop.publication: the Publication stored on one iteration. */
+export type ResearchLoopPublicationResult = {
+  type: "research_loop_publication";
+  project_id: string;
+  loop_id: string;
+  iteration: number;
+  title: string;
+  publication: Record<string, unknown>;
+  body_md: string;
+  content_uri: string;
+};
+
+/** research_loop.start: the existing tool's started-loop payload. */
+export type ResearchLoopStartedResult = {
+  type: "research_loop_started";
+  project_id: string;
+  loop_id: string | null;
+  status: string | null;
+  phase: string | null;
+  research_goal: string | null;
+  current_iteration: number | null;
+  max_iterations: number | null;
+  tracks?: unknown[] | null;
+  max_tracks?: number | null;
+  runtime: string;
+  durable: boolean;
+  distributed: boolean;
+  backends: string[];
+  model: string;
+  next: string;
+  iteration_plan?: string | null;
+  mode?: string | null;
 };
 
 /** research_loop.status, visible loop: serialized state + recent iterations. */
@@ -1136,8 +1192,8 @@ export type ResearchSessionViewResult = {
 /** The resource monitor's live box read; section shapes vary by host. */
 export type ResourceSnapshot = {
   gpu: Array<Record<string, unknown>>;
-  cpu: Record<string, unknown>;
-  memory: Record<string, unknown>;
+  cpu: Record<string, unknown> | null;
+  memory: Record<string, unknown> | null;
   slurm_jobs: unknown[];
   hostname: string;
 };
@@ -1514,6 +1570,31 @@ export type SetMcpServerEnabledResult = {
   reason?: string | null;
 };
 
+/** set_model: the new snapshot, and a ``notice`` about the set effort. */
+export type SetModelResult = {
+  session: SnapshotSession;
+  config: SnapshotConfig;
+  total_messages: number;
+  message_window: number;
+  messages: SnapshotMessage[];
+  skills: SkillRow[];
+  usage: UsageReport;
+  active_endpoints: Array<Record<string, unknown>>;
+  progress: ProgressSnapshot;
+  notice?: string | null;
+};
+
+/** set_reasoning_effort: the effort sent, the user's choice, the new snapshot. */
+export type SetReasoningEffortResult = {
+  effort: string;
+  asked: string | null;
+  model: string;
+  message: string;
+  levels?: string[];
+  levels_listed?: boolean;
+  state: StateSnapshot;
+};
+
 /** set_workflow_armed: the flag and the new snapshot. */
 export type SetWorkflowArmedResult = {
   workflow_armed: boolean;
@@ -1585,6 +1666,7 @@ export type SnapshotSession = {
   venue_runtime: VenueRuntime | null;
   web_access?: WebAccessChoice;
   sandbox?: SandboxState;
+  reasoning_effort?: string;
 };
 
 /** source.list_remote: badge rows; journal reachability alongside. */
@@ -2167,6 +2249,19 @@ export type WebAccessChoice = {
   source: string;
 };
 
+/** workflow.cancel: the status, and how far the cancel got. */
+export type WorkflowCancelAck = {
+  execution_id: string;
+  workflow_name: string | null;
+  status: string;
+  progress: number | null;
+  error: string | null;
+  workflow_version?: string;
+  source_sha256?: string;
+  ok: boolean;
+  cancel_state?: string;
+};
+
 /** One registered workflow (``workflow_list``); shared: ``owner`` shared it with the caller. */
 export type WorkflowCatalogRow = {
   workflow_name: string;
@@ -2180,6 +2275,27 @@ export type WorkflowCatalogRow = {
   version?: string;
   versions?: string[];
   source_sha256?: string;
+};
+
+/** One child run of a chunked workflow parent (UMRS ``WorkflowChunk``). */
+export type WorkflowChunk = {
+  index: number;
+  execution_id: string;
+  durable_job_id: string;
+  status: string;
+  items: number;
+  input_manifest_digest?: string | null;
+};
+
+/** workflow.delete: the deleted workflow identity and UMRS result. */
+export type WorkflowDeleteResult = {
+  status?: string;
+  workflow_name: string;
+  version?: string | null;
+  removed?: number;
+  versions: string[];
+  files_deferred: number;
+  message: string;
 };
 
 /** workflow_describe: UMRS ``GET /workflows/{name}`` body, relayed. */
@@ -2237,6 +2353,7 @@ export type WorkflowExecutionRecord = {
   gates?: Record<string, unknown>;
   results?: Record<string, unknown>;
   serving?: WorkflowServing | null;
+  chunks?: WorkflowChunk[];
 };
 
 /** workflow.export: where the verified zip was saved, and its EXPORT.json counts. */
@@ -2344,7 +2461,7 @@ export type WorkflowServingWait = {
   gives_up_in_sec?: number | null;
 };
 
-/** workflow.cancel / workflow.approve_gate: the new status, acknowledged. */
+/** workflow.approve_gate: the new status, acknowledged. */
 export type WorkflowStatusAck = {
   execution_id: string;
   workflow_name: string | null;
@@ -2365,6 +2482,7 @@ export type WorkflowStatusResult = {
   error: string | null;
   workflow_version?: string;
   source_sha256?: string;
+  chunks?: WorkflowChunk[];
 };
 
 /** One declared step: a catalog row (name, entrypoint) or a workflow.json step. */
@@ -2471,6 +2589,7 @@ export interface RpcResultMap {
   "circles.member_add": CirclesMemberAddResult;
   "circles.member_remove": CirclesMembersResult;
   "circles.members": CirclesMembersResult;
+  "circles.retire": CirclesRetireResult;
   "citation.open": CitationOpenResult;
   "confirm_plan": ConfirmPlanResult;
   "dispatch_slash_command": DispatchSlashResult;
@@ -2553,6 +2672,8 @@ export interface RpcResultMap {
   "replay_session": ReplaySessionResult;
   "research_knowledge.status": ResearchKnowledgeStatusResult;
   "research_loop.list": ResearchLoopListResult;
+  "research_loop.publication": ResearchLoopPublicationResult | ResearchLoopError;
+  "research_loop.start": ResearchLoopStartedResult | ResearchLoopError;
   "research_loop.status": ResearchLoopStatusFound | ResearchLoopStatusNotFound;
   "research_session.view": ResearchSessionViewResult;
   "revert_session_change": RevertSessionChangeResult;
@@ -2592,7 +2713,8 @@ export interface RpcResultMap {
   "set_interaction_mode": SetInteractionModeResult;
   "set_knowledge_acquisition": SetKnowledgeAcquisitionResult;
   "set_mcp_server_enabled": SetMcpServerEnabledResult;
-  "set_model": StateSnapshot;
+  "set_model": SetModelResult;
+  "set_reasoning_effort": SetReasoningEffortResult;
   "set_workflow_armed": SetWorkflowArmedResult;
   "set_write_requires_plan": SetWriteRequiresPlanResult;
   "shutdown": OkResult;
@@ -2631,7 +2753,8 @@ export interface RpcResultMap {
   "update_task": UpdateTaskResult;
   "usage.me": UsageMeResult;
   "workflow.approve_gate": WorkflowStatusAck;
-  "workflow.cancel": WorkflowStatusAck;
+  "workflow.cancel": WorkflowCancelAck;
+  "workflow.delete": WorkflowDeleteResult;
   "workflow.detail": WorkflowDetailResult;
   "workflow.executions.list": WorkflowExecutionListResult;
   "workflow.export": WorkflowExportResult;

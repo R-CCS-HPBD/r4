@@ -96,7 +96,7 @@ services:
     # podman VM never returns; repo-rename plan P4). standalone.sh pulls it
     # before compose runs. STANDALONE_BUILD=1 builds it from this checkout
     # instead (compose.build.yaml); UMRS_IMAGE overrides both.
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:bf8e346dd266b80ff237006709648596ce832e8d1fd7e64fbb7599ee6483f4cd}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:ca19430df81786186be3b59d3ed0c0b17552a4d6bb6e7cb85a397b043ba41c2b}
     networks: [standalone-net, standalone-models, standalone-docmodels]
     depends_on:
       postgres: {condition: service_healthy}
@@ -124,6 +124,9 @@ services:
       # The API seals provider credentials with the public half; only
       # umrs-infer receives the corresponding private half.
       UMRS_SEAL_PUBKEY_B64: ${UMRS_SEAL_PUBKEY_B64-}
+      # Advertise the relay through GET /umrs/connect-info; the gateway uses
+      # this same upstream default for /gw/infer/.
+      UMRS_INFER_HOST: ${UMRS_INFER_HOST:-umrs-infer}
       DB_HOST: postgres
       DB_USER: ${POSTGRES_USER:?}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -389,7 +392,7 @@ services:
     # healthcheck is liveness (/livez): a service whose models do not load
     # answers 503 at /readyz and umrs falls back, but `up --wait` does not
     # fail on it. Profile docmodels (see the header).
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:bf8e346dd266b80ff237006709648596ce832e8d1fd7e64fbb7599ee6483f4cd}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:ca19430df81786186be3b59d3ed0c0b17552a4d6bb6e7cb85a397b043ba41c2b}
     command: ["python", "-m", "umrs.knowledge.docmodels_server"]
     profiles: [docmodels]
     user: "65534:65534"
@@ -436,7 +439,7 @@ services:
     # image, config and stores as umrs; reads the endpoint registry, never
     # writes it (rag_service.main sets UMRS_REGISTRY_READ_ONLY).
     <<: *restart
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:bf8e346dd266b80ff237006709648596ce832e8d1fd7e64fbb7599ee6483f4cd}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:ca19430df81786186be3b59d3ed0c0b17552a4d6bb6e7cb85a397b043ba41c2b}
     pull_policy: missing
     command: ["python", "-m", "umrs.api.rag_service"]
     networks: [standalone-net]
@@ -515,7 +518,7 @@ services:
     <<: *restart
     # Same pinned image as umrs/rag, with an independent override so the
     # long-running relay can be upgraded without rebuilding the API service.
-    image: ${UMRS_INFER_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:bf8e346dd266b80ff237006709648596ce832e8d1fd7e64fbb7599ee6483f4cd}
+    image: ${UMRS_INFER_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:ca19430df81786186be3b59d3ed0c0b17552a4d6bb6e7cb85a397b043ba41c2b}
     pull_policy: missing
     command: ["python", "-m", "umrs.infer_proxy"]
     networks: [standalone-net, standalone-infer]
@@ -609,8 +612,8 @@ services:
   gateway-nginx:
     <<: *restart
     build:
-      # Multi-stage P1 package: the build stage creates r4-app's static dist;
-      # the runtime image carries that dist, with no development source mount.
+      # Multi-stage P1 package: the build stages create r4-app's and r4-web's
+      # static dists; the runtime image carries them, with no development source mount.
       context: ../..
       dockerfile: deploy/standalone/Dockerfile.gateway-workspace
     networks:

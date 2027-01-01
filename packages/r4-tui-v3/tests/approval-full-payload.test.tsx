@@ -70,7 +70,7 @@ describe("approval card shows the whole payload", () => {
     const body = Array.from({ length: 40 }, (_, i) => `+line_${i}`);
     const diff = ["--- a/big.py", "+++ b/big.py", "@@ -0,0 +1,40 @@", ...body].join("\n");
     const frame = await renderCard({ tool: "file_write", description: "Write file: big.py", diff, path: "big.py" });
-    expect(frame).toContain("rows, 12 visible — scroll here");
+    expect(frame).toMatch(/rows 1–12 of \d+ · \d+ not shown yet/);
     expect(frame).toContain("+line_0");
   });
 

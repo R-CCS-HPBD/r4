@@ -10,13 +10,18 @@
  * PgDn (scroll), Home / End on an empty draft and Ctrl+Home / Ctrl+End
  * always (top and tail; lane L4 2026-12-04, plan P8), the wheel
  * (`scrollBy`) and Enter on an empty composer while the bridge is down
- * (restart; the composer reports that Enter, `onEnterEmpty`). The keys of the later
- * lanes answer with a toast that says so, because the idle screen already
- * names them. Esc Esc and Ctrl+C are the composer's (composer-seam.ts).
+ * (restart; the composer reports that Enter, `onEnterEmpty`). Esc Esc and
+ * Ctrl+C are the composer's (composer-seam.ts). Ctrl+P and F1 are the
+ * command layer's (`commands/controller.ts` `globalKey`), which the app
+ * asks first: this store had two handlers for them that answered "not in
+ * this preview yet" and could never run; they are gone (2026-12-24, chat
+ * audit section C item 4, slash audit section E).
  * Ctrl+G is the dock's (lane UX-S3): `app.tsx` hands it to `DockController.next`.
  * Ctrl+K is not here: the shell reads it from the keyboard and opens the
  * Sessions inbox (`state/sessions.ts`, lane UX-S5).
  */
+
+import { AGENT_RESTARTING } from "./status-words";
 
 export interface NavState {
   /** Ctrl+O: every fold and detail open. */
@@ -34,20 +39,29 @@ export interface NavState {
   /** The last `HISTORY_MAX` toasts, oldest first (plan P10, seam I10):
    * `/log` can show what the console said after the toast is gone. */
   history: readonly NoticeEntry[];
+  /** Warnings and errors said since `/log` was last opened (2026-12-24,
+   * audit G12): the footer counts them (`2 notices`) until it is. */
+  unread: number;
 }
+
+/** How loud a notice is; `/log` colours a row by it (audit G12, IC-30). */
+export type Severity = "info" | "success" | "warning" | "error";
 
 /** One toast as it was shown. */
 export interface NoticeEntry {
   /** Epoch ms. */
   at: number;
   text: string;
+  /** Given by who said it, else read from the text. Optional, so an entry
+   * built without one still types: read it with `entrySeverity`. */
+  severity?: Severity;
 }
 
 export const TOAST_MS = 2_000;
 export const HISTORY_MAX = 50;
 
 export function initialNav(): NavState {
-  return { detail: false, scroll: 0, toast: "", toastUntil: 0, notice: "", sticky: false, history: [] };
+  return { detail: false, scroll: 0, toast: "", toastUntil: 0, notice: "", sticky: false, history: [], unread: 0 };
 }
 
 export type Effect = "restart";
@@ -88,13 +102,61 @@ export function isErrorToast(text: string): boolean {
   return text.startsWith("✗") || text.includes("Unknown slash command") || /\bfailed\b/u.test(text);
 }
 
-function remembered(history: readonly NoticeEntry[], text: string, now: number): readonly NoticeEntry[] {
-  if (text === "") return history;
-  return [...history, { at: now, text }].slice(-HISTORY_MAX);
+/** The severity a text says by itself: its first mark, or a failure word.
+ * A sink that knows better passes its own (`withToast`'s last argument). */
+export function severityOf(text: string): Severity {
+  if (isErrorToast(text)) return "error";
+  if (text.startsWith("⚠") || text.startsWith("!")) return "warning";
+  return text.startsWith("✓") ? "success" : "info";
 }
 
-export function withToast(nav: NavState, text: string, now: number): NavState {
-  return { ...nav, toast: text, toastUntil: now + TOAST_MS, sticky: isErrorToast(text), history: remembered(nav.history, text, now) };
+/** The severity of a history row, for the page that colours it. */
+export function entrySeverity(entry: NoticeEntry): Severity {
+  return entry.severity ?? severityOf(entry.text);
+}
+
+/** A notice the user must not miss: it stays until the next key, and it
+ * counts as unread until `/log` is opened. */
+const LOUD: ReadonlySet<Severity> = new Set<Severity>(["warning", "error"]);
+
+/** `press Ctrl+C again to quit`: true for the two seconds it is on screen
+ * and no news after it, so `/log` does not keep it (2026-12-25). */
+const PRESS_AGAIN = /^press \S+ (?:again|\d+ more times)\b/u;
+
+function remembered(history: readonly NoticeEntry[], text: string, now: number, severity: Severity): readonly NoticeEntry[] {
+  if (text === "" || PRESS_AGAIN.test(text)) return history;
+  return [...history, { at: now, text, severity }].slice(-HISTORY_MAX);
+}
+
+/** Say `text`. `severity` is the sayer's own word for it (a classic
+ * `notify`, a wire notice); without one the text decides. */
+export function withToast(nav: NavState, text: string, now: number, severity: Severity = severityOf(text)): NavState {
+  const loud = text !== "" && LOUD.has(severity);
+  return {
+    ...nav,
+    toast: text,
+    toastUntil: now + TOAST_MS,
+    sticky: loud,
+    history: remembered(nav.history, text, now, severity),
+    unread: nav.unread + (loud ? 1 : 0),
+  };
+}
+
+/** `/log` was opened: what it lists has been seen. The same object when
+ * nothing was unread. */
+export function noticesRead(nav: NavState): NavState {
+  return nav.unread === 0 ? nav : { ...nav, unread: 0 };
+}
+
+/** The footer's word for warnings and errors not looked at yet, with the
+ * command that lists them: `/log: 1 notice`, `/log: 3 notices` (UX review
+ * 2026-12-30, rubric-14: the count named no way to read them). The core
+ * keeps it dim by how it ends. None while the last one is still on screen
+ * as a toast (it would say the same thing twice). */
+export function noticeExceptions(nav: NavState, toastShown: boolean): string[] {
+  const waiting = nav.unread - (toastShown && nav.sticky ? 1 : 0);
+  if (waiting <= 0) return [];
+  return [`/log: ${waiting === 1 ? "1 notice" : `${waiting} notices`}`];
 }
 
 /** The toast to show at `now`; "" when none or when it is over. An error
@@ -102,6 +164,13 @@ export function withToast(nav: NavState, text: string, now: number): NavState {
 export function toastAt(nav: NavState, now: number): string {
   if (nav.toast === "") return "";
   return nav.sticky || now < nav.toastUntil ? nav.toast : "";
+}
+
+/** The toast `text` is no longer true (`gone`): it goes. Any other toast
+ * stays (2026-12-25: `no Ask is waiting` stood beside the card of an Ask
+ * that had just come, and took the footer from the card's keys). */
+export function withoutToast(nav: NavState, text: string, gone: boolean): NavState {
+  return gone && nav.toast === text ? { ...nav, toast: "", sticky: false } : nav;
 }
 
 /** A key was pressed: an error toast has been seen and goes. The same
@@ -127,16 +196,12 @@ const pageDown: Handler = (nav, ctx) => ({ nav: { ...nav, scroll: Math.max(0, na
 const top: Handler = (nav, ctx) => ({ nav: { ...nav, scroll: Math.max(0, ctx.maxScroll) } });
 const tail: Handler = (nav) => ({ nav: nav.scroll === 0 ? nav : { ...nav, scroll: 0 } });
 
-/** Enter on an empty composer restarts a bridge that is down (the error
- * row says so). Enter with a draft is a send: the runtime restarts then. */
+/** Enter on an empty composer starts an agent that stopped again (the
+ * footer says so). Enter with a draft is a send: the runtime restarts then. */
 const enter: Handler = (nav, ctx) => {
   if (!ctx.bridgeDown) return { nav };
-  return { nav: withToast(nav, "restarting the bridge", ctx.now), effect: "restart" };
+  return { nav: withToast(nav, AGENT_RESTARTING, ctx.now), effect: "restart" };
 };
-
-function notYet(what: string, lane: string): Handler {
-  return (nav, ctx) => ({ nav: withToast(nav, `${what} is not in this preview yet (${lane})`, ctx.now) });
-}
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   "ctrl+o": detail,
@@ -147,9 +212,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "ctrl+home": top,
   "ctrl+end": tail,
   return: enter,
-  // Ctrl+T and Ctrl+G are the Tasks region's (tasks/controller.ts, lane UX-S4).
-  "ctrl+p": notYet("The palette", "lane UX-S6c"),
-  f1: notYet("Help", "lane UX-S6c"),
+  // Ctrl+T and Ctrl+G are the Tasks region's (tasks/controller.ts, lane
+  // UX-S4); Ctrl+P and F1 the command layer's. None reaches this table.
 };
 
 /** The keys the shell reads from the keyboard itself. The composer has the

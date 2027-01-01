@@ -50,12 +50,20 @@ OLD_TOOL_NAMES = {
 RESIDUAL = {
     "endpoint_provision": ({"model", "gpu_count", "ttl_sec"}, ["model"]),
     "endpoint_stop": ({"job_id", "force"}, ["job_id"]),
-    "workflow_trigger": ({"workflow_name", "parameters", "input_files"}, ["workflow_name"]),
+    "workflow_trigger": (
+        {"workflow_name", "parameters", "input_files", "version"},
+        ["workflow_name"],
+    ),
     "workflow_wait": ({"execution_id", "timeout_sec"}, ["execution_id"]),
     "workflow_upload": ({"workflow_name", "archive_path"}, ["workflow_name", "archive_path"]),
     "model_get": ({"model_name"}, ["model_name"]),
     "platform_health": (set(), []),
     "platform_guide": ({"topic"}, []),
+    "source_tree": ({"source_id", "path"}, []),
+    "source_import": (
+        {"source_id", "paths", "bucket", "prefix", "batch_id"},
+        ["source_id", "paths", "bucket"],
+    ),
 }
 IDENTITY_NAMES = {
     "caller_user_id",
@@ -151,7 +159,9 @@ def test_mvp_only_body_identity_and_legacy_alias_are_hidden():
     by_name = {op.name: op for op in gen.build_operations(*_contract())[0]}
     run = by_name["workflow_run"].input_schema
     # 2026-11-09: ADR-113 D-3 (#810): every surface takes an optional `version`.
-    assert set(run["properties"]) == {"workflow_name", "version", "parameters", "input_files"}
+    # 2026-12-25: UMRS #410: `graph_id` names the graph for the results.
+    offered = {"workflow_name", "version", "parameters", "input_files", "graph_id"}
+    assert set(run["properties"]) == offered
     assert run["required"] == ["workflow_name"]
     assert run["properties"]["parameters"]["type"] == "object"
     assert run["properties"]["input_files"] == {
@@ -230,6 +240,7 @@ async def test_workflow_run_posts_the_json_body_to_the_gateway():
     assert req.method == "POST"
     assert str(req.url) == f"{GATEWAY}/gw/workflows/alpha/trigger"
     assert req.headers["Authorization"] == "Bearer test-key"
+    assert req.headers["X-R4-Actor"] == "agent"  # ADR-118 D-7
     assert json.loads(req.content) == {"parameters": {"k": 1}, "input_files": ["a.txt"]}
     assert json.loads(result["content"][0]["text"]) == {"execution_id": "e1"}
 
@@ -304,6 +315,17 @@ async def test_workflow_trigger_alias_delegates_to_generated_run():
     await _call(_server(rec), "workflow_trigger", {"workflow_name": "alpha"})
     assert rec.only.url.path == "/gw/workflows/alpha/trigger"
     assert json.loads(rec.only.content) == {"parameters": {}}
+
+
+async def test_workflow_trigger_alias_forwards_version():
+    rec = _Recorder()
+    await _call(
+        _server(rec),
+        "workflow_trigger",
+        {"workflow_name": "alpha", "version": "v2"},
+    )
+    assert rec.only.url.path == "/gw/workflows/alpha/trigger"
+    assert json.loads(rec.only.content) == {"parameters": {}, "version": "v2"}
 
 
 async def test_model_get_only_delegates_to_generated_model_details():

@@ -13,7 +13,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,6 +82,68 @@ class TestKnowledgeValidateHandler:
         captured = capsys.readouterr()  # single read: stdout+stderr
         assert rc == 1
         assert "not found" in captured.out + captured.err
+
+
+class TestKnowledgeHandlers:
+    def test_validate_json_emits_manifest_summary(
+        self, cmd: KnowledgeCommand, bundle_dir: Path, capsys, caplog
+    ):
+        manifest_path = bundle_dir / "manifest.json"
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_data.update(
+            chunk_count=1,
+            entity_count=0,
+            relation_count=0,
+            catalog_object_count=0,
+        )
+        manifest_path.write_text(json.dumps(manifest_data), encoding="utf-8")
+
+        with caplog.at_level(logging.WARNING, logger="r4.knowledge_bundle"):
+            manifest = validate_bundle(bundle_dir)
+            parser = argparse.ArgumentParser()
+            subparsers = parser.add_subparsers(dest="command")
+            cmd.register(subparsers)
+            args = parser.parse_args(["knowledge", "validate", str(bundle_dir), "--json"])
+
+            rc = cmd.handle(args)
+        captured = capsys.readouterr()
+
+        assert rc == 0
+        assert captured.err == ""
+        assert not caplog.records
+        assert json.loads(captured.out) == {
+            "valid": True,
+            "bundle": str(bundle_dir),
+            "format": manifest.format,
+            "version": manifest.version,
+            "project_id": manifest.project_id,
+            "ownership": manifest.ownership,
+            "embedding": manifest.embedding,
+            "counts": {
+                "documents": manifest.document_count,
+                "chunks": manifest.chunk_count,
+                "entities": manifest.entity_count,
+                "relations": manifest.relation_count,
+                "catalog_objects": manifest.catalog_object_count,
+            },
+        }
+
+    def test_validate_json_rejects_validation_warnings(
+        self, cmd: KnowledgeCommand, bundle_dir: Path, capsys
+    ):
+        manifest_path = bundle_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["chunk_count"] += 1
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        rc = cmd._handle_validate(argparse.Namespace(bundle=str(bundle_dir), as_json=True))
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+
+        assert rc == 1
+        assert payload["valid"] is False
+        assert payload["bundle"] == str(bundle_dir)
+        assert any("count mismatch" in warning for warning in payload["warnings"])
 
 
 class TestKnowledgeInfoHandler:
@@ -254,6 +318,50 @@ class TestGtwop8ClientProjectionExport:
 
         assert manifest["tables"]["nodes"]["count"] == 0
         assert manifest["tables"]["catalog"]["count"] == 0
+
+    def test_export_catalog_fetch_failure_does_not_create_bundle(
+        self, cmd: KnowledgeCommand, monkeypatch, tmp_path: Path, capsys
+    ):
+        class FailingCatalog:
+            def list(self, project_id: str):
+                assert project_id == "proj-x"
+                raise RuntimeError("catalog backend unavailable")
+
+        client = SimpleNamespace(data_catalog=FailingCatalog())
+        monkeypatch.setattr("r4.client.Client", lambda: client)
+        out_dir = tmp_path / "bundle.kb"
+        args = argparse.Namespace(
+            project_id="proj-x",
+            output=str(out_dir),
+            include_graph=False,
+            include_catalog=True,
+        )
+
+        rc = cmd._handle_export(args)
+
+        assert rc == 1
+        assert "✗ Export failed: catalog backend unavailable" in capsys.readouterr().err
+        assert not out_dir.exists()
+
+    def test_no_catalog_does_not_call_catalog_client(
+        self, cmd: KnowledgeCommand, monkeypatch, tmp_path: Path
+    ):
+        class UnexpectedCatalog:
+            def list(self, project_id: str):
+                raise AssertionError(f"catalog client called for {project_id}")
+
+        client = SimpleNamespace(data_catalog=UnexpectedCatalog())
+        monkeypatch.setattr("r4.client.Client", lambda: client)
+        out_dir = tmp_path / "bundle"
+        args = argparse.Namespace(
+            project_id="proj-x",
+            output=str(out_dir),
+            include_graph=False,
+            include_catalog=False,
+        )
+
+        assert cmd._handle_export(args) == 0
+        assert out_dir.is_dir()
 
 
 class TestQueryHandler:

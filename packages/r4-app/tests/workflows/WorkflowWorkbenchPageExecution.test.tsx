@@ -16,9 +16,11 @@ import {
   EXECUTION_ID,
   executionBody,
   FakeTransport,
+  LIST_PATH,
   PROJECT,
   PRINCIPAL,
   resultsBody,
+  workflowListBody,
 } from "./fixtures";
 
 afterEach(() => {
@@ -53,6 +55,7 @@ function env(): AppEnv {
     now: () => 0,
     setTitle: () => undefined,
     assign: () => undefined,
+    open: () => false,
   };
 }
 
@@ -68,8 +71,9 @@ function statusCall(payload: unknown, status = 200, code?: string): ExpectedCall
 
 function resultCalls(): ExpectedCall[] {
   return [
-    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
     { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/outputs`, payload: declaredOutputsBody() },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
   ];
 }
 
@@ -106,11 +110,14 @@ describe("WorkflowWorkbenchPage durable execution projection", () => {
     const { container } = await mountExecution(transport);
 
     expect(one(container, ".r4-workflow-execution-status").textContent).toContain("running");
-    expect(one(container, ".r4-workflow-review-gate").textContent).toContain("waiting_approval");
+    expect(one(container, ".r4-workflow-review-gate").textContent).toContain("Step review is waiting for your approval");
     expect(transport.calls).toHaveLength(1);
     typeInto(one(container, "#r4-workflow-gate-comment") as HTMLTextAreaElement, "human review");
     click(one(container, ".r4-workflow-approve"));
     await settle();
+    await vi.waitFor(() => {
+      expect(one(container, ".r4-workflow-results").textContent).toContain("chained");
+    });
 
     expect(transport.calls[1]?.body).toEqual({ approved: true, comment: "human review" });
     expect(transport.calls[1]?.body).not.toHaveProperty("approver");
@@ -119,9 +126,44 @@ describe("WorkflowWorkbenchPage durable execution projection", () => {
     expect(one(container, ".r4-workflow-declared-outputs").textContent).toContain("produced.txt");
     expect(one(container, ".r4-workflow-declared-outputs").textContent).toContain("sha256: verified");
     expect(all(container, ".r4-workflow-downloads a")).toHaveLength(0);
-    expect(container.textContent).toContain("No download links without the matching caller-owned plan");
+    // UX review 2026-12-30, web-next-rubric-34: said in plain words, and with no
+    // outputs link given to the page there is none.
+    expect(container.textContent).toContain("These files can be checked and downloaded here only during the page visit that started the run.");
+    expect(container.textContent).not.toMatch(/caller-owned|-output pair/);
+    expect(all(container, ".r4-workflow-review-outputs")).toHaveLength(0);
     expect(container.textContent).not.toContain("do-not-turn-this-arbitrary-string-into-a-download");
     expect(transport.remaining).toBe(0);
+  });
+
+  // UX review 2026-12-30, web-next-rubric-34: a finished run leads to its outputs.
+  it("a finished run links to its outputs with the run's id, opened without a reload", async () => {
+    const transport = new FakeTransport([statusCall(executionBody("succeeded", "succeeded")), ...resultCalls()]);
+    const opened: string[] = [];
+    const outputsLink = (executionId: string) => ({
+      href: `/app/next/media/run/${executionId}`,
+      open: () => {
+        opened.push(executionId);
+      },
+    });
+    const { container } = mount(
+      <WorkflowWorkbenchPage env={env()} session={session()} executionId={EXECUTION_ID} transport={transport} outputsLink={outputsLink} />,
+    );
+    await settle();
+    await vi.waitFor(() => {
+      expect(all(container, ".r4-workflow-review-outputs a")).toHaveLength(1);
+    });
+    const link = one(container, ".r4-workflow-review-outputs a") as HTMLAnchorElement;
+    expect(link.textContent).toBe("Review the outputs of this run");
+    expect(link.getAttribute("href")).toBe(`/app/next/media/run/${EXECUTION_ID}`);
+    click(link);
+    expect(opened).toEqual([EXECUTION_ID]);
+    // A modified click (new tab) is left to the browser, on the real address.
+    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    link.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    act(() => {
+      link.dispatchEvent(modified);
+    });
+    expect(opened).toEqual([EXECUTION_ID]);
   });
 
   it("preserves a 409 double-decision refusal and does not resume polling", async () => {
@@ -170,16 +212,20 @@ describe("WorkflowWorkbenchPage durable execution projection", () => {
         body: { approved: false, comment: "stop this run" },
         payload: executionBody("failed", "rejected"),
       },
-      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: failedResults },
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
       { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/outputs`, payload: failedOutputs },
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: failedResults },
     ]);
     const { container } = await mountExecution(transport);
     typeInto(one(container, "#r4-workflow-gate-comment") as HTMLTextAreaElement, "stop this run");
     click(one(container, ".r4-workflow-reject"));
     await settle();
+    click(one(container, ".r4-workflow-reject-confirm"));
+    await settle();
 
     expect(one(container, ".r4-workflow-execution-status").textContent).toContain("failed");
-    expect(all(container, ".r4-workflow-review-gate")).toHaveLength(0);
+    expect(all(container, ".r4-workflow-review-gate form")).toHaveLength(0);
+    expect(one(container, ".r4-workflow-review-gate").getAttribute("data-gate-state")).toBe("sent");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
@@ -211,6 +257,8 @@ class HangingStatusTransport implements WorkflowTransport {
 
   request(request: WorkflowTransportRequest): Promise<WorkflowTransportResponse> {
     expect(request.method).toBe("GET");
+    // The list of workflows is read beside the run; it is answered, and is not one of the status calls.
+    if (request.path === LIST_PATH) return Promise.resolve({ status: 200, body: JSON.stringify(workflowListBody()) });
     expect(request.path).toBe(`/gw/workflows/executions/${EXECUTION_ID}`);
     this.calls.push(request);
     return new Promise((resolve) => {

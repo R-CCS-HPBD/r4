@@ -347,6 +347,7 @@ class FakeApp:
         self.renderer = RecordingRenderer()
         self.commands = get_slash_registry()
         self.session = ChatSession(model="served-model", system_prompt="system")
+        self.session.set_effort = lambda word: f"effort: {word or 'none sent'}"
         _add_turn(self.session, "first question", "first answer")
         _add_turn(self.session, "second question", "second answer")
         self.client = FakeClient()
@@ -456,6 +457,7 @@ def _main_command_inputs(tmp_path: Path) -> dict[str, str]:
         "history": "/history",
         "cost": "/cost",
         "export": "/export",
+        "effort": "/effort",
         "save": f"/save {tmp_path / 'session.md'}",
         "share": "/share",
         "sessions": "/sessions",

@@ -14,9 +14,11 @@
 import { type Rec } from "../view/fields";
 import { type Projection, emit, own, rec, text } from "./state";
 
-type NoteProjection = Projection & { notes?: Record<string, string> };
+/** Note key → the id of its block. */
+export type NoteTable = Record<string, string>;
+type NoteProjection = Projection & { notes?: NoteTable };
 
-function notesOf(p: Projection): Record<string, string> {
+export function notesOf(p: Projection): NoteTable {
   const scoped = p as NoteProjection;
   // No prototype: keys are this module's, but a wire id may follow one day.
   scoped.notes ??= Object.create(null) as Record<string, string>;

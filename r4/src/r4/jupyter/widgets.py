@@ -1,5 +1,6 @@
 """
-Jupyter Widgets for the R4 notebook surface connected to the UMRS platform (A-502).
+Jupyter Widgets for the R4 notebook surface of the R4 client,
+connected to the UMRS platform (A-502).
 
 Provides interactive widgets:
 - ChatWidget: Interactive chat interface

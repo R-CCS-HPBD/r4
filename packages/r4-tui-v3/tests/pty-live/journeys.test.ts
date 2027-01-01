@@ -21,8 +21,9 @@ const CTRL_N = "\x0e";
 const ALT_LEFT = "\x1b[1;3D";
 const F12 = "\x1b[24~";
 const TAB = "\t";
-/** The tab strip (first row) lists a second tab: " 2:<title>". */
-const SECOND_TAB = /^[^\n]* 2:/;
+/** The tab strip (first row) lists a second tab: " 2:<title>", or
+ *  "[2:<title>" while it is the active one (the brackets mark it). */
+const SECOND_TAB = /^[^\n]*[ []2:/;
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
 const JOURNEY_MS = 90_000;
@@ -37,7 +38,7 @@ async function boot(opts: JourneyOptions): Promise<TuiProcess> {
   const tui = await spawnTui({ fixture: true, cols: opts.cols, extraEnv: opts.env });
   const first = await tui.waitFor("esc to skip", 20_000);
   if (first.includes("esc to skip")) tui.send(KEYS.esc);
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   // The fixture bridge greets with its scratch workspace once initialize lands.
   await tui.waitFor("workspace ready", 20_000);
   return tui;
@@ -106,9 +107,16 @@ function body(frame: string): string {
 async function openApproval(tui: TuiProcess): Promise<void> {
   await submit(tui, "fx approve");
   await expectScreen(tui, "Tool approval required");
-  const card = await expectScreen(tui, "n reject with feedback"); // ADR-104 legend
+  const card = await expectScreen(tui, "[n] Reject with feedback"); // ADR-104 answers, one row each
   expect(card).toContain("$       echo fixture-approval-probe");
   expect(card).toContain("awaiting approval: shell_exec");
+  await readCard(tui);
+}
+
+/** A person reads a card before answering: a key in the first 600 ms after
+ * it appears is not an answer (lib/card-guard, UX review 2026-12-30 D1). */
+async function readCard(tui: TuiProcess): Promise<void> {
+  await tui.pump(750);
 }
 
 /** n → feedback stage → type → Enter. The text is proven by what Enter
@@ -116,7 +124,10 @@ async function openApproval(tui: TuiProcess): Promise<void> {
  * defects were fixed 2026-10-18). */
 async function rejectWithFeedback(tui: TuiProcess, feedback: string): Promise<void> {
   tui.send("n");
-  await expectScreen(tui, "Reject with feedback");
+  // 2027-01-01: wait for the stage itself. "Reject with feedback" is also a
+  // row of the card, and text typed inside the letter window of the `n`
+  // (lib/card-guard, 350 ms) is a sentence for the composer.
+  await expectScreen(tui, "Rejecting");
   await tui.pump(300);
   tui.send(feedback);
   await tui.pump(300);
@@ -178,7 +189,9 @@ suite("pty journeys (offline fixture bridge)", () => {
       await rejectWithFeedback(tui, "try listing instead");
       const rejected = await expectScreen(tui, "the tool call was rejected");
       // The TUI's own record of the decision it sent, then the notice.
-      expect(rejected).toContain("gate rejected · shell_exec");
+      // UX review 2026-12-30 (rubric-29): the record keeps the command and
+      // its glyph differs from an approval's (was "gate rejected · shell_exec").
+      expect(rejected).toContain("✗ rejected · shell_exec · $ echo fixture-approval-probe");
       // UX-Q1 (2026-11-24): the card is that one line; its payload is no
       // longer printed under it as raw JSON (this line pinned the JSON).
       expect(rejected).not.toContain('"decision"');
@@ -191,9 +204,10 @@ suite("pty journeys (offline fixture bridge)", () => {
 
       await submit(tui, "fx approve again");
       await expectScreen(tui, "Tool approval required");
+      await readCard(tui);
       tui.send("y");
       const allowed = await expectScreen(tui, "Tool ran.");
-      expect(allowed).toContain("gate approved (once) · shell_exec"); // ADR-104: no auto-answer, no ask-once notice
+      expect(allowed).toContain("✓ approved once · shell_exec"); // ADR-104: no auto-answer, no ask-once notice
       await expectGone(tui, "Tool approval required");
     });
   }, JOURNEY_MS);
@@ -206,9 +220,9 @@ suite("pty journeys (offline fixture bridge)", () => {
   it("approval card: the option rows and the feedback input are visible (fixed 2026-10-18)", async () => {
     await journey("approval-clip", async (tui) => {
       await openApproval(tui);
-      await expectScreen(tui, "[N]o — reject", 3_000); // defect
+      await expectScreen(tui, "[r/Esc] Reject", 3_000); // defect
       tui.send("n");
-      await expectScreen(tui, "Tell R4 what to do instead", 3_000); // defect
+      await expectScreen(tui, "Rejecting this call. Tell R4 what to do instead", 3_000); // defect
     });
   }, JOURNEY_MS);
 
@@ -223,7 +237,10 @@ suite("pty journeys (offline fixture bridge)", () => {
     });
   }, JOURNEY_MS);
 
-  it("plan card: n keeps planning, a executes the plan into the transcript", async () => {
+  // UX review 2026-12-30 (D1): the card is a marked list answered with
+  // ↑/↓ + Enter or Esc; the letters a / m / e / n no longer answer it (the
+  // composer under it stays live), and autopilot is never the marked row.
+  it("plan card: Esc keeps planning, Down + Enter runs the plan on autopilot", async () => {
     await journey("plan-card", async (tui) => {
       // A plan card only exists in plan mode (session.confirm_plan).
       await submit(tui, "/mode plan");
@@ -231,14 +248,19 @@ suite("pty journeys (offline fixture bridge)", () => {
       await submit(tui, "fx plan");
       const card = await expectScreen(tui, "Plan awaiting confirmation");
       expect(card).toContain("PLAN-PROPOSED");
-      expect(card).toContain("[a] accept — switch to autopilot and run");
-      tui.send("n");
+      expect(card).toContain("> Run the plan, ask me before each tool");
+      expect(card).toContain("  Run the plan on autopilot: tools run without asking");
+      await esc(tui);
       await expectGone(tui, "Plan awaiting confirmation");
+      await expectScreen(tui, "plan not run: still planning");
 
       // The next message revises the pending plan; its card returns.
       await submit(tui, "fx plan two");
       await expectScreen(tui, "Plan awaiting confirmation");
-      tui.send("a");
+      await readCard(tui);
+      tui.send(KEYS.down);
+      await expectScreen(tui, "> Run the plan on autopilot");
+      tui.send(KEYS.enter);
       const ran = await expectScreen(tui, "Executing the fixture plan (execute_auto)");
       await expectGone(tui, "Plan awaiting confirmation");
       // ADR-104 D-1: execute_auto switched the session to autopilot; the badge follows the snapshot.

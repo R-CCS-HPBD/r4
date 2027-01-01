@@ -41,7 +41,11 @@ async function mount() {
     setup.mockInput.pressEnter();
     await frame();
   };
-  return { bridge, until, type, done: () => setup.renderer.destroy() };
+  const draft = async (text: string): Promise<void> => {
+    await setup.mockInput.typeText(text);
+    await frame();
+  };
+  return { bridge, until, type, draft, done: () => setup.renderer.destroy() };
 }
 
 describe("wave-4 join: the new pages and viewers under ASCII", () => {
@@ -85,5 +89,15 @@ describe("wave-4 join: the new pages and viewers under ASCII", () => {
     expect(errorCardLines({ what: "bad" })[0]).toBe(`${STATE_GLYPHS_ASCII.failed} bad`);
     setActiveA11y();
     expect(errorCardLines({ what: "bad" })[0]).toBe(`${STATE_GLYPHS.failed} bad`);
+  });
+
+  it.each(["", "/help", "/settings", "/tasks", "/sessions", "/library", "/status", "/te"])("2026-12-25: every mark and line of %s is ASCII", async (line) => {
+    setActiveA11y(ASCII);
+    const app = await mount();
+    if (line === "/te") await app.draft(line);
+    else if (line !== "") await app.type(line);
+    const screen = await app.until(() => false);
+    expect(screen.split("\n").filter((row) => /[^\x20-\x7e]/u.test(row))).toEqual([]);
+    app.done();
   });
 });

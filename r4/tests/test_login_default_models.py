@@ -29,7 +29,8 @@ class _Reply(io.BytesIO):
 
 def _serve(monkeypatch, body: dict) -> None:
     monkeypatch.setattr(
-        "urllib.request.urlopen", lambda req, timeout=None: _Reply(json.dumps(body).encode())
+        "r4._no_redirect.open_without_redirect",
+        lambda req, timeout=None: _Reply(json.dumps(body).encode()),
     )
 
 

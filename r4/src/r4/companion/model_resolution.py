@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from r4.errors import R4Error
-from r4.model_routing import has_public_endpoint, resolve_model_route
+from r4.errors import ModelRouteRefusedError, R4Error
+from r4.model_routing import ModelRoute, has_public_endpoint, parse_model_ref, resolve_model_route
 
 # Matches UMRS routing: ready endpoints plus degraded (may still serve).
 USABLE_ENDPOINT_STATUSES = frozenset({"ready", "running", "active", "degraded"})
@@ -35,7 +35,14 @@ def _endpoint_model_names(endpoint: dict[str, Any]) -> list[str]:
 
 
 # TTL cache for the cross-source aggregation (independent of any client).
-_AGG_CACHE: tuple[float, list[str]] | None = None
+_AGG_CACHE: (
+    tuple[
+        float,
+        tuple[str, int, int, int, int] | None,
+        list[str],
+    ]
+    | None
+) = None
 
 
 def _aggregated_ready_models() -> list[str] | None:
@@ -46,13 +53,22 @@ def _aggregated_ready_models() -> list[str] | None:
     it is consulted on every turn via ``model_is_provisioned``.
     """
     global _AGG_CACHE
-    from r4.model_routing import count_registered_sources, list_models_across_sources
+    from r4.model_routing import (
+        _source_registry_revision,
+        count_registered_sources,
+        list_models_across_sources,
+    )
 
     if count_registered_sources() <= 1:
         return None
     now = time.monotonic()
-    if _AGG_CACHE is not None and now - _AGG_CACHE[0] < _ENDPOINT_CACHE_TTL_SEC:
-        return list(_AGG_CACHE[1])
+    registry_revision = _source_registry_revision()
+    if (
+        _AGG_CACHE is not None
+        and _AGG_CACHE[1] == registry_revision
+        and now - _AGG_CACHE[0] < _ENDPOINT_CACHE_TTL_SEC
+    ):
+        return list(_AGG_CACHE[2])
     try:
         source_models = list_models_across_sources()
     except Exception:
@@ -66,7 +82,7 @@ def _aggregated_ready_models() -> list[str] | None:
         if qualified not in seen:
             seen.add(qualified)
             ready.append(qualified)
-    _AGG_CACHE = (now, list(ready))
+    _AGG_CACHE = (now, registry_revision, list(ready))
     return ready
 
 
@@ -112,6 +128,17 @@ def list_ready_endpoint_models(client: Any) -> list[str]:
     return ready
 
 
+def _resolve_client_route(client: Any, config: Any, model: str) -> ModelRoute:
+    """Resolve through the client gate, falling back for non-route mock results."""
+    resolver = getattr(client, "_resolve_gated_route", None)
+    if not callable(resolver):
+        return resolve_model_route(config, model)
+    route = resolver(model)
+    if isinstance(route, ModelRoute):
+        return route
+    return resolve_model_route(config, model)
+
+
 def model_uses_public_route(client: Any, model: str) -> bool:
     """True when the model routes to a configured public/provider endpoint.
 
@@ -119,22 +146,27 @@ def model_uses_public_route(client: Any, model: str) -> bool:
     public source) is provisioned by definition — the source already serves
     it — so this must hold even when no legacy profile ``endpoint_url`` /
     ``endpoint_provider`` is configured. Only fall back to the legacy gate
-    for unqualified models.
+    for unqualified models. A client's gated resolver, when present, also
+    covers venue routes such as ``model@site``.
     """
     config = getattr(client, "config", None)
     if config is None:
         return False
     try:
-        route = resolve_model_route(config, model)
+        route = _resolve_client_route(client, config, model)
+    except ModelRouteRefusedError:
+        # Provisioning must not turn the chat path's ADR-062 refusal into a yes.
+        raise
     except Exception:
         return False
     if route.kind != "public":
         return False
-    # Qualified/source-bound public routes are self-provisioning; bare models
-    # still require a configured legacy public endpoint.
-    if route.source_name is not None:
+    # Qualified/source-bound public routes and the venue's explicit site
+    # route are self-provisioning. Bare legacy routes still require a
+    # configured public endpoint, even when a gated resolver was used.
+    if route.source_name is not None or parse_model_ref(model).source == "site":
         return True
-    return has_public_endpoint(config)
+    return parse_model_ref(model).source is None and bool(has_public_endpoint(config))
 
 
 def _platform_source_name_at(base_url: str) -> str | None:
@@ -191,6 +223,29 @@ def _ready_models_for_route(client: Any, model: str, ready: set[str]) -> set[str
     return {entry for entry in ready if parse_model_ref(entry).source in (None, source_name)}
 
 
+def _bare_ready_models_for_explicit_source(source_name: str, ready: set[str]) -> set[str]:
+    """Allow bare names only for the explicitly selected single source."""
+    from r4.model_routing import parse_model_ref
+    from r4.source import get_source_store
+
+    try:
+        sources = get_source_store().list()
+    except Exception:
+        return set()
+    if len(sources) != 1 or getattr(sources[0], "name", None) != source_name:
+        return set()
+    return {entry for entry in ready if parse_model_ref(entry).source is None}
+
+
+def _is_redundant_compound_match(entry_bare: str, bare: str) -> bool:
+    """Match only a base name followed by its case-insensitive repetition."""
+    if entry_bare.startswith(f"{bare}-"):
+        return entry_bare[len(bare) + 1 :].casefold() == bare.casefold()
+    if bare.startswith(f"{entry_bare}-"):
+        return bare[len(entry_bare) + 1 :].casefold() == entry_bare.casefold()
+    return False
+
+
 def model_is_provisioned(client: Any, model: str) -> bool:
     """True when the model can be invoked without provisioning a new endpoint."""
     if not model:
@@ -204,19 +259,19 @@ def model_is_provisioned(client: Any, model: str) -> bool:
         return True
     requested = parse_model_ref(model)
     if requested.source is not None:
-        return False
+        # Single-source listings intentionally use bare names. Do not let a
+        # qualified ready entry for another source satisfy this request.
+        ready = _bare_ready_models_for_explicit_source(requested.source, ready)
     # A bare profile default matches a qualified ready model on the same bare
-    # model name; an explicit source qualifier must match exactly.
+    # model name; an explicit source qualifier must match its selected source.
     bare = requested.model
     for entry in ready:
         entry_bare = parse_model_ref(entry).model
         if entry_bare == bare:
             return True
-        # Tolerate redundant compound ids: a clean base name (e.g.
-        # ``Qwen3.6-35B-A3B-NVFP4``) matches a ``<base>-<variant>`` ready entry
-        # (e.g. ``Qwen3.6-35B-A3B-NVFP4-qwen3.6-35b-a3b-nvfp4``) and vice versa.
-        # The trailing hyphen keeps the prefix match on a name-segment boundary.
-        if entry_bare.startswith(f"{bare}-") or bare.startswith(f"{entry_bare}-"):
+        # Tolerate only the documented redundant compound id, where the
+        # suffix repeats the complete base name case-insensitively.
+        if _is_redundant_compound_match(entry_bare, bare):
             return True
     return False
 
@@ -363,14 +418,15 @@ def _normalize_provider_prefixed_model(model: str | None) -> str | None:
     return f"{rest}@{prefix}"
 
 
-def session_model_info(session: Any) -> dict[str, Any]:
-    """Describe the active session model for UI and guards."""
+def session_model_info(session: Any, *, probe: bool = True) -> dict[str, Any]:
+    """Describe the active model; snapshots may use only its cached verification."""
     agent_model = getattr(getattr(session, "agent", None), "model", None)
     model = agent_model if isinstance(agent_model, str) and agent_model.strip() else None
     if model:
         model = _normalize_provider_prefixed_model(model)
     profile_default = _profile_default_model(session.client)
-    provisioned = bool(model and model_is_provisioned(session.client, model))
+    verified = bool(model and getattr(session, "_model_provisioned", False))
+    provisioned = verified or bool(model and probe and model_is_provisioned(session.client, model))
     return {
         "model": model,
         "profile_default": profile_default,
@@ -379,16 +435,30 @@ def session_model_info(session: Any) -> dict[str, Any]:
     }
 
 
+def _resolve_missing_model(session: Any, info: dict[str, Any]) -> str | None:
+    resolved = resolve_initial_model(session.client, explicit=None, saved=None)
+    if resolved and model_is_provisioned(session.client, resolved):
+        session.agent.model = resolved
+        return resolved
+    return None
+
+
 def ensure_model_ready(session: Any) -> str:
     """Require a provisioned model before an LLM turn."""
     from .context_budget import sync_session_context_budget
 
+    session._model_provisioned = False
     info = session_model_info(session)
     model = info["model"]
+    provisioned = info["provisioned"]
     if not model:
         profile_default = info["profile_default"]
         if profile_default and model_is_provisioned(session.client, profile_default):
+            session._model_provisioned = True
             return profile_default
+        model = _resolve_missing_model(session, info)
+        provisioned = model is not None
+    if not model:
         raise R4Error(
             "No model selected for this session.",
             {
@@ -400,7 +470,7 @@ def ensure_model_ready(session: Any) -> str:
                 ),
             },
         )
-    if not info["provisioned"]:
+    if not provisioned:
         raise R4Error(
             f"Model '{model}' is not provisioned.",
             {
@@ -417,6 +487,7 @@ def ensure_model_ready(session: Any) -> str:
     if agent is not None and getattr(agent, "model", None) != model:
         agent.model = model
     sync_session_context_budget(session)
+    session._model_provisioned = True
     return model
 
 

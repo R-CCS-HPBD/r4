@@ -10,15 +10,22 @@
 import { displayWidth } from "../lib/markdown-wrap";
 import { taskChildren, turnsOf } from "../view/selectors";
 import { tableGet } from "../view/state";
+import { isPartial } from "../tasks/project";
 import type { Block, Task } from "../view/types";
 import { type RenderCtx, expandLevel, glyph, narrowed, shift } from "./context";
 import { formatClock, formatElapsed, formatLiveElapsed } from "./format";
-import { MARK, SEP, taskStateKey } from "./glyphs";
+import { MARK, SEP, type StateKey, taskStateKey } from "./glyphs";
 import { safeData } from "./safe";
-import { type Line, type Span, justify, line, pad, span, spansWidth, truncateSpans } from "./spans";
+import { type Line, type Span, jointed, justify, line, pad, span, spansWidth, truncateSpans } from "./spans";
 
 /** Blocks of a child shown in place when its row is expanded. */
 export const PEEK_BLOCKS = 5;
+
+/** The state mark of a Task; one that did a part of its work has the
+ * warning mark, not the tick (2026-12-25). */
+function markOf(task: Task): StateKey {
+  return isPartial(task) ? "blocked" : taskStateKey(task.state);
+}
 
 type RenderBlock = (block: Block, ctx: RenderCtx) => Line[];
 
@@ -75,7 +82,7 @@ function joined(parts: string[], separator: string): string {
 
 function agentLive(task: Task, block: Block, ctx: RenderCtx): Line {
   const key = taskStateKey(task.state);
-  const head = [span(`${MARK.child} ${task.title}`), span(task.activity ? `: ${task.activity}` : "")];
+  const head = [span(`${MARK.child} `), span(task.title), ...jointed(task.activity ? `: ${task.activity}` : "")];
   const clock = joined([taskElapsed(task, ctx), block.summary], SEP);
   const tail = [span("  "), glyph(ctx, key), span(clock ? ` ${clock}` : "", "dim")];
   if (task.state === "waiting") tail.push(span(`  ${NEEDS_YOU}`, "needsYou"));
@@ -84,11 +91,20 @@ function agentLive(task: Task, block: Block, ctx: RenderCtx): Line {
   return { spans: truncateSpans([...truncateSpans(line(...head).spans, room), ...line(...tail).spans], ctx.avail) };
 }
 
+/** What the finished sub-agent said: the block's summary, but the Task's
+ * activity (the first line of its result) when the summary only repeats the
+ * title (2026-12-25: `⤷ check the units ✓ 41s · check the units`). */
+function agentResult(task: Task, block: Block): string {
+  const activity = task.activity ?? "";
+  const said = block.summary === task.title ? "" : block.summary;
+  return said || activity;
+}
+
 /** `⤷ reviewer ✓ 41s · 7 tools — "residuals look gaussian"`. */
 function agentDone(task: Task, block: Block, ctx: RenderCtx): Line {
   const key = taskStateKey(task.state);
-  const tail = joined([taskElapsed(task, ctx), block.summary || (task.activity ?? "")], SEP);
-  const spans = [span(`${MARK.child} ${task.title} `), glyph(ctx, key), span(tail ? ` ${tail}` : "", "dim")];
+  const tail = joined([taskElapsed(task, ctx), agentResult(task, block)], SEP);
+  const spans = [span(`${MARK.child} `), span(`${task.title} `), glyph(ctx, key), span(tail ? ` ${tail}` : "", "dim")];
   return { spans: truncateSpans(line(...spans).spans, ctx.avail) };
 }
 
@@ -115,11 +131,11 @@ function progressOf(task: Task): string {
 function runStatus(task: Task, ctx: RenderCtx): Span[] {
   const what = joined([progressOf(task), task.activity ?? ""], " ");
   const text = joined([what, taskElapsed(task, ctx)], SEP);
-  return line(glyph(ctx, taskStateKey(task.state)), span(text ? ` ${text}` : "", "dim")).spans;
+  return line(glyph(ctx, markOf(task)), span(text ? ` ${text}` : "", "dim")).spans;
 }
 
 function runHead(task: Task, ctx: RenderCtx): Line {
-  const label = [span(`${MARK.run} ${taskLabel(task)}`)];
+  const label = [span(`${MARK.run} `), span(taskLabel(task))];
   const status = runStatus(task, ctx);
   if (isLiveTask(task)) return { spans: justify(label, status, ctx.avail) };
   return { spans: truncateSpans([...label, span(" "), ...status], ctx.avail) };
@@ -128,7 +144,7 @@ function runHead(task: Task, ctx: RenderCtx): Line {
 /** `⤷ reviewer     ? wants to write results/fit.md    ← needs you   21s`. */
 function childLine(task: Task, ctx: RenderCtx, titleWidth: number): Line {
   const title = task.title + " ".repeat(Math.max(0, titleWidth - displayWidth(task.title)));
-  const left = [span(`${MARK.child} ${title}  `), glyph(ctx, taskStateKey(task.state)), span(` ${activityOf(task, ctx)}`)];
+  const left = [span(`${MARK.child} `), span(`${title}  `), glyph(ctx, markOf(task)), ...jointed(` ${activityOf(task, ctx)}`)];
   const elapsed = taskElapsed(task, ctx);
   const needs = task.state === "waiting" ? [span(NEEDS_YOU, "needsYou"), pad(elapsed ? 3 : 0)] : [];
   const right = line(...needs, span(elapsed, "dim")).spans;

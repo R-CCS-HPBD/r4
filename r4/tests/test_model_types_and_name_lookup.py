@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from r4.config import Config, DeployMode, TransportMode
-from r4.models import MODEL_TYPE_CHOICES, ModelClient, ModelInfo, ModelType
+from r4.models import MODEL_TYPE_CHOICES, ModelClient, ModelInfo, ModelScope, ModelType
 
 
 def test_cli_type_choices_include_science_and_the_service_tier_types():
@@ -170,7 +170,11 @@ def test_register_accepts_the_new_types(model_type):
     assert args.model_type == model_type
 
 
-def _client_with(names: list[str], calls: list[tuple[int, int]]) -> ModelClient:
+def _client_with(
+    names: list[str],
+    calls: list[tuple[int, int]],
+    pages: dict[int, list[str]] | None = None,
+) -> ModelClient:
     client = ModelClient(
         config=Config(
             deploy_mode=DeployMode.HPC_LOCAL,
@@ -178,12 +182,17 @@ def _client_with(names: list[str], calls: list[tuple[int, int]]) -> ModelClient:
             umrs_username="alice",
         )
     )
-    transport = MagicMock(is_connected=True)
+    client._is_umrs_direct = True
+    client._http_core = MagicMock()
 
-    def request_model_list(username: str, filters: dict[str, int]):
-        assert username == "alice"
-        limit, offset = filters["limit"], filters["offset"]
+    def list_models(_url: str, *, params: dict[str, int | str], timeout: int):
+        assert timeout == 30
+        limit, offset = int(params["limit"]), int(params["offset"])
         calls.append((limit, offset))
+        if pages is None:
+            page_names = names[offset : offset + limit]
+        else:
+            page_names = pages.get(offset, [])
         models = [
             {
                 "model_id": name,
@@ -191,14 +200,13 @@ def _client_with(names: list[str], calls: list[tuple[int, int]]) -> ModelClient:
                 "scope": "user",
                 "model_type": "llm",
                 "storage_path": f"/models/{name}",
-                "owner_id": username,
+                "owner_id": "alice",
             }
-            for name in names[offset : offset + limit]
+            for name in page_names
         ]
         return {"status": "ok", "models": models}
 
-    transport.request_model_list.side_effect = request_model_list
-    client._umrs_transport = transport
+    client._http_core.get.side_effect = list_models
     return client
 
 
@@ -208,6 +216,24 @@ def test_name_lookup_finds_a_model_past_the_first_page():
     found = _client_with(names, calls).get_model_by_name("Qwen3-Reranker-0.6B")
     assert found is not None and found.name == "Qwen3-Reranker-0.6B"
     assert [offset for _, offset in calls] == [0, 200, 400]
+
+
+def test_name_lookup_scope_filter_does_not_stop_before_later_match():
+    calls: list[tuple[int, int]] = []
+    client = _client_with([], calls, pages={0: ["other"], 200: ["target"]})
+
+    found = client.get_model_by_name("target", scope=ModelScope.USER)
+
+    assert found is not None and found.name == "target"
+    assert [offset for _, offset in calls] == [0, 200]
+
+
+def test_name_lookup_filtered_empty_page_terminates():
+    calls: list[tuple[int, int]] = []
+    client = _client_with([], calls, pages={0: ["other"], 200: []})
+
+    assert client.get_model_by_name("missing", project_id="project-1") is None
+    assert [offset for _, offset in calls] == [0, 200]
 
 
 def test_name_lookup_stops_on_a_short_page():

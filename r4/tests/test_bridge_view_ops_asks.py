@@ -241,7 +241,8 @@ def test_the_legacy_server_diff_beats_the_canonical_file_edit_path() -> None:
             ],
             "allowNote": False,
             "preview": diff,
-            "reason": fenced["fence_reason"],
+            # 2026-12-25 (parity row G05): why this call is asked on its own.
+            "reason": f"fenced: {fenced['fence_reason']} (this call only)",
         }
     ]
     assert "src/fit-policy.ts" in opened[0]["preview"]
@@ -284,10 +285,11 @@ def test_the_arguments_of_another_request_are_not_used_and_stay() -> None:
     assert p.approval_args == {"5": {"command": "rm"}}
 
 
-def test_the_fence_reason_is_the_reason() -> None:
+def test_the_fence_reason_is_a_part_of_the_reason() -> None:
+    """2026-12-25 (parity row G05): the reason was the fence reason alone."""
     p = _p()
     asks.approval_request(p, T, {"id": 1, "tool": "shell_exec", "fence_reason": "outside the root"})
-    assert _ops(p)[0]["ask"]["reason"] == "outside the root"
+    assert _ops(p)[0]["ask"]["reason"] == "fenced: outside the root (this call only)"
     asks.approval_request(p, T, {"id": 2, "tool": "shell_exec", "fence_reason": ""})
     assert "reason" not in _ops(p)[0]["ask"]
 
@@ -446,7 +448,7 @@ def test_a_dismissed_question_expires_and_its_block_stops(response: dict) -> Non
     _ops(p)
     asks.ask_user_response(p, T, response)
     assert _ops(p) == [
-        {"op": "ask.resolve", "askId": "question:1", "state": "expired"},
+        {"op": "ask.resolve", "askId": "question:1", "state": "expired", "dismissed": True},
         {"op": "block.close", "blockId": "t1:ask1", "state": "stopped"},
         WORKING,
     ]

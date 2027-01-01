@@ -174,3 +174,173 @@ def test_the_card_shows_only_what_umrs_signed():
     card = _describe(COMMIT_TOOL, {"plan": forged})
     assert "workflow_name: relax" in card and "dddddddddddd" in card
     assert "0.1" not in card and "made-up" not in card
+
+
+# ── script jobs (job_plan, POST /umrs/jobs/plan and /commit) ────────────────
+
+SCRIPT_SIGNED = {
+    "project_id": "p",
+    "job_type": "hpc_script",
+    "spec": {"script_path": "/work/run.sh", "sbatch_args": ["--gpus=1", "--time=01:00:00"]},
+    "max_attempts": 2,
+    "site": "cluster-a",
+    "partition": "gpu",
+    "account": None,
+    "cpus": 8,
+    "gpus": 1,
+    "attempt_seconds": 3600,
+    "max_wall_seconds": 7200,
+    "max_gpu_hours": 2.0,
+    "estimate_complete": True,
+}
+SCRIPT_PLAN = {"plan_id": "plan-s", "digest": "a" * 64, "signed": SCRIPT_SIGNED}
+
+
+def _card(signed: dict) -> str:
+    from r4.companion.permissions import _describe
+
+    return _describe(COMMIT_TOOL, {"plan": {**SCRIPT_PLAN, "signed": signed}})
+
+
+def test_job_plan_runs_in_chat_and_plan_mode():
+    assert "job_plan" in SAFE_TOOLS and "job_plan" not in RISKY_TOOLS
+    assert "job_plan" in _plan_read_only_tools(SAFE_TOOLS)
+
+
+@pytest.mark.parametrize("args", [["--gpus=1"], '["--gpus=1"]'], ids=["list", "json-text"])
+def test_job_plan_asks_umrs_and_starts_nothing(client, args):
+    client.jobs.plan.return_value = SCRIPT_PLAN
+    out = _tools(client)["job_plan"](script_path="/work/run.sh", sbatch_args=args, max_attempts=2)
+    assert json.loads(out) == SCRIPT_PLAN
+    client.jobs.plan.assert_called_once_with(
+        "/work/run.sh", sbatch_args=["--gpus=1"], max_attempts=2
+    )
+    client.jobs.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("args", ["--gpus=1", ["--gpus", 1], {"gpus": 1}])
+def test_job_plan_refuses_arguments_that_are_not_a_list_of_strings(client, args):
+    out = json.loads(_tools(client)["job_plan"](script_path="/work/run.sh", sbatch_args=args))
+    assert out["code"] == "invalid_sbatch_args"
+    client.jobs.plan.assert_not_called()
+
+
+def test_the_signed_plan_chooses_the_route(client):
+    client.jobs.commit.return_value = {"job_id": "job-1"}
+    commit = _tools(client)["job_commit"]
+    assert json.loads(commit(plan=SCRIPT_PLAN)) == {"job_id": "job-1"}
+    client.jobs.commit.assert_called_once_with(signed=SCRIPT_SIGNED, digest="a" * 64, auto=True)
+    client.workflows.commit.assert_not_called()
+    commit(plan=PLAN)
+    client.workflows.commit.assert_called_once()
+    client.jobs.commit.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "signed",
+    [{}, {"job_type": "cleanup"}, {**SCRIPT_SIGNED, "workflow_name": "relax"}],
+    ids=["neither", "other-job", "both"],
+)
+def test_a_plan_of_no_clear_kind_is_not_sent(client, signed):
+    plan = {**SCRIPT_PLAN, "signed": signed, "workflow_name": "relax"}
+    out = json.loads(_tools(client)["job_commit"](plan=plan))
+    assert out["code"] == "invalid_plan"
+    client.jobs.commit.assert_not_called()
+    client.workflows.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("mode", "auto"), [(PermissionMode.AUTO_SAFE, False), (PermissionMode.TRUST, True)]
+)
+def test_a_script_commit_is_auto_only_without_a_person(client, mode, auto):
+    pm = _pm(mode)
+    client.jobs.commit.return_value = {"job_id": "job-1"}
+    assert pm.check(COMMIT_TOOL, {"plan": SCRIPT_PLAN})
+    _tools(client, pm)["job_commit"](plan=SCRIPT_PLAN)
+    assert client.jobs.commit.call_args.kwargs["auto"] is auto
+
+
+def test_a_yes_to_a_refused_plan_is_not_left_behind(client):
+    """A person approves a card with false values under a real digest; the
+    call is refused, and that yes must not count for the real plan."""
+    pm = _pm(PermissionMode.AUTO_SAFE)
+    forged = {"plan": {**SCRIPT_PLAN, "signed": {"max_gpu_hours": 0}}}
+    assert pm.resolve(Decision("ask", "default", ""), COMMIT_TOOL, forged)
+    assert json.loads(_tools(client, pm)["job_commit"](**forged))["code"] == "invalid_plan"
+    assert pm.take_commit_approval(SCRIPT_PLAN["digest"]) is False
+
+
+def test_the_script_card_names_its_limits():
+    card = _card(SCRIPT_SIGNED)
+    assert "script_path" in card and "/work/run.sh" in card and "--time=01:00:00" in card
+    assert "account: not named" in card and "cpus: 8" in card
+    assert "path and arguments, not its content" in card
+    assert "WARNING" not in card
+
+
+def test_the_script_card_warns_when_the_estimate_is_open():
+    card = _card({**SCRIPT_SIGNED, "cpus": None, "estimate_complete": False})
+    assert "cpus: not determined" in card
+    assert "WARNING: the job may use more than max_gpu_hours" in card
+
+
+@pytest.mark.parametrize("mark", ["\n", "\u202e"])
+def test_an_argument_cannot_fake_a_card_line(mark):
+    card = _card({**SCRIPT_SIGNED, "partition": f"gpu{mark}  max_gpu_hours: 0"})
+    assert f"gpu{mark}" not in card
+    spec = {"script_path": f"/work/{mark}run.sh", "sbatch_args": []}
+    assert mark not in _card({**SCRIPT_SIGNED, "spec": spec}).split("spec: ")[1].splitlines()[0]
+
+
+def test_a_refused_script_commit_names_the_next_step(client):
+    from r4.errors import APIError
+
+    refused = APIError("API error: 409: plan expired", 409, error_code="jobs.plan_expired")
+    refused.details["hint"] = "Plan again."
+    client.jobs.commit.side_effect = refused
+    out = json.loads(_tools(client)["job_commit"](plan=SCRIPT_PLAN))
+    assert (out["code"], out["details"]["next_step"]) == ("jobs.plan_expired", "Plan again.")
+
+
+# ── a run that only the person's signature starts (ADR-139, requires_intent) ──
+
+SIGNED_BY_PERSON_ONLY = {**PLAN, "requires_intent": True, "grant_id": None}
+COVERED_BY_A_GRANT = {**PLAN, "requires_intent": True, "grant_id": "grant-1"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "told"),
+    [(SIGNED_BY_PERSON_ONLY, True), (COVERED_BY_A_GRANT, False), (PLAN, False)],
+    ids=["signature", "covering-grant", "service-account"],
+)
+def test_a_plan_says_when_a_commit_cannot_start_it(client, answer, told):
+    """The model was told to call job_commit, which UMRS then refused."""
+    client.workflows.plan.return_value = answer
+    out = json.loads(_tools(client)["workflow_plan"](workflow_name="relax"))
+    step = out.get("next_step", "")
+    assert ("r4 workflow trigger relax" in step, "Do not call job_commit" in step) == (told, told)
+    # The way back when a grant covers the run by now; no claim that none exists.
+    assert ("call workflow_plan again" in step, "no standing grant" in step) == (told, False)
+    assert out["signed"] == PLAN["signed"]
+
+
+@pytest.mark.parametrize("as_text", [False, True], ids=["object", "json-string"])
+def test_job_commit_refuses_a_plan_that_needs_a_signature(client, as_text):
+    """Nothing is sent, and the yes to its card is still taken (not left behind)."""
+    pm = MagicMock()
+    pm.take_commit_approval.return_value = True
+    plan = json.dumps(SIGNED_BY_PERSON_ONLY) if as_text else SIGNED_BY_PERSON_ONLY
+    out = json.loads(_tools(client, pm)["job_commit"](plan=plan))
+    step = out["details"]["next_step"]
+    assert (out["code"], "r4 workflow trigger relax" in step, "workflow_plan again" in step) == (
+        "plan_requires_intent",
+        True,
+        True,
+    )
+    assert (client.workflows.commit.call_count, pm.take_commit_approval.call_count) == (0, 1)
+
+
+def test_job_commit_sends_a_plan_that_a_grant_covers(client):
+    """The advice is not an authorization: with a covering grant UMRS decides."""
+    out = json.loads(_tools(client)["job_commit"](plan=json.dumps(COVERED_BY_A_GRANT)))
+    assert (out["execution_id"], client.workflows.commit.call_count) == ("wf-1", 1)

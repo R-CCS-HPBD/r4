@@ -1,6 +1,10 @@
 // @ts-expect-error -- the production tsconfig does not include Bun's test types.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { fetchWorkflowSelection, type WorkflowSelection } from "./workflowDefinition";
+import {
+  fetchWorkflowPackage,
+  fetchWorkflowSelection,
+  type WorkflowSelection,
+} from "./workflowDefinition";
 
 const gatewayFetchMock = mock(async (_path: string) => jsonResponse({ steps: [] }));
 mock.module("./gateway", () => ({ gatewayFetch: gatewayFetchMock }));
@@ -72,5 +76,44 @@ describe("registered workflow selection declarations", () => {
         "Malformed workflow definition package:",
       );
     }
+  });
+});
+
+describe("what a registered workflow declares", () => {
+  test("returns the parameter schema, description and versions with the selection", async () => {
+    const parameter_schema = {
+      type: "object",
+      required: ["bucket"],
+      properties: { bucket: { type: "string" }, marker: { type: "string" } },
+    };
+    gatewayFetchMock.mockImplementation(async () => jsonResponse({
+      workflow_name: "steplane_two_step_fixture",
+      version: "1.0.0",
+      versions: ["1.0.0", "0.9.0", 7],
+      description: "Two-step fixture",
+      parameter_schema,
+      steps: [],
+    }));
+
+    expect(await fetchWorkflowPackage("steplane_two_step_fixture")).toEqual({
+      selection: null,
+      parameterSchema: parameter_schema,
+      description: "Two-step fixture",
+      version: "1.0.0",
+      versions: ["1.0.0", "0.9.0"],
+    });
+    expect(gatewayFetchMock).toHaveBeenCalledWith("/gw/workflows/steplane_two_step_fixture/package");
+  });
+
+  test("a package without a schema declares none", async () => {
+    expect(await fetchWorkflowPackage("media")).toEqual({
+      selection: null, parameterSchema: null, description: "", version: "", versions: [],
+    });
+  });
+
+  test("a refused request carries its status", async () => {
+    gatewayFetchMock.mockImplementation(async () => jsonResponse({ detail: "missing" }, 404));
+
+    await expect(fetchWorkflowPackage("Two-step fixture")).rejects.toMatchObject({ status: 404 });
   });
 });

@@ -18,7 +18,9 @@ collect_context
 - `r4 workflow upload` — bundle upload
 - `r4 workflow list` — registry listing
 - `r4 workflow trigger` — execution trigger
-- `r4 workflow status` — execution status inspection
+- `r4 workflow status` — the script waits for the end of the run and then shows
+  its steps; when the run failed it also shows `r4 workflow errors`, and the demo
+  exits 1 (at most `R4_DEMO_WAIT_SEC` seconds, default 1800)
 
 ## Input Files
 

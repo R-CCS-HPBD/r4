@@ -81,49 +81,11 @@ PY
 }
 
 trigger_complex_workflow() {
-    local trigger_output
-    local execution_id
-    local trigger_args=(
-        workflow trigger "$WORKFLOW_NAME"
-        --project "$DEMO_PROJECT_ID"
-        --param "project_id=$DEMO_PROJECT_ID"
-        --param "sample_id=demo-complex-001"
+    demo_run_and_wait workflow r4 workflow trigger "$WORKFLOW_NAME" \
+        --project "$DEMO_PROJECT_ID" \
+        --param "project_id=$DEMO_PROJECT_ID" \
+        --param "sample_id=demo-complex-001" \
         --param "question=prepare a reproducible RAG and model-evaluation workflow"
-        --json
-    )
-
-    printf '+ r4 '
-    printf '%q ' "${trigger_args[@]}"
-    printf '\n'
-
-    if trigger_output="$(r4 "${trigger_args[@]}" 2>&1)"; then
-        printf '%s\n' "$trigger_output"
-    else
-        local exit_code=$?
-        printf '%s\n' "$trigger_output"
-        demo_note "Workflow trigger failed with exit code $exit_code. Continuing so the upload and registry flow remain visible."
-        return 0
-    fi
-
-    execution_id="$(python3 -c '
-import json
-import sys
-
-try:
-    payload = json.load(sys.stdin)
-except json.JSONDecodeError:
-    sys.exit(0)
-value = payload.get("execution_id")
-if value:
-    print(value)
-' <<<"$trigger_output")"
-
-    if [[ -n "$execution_id" ]]; then
-        demo_step "Inspect workflow execution status"
-        demo_try_cmd r4 workflow status "$execution_id"
-    else
-        demo_note "The trigger response did not include an execution_id to inspect."
-    fi
 }
 
 demo_step "Prepare workflow bundle from source data"
@@ -137,16 +99,16 @@ demo_step "Preview the DAG levels"
 preview_complex_workflow_dag
 
 demo_step "Upload the workflow bundle"
-demo_try_cmd r4 workflow upload "$WORKFLOW_DIR" --name "$WORKFLOW_NAME"
+demo_must_cmd r4 workflow upload "$WORKFLOW_DIR" --name "$WORKFLOW_NAME"
 
 demo_step "List the registered complex workflow"
 demo_try_cmd r4 workflow list --name "$WORKFLOW_NAME"
 
-demo_step "Trigger the complex workflow"
+demo_step "Trigger the complex workflow and wait for its end"
 if demo_has_ready_llm_endpoint; then
     trigger_complex_workflow
 else
-    demo_note "Skipped: every step of this workflow needs an LLM endpoint and this venue has no ready one (start one in Demo 04, or: r4 endpoint up). The upload and registry steps above still ran."
+    demo_skip "Every step of this workflow needs an LLM endpoint and this venue has no ready one (start one in Demo 04, or: r4 endpoint up). The upload and registry steps above still ran."
 fi
 
 echo

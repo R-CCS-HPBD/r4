@@ -26,6 +26,17 @@ test("PARITY.md is generated from the current matrix", () => {
   assert.equal(readFileSync(PARITY_MD_PATH, "utf8"), renderMarkdown(loadMatrix()));
 });
 
+test("governance parity records native chat overview", () => {
+  const row = loadMatrix().rows.find((entry) => entry.id === "slash:/governance");
+  assert.ok(row, "slash:/governance must have a matrix row");
+  assert.equal(row.status, "partial");
+  assert.equal(row.evidence, "vscode-extension/src/bridge/chat-verbs.ts");
+  assert.match(row.note, /native read-only chat overview/);
+  assert.match(row.note, /governance-overview\.test\.mjs/);
+  assert.match(row.note, /chat-governance-verbs\.test\.mjs/);
+  assert.match(row.note, /full pane parity remains open/);
+});
+
 test("validator rejects a raised missing count, absent evidence and unexplained statuses", () => {
   const matrix = {
     missing_max: 0,

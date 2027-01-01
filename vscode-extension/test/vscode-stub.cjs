@@ -13,6 +13,10 @@ module.exports = {
     }
     dispose() {}
   },
+  /** Tests that follow a command replace `executeCommand`. */
+  commands: {
+    executeCommand: async () => undefined,
+  },
   workspace: {
     getConfiguration() {
       // Like VS Code: an unset key returns the caller's default.
@@ -32,6 +36,11 @@ module.exports = {
     }
   },
   ThemeIcon: class {
+    constructor(id) {
+      this.id = id;
+    }
+  },
+  ThemeColor: class {
     constructor(id) {
       this.id = id;
     }

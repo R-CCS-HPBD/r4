@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Artifact, Task } from "../../../r4-console-core/src/view/index";
 import { artifactTarget, errorText, loadPlan, packagePlan, replyContent, taskTarget } from "../../src/shell2/viewers/targets";
+import { NO_RUN_LOG, RUN_LOG_TAIL } from "../../src/shell2/viewers/render-runlog";
 import { LOG_TAIL_LINES, VIEW_TIMEOUT_MS, type ViewerTarget } from "../../src/shell2/viewers/types";
 
 function artifact(kind: string, ref: string, extra: Partial<Artifact> = {}): Artifact {
@@ -58,11 +59,25 @@ describe("taskTarget", () => {
     expect(taskTarget(task({ id: "job:468124", kind: "job" }), "logs")).toEqual({ kind: "job", jobId: "468124", sid: "s1", taskId: "job:468124", title: "job 468124" });
     expect(taskTarget(task({ id: "job:x", kind: "job", external: { jobId: "77" } }), "logs")).toMatchObject({ jobId: "77" });
     expect(taskTarget(task({ id: "step:r:t", kind: "step", external: { jobId: "88" } }), "logs")).toMatchObject({ kind: "job", jobId: "88" });
+    // A step that names neither a job nor its run has nothing to read.
     expect(taskTarget(task({ id: "step:r:t", kind: "step" }), "logs")).toBeUndefined();
   });
 
+  test("WJ-01, WJ-02, WJ-03 (2026-12-24): traces, logs and results of a run and of a step have viewers", () => {
+    const run = task({ id: "workflow:run-1", kind: "workflow", title: "fx-pipeline" });
+    const common = { sid: "s1", taskId: "workflow:run-1", title: "fx-pipeline" };
+    expect(taskTarget(run, "traces")).toEqual({ kind: "traces", scope: "execution", id: "run-1", ...common });
+    expect(taskTarget(run, "logs")).toEqual({ kind: "runlog", executionId: "run-1", ...common });
+    expect(taskTarget(run, "results")).toEqual({ kind: "results", executionId: "run-1", ...common });
+    const step = task({ id: "step:run-1:train", kind: "step", title: "train", parentId: "workflow:run-1" });
+    expect(taskTarget(step, "traces")).toMatchObject({ kind: "traces", scope: "execution", id: "run-1", step: "train" });
+    // A step without a job of its own: its run's log, of that step (it was no viewer at all).
+    expect(taskTarget(step, "logs")).toMatchObject({ kind: "runlog", executionId: "run-1", step: "train" });
+    expect(taskTarget(step, "results")).toMatchObject({ kind: "results", executionId: "run-1" });
+  });
+
   test("anything else has no viewer", () => {
-    expect(taskTarget(task({ id: "workflow:r", kind: "workflow" }), "traces")).toBeUndefined();
+    expect(taskTarget(task({ id: "role:x", kind: "role" }), "traces")).toBeUndefined();
     expect(taskTarget(task({ id: "role:x", kind: "role" }), "logs")).toBeUndefined();
     expect(taskTarget(task({ id: "teamup:t", kind: "teamup" }), "dag")).toBeUndefined();
     expect(taskTarget(task({ id: "job:", kind: "job" }), "logs")).toBeUndefined();
@@ -80,11 +95,43 @@ describe("loadPlan and packagePlan", () => {
     expect(loadPlan({ ...t, kind: "citation", citeSid: "S2" })).toEqual({ kind: "rpc", method: "citation.open", params: { sid: "S2" }, timeoutMs: VIEW_TIMEOUT_MS });
   });
 
+  // 2026-12-24 (knowledge row Ci1): the handles a citation row carried go
+  // with the label; until then only the label was sent.
+  test("a citation is opened by its label, and by its source when the row named one", () => {
+    const cite = { ...t, title: "[S2] notes.md", kind: "citation" as const, citeSid: "S2" };
+    expect(loadPlan({ ...cite, sourceId: "fx-src-9", projectId: "fx-project", preview: "text" })).toMatchObject({
+      method: "citation.open",
+      params: { sid: "S2", source_id: "fx-src-9", title: "[S2] notes.md", project_id: "fx-project" },
+    });
+    expect(loadPlan({ ...cite, projectId: "fx-project" })).toMatchObject({ params: { sid: "S2", project_id: "fx-project" } });
+    expect(JSON.stringify(loadPlan({ ...cite, projectId: "fx-project" }))).not.toContain("source_id");
+  });
+
   test("the definition is read when the record names its workflow", () => {
     expect(packagePlan({ execution: { workflow_name: "fx" } })).toEqual({ kind: "rpc", method: "workflow.package", params: { workflow_name: "fx" }, timeoutMs: VIEW_TIMEOUT_MS });
     for (const reply of [undefined, null, {}, { execution: {} }, { execution: { workflow_name: "" } }, { execution: { workflow_name: 3 } }]) {
       expect(packagePlan(reply)).toBeUndefined();
     }
+  });
+
+  test("WJ-11 (2026-12-24): the definition of the version that ran, not the default version's", () => {
+    expect(packagePlan({ execution: { workflow_name: "fx", workflow_version: "1.2.0" } })).toEqual({
+      kind: "rpc",
+      method: "workflow.package",
+      params: { workflow_name: "fx", version: "1.2.0" },
+      timeoutMs: VIEW_TIMEOUT_MS,
+    });
+    for (const version of ["", null, 3]) expect(packagePlan({ execution: { workflow_name: "fx", workflow_version: version } })).toMatchObject({ params: { workflow_name: "fx" } });
+    expect(Object.hasOwn((packagePlan({ execution: { workflow_name: "fx", workflow_version: "" } }) as { params: object }).params, "version")).toBe(false);
+  });
+
+  test("the reads of a run's traces, log and results", () => {
+    expect(loadPlan({ ...t, kind: "traces", scope: "execution", id: "r1" })).toEqual({ kind: "rpc", method: "traces.execution", params: { execution_id: "r1" }, timeoutMs: VIEW_TIMEOUT_MS });
+    expect(loadPlan({ ...t, kind: "traces", scope: "job", id: "j1" })).toEqual({ kind: "rpc", method: "traces.job", params: { job_id: "j1" }, timeoutMs: VIEW_TIMEOUT_MS });
+    expect(loadPlan({ ...t, kind: "runlog", executionId: "r1" })).toEqual({ kind: "rpc", method: "workflow.logs", params: { execution_id: "r1", tail: RUN_LOG_TAIL }, timeoutMs: VIEW_TIMEOUT_MS });
+    expect(loadPlan({ ...t, kind: "runlog", executionId: "r1", step: "train" })).toMatchObject({ params: { execution_id: "r1", tail: RUN_LOG_TAIL, step: "train" } });
+    // `native: true` is a boolean on the wire (the bridge reads it with bool()).
+    expect(loadPlan({ ...t, kind: "results", executionId: "r1" })).toEqual({ kind: "rpc", method: "workflow.results", params: { execution_id: "r1", native: true }, timeoutMs: VIEW_TIMEOUT_MS });
   });
 });
 
@@ -120,6 +167,41 @@ describe("replyContent", () => {
     expect(replyContent(diff, { changes })).toEqual({ kind: "diff", path: "a.py", diffText: "second" });
     expect(replyContent(diff, { changes: [{ path: "b.py", diff_text: "x" }] })).toEqual({ error: "no change recorded for a.py" });
     expect(replyContent(diff, { changes: {} })).toEqual({ error: "the session changes are not readable" });
+  });
+
+  // 2026-12-24 (parity row G01): an edit row names the path the tool was
+  // given; the session's changes are relative to its working directory.
+  test("a diff: the change of a path given absolute, or with ./", () => {
+    const changes = [{ path: "src/a.py", diff_text: "the diff" }, { path: "a.py", diff_text: "another file" }];
+    const at = (path: string) => replyContent({ kind: "diff", sid: "s1", title: path, path }, { changes });
+    expect(at("/home/fx-user/proj/src/a.py")).toEqual({ kind: "diff", path: "/home/fx-user/proj/src/a.py", diffText: "the diff" });
+    expect(at("./src/a.py")).toMatchObject({ diffText: "the diff" });
+    expect(at("a.py")).toMatchObject({ diffText: "another file" });
+    expect(at("xsrc/a.py")).toEqual({ error: "no change recorded for xsrc/a.py" });
+    expect(replyContent({ kind: "diff", sid: "s1", title: "p", path: "p" }, { changes: [{ path: "", diff_text: "x" }] })).toEqual({ error: "no change recorded for p" });
+  });
+
+  test("a diff: what the write tool reported stands in when the session's changes lack the file", () => {
+    const shown: ViewerTarget = { kind: "diff", sid: "s1", title: "a.py", path: "a.py", reported: "@@ -1 +1 @@\n-x\n+y" };
+    expect(replyContent(shown, { changes: [] })).toEqual({ kind: "diff", path: "a.py", diffText: "@@ -1 +1 @@\n-x\n+y" });
+    expect(replyContent(shown, {})).toEqual({ kind: "diff", path: "a.py", diffText: "@@ -1 +1 @@\n-x\n+y" });
+    expect(replyContent(shown, { changes: [{ path: "a.py", diff_text: "the whole change" }] })).toMatchObject({ diffText: "the whole change" });
+  });
+
+  test("a run's traces, log and results (WJ-01, WJ-02, WJ-03)", () => {
+    const traces: ViewerTarget = { kind: "traces", sid: "s1", title: "t", scope: "execution", id: "r1", step: "train" };
+    const reply = { traces: [{ step_name: "fetch", status: "succeeded" }, { step_name: "train", status: "running" }], count: 2 };
+    const content = replyContent(traces, reply);
+    expect(content).toMatchObject({ kind: "traces", traces: { of: "step train", total: 1 } });
+    expect(replyContent(traces, { nope: 1 })).toEqual({ error: "the traces are not readable" });
+    const log: ViewerTarget = { kind: "runlog", sid: "s1", title: "l", executionId: "r1" };
+    expect(replyContent(log, { lines: [{ kind: "log", text: "a" }, { kind: "error", text: "b" }], empty: false, notice: "" })).toEqual({ kind: "text", text: "a\nb" });
+    expect(replyContent(log, { lines: [], empty: true, notice: "no log lines for r1" })).toEqual({ kind: "text", text: "no log lines for r1" });
+    expect(replyContent(log, { lines: [], empty: true, notice: "" })).toEqual({ kind: "text", text: NO_RUN_LOG });
+    expect(replyContent(log, { log: "x" })).toEqual({ error: "the run's log is not readable" });
+    const results: ViewerTarget = { kind: "results", sid: "s1", title: "r", executionId: "r1" };
+    expect(replyContent(results, { schema_version: "1", outputs: [], outputs_total: 0 })).toMatchObject({ kind: "results", results: { executionId: "r1", native: true, total: 0 } });
+    expect(replyContent(results, "x")).toEqual({ error: "the run's results are not readable" });
   });
 
   test("kinds not read through one RPC", () => {

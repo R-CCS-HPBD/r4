@@ -23,6 +23,10 @@ export function createHostHooks(onPrompt: (text: string) => void): HostHooks {
   ensureWorkspaceIndex(workspace); // warm the `@` index before the first mention
   return {
     onPrompt,
+    completionBellEnabled: () => vscode.workspace.getConfiguration("r4").get<boolean>("completionBell", true),
+    completionAttention: async () => {
+      await vscode.window.showInformationMessage("R4: turn complete.");
+    },
     shell: new NodeShellRunner(workspace),
     openDocument: openTextTab,
     openDiff: openChangeDiff,
@@ -37,7 +41,21 @@ export function createHostHooks(onPrompt: (text: string) => void): HostHooks {
     pickVenue,
     pickPrompt,
     pickModel,
+    addSource: () => vscode.commands.executeCommand("r4.addSource"),
+    login: () => vscode.commands.executeCommand("r4.login"),
     openPalette: () => vscode.commands.executeCommand("workbench.action.quickOpen", ">R4: "),
+    openKeybindings: () => vscode.commands.executeCommand("workbench.action.openGlobalKeybindings"),
+    openSettings: () => vscode.commands.executeCommand("workbench.action.openSettings", "@ext:mnagaso.r4-platform"),
+    statusline: async (command) => {
+      const configuration = vscode.workspace.getConfiguration("r4");
+      if (command === undefined) return configuration.get<string>("statusline.command", "");
+      const value = command.trim();
+      await configuration.update("statusline.command", value, vscode.ConfigurationTarget.Global);
+      return value;
+    },
+    openCodeview: () => vscode.commands.executeCommand("workbench.view.scm"),
+    openTerminal: () => vscode.commands.executeCommand("r4.openConsole"),
+    switchSource: (name) => vscode.commands.executeCommand("r4.switchSource", name),
     openTab: (sessionId) => vscode.commands.executeCommand("r4.tab.open", sessionId),
     tabCommand: (args) => vscode.commands.executeCommand("r4.tab.command", args),
   };

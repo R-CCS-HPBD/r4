@@ -14,8 +14,9 @@
 
 import type { TaskState } from "../view/types";
 
-/** What a row's state reads as: the state, or `needs` with an open Ask. */
-export type Tone = "running" | "needs" | "done" | "failed" | "stopped" | "waiting";
+/** What a row's state reads as: the state, `needs` with an open
+ * Ask or at a gate, `partial` for work that ended with a part of it done. */
+export type Tone = "running" | "needs" | "done" | "partial" | "failed" | "stopped" | "waiting";
 
 export interface GlyphSet {
   tone: Readonly<Record<Tone, string>>;
@@ -30,7 +31,7 @@ export interface GlyphSet {
 }
 
 export const GLYPHS: GlyphSet = {
-  tone: { running: "⠋", needs: "?", done: "✓", failed: "✗", stopped: "■", waiting: "◦" },
+  tone: { running: "⠋", needs: "?", done: "✓", partial: "⊘", failed: "✗", stopped: "■", waiting: "◦" },
   spinner: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
   kind: { agent: "⤷", role: "⤷", teamup: "▶", workflow: "▶", loop: "↻", job: "▣", plan: "☑" },
   unknownKind: "·",
@@ -40,7 +41,7 @@ export const GLYPHS: GlyphSet = {
 };
 
 export const ASCII_GLYPHS: GlyphSet = {
-  tone: { running: "*", needs: "?", done: "+", failed: "x", stopped: "#", waiting: "o" },
+  tone: { running: "*", needs: "?", done: "+", partial: "!", failed: "x", stopped: "#", waiting: "o" },
   spinner: ["*"],
   kind: { agent: "-", role: "-", teamup: ">", workflow: ">", loop: "@", job: "=", plan: ":" },
   unknownKind: ".",

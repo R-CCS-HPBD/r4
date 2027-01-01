@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 
+from r4.companion.ui.view_ops_edits import record_edit
+from r4.companion.ui.view_ops_lib import is_state_change_tool, is_write_family_tool
 from r4.companion.ui.view_ops_state import (
     OpenTool,
     Projection,
@@ -31,6 +33,7 @@ from r4.companion.ui.view_ops_state import (
     rec,
     text,
 )
+from r4.companion.ui.view_ops_todos import is_todo_tool, parse_todos, set_todos
 from r4.companion.ui.view_ops_turn import end_text, end_thinking, ensure_turn
 
 _PRIMARY_KEYS = (
@@ -48,7 +51,6 @@ _PRIMARY_KEYS = (
 #: The arguments text is cut at this many UTF-16 units (``ARGS_MAX`` in
 #: ``project/tools.ts``).
 ARGS_MAX = 4000
-_WRITE_TOOLS = {"file_write", "file_edit", "apply_patch"}
 _FIGURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".webp")
 _FAILED_STATUSES = {"error", "failed", "fail"}
 
@@ -71,7 +73,45 @@ def _values_of(args: object) -> list[object]:
 
 
 def _stands_elsewhere(name: str) -> bool:
-    return name == "ask_user" or name.endswith("agent_spawn")
+    """Calls another block stands for: a spawn is drawn as its task block,
+    a question as its ask block, a to-do list as the turn's plan block."""
+    return name == "ask_user" or name.endswith("agent_spawn") or is_todo_tool(name)
+
+
+def _stays_hidden(tool: OpenTool) -> bool:
+    """A to-do call stands elsewhere only once its list became the plan
+    block (``view_ops_todos``); one whose arguments held no list keeps its
+    tool row."""
+    return not is_todo_tool(tool.name) or tool.replaced
+
+
+def _newest_call(thread: Thread, call_id: str, name: str) -> OpenTool | None:
+    """The newest open call with that call id; with an empty call id, of
+    that tool name."""
+    for tool in reversed(thread.tools):
+        if (tool.call_id == call_id) if call_id else (tool.name == name):
+            return tool
+    return None
+
+
+def todo_call(
+    p: Projection, thread: Thread, at: int, call_id: str, name: str, raw_arguments: object
+) -> None:
+    """The legacy ``tool_call`` of a ``todo_write``: its list is the turn's
+    plan block (2026-12-25, parity row G15).
+
+    Nothing for another tool, or when the arguments hold no list
+    (``parse_todos``). Else make sure a turn is open, ``set_todos`` with
+    the items, and mark the newest open call with that call id (with an
+    empty id: of that name) ``replaced``, so its result adds no tool row.
+    """
+    items = parse_todos(raw_arguments) if is_todo_tool(name) else None
+    if not items:
+        return
+    set_todos(p, thread, at, ensure_turn(p, thread, at), items)
+    tool = _newest_call(thread, call_id, name)
+    if tool is not None:
+        tool.replaced = True
 
 
 def _add_tool_block(p: Projection, thread: Thread, at: int, tool: OpenTool) -> None:
@@ -116,7 +156,7 @@ def _take_tool(p: Projection, thread: Thread, at: int, data: Rec, must_show: boo
         tool = thread.tools.pop(index)
     else:
         tool = OpenTool(block_id="", call_id=call_id, name=name, primary_arg="", shown=False)
-    hidden = index >= 0 and not must_show and _stands_elsewhere(name)
+    hidden = index >= 0 and not must_show and _stands_elsewhere(name) and _stays_hidden(tool)
     if not tool.shown and not hidden:
         _add_tool_block(p, thread, at, tool)
     return tool
@@ -131,7 +171,7 @@ def _artifact_kind(path: str) -> str:
 
 
 def _register_write(p: Projection, thread: Thread, at: int, tool: OpenTool) -> None:
-    if tool.name.strip().lower() not in _WRITE_TOOLS or tool.primary_arg == "":
+    if not is_write_family_tool(tool.name) or tool.primary_arg == "":
         return
     produced_by: Rec = {"turnId": thread.turn_id}
     if thread.task_id:
@@ -157,6 +197,9 @@ def _close_ok(p: Projection, thread: Thread, at: int, tool: OpenTool, data: Rec)
     patch = {"tool": tool_fields, "body": result}
     emit(p, at, "block.close", {"blockId": tool.block_id, "state": "ok", "patch": patch})
     _register_write(p, thread, at, tool)
+    # G01 (2026-12-25): the edit and its diff, a row when the turn closes.
+    if is_write_family_tool(tool.name):
+        record_edit(thread, tool, result)
 
 
 def _close_failed(p: Projection, at: int, tool: OpenTool, data: Rec, message: str) -> None:
@@ -249,8 +292,9 @@ def tool_start(
     A new call (or one with an empty call id): make sure a turn is open,
     close the open thinking block, then the open text block, append the
     :class:`OpenTool` to ``thread.tools``, and add its block unless the tool
-    is ``ask_user`` or its name ends with ``agent_spawn`` (then ``shown``
-    stays False and ``block_id`` ``""``). The block is ``block.add`` with
+    is ``ask_user``, its name ends with ``agent_spawn`` or it is a to-do
+    tool (``is_todo_tool``; then ``shown`` stays False and ``block_id``
+    ``""``). The block is ``block.add`` with
     ``{"id", "turnId", "kind": "tool", "tool": {"name", "primaryArg"}}``; its
     id is ``<turnId>:tool:<callId>``, or ``block_id(thread, "tool")`` when
     the call id is empty.
@@ -282,8 +326,8 @@ def tool_result(p: Projection, thread: Thread, at: int, data: Rec, message: str)
       ``patch: {"summary", "body", "error": {"kind": "tool"}}``. The summary
       is the first line of ``message`` without a leading
       ``Error executing <name>:``, stripped; the body is ``data["result"]``.
-      A failed call is never hidden: an ``ask_user`` or ``*agent_spawn``
-      call gets its block first.
+      A failed call is never hidden: an ``ask_user``, ``*agent_spawn`` or
+      to-do call gets its block first.
     * ``cancelled``: ``block.close`` ``stopped``, no patch.
     * anything else: ``block.close`` ``ok`` with ``patch: {"tool": {"name",
       "primaryArg", "resultSize"}, "body": result}``; ``truncated: True`` in
@@ -294,12 +338,21 @@ def tool_result(p: Projection, thread: Thread, at: int, data: Rec, message: str)
       ``{"id": "file:<path>", "kind", "title": path, "ref": path,
       "producedBy": {"turnId"}}`` (plus ``taskId`` on a sub-agent's thread);
       ``kind`` is ``figure`` for a path ending in ``.png .jpg .jpeg .gif
-      .svg .pdf .webp`` (any case), else ``file``.
+      .svg .pdf .webp`` (any case), else ``file``. The same three tools
+      then remember the edit for the turn's edit rows
+      (``view_ops_edits.record_edit``, 2026-12-25).
 
-    A known call that stands elsewhere and did not fail emits nothing.
+    A known call that stands elsewhere and did not fail emits nothing; a
+    to-do call stands elsewhere only once its list became the plan block
+    (:func:`todo_call`). Any result that is not ``cancelled`` of a tool
+    that changes state (``is_state_change_tool``) sets
+    ``thread.facts.changed``, the ghost gate's evidence.
     """
     failed = text(data.get("status")) in _FAILED_STATUSES
     tool = _take_tool(p, thread, at, data, failed)
+    # The ghost gate's evidence (G14): a tool that changes state ran.
+    if data.get("status") != "cancelled" and is_state_change_tool(tool.name):
+        thread.facts.changed = True
     if not tool.shown:
         return
     if failed:

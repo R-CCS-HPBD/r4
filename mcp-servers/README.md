@@ -145,8 +145,10 @@ e.g. `workflow_commit`) never become MCP tools; `rag_upload` (multipart) is
 skipped. Workflow tools keep the local `R4_WORKFLOW_POLICY_FILE` veto
 (`workflow_plan` counts as `describe`). The remaining platform tools
 (`endpoint_*`, `model_*`, `platform_health`, `platform_guide`,
-`workflow_upload`, `workflow_wait`, `workflow_trigger`) are hand-written until
-their operations join the manifest.
+`workflow_upload`, `workflow_wait`, `workflow_trigger`, `source_tree`,
+`source_import`) are hand-written until their operations join the manifest.
+`source_import` writes, so an MCP client should ask before it, as before
+`workflow_run`; neither source tool takes a credential.
 
 ## Security
 

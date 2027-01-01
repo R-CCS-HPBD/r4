@@ -16,8 +16,8 @@ describe("WorkflowErrorAlert", () => {
     const { container } = mount(<WorkflowErrorAlert error={error} />);
     const alert = one(container, '[role="alert"]');
     expect(alert.textContent).toContain("grant_recommit_unsupported");
-    expect(alert.textContent).toContain("Read the existing execution status or create a fresh plan");
-    expect(alert.textContent).toContain("no automatic second commit");
+    expect(alert.textContent).toContain("Open the run that already exists, or prepare a new run");
+    expect(alert.textContent).toContain("nothing was sent a second time");
     expect(document.activeElement).toBe(alert);
   });
 

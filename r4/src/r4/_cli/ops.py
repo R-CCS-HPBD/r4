@@ -105,6 +105,13 @@ class OpsCommand(CommandHandler):
         return 1
 
 
+def _print_request_error(exc: Exception, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+    else:
+        print(f"Error: {exc}", file=sys.stderr)
+
+
 def _request(endpoint: str, params: dict | None = None) -> dict:
     from ..client import Client
 
@@ -117,7 +124,7 @@ def _cmd_ops_health(args: Namespace) -> int:
     try:
         data = _request("health")
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     if getattr(args, "as_json", False):
@@ -145,7 +152,7 @@ def _cmd_ops_topology(args: Namespace) -> int:
     try:
         data = _request("topology")
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     if getattr(args, "as_json", False):
@@ -174,7 +181,7 @@ def _cmd_ops_timeline(args: Namespace) -> int:
     try:
         data = _request("timeline", params=params)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     events = data.get("events", [])

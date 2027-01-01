@@ -53,6 +53,7 @@ def test_hpc_submit_posts_jobs_on_the_mode_prefix(monkeypatch):
 
     client = SimpleNamespace(
         _api_prefix="/gw",
+        config=SimpleNamespace(project_id="proj-a"),
         post=MagicMock(return_value={"job_id": "42"}),
     )
     monkeypatch.setattr("r4.client.Client", lambda: client)
@@ -63,6 +64,63 @@ def test_hpc_submit_posts_jobs_on_the_mode_prefix(monkeypatch):
     args, kwargs = client.post.call_args
     assert args[0] == "/gw/jobs"
     assert "Submitted via UMRS durable job 42" in out
+
+
+def test_hpc_submit_sends_the_identity_fields_umrs_requires(monkeypatch):
+    """UMRS's create-job model requires ``project_id`` and ``user_id`` in the
+    body; without them the request is refused as malformed (ADR-139, M2)."""
+    from r4.companion import tools as tools_mod
+
+    client = SimpleNamespace(
+        _api_prefix="/gw",
+        config=SimpleNamespace(project_id="proj-a"),
+        post=MagicMock(return_value={"job_id": "42"}),
+    )
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+
+    tools_mod._hpc_submit_via_umrs("/tmp/job.sh")
+
+    assert client.post.call_args.kwargs["json"] == {
+        "project_id": "proj-a",
+        "user_id": "cli-user",
+        "job_type": "hpc_script",
+        "spec": {"script_path": "/tmp/job.sh"},
+        "enqueue_immediately": True,
+    }
+
+
+def _submit_with_a_recording_client(monkeypatch) -> MagicMock:
+    """Run the submit against a fresh fake client, as the tool builds its own."""
+    from r4.companion import tools as tools_mod
+
+    post = MagicMock(return_value={"job_id": "42"})
+    fresh = SimpleNamespace(_api_prefix="/gw", config=SimpleNamespace(project_id="p"), post=post)
+    monkeypatch.setattr("r4.client.Client", lambda: fresh)
+    tools_mod._hpc_submit_via_umrs("/tmp/job.sh")
+    return post
+
+
+def test_hpc_submit_sends_no_session_header(monkeypatch):
+    """The tool's own client is bound to no session."""
+    post = _submit_with_a_recording_client(monkeypatch)
+    assert "headers" not in post.call_args.kwargs
+
+
+@pytest.mark.parametrize("armed", [False, True])
+def test_hpc_submit_without_a_project_says_so_and_posts_nothing(monkeypatch, armed):
+    from r4.companion import tools as tools_mod
+
+    client = SimpleNamespace(
+        _api_prefix="/gw", config=SimpleNamespace(project_id=None), post=MagicMock()
+    )
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    monkeypatch.setattr(tools_mod, "_WORKFLOW_ARMED", armed)
+
+    out = tools_mod._hpc_submit_via_umrs("/tmp/job.sh") or ""
+
+    assert "no project is selected" in out and "Nothing was submitted" in out
+    assert "r4 project switch" in out
+    client.post.assert_not_called()
 
 
 def test_hpc_durable_status_gets_jobs_on_the_mode_prefix(monkeypatch):
@@ -127,7 +185,9 @@ def test_a_site_refusal_reaches_the_agent_whole_with_its_code(monkeypatch, armed
     retry advice, and an armed session dropped it entirely."""
     from r4.companion import tools as tools_mod
 
-    client = SimpleNamespace(_api_prefix="/gw", post=_refused_post)
+    client = SimpleNamespace(
+        _api_prefix="/gw", config=SimpleNamespace(project_id="proj-a"), post=_refused_post
+    )
     monkeypatch.setattr("r4.client.Client", lambda: client)
     monkeypatch.setattr(tools_mod, "_WORKFLOW_ARMED", armed)
 

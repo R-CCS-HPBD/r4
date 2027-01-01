@@ -145,8 +145,9 @@ describe("thinking, text, context, plan, notice", () => {
       .done([0, 0], "t1/n", "notice", { summary: "resumed from checkpoint 3" })
       .done([0, 0], "t1/h", "hologram", { summary: "" })
       .view();
-    expect(rowsOf(view, "t1/c")).toEqual(["· context: 3 passages · 31/125 tools"]);
-    expect(rowsOf(view, "t1/c", { detail: true })).toEqual(["· context: 3 passages · 31/125 tools", "  │ ttft 0.4s"]);
+    // 2027-01-01 (UX review 2026-12-30, web-next-rubric-26): the count of tool schemas is not a part of the row.
+    expect(rowsOf(view, "t1/c")).toEqual(["· context: 3 passages"]);
+    expect(rowsOf(view, "t1/c", { detail: true })).toEqual(["· context: 3 passages", "  │ ttft 0.4s"]);
     expect(rowsOf(view, "t1/p")).toEqual(["☑ plan 2/5 · now: fit per station"]);
     expect(rowsOf(view, "t1/p", { detail: true })).toHaveLength(3);
     expect(rowsOf(view, "t1/n")).toEqual(["· resumed from checkpoint 3"]);
@@ -170,6 +171,9 @@ describe("ask, artifact, task", () => {
     expect(rowsOf(free, "t1/q")).toEqual(["? Which velocity model? → use my own"]);
     const expired = question().op(5000, "ask.resolve", { askId: "q1", state: "expired" }).view();
     expect(rowsOf(expired, "t1/q")).toEqual(["? Which velocity model? → expired"]);
+    // UX review 2026-12-30, web-next-rubric-12: the user's own dismissal read "→ expired".
+    const dismissed = question().op(5000, "ask.resolve", { askId: "q1", state: "expired", dismissed: true }).view();
+    expect(rowsOf(dismissed, "t1/q")).toEqual(["? Which velocity model? → dismissed"]);
   });
 
   test("an artifact names its title and kind", () => {
@@ -189,6 +193,29 @@ describe("ask, artifact, task", () => {
       "  ✓ read_file fit_out/report.md · 15 lines · 0.7s",
       "  No outliers above 3 sigma.",
     ]);
+  });
+
+  test("2026-12-25: a finished sub-agent says its result, not its title twice", () => {
+    const done = (summary: string, activity?: string) =>
+      new Log()
+        .turn(0, "t1", "go")
+        .task(0, { id: "k", kind: "agent", title: "check the units", state: "done", activity, startedAt: T0, endedAt: T0 + 41_000 })
+        .add(0, "t1/k", "task", { ref: { taskId: "k" }, summary })
+        .view();
+    expect(rowsOf(done("check the units", "all units are SI"), "t1/k")).toEqual(["⤷ check the units ✓ 41s · all units are SI"]);
+    expect(rowsOf(done("check the units"), "t1/k")).toEqual(["⤷ check the units ✓ 41s"]);
+    expect(rowsOf(done("3 tools", "all units are SI"), "t1/k")).toEqual(["⤷ check the units ✓ 41s · 3 tools"]);
+  });
+
+  test("2026-12-25: a plan run that did a part of its work has the warning mark, not the tick", () => {
+    const view = (activity: string) =>
+      new Log()
+        .turn(0, "t1", "go")
+        .task(0, { id: "p", kind: "teamup", title: "fx-plan", state: "done", activity, progress: { n: 2, m: 3 }, external: { runId: "r1" } })
+        .add(0, "t1/p", "task", { ref: { taskId: "p" } })
+        .view();
+    expect(rowsOf(view("partial · 1 failed"), "t1/p")).toEqual(["▶ teamup fx-plan ⊘ 2/3 partial · 1 failed"]);
+    expect(rowsOf(view("900 tok"), "t1/p")).toEqual(["▶ teamup fx-plan ✓ 2/3 900 tok"]);
   });
 
   test("a task that waits for the user says so in words", () => {
@@ -238,7 +265,14 @@ describe("ask, artifact, task", () => {
 describe("error block", () => {
   test("typed, with a countdown that ticks and a line on what still works", () => {
     const { view } = failedTurn();
-    expect(rowsOf(view, "t1/err", { now: T0 + 4000 })).toEqual(["✗ model rate-limited (429) · retry in 17s", "  the bridge and your session are fine"]);
+    // 2026-12-24 (parity row G17): the server's own lines come first, and
+    // are there without opening the block.
+    expect(rowsOf(view, "t1/err", { now: T0 + 4000 })).toEqual([
+      "✗ model rate-limited (429) · retry in 17s",
+      "  HTTP 429 from the model gateway",
+      "  request id req_8f2c",
+      "  R4 and your session are fine",
+    ]);
     expect(rowsOf(view, "t1/err", { now: T0 + 20_500 })[0]).toBe("✗ model rate-limited (429) · retry in 1s");
     expect(rowsOf(view, "t1/err", { now: T0 + 60_000 })[0]).toBe("✗ model rate-limited (429)");
   });
@@ -338,7 +372,8 @@ describe("turn", () => {
   test("the footer carries the turn's usage; a running turn has none", () => {
     const { view } = finished();
     const rows = turnText(view);
-    expect(rows[rows.length - 1]).toBe("   └ ✓ 6.7s · 6 tools, 1 failed · 23.0k tok · $0.012 · cited 1");
+    // 2027-01-01 (web-next-rubric-13): the count carries the mark of its row.
+    expect(rows[rows.length - 1]).toBe("   └ ✓ 6.7s · 6 tools, ✗ 1 failed · 23.0k tok · $0.012 · cited 1");
     const running = new Log().turn(0, "t1", "go").view();
     expect(turnText(running)).toEqual([" › go"]);
     const stopped = new Log().turn(0, "t1", "go").endTurn(3200, "t1", "stopped").view();

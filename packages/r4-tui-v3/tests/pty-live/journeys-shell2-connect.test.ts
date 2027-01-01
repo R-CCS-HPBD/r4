@@ -104,9 +104,11 @@ d("shell2 /connect (fixture bridge, fixture r4)", () => {
         try {
           await idle(run.tui);
           await type(run.tui, "/connect");
-          await expectScreen(run.tui, "Login with JWT");
-          await expectScreen(run.tui, "Log out");
-          const menu = await expectScreen(run.tui, "connect — probe-user");
+          // 2027-01-01 (UX review, tui-classic-rubric-15): the menu, shared with the
+          // classic shell, says "Sign in" and "Sign out".
+          await expectScreen(run.tui, "Sign in with a");
+          await expectScreen(run.tui, "Sign out of the active profile");
+          const menu = await expectScreen(run.tui, "Sign-in: signed in as probe-user");
           if (cols === 120) checkGolden("connect-menu.120x40", menu);
           expect(run.calls()).toContain("r4 auth status");
           run.tui.send(KEYS.enter);
@@ -125,13 +127,13 @@ d("shell2 /connect (fixture bridge, fixture r4)", () => {
     );
 
     it(
-      `/connect → Log out: r4 auth logout runs and a receipt is shown (${cols}x${rows})`,
+      `/connect → Sign out: r4 auth logout runs and a receipt is shown (${cols}x${rows})`,
       async () => {
         const run = await start(cols, rows);
         try {
           await idle(run.tui);
           await type(run.tui, "/connect");
-          await expectScreen(run.tui, "Log out");
+          await expectScreen(run.tui, "Sign out of the active profile");
           run.tui.send(`${KEYS.down}${KEYS.down}${KEYS.down}`);
           await run.tui.pump(300);
           run.tui.send(KEYS.enter);
@@ -175,14 +177,15 @@ d("shell2 /connect (fixture bridge, fixture r4)", () => {
   );
 
   it(
-    "/job <id>: the job's attempt timeline",
+    "/job <id>: the job's viewer (2026-12-24, lane runs: it was the classic attempt timeline overlay)",
     async () => {
       const run = await start();
       try {
         await idle(run.tui);
         await type(run.tui, "/job fx-job-1");
-        await expectScreen(run.tui, "job fx-job-1 — attempt timeline");
-        await expectScreen(run.tui, "1 attempts");
+        await expectScreen(run.tui, "▤ job fx-job-1");
+        const frame = await expectScreen(run.tui, "attempts (1)");
+        expect(frame).not.toContain("attempt timeline");
       } finally {
         await run.done();
       }
@@ -217,7 +220,12 @@ d("shell2 /connect (fixture bridge, fixture r4)", () => {
         await idle(run.tui);
         await type(run.tui, "/btw what is 2+2");
         await expectScreen(run.tui, "FIXTURE-BTW-ANSWER: 4");
-        await expectScreen(run.tui, "side question (not recorded)");
+        await expectScreen(run.tui, "not recorded");
+        // 2026-12-25: a viewer beside the chat; Esc closes it, bare /btw shows it again.
+        run.tui.send(KEYS.esc);
+        expect(await until(() => !run.tui.screen.dump().includes("FIXTURE-BTW-ANSWER: 4"))).toBe(true);
+        await type(run.tui, "/btw");
+        await expectScreen(run.tui, "FIXTURE-BTW-ANSWER: 4");
         expect(run.tui.screen.dump()).not.toContain("FIXTURE-REPLY");
       } finally {
         await run.done();
@@ -268,13 +276,16 @@ d("shell2 /connect (fixture bridge, fixture r4)", () => {
   );
 
   it(
-    "/changes: the session changes list",
+    "/changes: the Changes page (session edits and the working tree)",
     async () => {
       const run = await start();
       try {
         await idle(run.tui);
         await type(run.tui, "/changes");
-        await expectScreen(run.tui, "session changes");
+        // Lane knowledge, 2026-12-24 (audit D1): a page of the next shell,
+        // no longer the classic list overlay titled "session changes".
+        await expectScreen(run.tui, "› Changes");
+        await expectScreen(run.tui, "SESSION EDITS (1)");
         expect(run.tui.screen.dump()).not.toContain("› Library");
       } finally {
         await run.done();

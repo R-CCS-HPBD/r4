@@ -55,7 +55,8 @@ describe("turn TTFT", () => {
   it("formatTtftSuffix compact labels", () => {
     expect(formatTtftSuffix(null)).toBe("");
     expect(formatTtftSuffix(undefined)).toBe("");
-    expect(formatTtftSuffix(812)).toBe(" · ttft 812ms");
-    expect(formatTtftSuffix(2600)).toBe(" · ttft 2.6s");
+    // In words (UX review 2026-12-30, tui-classic-rubric-25).
+    expect(formatTtftSuffix(812)).toBe(" · first words after 0.8 s");
+    expect(formatTtftSuffix(2600)).toBe(" · first words after 2.6 s");
   });
 });

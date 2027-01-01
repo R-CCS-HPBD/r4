@@ -8,6 +8,7 @@ this module is the template.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -66,6 +67,10 @@ class ConfigError(Exception):
     """The file cannot be used; the message says which key and why."""
 
 
+#: The start of an assignment of ``PYTHONPATH`` in a shell command.
+_SETS_PYTHONPATH = re.compile(r"(?<![\w$])PYTHONPATH=")
+
+
 @dataclass(frozen=True)
 class RepoConfig:
     """One repository the line works in."""
@@ -118,6 +123,10 @@ class RepoConfig:
         if not self.pythonpath or not command:
             return command
         joined = ":".join(shlex.quote(str(tree / part)) for part in self.pythonpath)
+        # A command that sets the variable itself replaces the exported one:
+        # `PYTHONPATH=src:. pytest` imported an old installed umrs_protocol and
+        # failed whatever the change was (task 4051, 2026-12-24).
+        command = _SETS_PYTHONPATH.sub(lambda _: f"PYTHONPATH={joined}:", command)
         return f'export PYTHONPATH={joined}"${{PYTHONPATH:+:$PYTHONPATH}}"; {command}'
 
     def sources_env(self, tree: Path) -> dict[str, str]:
@@ -152,6 +161,9 @@ class CleanupConfig:
     #: Swap use, in percent, at which the line names the largest holders of
     #: its account (D-16d); 0: not watched. It never touches them.
     swap_watch_percent: int = 80
+    #: Age from which an ``ssh-agent`` of this account that no running program
+    #: refers to is ended (D-16e); 0: never.
+    leftover_agents_hours: float = 24
 
 
 @dataclass(frozen=True)
@@ -218,6 +230,11 @@ class Limits:
     #: most failures that day were the line's own or the host's, and each
     #: block waited for a person.
     max_attempts: int = 10
+    #: Million tokens a task's attempts may use without a pull request before
+    #: the planner cuts it into steps (0: no such stop). Not a budget of the
+    #: line: 2026-12-15 to 28, #4709 used 632 M in twelve attempts and
+    #: published nothing; of 1,454 tasks that published, three had used 200 M.
+    task_tokens_m: int = 200
     #: Times the line gives a blocked task its attempts back by itself, when
     #: it starts on new code or configuration.
     auto_retries: int = 2
@@ -237,6 +254,11 @@ class Limits:
     #: until a move stopped voiding the running attempts (2026-12-22: the
     #: maintainer asked for frequent updates).
     runtime_refresh_min: int = 15
+    #: Minutes the line waits for running attempts after its own code changed
+    #: on the base, then restarts anyway and keeps their work (2026-12-28: nine
+    #: drains took 3 to 161 min, median 70, with most seats idle). 0: wait for
+    #: them however long they take.
+    drain_max_min: int = 60
     max_open_prs: int = 6
     max_prs_per_day: int = 12
     max_merges_per_day: int = 8
@@ -254,11 +276,27 @@ class Limits:
     breaker_cooldown_min: int = 30
     breaker_max_cooldown_min: int = 480
     worker_timeout_sec: int = 1500
+    #: Stop a work turn that has left no task-file change after this long.
+    #: Zero keeps the ordinary worker timeout as the only bound.
+    #: 2026-12-28: at 900 s it ended four turns in one hour that were still reading
+    #: (94 tool calls, no edit yet); the turns it is for run for 100 minutes and more.
+    no_change_grace_sec: int = 2700
     review_timeout_sec: int = 900
     plan_timeout_sec: int = 600
     queue_low_water: int = 3
     plan_max_new: int = 5
+    #: Planning turns that may run side by side. Above one, each further seat
+    #: plans one repository other than the queue's, and the first seat leaves
+    #: those to them (D-31c). 2026-12-26 to 28: one seat filed 36 to 74 tasks
+    #: a day for ten workers that can finish about 280.
+    plan_seats: int = 1
     plan_interval_min: int = 120
+    #: A reviewer-rejected change at this size asks the planner to rebuild its
+    #: work graph, rather than spending another attempt on the old one (ADR-140).
+    rescue_diff_lines: int = 300
+    #: It also does so at this multiple of the planner's estimate. Small review
+    #: fixes continue normally, and infrastructure turns never trigger either.
+    rescue_growth_factor: int = 2
 
 
 @dataclass(frozen=True)

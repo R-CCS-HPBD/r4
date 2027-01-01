@@ -18,7 +18,7 @@ This manual covers everything needed to use, administer, and extend the R4 clien
 | [1. Introduction](01-introduction.md) | Everyone | What R4 is, naming conventions, and platform mental model |
 | [When you need R4](when-you-need-r4.md) | Everyone | Choose between the `umrs` client and the full R4 client |
 | [2. Quick Start](02-quickstart.md) | End users | Install the client, authenticate, and run your first commands |
-| [3. Authentication](03-authentication.md) | End users | API-key, OIDC, and profile management |
+| [3. Authentication](03-authentication.md) | End users | One login for every site, security keys, tokens, OIDC, and profile management |
 
 ### Part II — User Guide
 
@@ -86,7 +86,7 @@ This manual covers everything needed to use, administer, and extend the R4 clien
 - **Developers integrating via SDK:** Jump to chapters 2, 14, and the examples directory.
 - **Administrators deploying the platform:** Start with chapters 16–21.
 - **Running demos:** Chapter 22 for the R4 demo suite; chapter 23 for detailed UMRS demos.
-- **Building custom workflows:** See the [Custom Workflow Guide](../guides/custom-workflows.md) for Dockerfile-in-workflow, pre-built images, GPU support, and auto-trigger.
+- **Building custom workflows:** See the [Custom Workflow Guide](../guides/custom-workflows.md) for step code, step images, GPU support and triggers.
 
 ## Related Resources
 

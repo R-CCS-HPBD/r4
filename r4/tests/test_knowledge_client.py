@@ -22,7 +22,8 @@ Coverage:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+import hashlib
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -139,6 +140,23 @@ class TestKnowledgeClientPhase5Linking:
         result = knowledge_client.get_graph(project_id="test-project")
         assert "nodes" in result
         assert "edges" in result
+
+    def test_get_graph_uses_bounded_registry_content(
+        self, knowledge_client: KnowledgeClient, mock_client: MagicMock
+    ) -> None:
+        graph_id = "g-" + hashlib.sha256(b"project:test-project").hexdigest()[:16]
+        payload = {
+            "graph_id": graph_id,
+            "nodes": [{"id": "n-1"}],
+            "edges": [{"from": "n-1", "to": "n-2"}],
+            "truncated": True,
+        }
+        with patch.object(knowledge_client, "graph_content", return_value=payload) as content:
+            result = knowledge_client.get_graph(project_id="test-project")
+
+        content.assert_called_once_with(graph_id, node_limit=1000, edge_limit=2000)
+        assert result == payload
+        mock_client.get.assert_not_called()
 
 
 class TestKnowledgeClientPhase6Verification:
@@ -331,6 +349,44 @@ class TestKnowledgeClientPhase12Loop:
         result = knowledge_client.list_loops(project_id="test-project")
         mock_client.list_loops.assert_called_once_with()
         assert "loops" in result
+
+
+class TestKnowledgeClientGraphRuns:
+    """Exact knowledge-graph run reads (ADR-085 ``kg_runs``)."""
+
+    def test_graph_runs_calls_exact_route_with_page_cursor(
+        self, knowledge_client: KnowledgeClient, mock_client: MagicMock
+    ) -> None:
+        payload = {
+            "graph_id": "g-1",
+            "rows": [],
+            "shown": 0,
+            "total": 0,
+            "more": False,
+            "next_cursor": None,
+            "hidden": {"invalidated": 0},
+        }
+        mock_client.get.return_value = payload
+
+        result = knowledge_client.graph_runs("g-1", "run-key", limit=5, cursor="opaque-cursor")
+
+        assert result is payload
+        mock_client.get.assert_called_once_with(
+            f"{mock_client._api_prefix}/knowledge/graphs/g-1/runs",
+            params={"run_key": "run-key", "limit": 5, "cursor": "opaque-cursor"},
+        )
+
+    def test_graph_runs_omits_an_unsupplied_cursor(
+        self, knowledge_client: KnowledgeClient, mock_client: MagicMock
+    ) -> None:
+        mock_client.get.return_value = {"rows": []}
+
+        knowledge_client.graph_runs("g-1", "run-key")
+
+        mock_client.get.assert_called_once_with(
+            f"{mock_client._api_prefix}/knowledge/graphs/g-1/runs",
+            params={"run_key": "run-key", "limit": 20},
+        )
 
 
 class TestKnowledgeClientPhase13Correction:

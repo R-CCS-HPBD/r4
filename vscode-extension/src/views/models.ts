@@ -6,6 +6,8 @@
 import * as vscode from "vscode";
 import { GatewayClient, type Model } from "../gateway-client";
 import type { AuthManager } from "../auth";
+import { applyRow, loadFailed, namedErrorRow, serverNamer, type LoadListener, type ServerNamer } from "./row-item";
+import { emptyRow, errorRow, modelTooltip, spokenRow, type RowSpec } from "./tree-rows";
 
 /** Format a context length for display (e.g. 131072 → "128K"). */
 function formatCtx(n: number): string {
@@ -32,6 +34,8 @@ export class ModelTreeProvider
   constructor(
     private readonly getClient: () => GatewayClient | undefined,
     private readonly auth?: AuthManager,
+    /** Told how each load ended, so the status bar item follows the list. */
+    private readonly onLoad?: LoadListener,
   ) {}
 
   getTreeItem(element: ModelItem): vscode.TreeItem {
@@ -41,9 +45,9 @@ export class ModelTreeProvider
   async getChildren(): Promise<ModelItem[]> {
     const client = this.getClient();
     if (!client) {
-      return [
-        new ModelItem("Not connected", "", "model-offline", vscode.TreeItemCollapsibleState.None),
-      ];
+      // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+      // viewsWelcome) is shown instead, with the button that signs in.
+      return [];
     }
 
     // Multi-source aggregation: when more than one LLM source is configured,
@@ -53,86 +57,20 @@ export class ModelTreeProvider
     // sources alongside platform ones.
     const sourceConfigs = this.auth?.listLlmSourceConfigs() ?? [];
 
-    let models: Model[];
-    if (sourceConfigs.length > 1) {
-      const results = await Promise.allSettled(
-        sourceConfigs.map(async (cfg) => {
-          const srcClient = new GatewayClient({
-            baseUrl: cfg.url,
-            token: cfg.token,
-            kind: cfg.kind,
-          });
-          const found = await srcClient.listModels();
-          return found.map((m) => ({ ...m, _source: cfg.name }));
-        }),
-      );
-      models = [];
-      const errors: string[] = [];
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        if (r.status === "fulfilled") {
-          models.push(...r.value);
-        } else {
-          const reason = r.reason instanceof Error ? r.reason.message : String(r.reason);
-          errors.push(`${sourceConfigs[i].name}: ${reason}`);
-        }
-      }
-      // Only surface an error item when every source failed.
-      if (models.length === 0 && errors.length > 0) {
-        return [
-          new ModelItem(
-            "Error loading models",
-            errors.join("; "),
-            "model-error",
-            vscode.TreeItemCollapsibleState.None,
-          ),
-        ];
-      }
-    } else {
-      try {
-        models = await client.listModels();
-      } catch (err: unknown) {
-        const detail = err instanceof Error ? err.message : "Check Gateway connection";
-        return [
-          new ModelItem("Error loading models", detail, "model-error", vscode.TreeItemCollapsibleState.None),
-        ];
-      }
+    const loaded = sourceConfigs.length > 1
+      ? await loadFromSources(sourceConfigs)
+      : await loadFromClient(client, serverNamer(this.auth));
+    if (loaded.errors.length > 0) {
+      this.onLoad?.(loadFailed(loaded.failure));
+      return loaded.errors.map(placeholderItem);
     }
+    this.onLoad?.({ ok: true });
+    const models = loaded.models;
 
-    if (!models || models.length === 0) {
-      return [
-        new ModelItem("No models registered", "", "model-empty", vscode.TreeItemCollapsibleState.None),
-      ];
+    if (models.length === 0) {
+      return [placeholderItem(emptyRow("model", "No models registered", "This server lists no model yet"))];
     }
-
-    // ── Detect model catalog changes (new registrations, deletions) ──
-    // When model count changes for any source, fire an extra refresh so the
-    // LM provider and all tree views see the latest catalog without waiting
-    // for the next polling cycle.
-    const counts = new Map<string, number>();
-    for (const m of models) {
-      const src = m._source ?? "__default__";
-      counts.set(src, (counts.get(src) ?? 0) + 1);
-    }
-    let changed = false;
-    for (const [src, count] of counts) {
-      if (this.lastCounts.get(src) !== count) {
-        changed = true;
-        this.lastCounts.set(src, count);
-      }
-    }
-    // Remove sources that disappeared (all models deleted for that source)
-    for (const src of this.lastCounts.keys()) {
-      if (!counts.has(src)) {
-        changed = true;
-        this.lastCounts.delete(src);
-      }
-    }
-    if (changed) {
-      // Fire a follow-up refresh so VS Code re-queries the tree and LM
-      // provider gets the updated capabilities.
-      setTimeout(() => this._onDidChange.fire(undefined), 100);
-    }
+    this.noteCatalog(models);
 
     // Resolve the active source name as a fallback label for the
     // single-source path (no per-model _source available).
@@ -187,8 +125,42 @@ export class ModelTreeProvider
       item.modelName = m.name;
       item.modelScope = m.scope;
       item.modelSource = m._source;
-      return item;
+      // `llm`, `ctx 128K`, `system` are short for the row: the hover spells them out.
+      return explain(item, m, sourceLabel);
     });
+  }
+
+  /**
+   * Detect model catalog changes (new registrations, deletions): when the
+   * model count changes for any source, fire an extra refresh so the LM
+   * provider and all tree views see the latest catalog without waiting for
+   * the next polling cycle.
+   */
+  private noteCatalog(models: Model[]): void {
+    const counts = new Map<string, number>();
+    for (const m of models) {
+      const src = m._source ?? "__default__";
+      counts.set(src, (counts.get(src) ?? 0) + 1);
+    }
+    let changed = false;
+    for (const [src, count] of counts) {
+      if (this.lastCounts.get(src) !== count) {
+        changed = true;
+        this.lastCounts.set(src, count);
+      }
+    }
+    // Remove sources that disappeared (all models deleted for that source)
+    for (const src of [...this.lastCounts.keys()]) {
+      if (!counts.has(src)) {
+        changed = true;
+        this.lastCounts.delete(src);
+      }
+    }
+    if (changed) {
+      // Fire a follow-up refresh so VS Code re-queries the tree and LM
+      // provider gets the updated capabilities.
+      setTimeout(() => this._onDidChange.fire(undefined), 100);
+    }
   }
 
   refresh(): void {
@@ -198,6 +170,63 @@ export class ModelTreeProvider
   dispose(): void {
     this._onDidChange.dispose();
   }
+}
+
+/** What a load gave: the models, or one error row per source when none could be listed. */
+interface Loaded {
+  models: Model[];
+  errors: RowSpec[];
+  failure?: unknown;
+}
+
+type SourceConfig = ReturnType<AuthManager["listLlmSourceConfigs"]>[number];
+
+/** Every source polled, each model tagged with the source it came from.
+ * Error rows are returned only when every source failed. */
+async function loadFromSources(sourceConfigs: SourceConfig[]): Promise<Loaded> {
+  const results = await Promise.allSettled(
+    sourceConfigs.map(async (cfg) => {
+      const srcClient = new GatewayClient({
+        baseUrl: cfg.url,
+        token: cfg.token,
+        kind: cfg.kind,
+      });
+      const found = await srcClient.listModels();
+      return found.map((m) => ({ ...m, _source: cfg.name }));
+    }),
+  );
+  const loaded: Loaded = { models: [], errors: [] };
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") {
+      loaded.models.push(...r.value);
+      return;
+    }
+    // One row per source that failed, named; the raw answer is in its hover.
+    loaded.errors.push(errorRow("model", "models", r.reason, sourceConfigs[i].name));
+    loaded.failure = r.reason;
+  });
+  return loaded.models.length > 0 ? { models: loaded.models, errors: [] } : loaded;
+}
+
+async function loadFromClient(client: GatewayClient, where?: ServerNamer): Promise<Loaded> {
+  try {
+    return { models: (await client.listModels()) ?? [], errors: [] };
+  } catch (err: unknown) {
+    return { models: [], errors: [await namedErrorRow("model", "models", err, where)], failure: err };
+  }
+}
+
+/** The hover and the spoken name of a model row: its short words spelled out. */
+function explain(item: ModelItem, m: Model, source: string | undefined): ModelItem {
+  const tooltip = modelTooltip(m, m.max_model_len ? formatCtx(m.max_model_len) : "", source);
+  item.tooltip = tooltip;
+  item.accessibilityInformation = { label: spokenRow(m.name ?? "", "model", ...tooltip.split("\n").slice(1)) };
+  return item;
+}
+
+/** A row that is not a model (could not load, nothing to list). */
+function placeholderItem(spec: RowSpec): ModelItem {
+  return applyRow(new ModelItem(spec.label, spec.description, spec.contextValue, vscode.TreeItemCollapsibleState.None), spec);
 }
 
 export class ModelItem extends vscode.TreeItem {

@@ -13,7 +13,9 @@ tools, ``r4 -p``, the REPL and VS Code.
   reach the checkout it was made from. An absolute path into the user's
   checkout is refused by name, never written.
 - **exit.** Back to where the session was. ``remove`` removes the worktree
-  when it has no changes, or with ``discard``; a changed one is kept.
+  when it has no changes, or with ``discard``; a changed one is kept. What
+  loops and team runs proposed in it is archived with a discard, when a person
+  leaves; after an agent's discard it waits for the person (ADR-108 D-5).
 - **mode.** ``off`` (default) or ``auto``. Resolution: the session's
   ``/worktree mode``, else ``R4_WORKTREE``, else the profile's
   ``worktree_mode`` (``r4 config worktree``). In ``auto``, before the
@@ -184,9 +186,15 @@ class WorktreeController:
         return wt, True, warning
 
     def exit(
-        self, *, action: str = "keep", discard: bool = False, source: str = "user"
+        self,
+        *,
+        action: str = "keep",
+        discard: bool = False,
+        reason: str = "",
+        source: str = "user",
     ) -> dict[str, Any]:
-        """Back to the origin; ``remove`` removes an unchanged worktree."""
+        """Back to the origin; ``remove`` removes an unchanged worktree.
+        ``reason`` is kept with knowledge a ``discard`` archives."""
         if self.worktree is None:
             return _result(
                 False,
@@ -199,7 +207,7 @@ class WorktreeController:
         os.chdir(origin)
         self.origin, self.worktree = "", None
         self._rebind()
-        removed, changed, message = _leave(origin, wt_id, action, discard)
+        removed, changed, message = _leave(origin, wt_id, action, discard, reason)
         result = _result(True, message, worktree_id=wt_id, removed=removed, changed=changed)
         self._notify({"action": "exit", "source": source, **result})
         return result
@@ -284,19 +292,23 @@ def _in_repo(path: str) -> bool:
     return True
 
 
-def _leave(origin: str, wt_id: str, action: str, discard: bool) -> tuple[bool, bool, str]:
+def _leave(
+    origin: str, wt_id: str, action: str, discard: bool, reason: str
+) -> tuple[bool, bool, str]:
     """``(removed, changed, message)`` after leaving ``wt_id``."""
-    from r4.worktrees import WorkspaceError, find, is_changed, remove
+    from r4.level_knowledge import remove_worktree
+    from r4.worktrees import WorkspaceError, find, is_changed
 
     wt = find(origin, wt_id)
     changed = bool(wt and is_changed(wt))
     if action != "remove":
         return False, changed, f"left worktree {wt_id}; kept (branch r4/{wt_id})"
     try:
-        remove(origin, wt_id, discard=discard)
+        outcomes = remove_worktree(origin, wt_id, discard=discard, reason=reason)
     except WorkspaceError as exc:
         return False, changed, f"left worktree {wt_id}; kept: {exc.detail}"
-    return True, changed, f"left and removed worktree {wt_id}"
+    said = [line for outcome in outcomes for line in outcome.lines]
+    return True, changed, "\n".join([f"left and removed worktree {wt_id}", *said])
 
 
 _CURRENT: Optional[WorktreeController] = None

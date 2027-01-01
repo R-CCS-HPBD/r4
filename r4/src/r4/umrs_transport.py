@@ -96,15 +96,14 @@ class UMRSTransportConfig:
     curve_server_public_key: Optional[str] = None
     curve_client_public_key: Optional[str] = None
     curve_client_secret_key: Optional[str] = None
-    # Per-source isolation (onboarding plan 2026-10-15, S1). True: this
-    # transport serves a config bound to one source (r4.source_context), so
-    # the CURVE session registers at session_gateway_url with
-    # session_credential and never with the active source's login. False: the
-    # active source's login, as before. None (not given): follow the
-    # process-wide config — bound when ``--source`` bound it.
+    # The r4 Config this transport serves: its CURVE session is registered at
+    # that config's gateway with the credential its HTTP requests carry
+    # (r4.source_context.sent_credential). None: the process-wide config.
+    session_config: Any = field(default=None, repr=False)
+    # True: that config is not the active deployment's, so its session lives
+    # in a file of its own (onboarding plan S1). None or False: ask the config
+    # (r4.source_context.session_is_bound).
     session_bound: Optional[bool] = None
-    session_gateway_url: Optional[str] = None
-    session_credential: Optional[str] = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> "UMRSTransportConfig":
@@ -129,8 +128,7 @@ class UMRSTransportConfig:
         control_port: int,
         tunnel_mode: bool,
         session_bound: Optional[bool] = None,
-        session_gateway_url: Optional[str] = None,
-        session_credential: Optional[str] = None,
+        session_config: Any = None,
     ) -> "UMRSTransportConfig":
         """The environment's auth settings, pointed at the profile's server.
 
@@ -147,8 +145,7 @@ class UMRSTransportConfig:
             control_port=control_port,
             tunnel_mode=tunnel_mode,
             session_bound=session_bound,
-            session_gateway_url=session_gateway_url,
-            session_credential=session_credential,
+            session_config=session_config,
         )
 
 
@@ -451,7 +448,7 @@ class UMRSTransport:
         jwt_token = self._get_jwt_for_session()
         if jwt_token is None:
             raise R4Error("UMRS_ZMQ_AUTH_TYPE=session requires a valid JWT. Run 'r4 login' first.")
-        session = self._session_mgr.ensure_session(jwt_token)
+        session = self._registered_session(jwt_token)
         keys = {
             "curve_server_public_key": session.server_public_key,
             "curve_client_public_key": session.client_public_key,
@@ -471,104 +468,80 @@ class UMRSTransport:
             keys["curve_client_secret_key"],
         )
 
+    def _registered_session(self, jwt_token: str) -> Any:
+        """The CURVE session, registered once more when the site refused its token
+        and the login service gives a new one (ADR-137)."""
+        from urllib.error import HTTPError
+
+        from .source_context import renewed_credential
+
+        sessions: Any = self._session_mgr
+        try:
+            return sessions.ensure_session(jwt_token)
+        except HTTPError as exc:
+            renewed = None
+            if exc.code == 401:
+                renewed = renewed_credential(self._served_config(), jwt_token)
+            if renewed is None:
+                raise
+            return sessions.ensure_session(renewed)
+
     def _new_session_manager(self) -> Any:
         """CURVE session manager for this transport's deployment.
 
         Registration goes to the Gateway URL when available, else the
-        UMRS_BASE_URL env var or the localhost default. A transport bound to
-        a non-active source keeps its session in a file of its own
+        UMRS_BASE_URL env var or the localhost default. A transport for
+        another deployment, or for a config that keeps its first token, keeps
+        its session in a file of its own
         (:func:`r4.curve_session.session_file_name_for`).
         """
         from .curve_session import CurveSessionManager, session_file_name_for
 
         umrs_base_url = self._resolve_session_base_url()
-        if self._bound_session() is None:
+        if not self._session_is_bound():
             return CurveSessionManager(umrs_base_url=umrs_base_url)
         return CurveSessionManager(
             umrs_base_url=umrs_base_url, session_file_name=session_file_name_for(umrs_base_url)
         )
 
-    def _bound_session(self) -> Optional[tuple[Optional[str], Optional[str]]]:
-        """``(gateway_url, credential)`` when this transport serves a bound source.
+    def _served_config(self) -> Any:
+        """The r4 Config this transport serves (none given: the process-wide one)."""
+        if self._config.session_config is not None:
+            return self._config.session_config
+        from .config import get_config
 
-        Onboarding plan S1: a transport for a config bound to one source
-        (``r4.source_context``) registers its CURVE session at that source's
-        gateway with that source's own credential — never the active login.
-        ``None`` = not bound: the active-source behaviour below applies.
-        """
+        return get_config()
+
+    def _session_is_bound(self) -> bool:
         if self._config.session_bound:
-            return self._config.session_gateway_url, self._config.session_credential
-        if self._config.session_bound is False:
-            return None
-        # Not given: follow the process-wide config only when one is already
-        # in place (``--source`` sets it); never load one just to ask.
-        from . import config as _config_module
+            return True
+        from .source_context import session_is_bound
 
-        cfg = getattr(_config_module, "_config", None)
-        if getattr(cfg, "bound_source", None):
-            return cfg.gateway_url, cfg.api_key
-        return None
-
-    @staticmethod
-    def _active_session_profile() -> str:
-        """The auth profile of the ACTIVE platform source (round-5 T3), else ``default``."""
-        try:
-            from .source import resolve_active_platform_source
-
-            active_src = resolve_active_platform_source()
-            if active_src is not None:
-                return active_src.name
-        except Exception:
-            pass
-        return "default"
+        return session_is_bound(self._served_config())
 
     def _get_jwt_for_session(self) -> Optional[str]:
-        """Load the JWT bearer token from the R4 auth stack.
+        """The JWT to register the CURVE session with, read anew for each socket.
 
-        Returns only tokens that look like JWTs (``header.payload.sig``).
-        Opaque API keys are skipped so auto-detection doesn't attempt
-        session-CURVE with a non-JWT credential.
-
-        Profile resolution (round-5 T3): the AuthManager profile must be the
-        ACTIVE platform source — `AuthManager()` alone falls back to the r4
-        `default` profile whose stored token is an opaque test credential the
-        platform rejects ("Invalid or missing API key" → the T6 chain's 401).
-        A transport bound to one source uses only that source's credential.
+        The credential the served config's HTTP requests carry
+        (:func:`r4.source_context.sent_credential`): the active row's login or
+        key, checked for its deployment, never whatever is stored under the
+        row's name (2026-12-23, ADR-137). Only a token that looks like a JWT
+        (``header.payload.sig``) counts: an opaque API key does not register a
+        session.
         """
-        bound = self._bound_session()
-        if bound is not None:
-            return _jwt_or_none(bound[1])
-        try:
-            from .auth import AuthManager
+        from .source_context import sent_credential
 
-            header = AuthManager(profile=self._active_session_profile()).get_auth_header()
-            parts = (header or {}).get("Authorization", "").split()
-            if len(parts) == 2 and parts[0].lower() == "bearer":
-                return _jwt_or_none(parts[1])
-        except Exception as exc:
-            logger.debug("Could not load JWT for CURVE session: %s", exc)
-        return None
+        return _jwt_or_none(sent_credential(self._served_config()))
 
     def _resolve_session_base_url(self) -> Optional[str]:
-        """Resolve the base URL for CURVE session registration.
+        """Where the CURVE session is registered.
 
-        Prefers the Gateway URL from the R4 config (remote deployments
-        proxy ``/umrs/zmq/*`` to UMRS). Falls back to ``UMRS_BASE_URL``
-        env var, then ``None`` (CurveSessionManager uses its own default).
-        A transport bound to one source registers at that source's gateway.
+        The served config's Gateway URL (remote deployments proxy
+        ``/umrs/zmq/*`` to UMRS), else the ``UMRS_BASE_URL`` env var, else
+        ``None`` (CurveSessionManager uses its own default).
         """
-        bound = self._bound_session()
-        if bound is not None:
-            return (bound[0] or "").rstrip("/") or None
-        try:
-            from .config import get_config
-
-            gw_url = get_config().gateway_url
-            if gw_url:
-                return gw_url.rstrip("/")
-        except Exception:
-            pass
-        return os.environ.get("UMRS_BASE_URL")
+        url = getattr(self._served_config(), "gateway_url", None)
+        return url.rstrip("/") if url else os.environ.get("UMRS_BASE_URL")
 
     def _create_data_channel(self, client_id: str, timeout_ms: int = 30_000) -> Any:
         """

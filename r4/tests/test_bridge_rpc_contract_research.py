@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Iterator
+from unittest.mock import MagicMock
 
 import pytest
 from bridge_rpc_harness import (
@@ -33,7 +34,11 @@ from bridge_rpc_harness import (
     uncovered,
 )
 
+from r4.companion import research_loop_tools
+from r4.companion.ui.bridge_server import BRIDGE_RPC_NAMES
+from r4.companion.ui.rpc_schema import validate_result
 from r4.companion.ui.rpc_schema_research import RESEARCH_RESULT_TYPES
+from r4.research_loop import publish, round_publication
 
 _ORIGINALS: dict[tuple[Any, str], Any] = {}
 _ENV_KEYS = ("R4_RUNTIME_MODE", "R4_PROJECT_ID")
@@ -191,6 +196,85 @@ def _research_status_found(h: Harness) -> dict[str, Any]:
 
 def _research_list(h: Harness) -> dict[str, Any]:
     return _loops_list_case(h)
+
+
+def _research_start_runtime(h: Harness) -> tuple[Any, list[Any]]:
+    """A fake existing runtime: validate starts and retain successful specs."""
+    started: list[Any] = []
+    state = SimpleNamespace(
+        metadata={},
+        to_dict=lambda: {
+            "loop_id": "loop-started",
+            "project_id": "demo",
+            "research_goal": "goal",
+            "status": "running",
+            "phase": "planning",
+            "current_iteration": 0,
+            "max_iterations": 3,
+            "started_at": "2026-10-18T00:00:00+00:00",
+            "completed_at": "",
+            "message": "started",
+            "metadata": {},
+        },
+    )
+
+    def start(spec: Any, executor: Any = None) -> Any:
+        del executor
+        if not spec.research_goal.strip():
+            raise ValueError("research_goal must be non-empty")
+        if spec.max_iterations < 1:
+            raise ValueError("max_iterations must be >= 1")
+        started.append(spec)
+        return state
+
+    runtime = SimpleNamespace(
+        capabilities=lambda: SimpleNamespace(
+            location="umrs", durable=True, distributed=True, backends=("slurm",)
+        ),
+        start_loop=MagicMock(side_effect=start),
+    )
+    _replace(research_loop_tools, "_runtime_for", lambda *_args: runtime)
+    return runtime, started
+
+
+def _research_start_case(h: Harness) -> dict[str, Any]:
+    _research_start_runtime(h)
+    return {"research_goal": "goal", "max_iterations": 3, "project_id": "demo"}
+
+
+def _stored_publication() -> dict[str, Any]:
+    return {
+        "id": "pub-round-2",
+        "project_id": "demo",
+        "title": "Stored round two",
+        "status": "draft",
+        "body_md": "# Round two\n\nA claim linked to its evidence.\n",
+        "content_uri": "r4-artifacts://demo/publications/pub-round-2.md",
+        "claims": [{"id": "claim-1", "evidence": [{"id": "evidence-1"}]}],
+    }
+
+
+def _research_publication_case(publication: dict[str, Any] | None) -> Setup:
+    def setup(h: Harness) -> dict[str, Any]:
+        runtime = SimpleNamespace(
+            list_iterations=MagicMock(
+                return_value=[
+                    SimpleNamespace(iteration_number=2, summary={"publication": publication})
+                ]
+            )
+        )
+        _replace(research_loop_tools, "_runtime_for", lambda _client, _project_id: runtime)
+        h.client.publication_runtime = runtime
+        return {"loop_id": "loop-9", "iteration": 2}
+
+    return setup
+
+
+def _research_publication_missing(h: Harness) -> dict[str, Any]:
+    runtime = SimpleNamespace(list_iterations=MagicMock(return_value=[]))
+    _replace(research_loop_tools, "_runtime_for", lambda _client, _project_id: runtime)
+    h.client.publication_runtime = runtime
+    return {"loop_id": "loop-9", "iteration": 99}
 
 
 def _knowledge_stub(h: Harness) -> None:
@@ -439,6 +523,23 @@ def _circle_create_case(h: Harness) -> dict[str, Any]:
     return {"project_id": "demo", "circle_id": "c1", "name": "cell"}
 
 
+def _circle_retire_result() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "circle": {
+            **_circle_row(),
+            "status": "retired",
+            "retired_at": "2026-10-20T00:00:00+00:00",
+            "updated_at": "2026-10-20T00:00:00+00:00",
+        },
+    }
+
+
+def _circle_retire_case(h: Harness) -> dict[str, Any]:
+    h.client.retire_circle = MagicMock(return_value=_circle_retire_result())
+    return {"project_id": "demo", "circle_id": "c1"}
+
+
 def _member_add_case(h: Harness) -> dict[str, Any]:
     h.client.add_circle_member = lambda _pid, _cid, _uid, role="member": {
         "status": "ok",
@@ -585,8 +686,12 @@ CASES: list[Case] = [
     ("traces.job", "list", _trace_list("traces/job/j1", "job_id")),
     ("traces.execution", "list", _trace_list("traces/execution/e1", "execution_id")),
     ("research_loop.list", "one", _research_list),
+    ("research_loop.start", "started", _research_start_case),
     ("research_loop.status", "found", _research_status_found),
     ("research_loop.status", "not_found", _research_status_not_found),
+    ("research_loop.publication", "stored", _research_publication_case(_stored_publication())),
+    ("research_loop.publication", "unpublished", _research_publication_case(None)),
+    ("research_loop.publication", "missing", _research_publication_missing),
     ("research_session.view", "full", _session_view),
     ("research_session.view", "empty", _session_view_empty),
     ("research_knowledge.status", "digest", _knowledge_status),
@@ -600,6 +705,7 @@ CASES: list[Case] = [
     ("circles.list", "mine", _circles_case),
     ("circles.members", "roster", _members_case),
     ("circles.create", "ensured", _circle_create_case),
+    ("circles.retire", "tombstoned", _circle_retire_case),
     ("circles.member_add", "roster", _member_add_case),
     ("circles.member_remove", "roster", _member_remove_case),
     ("grants.mine", "one", _grants_case),
@@ -630,6 +736,169 @@ def test_project_register_bridge_cases_reach_their_client_doubles(harness: Harne
     refused = run_verb(harness, "project_register", _register_refused)
     assert refused["ok"] is False
     assert "already taken" in refused["message"]
+
+
+def test_circles_retire_delegates_to_client(harness: Harness) -> None:
+    result = run_verb(harness, "circles.retire", _circle_retire_case)
+
+    harness.client.retire_circle.assert_called_once_with("demo", "c1")
+    assert result == _circle_retire_result()
+
+
+def _assert_publication_success(harness: Harness, forbidden: MagicMock) -> None:
+    stored = _stored_publication()
+    result = run_verb(harness, "research_loop.publication", _research_publication_case(stored))
+
+    assert result == {
+        "type": "research_loop_publication",
+        "project_id": "demo",
+        "loop_id": "loop-9",
+        "iteration": 2,
+        "publication": stored,
+        "body_md": stored["body_md"],
+        "content_uri": stored["content_uri"],
+        "title": stored["title"],
+    }
+    assert (
+        schema_errors(harness, "research_loop.publication", _research_publication_case(stored))
+        == []
+    )
+    assert forbidden.call_count == 0
+
+
+def _assert_publication_unpublished(harness: Harness) -> None:
+    unpublished = run_verb(harness, "research_loop.publication", _research_publication_case(None))
+    assert unpublished["type"] == "research_loop_error"
+    assert unpublished["code"] == "publication_unpublished"
+    assert unpublished["details"] == {"loop_id": "loop-9", "iteration": 2}
+    assert (
+        schema_errors(harness, "research_loop.publication", _research_publication_case(None)) == []
+    )
+
+
+def _assert_publication_missing_and_malformed(harness: Harness) -> None:
+    missing = run_verb(harness, "research_loop.publication", _research_publication_missing)
+    assert missing["code"] == "iteration_not_found"
+    assert missing["details"] == {"loop_id": "loop-9", "iteration": 99}
+
+    runtime = harness.client.publication_runtime
+    runtime.list_iterations.reset_mock()
+    with pytest.raises(ValueError, match="iteration must be an integer"):
+        run_verb(
+            harness,
+            "research_loop.publication",
+            plain({"loop_id": "loop-9", "iteration": "two"}),
+        )
+    runtime.list_iterations.assert_not_called()
+
+    with pytest.raises(ValueError, match="loop_id must be a non-empty string"):
+        run_verb(harness, "research_loop.publication", plain({"loop_id": 9, "iteration": 2}))
+    with pytest.raises(ValueError, match="project_id must be a string"):
+        run_verb(
+            harness,
+            "research_loop.publication",
+            plain({"loop_id": "loop-9", "iteration": 2, "project_id": 9}),
+        )
+    runtime.list_iterations.assert_not_called()
+
+
+def test_research_loop_publication_contract(harness: Harness) -> None:
+    forbidden = MagicMock(side_effect=AssertionError("publication write path called"))
+    harness.client.upload_file_bytes = forbidden
+    harness.client.artifacts = SimpleNamespace(register=forbidden)
+    for module, names in (
+        (publish, ("build_publication", "store_publication_body", "store_publication_record")),
+        (round_publication, ("build_round_publication",)),
+    ):
+        for name in names:
+            _replace(module, name, forbidden)
+
+    _assert_publication_success(harness, forbidden)
+    _assert_publication_unpublished(harness)
+    _assert_publication_missing_and_malformed(harness)
+    assert forbidden.call_count == 0
+
+
+def _assert_research_start_result(result: dict[str, Any], started: list[Any]) -> None:
+    assert (result["type"], result["project_id"], result["loop_id"]) == (
+        "research_loop_started",
+        "demo",
+        "loop-started",
+    )
+    assert validate_result("research_loop.start", result) == []
+    spec = started[0]
+    assert (
+        spec.project_id,
+        spec.research_goal,
+        spec.max_iterations,
+        spec.session_id,
+        spec.model,
+        spec.mode,
+        spec.pause_triggers,
+    ) == (
+        "demo",
+        "Investigate a durable bridge start",
+        3,
+        "session-1",
+        "model-1",
+        "auto",
+        ("budget",),
+    )
+
+
+def _assert_research_start_errors(harness: Harness, runtime: Any, started: list[Any]) -> None:
+    missing = run_verb(harness, "research_loop.start", plain({"project_id": "demo"}))
+    blank = run_verb(
+        harness, "research_loop.start", plain({"project_id": "demo", "research_goal": "  "})
+    )
+    invalid = run_verb(
+        harness,
+        "research_loop.start",
+        plain({"project_id": "demo", "research_goal": "goal", "max_iterations": 0}),
+    )
+    for error in (missing, blank, invalid):
+        assert (error["type"], error["code"]) == (
+            "research_loop_error",
+            "research_loop_start_failed",
+        )
+        assert "Traceback" not in str(error)
+    assert len(started) == 1
+
+    runtime.start_loop.side_effect = RuntimeError("runtime unavailable")
+    failed = run_verb(
+        harness, "research_loop.start", plain({"project_id": "demo", "research_goal": "goal"})
+    )
+    assert (failed["type"], failed["code"], failed["message"]) == (
+        "research_loop_error",
+        "research_loop_start_failed",
+        "runtime unavailable",
+    )
+    assert "Traceback" not in str(failed)
+    assert len(started) == 1
+
+
+def test_research_loop_start_contract(harness: Harness) -> None:
+    assert "research_loop.start" in BRIDGE_RPC_NAMES
+    assert "research_loop.start" in RESEARCH_RESULT_TYPES
+    runtime, started = _research_start_runtime(harness)
+    result = run_verb(
+        harness,
+        "research_loop.start",
+        plain(
+            {
+                "research_goal": "Investigate a durable bridge start",
+                "max_iterations": 3,
+                "project_id": "demo",
+                "session": "session-1",
+                "model": "model-1",
+                "plan": "",
+                "mode": "auto",
+                "pause_triggers": ["budget"],
+            }
+        ),
+    )
+    _assert_research_start_result(result, started)
+    _assert_research_start_errors(harness, runtime, started)
 
 
 def test_every_research_verb_has_a_case() -> None:

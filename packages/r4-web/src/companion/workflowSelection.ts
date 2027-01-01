@@ -14,6 +14,7 @@ export interface WorkflowSelectionDeclaration {
   form?: "refs" | "stems";
   accept?: readonly string[];
   max_items?: number | null;
+  mode?: unknown;
   selection_digest?: unknown;
 }
 
@@ -44,12 +45,14 @@ export function applyWorkflowSelection(
   if (batch) return { ...parameters, [selection.param]: { input_batch: batch } };
   validateRefs(selectedRefs, accept);
 
-  if (selection.max_items != null && selectedRefs.length > selection.max_items) {
+  // In mode "chunked" the server splits the selection: max_items bounds one run of it.
+  if (selection.mode !== "chunked" && selection.max_items != null && selectedRefs.length > selection.max_items) {
     throw new Error(`selection has ${selectedRefs.length} items; max_items is ${selection.max_items}`);
   }
 
-  const values = selection.form === "stems" ? selectedStems(selectedRefs) : [...selectedRefs];
-  return withSelectionDigest(parameters, selection, values, explicitDigest);
+  // The server derives the stems of a "stems" workflow and accepts only refs.
+  if (selection.form === "stems") refuseStemCollision(selectedRefs);
+  return withSelectionDigest(parameters, selection, [...selectedRefs], explicitDigest);
 }
 
 function validatedExplicitDigest(
@@ -84,11 +87,10 @@ function withSelectionDigest(
   values: readonly string[],
   explicitDigest: string | undefined,
 ): WorkflowInput {
-  const form = selection.form ?? "refs";
   if (explicitDigest) {
     return {
       ...parameters,
-      [selection.param]: { [form]: values, selection_digest: explicitDigest },
+      [selection.param]: { refs: values, selection_digest: explicitDigest },
     };
   }
   if (!("selection_digest" in selection)) {
@@ -96,13 +98,12 @@ function withSelectionDigest(
   }
   return {
     ...parameters,
-    [selection.param]: { [form]: values, selection_digest: selection.selection_digest },
+    [selection.param]: { refs: values, selection_digest: selection.selection_digest },
   };
 }
 
-function selectedStems(refs: readonly string[]): string[] {
+function refuseStemCollision(refs: readonly string[]): void {
   const stems = new Map<string, string>();
-  const values: string[] = [];
   for (const ref of refs) {
     const stem = objectStem(ref);
     const previousRef = stems.get(stem);
@@ -112,9 +113,7 @@ function selectedStems(refs: readonly string[]): string[] {
       );
     }
     stems.set(stem, ref);
-    values.push(stem);
   }
-  return values;
 }
 
 function validateParam(param: string): void {

@@ -95,6 +95,14 @@ class Source:
     # advertisement and must not be collapsed into None. Appended to keep
     # positional construction of older Source instances compatible.
     public_via_proxy: bool | None = None
+    # Platform sources only: the r4 profile whose OIDC login serves this row.
+    # Its token stays in tokens.json, the one place it is stored; api_key
+    # holds only a pasted key, and a row with one has no login_profile.
+    login_profile: str | None = None
+    # Platform sources only: the caller's account at this site, as the login
+    # service named it at the last login or ``r4 auth refresh`` (ADR-137):
+    # enabled, disabled, absent or not_linked. None = no login service did.
+    account_state: str | None = None
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -162,7 +170,10 @@ class SourceStore:
             raise ReservedSourceNameError(source.name)
         # Replace existing with same name
         sources = [s for s in sources if s.get("name") != source.name]
-        sources.append(source.to_dict())
+        row = source.to_dict()
+        if source.api_key:
+            row.pop("login_profile", None)
+        sources.append(row)
         data["sources"] = sources
         if source.kind == "platform" and self._platform_name(data) is None:
             data["active_platform"] = source.name
@@ -249,6 +260,10 @@ class SourceStore:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+        # Imported lazily because model_routing imports this store lazily too.
+        from .model_routing import clear_public_fallback_cache
+
+        clear_public_fallback_cache()
 
 
 # ---------------------------------------------------------------------------
@@ -372,32 +387,57 @@ def _extract_host_from_url(url: str) -> str:
     return parsed.hostname or "127.0.0.1"
 
 
-def sync_umrs_connection_profile(
-    source: Source,
-    *,
-    username: str | None = None,
-) -> Path | None:
-    """Create/update a UMRS connection profile JSON from a platform source.
-
-    Parameters
-    ----------
-    source:
-        The platform source describing the UMRS server.
-    username:
-        Optional UMRS username to embed in the connection profile so that
-        ``umrs`` picks it up without requiring a separate config.
-
-    Returns the path of the written profile, or None if the source is not
-    a platform type.
-    """
-    if source.kind != "platform":
-        return None
-
+def _umrs_profile_host(source: Source) -> str:
+    """Choose the client-facing ZMQ host for a platform source."""
     _raw_host = source.zmq_host
     # 0.0.0.0 is a server bind address, never a valid client destination.
-    host = (_raw_host if _raw_host and _raw_host != "0.0.0.0" else None) or _extract_host_from_url(
+    return (_raw_host if _raw_host and _raw_host != "0.0.0.0" else None) or _extract_host_from_url(
         source.url
     )
+
+
+def _umrs_ssh_config(
+    source: Source, host: str, control_port: int, data_port_start: int, data_port_end: int
+) -> dict[str, Any]:
+    """Build the SSH forwards used by a tunnelled connection profile."""
+    ssh_host = _extract_host_from_url(source.url)
+    forwards = [
+        {"local_port": control_port, "remote_host": host, "remote_port": control_port},
+    ]
+    for p in range(data_port_start, data_port_end + 1):
+        forwards.append({"local_port": p, "remote_host": host, "remote_port": p})
+    # Build the ssh -L command hint
+    fwd_args = " ".join(
+        f"-L {f['local_port']}:{f['remote_host']}:{f['remote_port']}" for f in forwards
+    )
+    return {
+        "host": ssh_host,
+        "local_forwards": forwards,
+        "command_hint": f"ssh {fwd_args} {ssh_host}",
+    }
+
+
+def _add_umrs_source_fields(
+    profile_data: dict[str, Any], source: Source, username: str | None
+) -> None:
+    """Add source-owned gateway, identity, and authentication fields."""
+    # Gateway URL — allows umrs HTTP fallback and CURVE session bootstrap
+    if source.url:
+        profile_data["gateway_url"] = source.url.rstrip("/")
+
+    # Username — propagated from JWT claims during r4 auth login
+    if username:
+        profile_data["username"] = username
+
+    # ZMQ auth type lives at zmq.auth_type (not nested)
+    zmq_auth_type = source.zmq_auth_type or "none"
+    if zmq_auth_type != "none":
+        profile_data["zmq"]["auth_type"] = zmq_auth_type
+
+
+def _build_umrs_connection_profile(source: Source, username: str | None) -> dict[str, Any]:
+    """Build a fresh connection profile from a platform source."""
+    host = _umrs_profile_host(source)
     control_port = source.zmq_control_port or 5555
     data_port_start = control_port + 1
     data_port_end = control_port + 8
@@ -428,68 +468,85 @@ def sync_umrs_connection_profile(
     # local_forwards for the ZMQ control and data ports so the client
     # knows which ports to tunnel.
     if tunnel_mode and "ssh" not in profile_data:
-        ssh_host = _extract_host_from_url(source.url)
-        forwards = [
-            {"local_port": control_port, "remote_host": host, "remote_port": control_port},
-        ]
-        for p in range(data_port_start, data_port_end + 1):
-            forwards.append({"local_port": p, "remote_host": host, "remote_port": p})
-        # Build the ssh -L command hint
-        fwd_args = " ".join(
-            f"-L {f['local_port']}:{f['remote_host']}:{f['remote_port']}" for f in forwards
+        profile_data["ssh"] = _umrs_ssh_config(
+            source, host, control_port, data_port_start, data_port_end
         )
-        profile_data["ssh"] = {
-            "host": ssh_host,
-            "local_forwards": forwards,
-            "command_hint": f"ssh {fwd_args} {ssh_host}",
-        }
 
-    # Gateway URL — allows umrs HTTP fallback and CURVE session bootstrap
-    if source.url:
-        profile_data["gateway_url"] = source.url.rstrip("/")
+    _add_umrs_source_fields(profile_data, source, username)
+    return profile_data
 
-    # Username — propagated from JWT claims during r4 auth login
-    if username:
-        profile_data["username"] = username
 
-    # ZMQ auth type lives at zmq.auth_type (not nested)
-    zmq_auth_type = source.zmq_auth_type or "none"
-    if zmq_auth_type != "none":
-        profile_data["zmq"]["auth_type"] = zmq_auth_type
+def _preserve_umrs_tunnel_and_services(
+    profile_data: dict[str, Any], existing: dict[str, Any]
+) -> None:
+    """Preserve manually configured SSH, tunnel, and service overrides."""
+    if "ssh" in existing:
+        profile_data["ssh"] = existing["ssh"]
+    if existing.get("zmq", {}).get("tunnel_mode"):
+        profile_data["zmq"]["tunnel_mode"] = True
+        profile_data["mode"] = "ssh_tunnel"
+    for svc_key in ("minio_url", "rag_url"):
+        if existing.get("services", {}).get(svc_key):
+            profile_data["services"][svc_key] = existing["services"][svc_key]
 
-    connections_dir = _umrs_connections_dir()
-    connections_dir.mkdir(parents=True, exist_ok=True)
-    profile_path = connections_dir / f"{source.name}.json"
 
+def _preserve_umrs_legacy_fields(profile_data: dict[str, Any], existing: dict[str, Any]) -> None:
+    """Preserve legacy fields that a source or caller did not override."""
+    # Preserve health_check_timeout_ms if already set
+    existing_timeout = existing.get("zmq", {}).get("health_check_timeout_ms")
+    if existing_timeout is not None:
+        profile_data["zmq"]["health_check_timeout_ms"] = existing_timeout
+    # Preserve gateway_url if not overridden by source
+    if not profile_data.get("gateway_url") and existing.get("gateway_url"):
+        profile_data["gateway_url"] = existing["gateway_url"]
+    # Preserve auth_type if not overridden by source
+    existing_auth = existing.get("zmq", {}).get("auth_type")
+    if existing_auth and "auth_type" not in profile_data.get("zmq", {}):
+        profile_data["zmq"]["auth_type"] = existing_auth
+    # Preserve username if not overridden by caller
+    if not profile_data.get("username") and existing.get("username"):
+        profile_data["username"] = existing["username"]
+
+
+def _merge_umrs_profile_overrides(profile_data: dict[str, Any], profile_path: Path) -> None:
+    """Merge overrides from an existing profile, rebuilding a broken one."""
     # If a profile already exists, preserve SSH and service overrides
     if profile_path.exists():
         try:
             existing = json.loads(profile_path.read_text())
             # Preserve SSH config and services that were manually configured
-            if "ssh" in existing:
-                profile_data["ssh"] = existing["ssh"]
-            if existing.get("zmq", {}).get("tunnel_mode"):
-                profile_data["zmq"]["tunnel_mode"] = True
-                profile_data["mode"] = "ssh_tunnel"
-            for svc_key in ("minio_url", "rag_url"):
-                if existing.get("services", {}).get(svc_key):
-                    profile_data["services"][svc_key] = existing["services"][svc_key]
-            # Preserve health_check_timeout_ms if already set
-            existing_timeout = existing.get("zmq", {}).get("health_check_timeout_ms")
-            if existing_timeout is not None:
-                profile_data["zmq"]["health_check_timeout_ms"] = existing_timeout
-            # Preserve gateway_url if not overridden by source
-            if not profile_data.get("gateway_url") and existing.get("gateway_url"):
-                profile_data["gateway_url"] = existing["gateway_url"]
-            # Preserve auth_type if not overridden by source
-            existing_auth = existing.get("zmq", {}).get("auth_type")
-            if existing_auth and "auth_type" not in profile_data.get("zmq", {}):
-                profile_data["zmq"]["auth_type"] = existing_auth
-            # Preserve username if not overridden by caller
-            if not profile_data.get("username") and existing.get("username"):
-                profile_data["username"] = existing["username"]
+            _preserve_umrs_tunnel_and_services(profile_data, existing)
+            _preserve_umrs_legacy_fields(profile_data, existing)
         except (json.JSONDecodeError, OSError):
             pass  # Overwrite broken profile
+
+
+def sync_umrs_connection_profile(
+    source: Source,
+    *,
+    username: str | None = None,
+) -> Path | None:
+    """Create/update a UMRS connection profile JSON from a platform source.
+
+    Parameters
+    ----------
+    source:
+        The platform source describing the UMRS server.
+    username:
+        Optional UMRS username to embed in the connection profile so that
+        ``umrs`` picks it up without requiring a separate config.
+
+    Returns the path of the written profile, or None if the source is not
+    a platform type.
+    """
+    if source.kind != "platform":
+        return None
+
+    profile_data = _build_umrs_connection_profile(source, username)
+    connections_dir = _umrs_connections_dir()
+    connections_dir.mkdir(parents=True, exist_ok=True)
+    profile_path = connections_dir / f"{source.name}.json"
+    _merge_umrs_profile_overrides(profile_data, profile_path)
 
     # 0600 from the first byte and atomic, like the registry (c2-cli,
     # 2026-10-21: write_text + chmod left it -rw-r--r-- until the chmod).
@@ -521,6 +578,52 @@ def sync_umrs_token(source: Source) -> Path | None:
     if token_path.exists():
         token_path.unlink()
     return None
+
+
+def _copied_login(source: Source, tokens: dict[str, str]) -> str | None:
+    """The login in ``tokens`` (profile -> token) whose token the row holds a
+    copy of. The same token on a row at another URL was pasted there: it is
+    that row's only credential, never a copy."""
+    from .config import ProfileConfigStore
+    from .source_context import recorded_login_home, same_deployment
+
+    if source.kind != "platform" or not source.api_key:
+        return None
+    profiles = ProfileConfigStore()
+    for name, token in tokens.items():
+        if token == source.api_key and same_deployment(
+            recorded_login_home(profiles.load(name), token), source.url
+        ):
+            return name
+    return None
+
+
+def drop_login_token_copies() -> int:
+    """Remove the copies of a stored OIDC token that older logins left.
+
+    Before 2026-12-23 an OIDC login copied its token onto the platform row
+    and into the UMRS ``.token`` file, and the copy won over a newer token.
+    A row at the login's own deployment holding its ``tokens.json`` token now
+    names that login instead; every other key stays. Writes nothing when
+    there is no copy.
+    """
+    from .auth import TokenStore
+
+    logins = TokenStore()
+    tokens = {n: t.access_token for n in logins.list_profiles() if (t := logins.load(n))}
+    if not tokens:
+        return 0
+    store = get_source_store()
+    dropped = 0
+    for source in store.list():
+        login = _copied_login(source, tokens)
+        if login is None:
+            continue
+        source.login_profile, source.api_key = login, None
+        store.add(source)
+        sync_umrs_token(source)
+        dropped += 1
+    return dropped
 
 
 def clear_platform_source_api_keys(*, gateway_url: str | None = None) -> int:

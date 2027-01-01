@@ -78,6 +78,73 @@ class _FakeStore:
         return "deleted"
 
 
+class _JournalClient(_FakeClient):
+    """Return archived journal snapshots only when the server filter asks for them."""
+
+    def __init__(self, snapshots: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.snapshots = snapshots
+        self.get_calls: list[str] = []
+
+    def get(self, path: str) -> dict[str, Any]:
+        self.get_calls.append(path)
+        include_archived = "include_archived=true" in path
+        return {
+            "snapshots": [
+                snapshot
+                for snapshot in self.snapshots
+                if include_archived or not snapshot.get("archived_at")
+            ]
+        }
+
+
+class _MalformedJournalClient(_FakeClient):
+    def __init__(self, reply: Any) -> None:
+        super().__init__()
+        self.reply = reply
+        self.get_calls: list[str] = []
+
+    def get(self, path: str) -> Any:
+        self.get_calls.append(path)
+        return self.reply
+
+
+class _ArchivedRemoteStore(_FakeStore):
+    """Materialize an old archived record through the normal pull path."""
+
+    def pull_session(self, client: object, session_id: str) -> str:
+        outcome = super().pull_session(client, session_id)
+        if self.record is not None:
+            self.record.update(
+                updated_at="2000-01-01T00:00:00+00:00",
+                archived_at="2026-01-02T00:00:00+00:00",
+                state="archived",
+            )
+        return outcome
+
+
+def _archived_snapshot() -> dict[str, Any]:
+    return {
+        "session_id": _SESSION_ID,
+        "name": "archived remote companion",
+        "updated_at": "2000-01-01T00:00:00+00:00",
+        "archived_at": "2026-01-02T00:00:00+00:00",
+        "venue": "frontend",
+        "state": "archived",
+    }
+
+
+def _list_args(*, include_archived: bool) -> Namespace:
+    return Namespace(
+        kind="companion",
+        include_archived=include_archived,
+        no_remote=False,
+        limit=50,
+        as_json=True,
+        include_empty=True,
+    )
+
+
 def _run(
     monkeypatch: pytest.MonkeyPatch,
     store: _FakeStore,
@@ -97,6 +164,88 @@ def _run(
     )
     handler = sessions._handle_archive if verb == "archive" else sessions._handle_remove
     return handler(args), client
+
+
+def test_list_includes_archived_remote_only_rows(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = _JournalClient([_archived_snapshot()])
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    monkeypatch.setattr(sessions, "_companion_rows", lambda: [])
+
+    assert sessions._handle_list(_list_args(include_archived=False)) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    assert sessions._handle_list(_list_args(include_archived=True)) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [(row["id"], row["sync"], row["archived_at"]) for row in rows] == [
+        (_SESSION_ID, "remote-only", "2026-01-02T00:00:00+00:00")
+    ]
+    assert ["include_archived=true" in path for path in client.get_calls] == [False, True]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [],
+        {"snapshots": {"not": "a list"}},
+        {"snapshots": [{"session_id": "remote-only"}, "not an object"]},
+    ],
+    ids=["non-object-reply", "non-list-snapshots", "non-object-row"],
+)
+def test_list_rejects_malformed_remote_snapshot_journal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: Any,
+) -> None:
+    client = _MalformedJournalClient(reply)
+    local_row = _record("local-session")
+    local_row["kind"] = "companion"
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    monkeypatch.setattr(sessions, "_companion_rows", lambda: [local_row])
+
+    assert sessions._handle_list(_list_args(include_archived=False)) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "warning: remote session journal unreachable: malformed remote session journal response\n"
+    )
+    rows = json.loads(captured.out)
+    assert [(row["id"], row["sync"]) for row in rows] == [("local-session", "local-only")]
+    assert all(row["id"] != "remote-only" for row in rows)
+    assert client.get_calls == ["/umrs/companion/sessions?limit=200"]
+
+
+def test_remove_includes_archived_remote_only_targets(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = _JournalClient([_archived_snapshot()])
+    store = _ArchivedRemoteStore()
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    monkeypatch.setattr("r4.companion.session_store.CompanionSessionStore", lambda: store)
+    monkeypatch.setattr(sessions, "_companion_rows", lambda: [])
+    args = Namespace(
+        session_id=None,
+        kind="companion",
+        older_than_days=30,
+        include_archived=False,
+        no_remote=False,
+        as_json=True,
+        yes=True,
+        limit=50,
+        include_empty=True,
+    )
+
+    assert sessions._handle_remove(args) == 0
+
+    assert client.get_calls == ["/umrs/companion/sessions?limit=200&include_archived=true"]
+    assert store.pull_calls == [(client, _SESSION_ID)]
+    assert store.delete_calls == [(_SESSION_ID, client)]
+    assert json.loads(capsys.readouterr().out) == {
+        "results": [{"kind": "companion", "id": _SESSION_ID, "removed": True}]
+    }
 
 
 def _empty_output(verb: str, as_json: bool) -> str:
@@ -153,16 +302,14 @@ def test_remove_pulls_remote_only_companion(
 
 
 @pytest.mark.parametrize("verb", ["archive", "remove"])
-@pytest.mark.parametrize("outcome", ["not-found", "unavailable"])
 @pytest.mark.parametrize("as_json", [False, True])
-def test_failed_pull_keeps_existing_empty_result(
+def test_not_found_pull_keeps_existing_empty_result(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     verb: str,
-    outcome: str,
     as_json: bool,
 ) -> None:
-    store = _FakeStore(outcome=outcome)
+    store = _FakeStore(outcome="not-found")
 
     result, client = _run(monkeypatch, store, verb, as_json=as_json)
 
@@ -193,17 +340,58 @@ def test_local_companion_is_not_pulled(
 
 
 @pytest.mark.parametrize("verb", ["archive", "remove"])
-def test_successful_pull_still_requires_a_local_row(
+@pytest.mark.parametrize("as_json", [False, True])
+def test_explicit_remote_pull_failure_is_not_success(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     verb: str,
+    as_json: bool,
+) -> None:
+    store = _FakeStore(outcome="unavailable")
+
+    result, client = _run(monkeypatch, store, verb, as_json=as_json)
+
+    assert (result, store.pull_calls, store.archive_calls, store.delete_calls) == (
+        2,
+        [(client, _SESSION_ID)],
+        [],
+        [],
+    )
+    captured = capsys.readouterr()
+    assert captured.err == (
+        f"Session {_SESSION_ID} could not be pulled because the remote journal is unavailable; "
+        "no local changes were made\n"
+    )
+    if as_json:
+        assert json.loads(captured.out) == {"results": []}
+    else:
+        assert captured.out == ""
+
+
+@pytest.mark.parametrize("verb", ["archive", "remove"])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_explicit_remote_pull_without_local_row_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+    as_json: bool,
 ) -> None:
     store = _FakeStore(materialize=False)
 
-    result, client = _run(monkeypatch, store, verb)
+    result, client = _run(monkeypatch, store, verb, as_json=as_json)
 
-    assert result == 0
-    assert store.pull_calls == [(client, _SESSION_ID)]
-    assert store.archive_calls == []
-    assert store.delete_calls == []
-    assert capsys.readouterr().out == f"No matching sessions to {verb}.\n"
+    assert (result, store.pull_calls, store.archive_calls, store.delete_calls) == (
+        2,
+        [(client, _SESSION_ID)],
+        [],
+        [],
+    )
+    captured = capsys.readouterr()
+    assert captured.err == (
+        f"Session {_SESSION_ID} was pulled but failed to materialize a local session record; "
+        "retry the pull and check the local session store\n"
+    )
+    if as_json:
+        assert json.loads(captured.out) == {"results": []}
+    else:
+        assert captured.out == ""

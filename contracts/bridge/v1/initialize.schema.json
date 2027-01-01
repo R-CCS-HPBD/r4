@@ -415,6 +415,9 @@
         },
         "sandbox": {
           "$ref": "#/$defs/SandboxState"
+        },
+        "reasoning_effort": {
+          "type": "string"
         }
       },
       "required": [

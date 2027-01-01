@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -48,6 +48,45 @@ def test_catalog_pins_by_ref_keeps_ordinary_ref_route(
         params=None,
         timeout=10,
     )
+
+
+def test_catalog_identifier_methods_encode_path_segments(
+    client_and_http: tuple[Client, MagicMock],
+) -> None:
+    client, http = client_and_http
+    catalog_id = "scat/run?version=2#row"
+    encoded_id = "scat%2Frun%3Fversion%3D2%23row"
+    base_url = "https://gateway.example/gw/scientific-catalogs"
+
+    client.restore_scientific_catalog(catalog_id, version="1.2.3", change_note="restore")
+    client.get_scientific_catalog(catalog_id)
+    client.patch_scientific_catalog(catalog_id, patch={"description": "updated"})
+    client.retire_scientific_catalog(catalog_id)
+    client.add_catalog_pin(catalog_id, kind="job", ref="job-1", note="note")
+    client.set_catalog_access(catalog_id, ["project-a"])
+    client.get_catalog_access(catalog_id)
+
+    assert http.method_calls == [
+        call.post(
+            f"{base_url}/{encoded_id}/restore",
+            json_body={"version": "1.2.3", "change_note": "restore"},
+            timeout=10,
+        ),
+        call.get(f"{base_url}/{encoded_id}", timeout=10),
+        call.patch(
+            f"{base_url}/{encoded_id}",
+            json_body={"description": "updated"},
+            timeout=10,
+        ),
+        call.delete(f"{base_url}/{encoded_id}", timeout=10),
+        call.post(
+            f"{base_url}/{encoded_id}/pins",
+            json_body={"kind": "job", "ref": "job-1", "note": "note"},
+            timeout=10,
+        ),
+        call.put(f"{base_url}/{encoded_id}/access", json_body={"access": ["project-a"]}),
+        call.get(f"{base_url}/{encoded_id}/access"),
+    ]
 
 
 def _create_catalog(client: Client, **overrides) -> None:
@@ -260,6 +299,41 @@ def test_create_catalog_without_redaction_preserves_request_body(
             "provenance": {"source": "test"},
             "change_note": "initial",
         },
+        timeout=10,
+    )
+
+
+def test_restore_scientific_catalog_posts_version_and_change_note(
+    client_and_http: tuple[Client, MagicMock],
+) -> None:
+    client, http = client_and_http
+    restored = {"id": "scat-restored", "status": "active"}
+    http.post.return_value = restored
+
+    result = client.restore_scientific_catalog(
+        "scat-source", version="0.2.0", change_note="restore v1", timeout=2.5
+    )
+
+    assert result is restored
+    http.post.assert_called_once_with(
+        "https://gateway.example/gw/scientific-catalogs/scat-source/restore",
+        json_body={"version": "0.2.0", "change_note": "restore v1"},
+        timeout=2.5,
+    )
+
+
+def test_restore_scientific_catalog_uses_default_change_note(
+    client_and_http: tuple[Client, MagicMock],
+) -> None:
+    client, http = client_and_http
+    http.post.return_value = {"id": "scat-restored"}
+
+    result = client.restore_scientific_catalog("scat-source", version="0.2.0")
+
+    assert result == {"id": "scat-restored"}
+    http.post.assert_called_once_with(
+        "https://gateway.example/gw/scientific-catalogs/scat-source/restore",
+        json_body={"version": "0.2.0", "change_note": ""},
         timeout=10,
     )
 

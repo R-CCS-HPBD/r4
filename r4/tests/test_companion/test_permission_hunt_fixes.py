@@ -59,6 +59,16 @@ class TestMcpInvokeRules:
         assert not decision.tool_wide
         assert manager.check("mcp_invoke", {"tool_name": name}) is False
 
+    @pytest.mark.parametrize("mode", [PermissionMode.ASK_ALWAYS, PermissionMode.AUTO_SAFE])
+    @pytest.mark.parametrize("tool", ["source_import", "workflow_run", "job_cancel"])
+    def test_a_source_import_asks_like_the_other_writing_tools(self, mode, tool):
+        """ADR-131 S-6: importing from an external source is a write."""
+        asked: list = []
+        manager = _manager(mode, asked=asked)
+        assert manager.check(f"mcp.platform.{tool}", {}) is False
+        assert manager.check("mcp_invoke", {"tool_name": f"mcp.platform.{tool}"}) is False
+        assert asked == [f"mcp.platform.{tool}", "mcp_invoke"]
+
     def test_deny_all_mcp_hides_mcp_invoke(self):
         manager = _manager(PermissionMode.TRUST, _rule("deny", "mcp.*"))
         assert manager.decide("mcp_invoke", {"tool_name": "anything"}).behavior == "deny"

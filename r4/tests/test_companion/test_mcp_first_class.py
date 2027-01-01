@@ -132,6 +132,37 @@ def test_handler_prevalidation_wrong_primitive_type() -> None:
     assert "must be string" in out and client.mcp.invocations == []
 
 
+def test_integer_schema_rejects_boolean_arguments() -> None:
+    client = _client(
+        [
+            SimpleNamespace(
+                name="numeric",
+                description="",
+                server="labdata",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "count": {"type": "integer"},
+                        "ratio": {"type": "number"},
+                        "enabled": {"type": "boolean"},
+                    },
+                },
+            )
+        ]
+    )
+    tool = fc.build_first_class_mcp_tools(client)[0]
+
+    for field, expected in (("count", "integer"), ("ratio", "number")):
+        for value in (True, False):
+            out = tool["execute"](**{field: value})
+            assert out == f"Error: field '{field}' must be {expected}, got bool"
+    assert client.mcp.invocations == []
+
+    valid_args = {"count": 3, "ratio": 2.5, "enabled": True}
+    assert "ok" in tool["execute"](**valid_args)
+    assert client.mcp.invocations == [("numeric", {"_server": "labdata", **valid_args})]
+
+
 def test_registry_caches_within_ttl_and_rebuilds_after_invalidate() -> None:
     client = _client(TWO_TOOLS)
     first = fc.build_first_class_mcp_tools(client)

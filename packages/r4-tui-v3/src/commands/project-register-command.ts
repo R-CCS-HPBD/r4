@@ -13,11 +13,10 @@ import { actions, workspace } from "../stores";
 import type { getCompanionBridge } from "../bridge/jsonl-client";
 import type { ProjectRegisterResult } from "../bridge/rpc-types.gen";
 
+export { PROJECT_REGISTER_HELP } from "./subcommand-catalog";
+
 type Bridge = ReturnType<typeof getCompanionBridge>;
 type Result = { kind: "handled" } | { kind: "insert"; text: string } | { kind: "error"; message: string };
-
-export const PROJECT_REGISTER_HELP =
-  "Register a project on the server (loops, jobs, knowledge need it): /project register <id> [--name …]";
 
 /** The value after `--name`, if any. */
 function nameArg(tokens: string[]): string {

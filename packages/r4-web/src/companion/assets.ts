@@ -10,6 +10,7 @@
  * a server-held cookie. Same visibility rules as the snapshot route.
  */
 
+import { httpFailure } from "./format";
 import { gatewayFetch } from "./gateway";
 
 export interface AssetRow {
@@ -43,7 +44,7 @@ export async function fetchAssetSnapshot(projectId?: string): Promise<AssetSnaps
   const params = new URLSearchParams();
   if (projectId) params.set("project_id", projectId);
   const resp = await gatewayFetch(`/gw/assets/${params.size ? `?${params}` : ""}`);
-  if (!resp.ok) throw new Error(`/gw/assets answered ${resp.status}`);
+  if (!resp.ok) throw await httpFailure(resp);
   return (await resp.json()) as AssetSnapshot;
 }
 

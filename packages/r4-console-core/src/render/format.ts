@@ -130,6 +130,20 @@ export function formatDay(ms: number, now: number, tzOffsetMin = 0): string {
   return `${at.year}-${String(at.month + 1).padStart(2, "0")}-${String(at.day).padStart(2, "0")}`;
 }
 
+/** `2026-10-24 10:00`: when something began that may be days old (2026-12-25:
+ * a loop's `started 00:00` did not say of which day). "" for no real time. */
+export function formatStamp(ms: number, tzOffsetMin = 0): string {
+  const shifted = new Date(ms + tzOffsetMin * 60_000);
+  return Number.isNaN(shifted.getTime()) ? "" : shifted.toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** `09:00` of today, `Dec 24 09:00` of another day (2026-12-25). */
+export function formatMoment(ms: number, now: number, tzOffsetMin = 0): string {
+  const day = formatDay(ms, now, tzOffsetMin);
+  const clock = formatClock(ms, tzOffsetMin);
+  return day === formatDay(now, now, tzOffsetMin) ? clock : `${day} ${clock}`;
+}
+
 /** From this age on a row shows the local date, not `9d ago`. */
 export const RELATIVE_MAX_MS = 7 * 86_400_000;
 

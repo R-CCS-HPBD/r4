@@ -2,6 +2,8 @@
  * Namespaced command registry.
  */
 
+import { armConfirm } from "../lib/confirm-action";
+import { cancelJobConfirm, retryJobConfirm, stopEndpointConfirm } from "../lib/space-shortcuts";
 import { workspace, actions, activeTab } from "../stores";
 import type { Space, Command, UiEndpoint, UiJob } from "../types";
 import { SPACE_SHORTCUTS } from "../keymap";
@@ -29,10 +31,10 @@ const SPACE_LABELS: Record<Space, string> = {
   dashboard: "Dashboard",
   research: "Research",
   tasks: "Tasks",
-  work: "Work (UMRS)",
+  work: "Work (jobs, endpoints, workflows)",
   knowledge: "Knowledge",
   infrastructure: "Infrastructure",
-  loop: "Workflow builder",
+  loop: "Workflow builder (local demo)",
   settings: "Settings",
   sessions: "Sessions",
   codeview: "Code view",
@@ -51,7 +53,7 @@ const commandList: Command[] = [
     namespace: "ui",
     title: "Help overlay (F12)",
     slashName: "help",
-    slashDescription: "Help overlay — chords + live slash catalog + live keymap",
+    slashDescription: "Help: the keys of this screen, all keys, every command (type to search)",
     run: () => actions.toggleHelp(),
   },
   {
@@ -75,7 +77,7 @@ const commandList: Command[] = [
   {
     id: "ui:goto-workflows",
     namespace: "ui",
-    title: "Open pane: Workflows (UMRS)",
+    title: "Open pane: Work (jobs, endpoints, workflows)",
     run: () => actions.openPane("work"),
   },
   {
@@ -83,7 +85,7 @@ const commandList: Command[] = [
     id: "ui:terminal",
     namespace: "ui",
     title: "Open pane: Terminal (interactive shell)",
-    // No key opens the terminal (keymap: click-only focus, /term opens it);
+    // No key opens the terminal (/term opens it; F8 or a click focuses it);
     // the palette hint names the working slash verb instead (round 2).
     shortcut: "/term",
     run: () => actions.openPane("term"),
@@ -163,7 +165,10 @@ const commandList: Command[] = [
         actions.notify("warning", "Stop endpoint", "No active endpoint to stop.");
         return;
       }
-      void actions.stopEndpoint(ep.id);
+      // D5 (UX review 2026-12-30): asks first, naming the endpoint. The
+      // question opens in the Infrastructure pane, which takes the keys:
+      // text typed at the composer never answers it (D1).
+      armConfirm(stopEndpointConfirm(ep, "control"));
     },
   },
   {
@@ -176,7 +181,7 @@ const commandList: Command[] = [
         actions.notify("warning", "Cancel job", "No in-flight job to cancel.");
         return;
       }
-      void actions.cancelJob(job.id);
+      armConfirm(cancelJobConfirm(job, "control"));
     },
   },
   {
@@ -189,19 +194,19 @@ const commandList: Command[] = [
         actions.notify("warning", "Retry job", "No failed job to retry.");
         return;
       }
-      void actions.retryJob(job.id);
+      armConfirm(retryJobConfirm(job, "control"));
     },
   },
   {
     id: "infrastructure:job-logs",
     namespace: "infrastructure",
-    title: "Show job logs (selected or first job)",
+    title: "Show job details (selected or first job)",
     run: () => {
       const id = workspace.selectedObjectId;
       const job =
         (id ? workspace.jobs.find((j) => j.id === id) : undefined) ?? workspace.jobs[0];
       if (!job) {
-        actions.notify("warning", "Job logs", "No job available.");
+        actions.notify("warning", "Job details", "No job available.");
         return;
       }
       void actions.showJobLogs(job.id);

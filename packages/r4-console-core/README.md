@@ -72,7 +72,7 @@ session; `at` is epoch milliseconds.
 | `block.close` | `blockId, state, patch?` | Final state (`ok, failed, blocked, stopped`) and `endedAt` |
 | `task.upsert` | `task: { id, ...fields }` | Creates the Task or merges the fields; `null` clears an optional field |
 | `ask.open` | `ask: { id, kind, prompt, options, allowNote, taskId?, blockId?, preview?, reason? }` | An open Ask; `openedAt` comes from the op |
-| `ask.resolve` | `askId, state?, answer?, note?` | `answered` (default) or `expired` |
+| `ask.resolve` | `askId, state?, answer?, note?, dismissed?` | `answered` (default) or `expired`; `dismissed: true` with `expired` when the user closed the Ask (2027-01-01) |
 | `artifact.add` | `artifact: { id, kind, title, ref, producedBy? }` | Registers the Artifact; the same id replaces it |
 
 ## Reducer rules
@@ -454,18 +454,17 @@ Moved on 2026-11-24 with a one-line re-export left at the old path in
 One change came with the move: `displayWidth` no longer names `Bun`. Under bun
 it still calls `Bun.stringWidth`; elsewhere it uses `pureDisplayWidth`.
 
-`tests/view/display-width.test.ts` holds the two equal on this repertoire:
-the glyphs the console prints, the sample texts, CSI escapes (colours, cursor
-and erase codes) and OSC strings (OSC 8 hyperlinks), and every assigned,
-printable code point from U+0020 to U+2FFFF taken alone. Outside it the two
-can differ, so a golden file shared by the TUI and the web must stay inside
-it:
-
-- a combining mark or modifier letter with no base character before it;
-- a code point Unicode has not assigned;
-- 31 code points listed in the test (`KNOWN_SKEW`): three Indic signs, and
-  ideographs and emoji assigned in Unicode 16 and 17 that Bun 1.3.14 does not
-  count as wide yet.
+`tests/view/display-width.test.ts` holds the two equal on the supported
+repertoire: the glyphs the console prints, the sample texts, CSI escapes
+(colours, cursor and erase codes) and OSC strings (OSC 8 hyperlinks). It also
+checks every assigned, printable code point from U+0020 to U+2FFFF for a valid
+0/1/2-column fallback result, not host equality: supported Bun releases use
+different Unicode width tables (2026-12-27: Bun 1.3.14 and 1.4.3 differ on
+hundreds of Hangul, symbolic and ideographic code points). Host-version
+changes therefore cannot redefine the web fallback's contract. Golden files
+shared by the TUI and the web stay inside the tested repertoire; combining
+marks or modifier letters without a base, and unassigned code points, remain
+outside it.
 
 `term-width` keeps module state (the last synced widths). The shim re-exports
 the same module instance, so the classic shell and the core read one value.

@@ -9,6 +9,13 @@
  *
  *     VITE_R4_WEB_DEMO=1 bun run dev   (or build with the env set)
  *
+ * In a demo build each of the four pages carries the notice "Demo data: the
+ * figures on this page are examples, not your project." and its nav item
+ * ends in "· demo" (App.tsx, components/nav.ts). In any other build the nav
+ * does not offer them: `/` is Home, the other three addresses say the page
+ * is not available yet (2026-12-30; they used to print this instruction to
+ * the researcher).
+ *
  * Everything outside the four mock views is always live (the Companion view
  * left with the retired worker surface, U3 S4a / D6).
  */

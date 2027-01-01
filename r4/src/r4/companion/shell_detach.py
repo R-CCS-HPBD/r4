@@ -42,10 +42,12 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from ..procgroup import signal_group
+from .cancellation import killed_on_cancel
 from .env_switch import autonomous, env_switch
-from .sandbox import SpawnSpec, wrap_spawn
+from .sandbox import SpawnSpec, current_sandbox, wrap_spawn
 
 DETACH_ENV = "R4_SHELL_DETACH_ON_TIMEOUT"
 # Commands whose output reaches the pipe only at EOF.
@@ -117,6 +119,7 @@ class FileRun:
 
 _LOCK = threading.Lock()
 _DETACHED: dict[int, DetachedShell] = {}
+_SANDBOX_LEASES: dict[int, Any] = {}
 _SPILL_DIR: Path | None = None
 _ATEXIT_REGISTERED = False
 
@@ -170,16 +173,54 @@ def _kill_group(proc: subprocess.Popen[bytes], sig: int) -> None:
     signal_group(proc, sig)
 
 
-def _register(handle: DetachedShell) -> None:
+def _register(handle: DetachedShell, lease: Any = None) -> None:
     with _LOCK:
         _DETACHED[handle.pid] = handle
+        if lease is not None:
+            _SANDBOX_LEASES[handle.pid] = lease
         _register_exit_cleanup()
+
+
+def _release_lease(handle: DetachedShell) -> None:
+    with _LOCK:
+        lease = _SANDBOX_LEASES.pop(handle.pid, None)
+    if lease is not None:
+        lease.release()
+
+
+def _read_spills(handle: DetachedShell) -> tuple[str, str]:
+    return _read_text(handle.stdout_path, None), _read_text(handle.stderr_path, None)
+
+
+def _retain_failed_detached(handle: DetachedShell) -> bool:
+    """A failed spill read must not orphan any live detached child."""
+    return handle.proc.poll() is None
+
+
+def _reap_one(handle: DetachedShell, lease: Any) -> None:
+    if lease is None:
+        return
+    with lease.reading() as active:
+        if active:
+            _read_spills(handle)
+
+
+def _reserve_sandbox() -> Any:
+    context = current_sandbox()
+    setting = getattr(context, "setting", None)
+    # Off and inherited sessions have no per-session directory to protect;
+    # retain their historical close/cleanup behaviour.
+    if setting is None or not setting.enabled or setting.source == "inherited":
+        return None
+    reserve = getattr(context, "reserve_detached", None)
+    return reserve() if reserve is not None else None
 
 
 def run_to_files(
     command: str, *, cwd: str, timeout: int, env: dict[str, str], tail_chars: int
 ) -> FileRun:
-    """Run *command* with its output in spill files; detach it on timeout.
+    """Run *command* with its output in spill files; detach it on timeout, kill
+    it when the turn is cancelled before that.
 
     Args:
         command: Shell command line (``/bin/sh -c``).
@@ -192,32 +233,56 @@ def run_to_files(
         The finished run's output (files removed), or, on timeout, the tail of
         the output so far and the :class:`DetachedShell` handle.
     """
-    spec = wrap_spawn(command, shell=True, cwd=cwd, env=env)  # SandboxError: nothing started
-    out_path, err_path = _new_spill_paths(spec)
-    with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
-        proc = subprocess.Popen(
-            spec.argv,
-            shell=spec.shell,
-            stdout=out_fh,
-            stderr=err_fh,
-            cwd=cwd,
-            env=spec.env,
-            start_new_session=True,
-            stdin=subprocess.DEVNULL,
-        )
+    # Reserve before wrapping: close() may race the wrapper or Popen, and the
+    # spill paths are not known until the wrapped environment is returned.
+    lease = _reserve_sandbox()
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return _detach(proc, out_path, err_path, tail_chars, spec=spec)
-    except BaseException:
-        _kill_group(proc, signal.SIGKILL)
-        with contextlib.suppress(Exception):
-            proc.wait(timeout=1.0)
+        spec = wrap_spawn(command, shell=True, cwd=cwd, env=env)  # SandboxError: nothing started
+        if not spec.wrapped:
+            # Inherited/off-mode commands use the host spill directory, not a
+            # sandbox session directory; do not retain a session for them.
+            if lease is not None:
+                lease.release()
+                lease = None
+        out_path, err_path = _new_spill_paths(spec)
+        with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
+            proc = subprocess.Popen(
+                spec.argv,
+                shell=spec.shell,
+                stdout=out_fh,
+                stderr=err_fh,
+                cwd=cwd,
+                env=spec.env,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+            )
+        try:
+            with killed_on_cancel(proc):
+                proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                run = _detach(proc, out_path, err_path, tail_chars, spec=spec, lease=lease)
+            except BaseException:
+                # A live child remains in the registry when its spill read
+                # fails; its lease belongs to that registry until reap/exit.
+                with _LOCK:
+                    if proc.pid in _DETACHED:
+                        lease = None
+                raise
+            lease = None  # the detached registry owns it until reap/termination
+            return run
+        except BaseException:
+            _kill_group(proc, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=1.0)
+            _remove(out_path, err_path)
+            raise
+        run = FileRun(_read_text(out_path), _read_text(err_path), proc.returncode, None)
         _remove(out_path, err_path)
-        raise
-    run = FileRun(_read_text(out_path), _read_text(err_path), proc.returncode, None)
-    _remove(out_path, err_path)
-    return run
+        return run
+    finally:
+        if lease is not None:
+            lease.release()
 
 
 def _detach(
@@ -227,24 +292,58 @@ def _detach(
     tail_chars: int,
     *,
     spec: SpawnSpec | None = None,
+    lease: Any = None,
 ) -> FileRun:
     sandboxed = spec is not None and spec.sandboxed
     # Only a wrapper this process built has a private /tmp and pid namespace;
     # an inherited sandbox passes the command through (review Q-10).
     private = spec is not None and spec.wrapped and spec.backend == "bwrap"
     handle = DetachedShell(proc, out_path, err_path, sandboxed=sandboxed, private_view=private)
-    _register(handle)
-    stdout = _read_text(out_path, tail_chars)
-    stderr = _read_text(err_path, tail_chars)
-    return FileRun(stdout, stderr, None, handle)
+    try:
+        if lease is None:
+            _register(handle)
+            stdout = _read_text(out_path, tail_chars)
+            stderr = _read_text(err_path, tail_chars)
+        else:
+            # Attach and read under one lease lock: a concurrent reaper must
+            # not release the session between registration and these reads.
+            with lease.reading(final=False):
+                lease.attach(proc, lambda: _read_spills(handle))
+                _register(handle, lease)
+                stdout = _read_text(out_path, tail_chars)
+                stderr = _read_text(err_path, tail_chars)
+            if proc.poll() is not None:
+                # The initial spill reads are complete; an already-exited
+                # child must not keep a closed session alive until a later
+                # registry poll. Live children transfer their lease to it.
+                _release_lease(handle)
+        return FileRun(stdout, stderr, None, handle)
+    except BaseException:
+        if _retain_failed_detached(handle):
+            # Do not strand a live child: the existing reaper and termination
+            # path still own it, including any sandbox session lease.
+            if lease is not None:
+                lease.attach(proc, lambda: _read_spills(handle))
+        else:
+            with _LOCK:
+                _DETACHED.pop(handle.pid, None)
+            _release_lease(handle)
+        raise
 
 
 def reap_finished() -> str:
     """Reap detached commands that ended; one line per command, ``""`` when none."""
     with _LOCK:
         done = [h for h in _DETACHED.values() if h.proc.poll() is not None]
+        leases = {h.pid: _SANDBOX_LEASES.get(h.pid) for h in done}
         for handle in done:
             _DETACHED.pop(handle.pid, None)
+    try:
+        for handle in done:
+            _reap_one(handle, leases[handle.pid])
+    finally:
+        for handle in done:
+            _release_lease(handle)
     return "".join(
         f"[detached pid {h.pid} finished with exit code {h.proc.returncode}; "
         f"its output is in {h.stdout_path} and {h.stderr_path}]\n"
@@ -276,6 +375,24 @@ def _still_running(proc: subprocess.Popen[bytes], grace: float) -> bool:
     return False
 
 
+def _release_terminated_leases(
+    handles: list[DetachedShell], survivors: list[DetachedShell]
+) -> None:
+    survivor_pids = {handle.pid for handle in survivors}
+    for handle in handles:
+        if handle.pid not in survivor_pids:
+            _release_lease(handle)
+
+
+def _restore_sandbox_survivors(survivors: list[DetachedShell]) -> None:
+    # A sandboxed survivor still needs its session TMPDIR. Keep it in the
+    # existing registry so a later reap, not a second supervisor, releases it.
+    with _LOCK:
+        for handle in survivors:
+            if handle.pid in _SANDBOX_LEASES:
+                _DETACHED[handle.pid] = handle
+
+
 def terminate_detached(grace: float = 1.0) -> list[int]:
     """SIGTERM every detached command still running.
 
@@ -288,7 +405,10 @@ def terminate_detached(grace: float = 1.0) -> list[int]:
     running = [handle for handle in handles if handle.proc.poll() is None]
     for handle in running:
         _kill_group(handle.proc, signal.SIGTERM)
-    return [handle.pid for handle in running if _still_running(handle.proc, grace)]
+    survivors = [handle for handle in running if _still_running(handle.proc, grace)]
+    _release_terminated_leases(handles, survivors)
+    _restore_sandbox_survivors(survivors)
+    return [handle.pid for handle in survivors]
 
 
 def cleanup_at_exit() -> None:

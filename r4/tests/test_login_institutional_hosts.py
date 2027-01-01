@@ -43,7 +43,7 @@ def _serve(monkeypatch, body: dict) -> list:
         seen.append(req.full_url)
         return _Reply(json.dumps(body).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("r4._no_redirect.open_without_redirect", fake_urlopen)
     return seen
 
 

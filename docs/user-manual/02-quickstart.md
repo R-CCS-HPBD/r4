@@ -1,6 +1,6 @@
 # 2. Quick Start
 
-**Goal:** chat with a working model in about 5 minutes. Have your administrator-issued token ready; the site and its model infrastructure should already be deployed.
+**Goal:** chat with a working model in about 5 minutes. Have the gateway address or the token from your administrator ready; the site and its model infrastructure should already be deployed.
 
 UMRS owns accounts, projects, model execution, storage, and durable jobs; R4 is the optional agent client.
 On HPC deployments, UMRS runs model servers in the mini-RiVault model sandbox.
@@ -17,8 +17,8 @@ The stand-alone local model service is not a separate mini-RiVault.
   <li data-owner="R4">
     <a href="#step-2-authenticate">
       <span class="doc-step-flow__owner">Authenticate</span>
-      <strong>Connect with your token</strong>
-      <span>Usually <code>r4 login --api-key TOKEN</code></span>
+      <strong>Log in to your site</strong>
+      <span>In the browser, or with a token</span>
     </a>
   </li>
   <li data-owner="R4">
@@ -119,7 +119,17 @@ overrides that choice. See [the stand-alone stack](../../deploy/standalone/READM
 
 ## Step 2: Authenticate
 
-### Unified Login (Recommended)
+### One Login for Every Site
+
+If your administrator gave you a gateway address, start here. Where the gateway
+names a login service, you log in once in the browser, and r4 can use every site
+where you have an account:
+
+```bash
+r4 login --gateway-url "https://HOST/SITE"
+```
+
+### Login With a Token
 
 Replace `TOKEN` with the token your administrator sent. A token minted on the
 front carries the site's gateway URL and your project (2026-10-03), so the
@@ -139,25 +149,8 @@ If the token carries no gateway URL (an older token, or one minted with
 r4 login --gateway-url "https://HOST/SITE" --project PROJECT_ID --api-key TOKEN
 ```
 
-### API-Key / JWT (Alternative)
-
-```bash
-r4 auth login --api-key TOKEN
-```
-
-### OIDC (Shared deployments)
-
-OIDC tokens never carry a gateway URL, so `--gateway-url` stays required:
-
-```bash
-export R4_OIDC_ISSUER="https://<your-okta-domain>/oauth2/default"
-export R4_OIDC_CLIENT_ID="<public-client-id>"
-
-r4 auth login \
-  --gateway-url "https://HOST/SITE" \
-  --project PROJECT_ID \
-  --oidc
-```
+[Chapter 3](03-authentication.md) describes these and the other ways: a security
+key, and OIDC with an identity provider of your deployment.
 
 ### Get a Token
 
@@ -185,7 +178,7 @@ r4 health             # Platform health check
 r4 model list         # First authenticated call
 ```
 
-If `r4 model list` returns `Authentication failed`, your token is invalid. Regenerate it and re-run `r4 auth login`.
+If `r4 model list` returns `Authentication failed`, the gateway does not accept your login. `r4 auth status` says why; then run `r4 auth login` again, with a new token if you use one.
 
 ## Step 4: Use the Platform
 

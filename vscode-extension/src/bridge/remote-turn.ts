@@ -131,12 +131,12 @@ export class RemoteTurnWatch {
       this.post({ type: "notice", text: [`remote turn — ${this.activity.length} tool action${plural}`, ...lines].join("\n") });
     }
     if (step.phase === "error") {
-      this.post({ type: "error", message: `remote turn failed: ${step.errorDetail || "the sandbox reported an error"}` });
+      this.post({ type: "error", message: `remote turn failed: ${step.errorDetail || "the sandbox reported an error"}`, turn: true });
       return "failed";
     }
     const text = step.finalText || this.shown;
     if (text) this.post({ type: "assistantComplete", text });
-    else this.post({ type: "error", message: "the remote turn ended with an empty response" });
+    else this.post({ type: "error", message: "the remote turn ended with an empty response", turn: true });
     return text ? "finished" : "failed";
   }
 

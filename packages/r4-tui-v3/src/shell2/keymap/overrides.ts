@@ -41,8 +41,8 @@ const DROP_REASONS: ReadonlyArray<[string, string]> = [
   ["space.goto.", "panes are removed"],
   ["approval.", "the Ask card's keys are fixed (digits, y a n)"],
   ["sessions.", "the Sessions inbox (^K) has its own keys"],
-  ["mode.", "the composer's keys are fixed in this preview"],
-  ["input.", "the composer's keys are fixed in this preview"],
+  ["mode.", "the composer's keys are fixed"],
+  ["input.", "the composer's keys are fixed"],
 ];
 const DEFAULT_DROP = "its pane or overlay is removed";
 /** A chord without Ctrl or Alt that is not a function key types or edits

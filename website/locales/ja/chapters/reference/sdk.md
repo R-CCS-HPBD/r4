@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 9be702680018582d7b3df69a72fdbfbd3d4ee9b48bb10e4f8846b9d6027f6855 -->
+<!-- r4-source-sha256: b505b1fa1bd791e69dc3226a777fb2a7f5f6997ea35cef5b38bbbfab72a90eb8 -->
 
 # 14. SDK リファレンス
 
@@ -6,9 +6,14 @@
 
 ## インストール
 
-```bash
-pip install r4
-```
+R4 SDK は、[クイックスタート](02-quickstart.md#step-1-install-the-client)にある正規の
+インストーラーでインストールする。PyPI の `r4` という名前は無関係のパッケージのものである。
+`pip install r4` は使わないこと。
+
+モデル、データ、ワークフローの操作には、共有の UMRS Python クライアントを使用する。
+[共有 UMRS Python クライアントのドキュメント](../../umrs/doc/python_client.md)を参照。
+R4 はオプションのエージェント層であり、その SDK は互換性のための移行期間中も引き続き
+利用できる。既存の R4 API リファレンスを以下に残す。
 
 ## クイックスタート
 
@@ -81,6 +86,7 @@ def chat(
     task: Optional[str] = None,       # X-R4-Task header for routing
     agent: Optional[str] = None,      # X-R4-Agent header for routing
     response_format: Optional[dict[str, Any]] = None,
+    reasoning_effort: Optional[str] = None,  # sent as given, unchecked; unset sends no key
 ) -> Union[ChatResponse, Iterator[str]]:
     ...
 ```
@@ -129,6 +135,7 @@ def chat_completion(
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
     response_format: dict = None,
+    reasoning_effort: str = None,
 ) -> Union[ChatResponse, Iterator[str]]:
     ...
 ```

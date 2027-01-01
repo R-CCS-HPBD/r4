@@ -1,6 +1,7 @@
 /** Lane UX-S4 review (2026-11-27): the side controller over a runtime whose
  * view changes under it. Each test failed on the integrated lane (b6a3a6eab). */
 
+import { rowCan } from "../../src/shell2/tasks/list-state";
 import { describe, expect, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 
@@ -56,6 +57,15 @@ describe("footer keys when the Tasks list is empty", () => {
     app.sides.globalKey("ctrl+t");
     expect(app.sides.ui().keys).toEqual(["esc close"]);
     app.dispose();
+  });
+
+  test("the footer names only what the selected row answers to (2026-12-25)", () => {
+    expect(listKeys("", true, { open: false, actions: false })).toEqual(["esc close"]);
+    expect(columnKeys("", true, { open: false, actions: false })).toEqual(["tab chat", "esc close"]);
+    const node = (kind: string, id: string) => ({ section: "running", sid: "s1", node: { task: { kind, id }, children: [] } }) as never;
+    expect(rowCan(node("plan", "plan:s1"))).toEqual({ open: false, actions: false });
+    expect(rowCan(node("job", "job:7"))).toEqual({ open: true, actions: true });
+    expect(rowCan({ section: "needs", sid: "s1", ask: {} } as never)).toEqual({ open: true, actions: false });
   });
 
   test("an empty filtered page names Esc clear, not row actions", () => {

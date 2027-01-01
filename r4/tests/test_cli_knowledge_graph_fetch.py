@@ -6,10 +6,14 @@ previously read "entities"/"relations" and printed ✓ with zero rows.
 
 from __future__ import annotations
 
+import argparse
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from r4._cli.knowledge import _fetch_knowledge_graph
+import pytest
+
+from r4._cli.knowledge import KnowledgeCommand, _fetch_knowledge_graph
 
 
 class _GraphClient:
@@ -42,20 +46,43 @@ def test_legacy_entities_relations_still_accepted() -> None:
     assert relations == payload["relations"]
 
 
-def test_unknown_shape_warns_and_returns_empty(capsys: Any) -> None:
-    entities, relations = _fetch_knowledge_graph(_client({"surprise": 1}), "p1")
-    assert entities == [] and relations == []
-    assert "WARNING" in capsys.readouterr().err
+def test_unknown_shape_raises_export_error(capsys: Any) -> None:
+    with pytest.raises(ValueError, match="Unrecognized knowledge graph response"):
+        _fetch_knowledge_graph(_client({"surprise": 1}), "p1")
+    assert "WARNING" not in capsys.readouterr().err
 
 
-def test_fetch_failure_warns_and_returns_empty(capsys: Any) -> None:
+def test_fetch_failure_propagates() -> None:
     class BoomClient:
         def get_graph(self, project_id: str) -> dict[str, Any]:
             del project_id
             raise RuntimeError("gateway down")
 
     client = SimpleNamespace(knowledge=BoomClient())
-    entities, relations = _fetch_knowledge_graph(client, "p1")
-    assert entities == [] and relations == []
-    err = capsys.readouterr().err
-    assert "WARNING" in err and "gateway down" in err
+    with pytest.raises(RuntimeError, match="gateway down"):
+        _fetch_knowledge_graph(client, "p1")
+
+
+def test_export_fails_closed_when_graph_transport_fails(
+    monkeypatch: Any, tmp_path: Path, capsys: Any
+) -> None:
+    class BoomClient:
+        def get_graph(self, project_id: str) -> dict[str, Any]:
+            del project_id
+            raise RuntimeError("gateway down")
+
+    client = SimpleNamespace(knowledge=BoomClient())
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    output = tmp_path / "bundle.kb"
+    args = argparse.Namespace(
+        project_id="p1",
+        output=str(output),
+        include_graph=True,
+        include_catalog=False,
+    )
+
+    assert KnowledgeCommand()._handle_export(args) == 1
+    captured = capsys.readouterr()
+    assert "Export failed: gateway down" in captured.err
+    assert "✓ Client-side bundle exported" not in captured.out
+    assert not output.exists()

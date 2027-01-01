@@ -15,6 +15,8 @@
 import { TurnReplyFold, type ReplyEvent } from "../../../packages/r4-tui-v3/src/lib/turn-reply";
 import { bridgeErrorHint } from "../../../packages/r4-tui-v3/src/bridge/wire";
 import { queueOp } from "../../../packages/r4-tui-v3/src/lib/queue-rail";
+import { carriesSecret, redactSlashSecrets, scrubSecrets } from "../../../packages/r4-tui-v3/src/lib/secret-redact";
+import { splitSlashWords } from "../../../packages/r4-tui-v3/src/lib/source-add-args";
 import {
   formatShellForAgent,
   formatShellPreview,
@@ -48,17 +50,21 @@ import {
 import { venuePickerOptions, type VenuePickerOption } from "../../../packages/r4-tui-v3/src/lib/session-filters";
 import { sessionTurnLine, turnRowsOf } from "../../../packages/r4-tui-v3/src/lib/session-turns";
 import type { VenueChoice } from "../../../packages/r4-tui-v3/src/types";
+import { serverUnavailableNotice, usableVenues } from "./venue-choices";
 import { REAL_CLOCK, VenueHost, type SourcePick, type VenueClock } from "./venue-host";
 import { RemoteAsks, remoteId } from "./remote-asks";
-import { ChatVerbs, type PromptRow } from "./chat-verbs";
+import { ChatVerbs, sourceUseName, type PromptRow } from "./chat-verbs";
 import { ConsoleTools } from "./console-tools";
+import { unknownCommandText } from "./unknown-command";
 import { claimsMode, claimsModels, ModelMode, type ModelRow } from "./model-mode";
 import { bridgeMgmtCard, type CardQuery } from "./mgmt-cards";
 import { OpsVerbs } from "./ops-verbs";
 import { TeamLive, TeamupVerbs } from "./teamup-verbs";
-import { WorkVerbs } from "./work-verbs";
-import { isQueuedRemote, RemoteTurnWatch, sendBaseTotal } from "./remote-turn";
+import { claimsEndpointRead, claimsJobRead, WorkVerbs } from "./work-verbs";
+import { nextPlanCard, planConfirmEvent, reopenedAfterFailure, staysClosed, type PlanCard } from "./plan-card";
+import { isQueuedRemote, RemoteTurnWatch, sendBaseTotal, type RemoteWatchEnd } from "./remote-turn";
 import type { ShellRunner } from "./shell-runner";
+import { CompletionAttention } from "./completion-attention";
 import { toChangedFiles, toCitations, toPlanSteps, toViewMessage, type ChangeContent } from "./turn-extras";
 import {
   approvalOptionsOf,
@@ -88,6 +94,10 @@ export type HostPost = (message: Record<string, unknown>) => void;
 export interface HostHooks {
   /** A prompt the user sent (the shared prompt-history tape). */
   onPrompt?(text: string): void;
+  /** The completion bell setting, read when each successful turn finishes. */
+  completionBellEnabled?(): boolean;
+  /** Non-modal attention after a successful turn of at least 20 seconds. */
+  completionAttention?(): void | Promise<void>;
   /** Runs `!cmd` lines in the workspace. */
   shell?: ShellRunner;
   /** Shows text in an editor tab (a cited passage). */
@@ -108,6 +118,22 @@ export interface HostHooks {
   pickModel?(ask: { models: ModelRow[]; current: string; problems: string[] }): Promise<string | null>;
   /** VP-2c: `/palette` — the editor's command palette on R4's commands. */
   openPalette?(): void | Thenable<unknown>;
+  /** `/keybindings` — VS Code's Keyboard Shortcuts editor. */
+  openKeybindings?(): void | Thenable<unknown>;
+  /** `/settings` — VS Code's Settings editor, filtered to this extension. */
+  openSettings?(): void | Thenable<unknown>;
+  /** `/statusline` — read (undefined) or write the native command setting. */
+  statusline?(command?: string): string | Promise<string>;
+  /** `/codeview` — VS Code's native Source Control view. */
+  openCodeview?(): void | Thenable<unknown>;
+  /** Bare `/term` — the existing R4 Console editor terminal. */
+  openTerminal?(): void | Thenable<unknown>;
+  /** `/connect` — the editor's add-source command. */
+  addSource?(): void | Thenable<unknown>;
+  /** Bare `/login` — the editor's authentication command. */
+  login?(): void | Thenable<unknown>;
+  /** `/source use NAME` — the editor's source switch and reconnect flow. */
+  switchSource?(name: string): void | Thenable<unknown>;
   /** VP-3b: where a new session runs (the console's venue picker; null = backed out). */
   pickVenue?(options: VenuePickerOption[]): Promise<VenueChoice | null>;
   /** VP-3b: the remote source picker (null = nothing chosen). */
@@ -123,9 +149,17 @@ interface QueuedTurn {
   echo?: string;
 }
 
+/** Editor-only forms and the native read-only admin alias must not pre-start a bridge; inline login still delegates. */
+const EDITOR_ONLY_SLASH = /^\/(?:admin|codeview|codereview|connect|git|keybindings|settings|statusline|tour)(?:\s|$)|^\/(?:login|term|terminal)\s*$/i;
+
+const WORKFLOW_EXECUTION_READS = new Set(["status", "results", "executions", "logs", "graph"]);
+const claimsCircles = () => true;
+
 /** Console-owned slash verbs the host answers itself. `claims` says whether
  * this line is theirs (`/save notes.md` writes a transcript: the bridge's). */
 const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: BridgeAgentHost, args: string): Promise<void> }> = {
+  new: { claims: (args) => !args.trim(), run: (host) => host.newSession() },
+  stop: { claims: (args) => !args.trim(), run: async (host) => host.cancel() },
   fork: { claims: (args) => !args.trim(), run: (host) => host.forkFrom(undefined) },
   changes: { claims: () => true, run: (host) => host.showChanges() },
   save: { claims: (args) => isTurnSave(args), run: (host, args) => host.saveArgs(args) },
@@ -138,20 +172,59 @@ const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: Bri
   explain: { claims: () => true, run: (host, args) => host.verbs.explain(args) },
   evidence: { claims: () => true, run: (host, args) => host.verbs.evidence(args) },
   quota: { claims: () => true, run: (host) => host.verbs.quota() },
-  source: { claims: (args) => !args.trim(), run: (host) => host.verbs.source() },
+  source: {
+    claims: (args) => !args.trim() || sourceUseName(args) !== null,
+    run: (host, args) => host.verbs.source(args),
+  },
   usage: { claims: () => true, run: (host) => host.verbs.usage() },
   grants: { claims: () => true, run: (host) => host.verbs.grants() },
+  governance: { claims: (args) => !args.trim(), run: (host) => host.verbs.governance() },
+  admin: { claims: () => true, run: (host, args) => host.verbs.admin(args) },
+  circles: { claims: claimsCircles, run: (host, args) => host.verbs.circles(args) },
   catalog: { claims: () => true, run: (host, args) => host.verbs.catalog(args) },
   acquisition: { claims: () => true, run: (host, args) => host.verbs.acquisition(args) },
   files: { claims: () => true, run: (host, args) => host.verbs.files(args) },
   palette: { claims: () => true, run: (host) => host.verbs.palette() },
+  keybindings: { claims: () => true, run: (host) => host.verbs.keybindings() },
+  settings: {
+    claims: () => true,
+    run: (host, args) => host.verbs.settings(args),
+  },
+  statusline: { claims: () => true, run: (host, args) => host.verbs.statusline(args) },
+  codeview: { claims: () => true, run: (host) => host.verbs.codeview() },
+  codereview: { claims: () => true, run: (host) => host.verbs.codeview() },
+  git: { claims: () => true, run: (host) => host.verbs.codeview() },
+  // The native command opens the console; `/term share` stays a bridge relay.
+  term: { claims: (args) => !args.trim(), run: (host) => host.verbs.term() },
+  terminal: { claims: (args) => !args.trim(), run: (host) => host.verbs.term() },
+  tour: { claims: () => true, run: async (host, args) => host.verbs.tour(args) },
+  connect: { claims: () => true, run: (host) => host.verbs.connect() },
+  login: { claims: (args) => !args.trim(), run: (host) => host.verbs.login() },
   help: { claims: () => true, run: async (host, args) => host.tools.help(args) },
   "search-server": { claims: () => true, run: (host, args) => host.tools.searchServer(args) },
   worktree: { claims: () => true, run: (host, args) => host.tools.worktree(args) },
-  models: { claims: claimsModels, run: (host) => host.modelMode.models() },
-  model: { claims: claimsModels, run: (host) => host.modelMode.models() },
+  models: { claims: claimsModels, run: (host, args) => host.modelMode.models(args) },
+  model: { claims: claimsModels, run: (host, args) => host.modelMode.models(args) },
   mode: { claims: claimsMode, run: (host, args) => host.modelMode.mode(args) },
   loops: { claims: () => true, run: (host, args) => host.ops.loops(args) },
+  // Bare inventory, detail reads and explicit enable/disable controls are
+  // local; the shared catalog owns every other argument-bearing /mcp form.
+  mcp: {
+    claims: (args) => /^(?:health|tools|enable|disable)(?:\s|$)/i.test(args.trim()) || !args.trim(),
+    run: (host, args) => {
+      const [verb = "", ...rest] = args.trim().split(/\s+/);
+      if (verb.toLowerCase() === "health") return host.ops.mcpHealthRead(rest.join(" "));
+      if (verb.toLowerCase() === "tools") return host.ops.mcpTools(rest.join(" "));
+      if (verb.toLowerCase() === "enable" || verb.toLowerCase() === "disable") {
+        return host.ops.mcpToggle(verb.toLowerCase() === "enable", rest.join(" "));
+      }
+      return host.ops.mcp();
+    },
+  },
+  research: {
+    claims: (args) => new Set(["", "list", "ls", "status", "show", "start", "publication", "stop", "pause", "resume"]).has(args.trim().split(/\s+/, 1)[0].toLowerCase()),
+    run: (host, args) => host.ops.research(args),
+  },
   traces: { claims: () => true, run: (host, args) => host.ops.traces(args) },
   provenance: { claims: () => true, run: (host, args) => host.ops.provenance(args) },
   sweep: { claims: () => true, run: (host, args) => host.ops.sweep(args) },
@@ -163,6 +236,17 @@ const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: Bri
   teams: { claims: () => true, run: (host, args) => host.teamup.command(args) },
   work: { claims: () => true, run: (host, args) => host.work.work(args) },
   workflows: { claims: () => true, run: (host, args) => host.work.work(args) },
+  endpoint: { claims: claimsEndpointRead, run: (host, args) => host.work.endpoint(args) },
+  job: { claims: claimsJobRead, run: (host, args) => host.work.job(args) },
+  workflow: {
+    claims: (args) => {
+      const verb = args.trim().split(/\s+/)[0]?.toLowerCase();
+      return verb === "versions" || WORKFLOW_EXECUTION_READS.has(verb ?? "");
+    },
+    run: (host, args) => args.trim().split(/\s+/)[0]?.toLowerCase() === "versions"
+      ? host.work.versions(args.trim().split(/\s+/), "/workflow " + args.trim())
+      : host.work.work(args),
+  },
   infra: { claims: () => true, run: (host) => host.work.infra() },
   venue: { claims: () => true, run: (host, args) => host.venue.command(args) },
 };
@@ -333,11 +417,17 @@ export class BridgeAgentHost {
    * webview matches cards by that exact value). */
   private readonly pendingApprovals = new Map<string, string | number>();
   private readonly pendingQuestions = new Map<string, string | number>();
+  /** The plan cards this host opened and has not closed, by session. */
+  private readonly planOpen = new Map<string, PlanCard>();
   private wired = false;
   /** The inbox arrival (its latest message id) the session was last woken for. */
   private inboxWokenFor = "";
   /** True from a turn's request until its end-of-turn work is done. */
   private turnActive = false;
+  /** The user's text of a turn that has no answer yet (running, or cut by
+   * the process going away): what goes back to the composer if R4 restarts
+   * into another session. A turn that failed for its own reason is over. */
+  private unanswered = "";
   /** The picker's model, the same as the snapshot last named it, and one
    * picked during a turn (set when the turn ends). */
   private viewModel = "";
@@ -361,8 +451,11 @@ export class BridgeAgentHost {
   /** VP-3b: the session on the server (`/venue`, the `remote:` chip), its
    * approvals and questions, and the watch over a turn it runs. */
   readonly venue: VenueHost;
+  /** A chat on the server was seen (in the list, or opened): its absence is worth a word. */
+  private usedServer = false;
+  private serverNoticeSaid = false;
   private readonly remoteAsks: RemoteAsks;
-  /** VP-2c: /rewind and the edit, /btw, /bg, /explain, /palette. */
+  /** VP-2c: /rewind and the edit, /btw, /bg, /explain, /palette, /keybindings, /settings, /statusline. */
   readonly verbs: ChatVerbs;
   /** VP-2d: the live slash catalog, /help, /search-server. */
   readonly tools: ConsoleTools;
@@ -376,8 +469,10 @@ export class BridgeAgentHost {
   /** VP-4c: /work (/workflows) and /infra. */
   readonly work: WorkVerbs;
   private remoteWatch: RemoteTurnWatch | null = null;
+  private readonly completionAttention: CompletionAttention;
   private readonly clock: VenueClock;
   private readonly post: HostPost;
+  private postSecrets: string[] = [];
   /** L3: the first save of a run asks once; later saves do not. */
   private publishConfirmed = false;
   private lastFilesKey = "";
@@ -390,10 +485,18 @@ export class BridgeAgentHost {
   ) {
     // Every error this host posts gets the registry's hint (the console's error card).
     this.post = (message) => {
-      rawPost(message);
-      if (message.type === "error") void this.tools.matchError(str(message.message), str(message.sessionId));
+      const safeMessage = this.postSecrets.length ? scrubPost(message, this.postSecrets) : message;
+      rawPost(safeMessage);
+      if (safeMessage.type === "error") void this.tools.matchError(str(safeMessage.message), str(safeMessage.sessionId));
     };
     this.clock = clock;
+    this.completionAttention = new CompletionAttention(
+      {
+        enabled: () => this.hooks.completionBellEnabled?.() ?? true,
+        notify: () => this.hooks.completionAttention?.(),
+      },
+      this.clock,
+    );
     const teamNotice = (text: string, key?: string) =>
       this.post({ type: "notice", sessionId: this.sessionId, text, ...(key ? { key } : {}) });
     this.teamup = new TeamupVerbs({
@@ -407,6 +510,7 @@ export class BridgeAgentHost {
       request: (method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs),
       output: (command, lines) => this.postOutput(command, lines),
       draft: (text) => this.post({ type: "restoreDraft", sessionId: this.sessionId, text, force: true }),
+      confirm: this.hooks.confirm,
     });
     this.ops = new OpsVerbs({
       request: (method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs),
@@ -415,6 +519,7 @@ export class BridgeAgentHost {
     this.modelMode = new ModelMode({
       request: (method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs),
       output: (command, lines) => this.postOutput(command, lines),
+      adoptState: (state) => this.followSession(this.sessionId, record(record(state).session)),
       setModel: (model) => this.setModel(model),
       setMode: (mode) => this.setMode(MODE_TO_VIEW[mode] ?? mode),
       pickModel: this.hooks.pickModel,
@@ -429,11 +534,21 @@ export class BridgeAgentHost {
       request: (method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs),
       post: (message) => this.post(message),
       sessionId: () => this.sessionId,
+      identityUsername: () => str(record(record(this.bridge.initResult).config).username),
       output: (command, lines) => this.postOutput(command, lines),
       isRemote: () => this.venue?.isRemote ?? false,
       adoptState: (state) => this.followSession(this.sessionId, record(record(state).session)),
       pickPrompt: this.hooks.pickPrompt,
       openPalette: this.hooks.openPalette,
+      openKeybindings: this.hooks.openKeybindings,
+      openSettings: this.hooks.openSettings,
+      statusline: this.hooks.statusline,
+      openCodeview: this.hooks.openCodeview,
+      openTerminal: this.hooks.openTerminal,
+      addSource: this.hooks.addSource,
+      login: this.hooks.login,
+      switchSource: this.hooks.switchSource,
+      tourCatalog: () => this.tools.catalogSnapshot(),
       now: () => this.clock.now(),
     });
     this.remoteAsks = new RemoteAsks({
@@ -568,13 +683,24 @@ export class BridgeAgentHost {
     if (this.choosing || !this.sessionId) return;
     const session = record(state.session);
     if (str(session.id) === this.sessionId) {
+      // Back in the session on screen: the cut turn's error row is there,
+      // so a later replacement must not call that prompt unanswered again.
+      this.unanswered = "";
       this.adoptPolicy(session, false);
       this.followSession(this.sessionId, session);
       return;
     }
-    const lost = this.sessionId.slice(0, 8);
-    this.selectFromSnapshot(session, [], true);
-    this.post({ type: "notice", sessionId: this.sessionId, text: `R4 started again but could not open session ${lost}; this is a new session.` });
+    this.replaceSession(session);
+  }
+
+  /** R4 came back in another session (it could not reopen the one on
+   * screen). The view keeps the lost conversation readable and gets the
+   * unanswered prompt back in the composer (review 2026-12-30, D3). */
+  private replaceSession(session: Record<string, unknown>): void {
+    const from = this.sessionId;
+    const lostPrompt = this.unanswered;
+    const replaced = from ? { from, ...(lostPrompt ? { lostPrompt } : {}) } : undefined;
+    this.selectFromSnapshot(session, [], true, replaced);
   }
 
   /** Restart: a new process in the session on screen. It also works while a
@@ -588,7 +714,7 @@ export class BridgeAgentHost {
     await this.choose(() => this.bridge.reconnect());
     const session = record(record(this.bridge.initResult).session);
     if (sessionId && str(session.id) === sessionId) await this.loadInto(sessionId);
-    else this.selectFromSnapshot(session, [], true);
+    else this.replaceSession(session);
     if (queued) await queueOp(this.bridge, "clear");
     await this.refreshSessions();
     this.post({ type: "status", status: "ready" });
@@ -623,7 +749,13 @@ export class BridgeAgentHost {
     this.post(await bridgeMgmtCard((method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs), query));
   }
 
-  private selectFromSnapshot(session: Record<string, unknown>, messages: unknown[], fresh: boolean): void {
+  private selectFromSnapshot(
+    session: Record<string, unknown>,
+    messages: unknown[],
+    fresh: boolean,
+    replaced?: { from: string; lostPrompt?: string },
+  ): void {
+    this.unanswered = "";
     this.sessionId = str(session.id);
     this.bridge.resumeSession = this.sessionId;
     this.viewModel = this.snapshotModel = str(session.model);
@@ -635,6 +767,7 @@ export class BridgeAgentHost {
       session: { id: this.sessionId, name: str(session.name), model: str(session.model) || undefined },
       fresh,
       messages: messages.map(toViewMessage),
+      ...(replaced ? { replaced } : {}),
     });
     this.followMode(this.sessionId, session);
     this.adoptPolicy(session);
@@ -643,6 +776,7 @@ export class BridgeAgentHost {
   /** The snapshot's sandbox and web access → the notice, the chip, the label. */
   private adoptPolicy(session: Record<string, unknown>, announce = true): void {
     const venue = str(session.venue);
+    if (venue === "frontend") this.usedServer = true;
     this.sandbox = mapSandbox(session.sandbox);
     this.webAccess = mapWebAccess(session.web_access);
     this.venue.adoptSnapshot(session);
@@ -779,6 +913,7 @@ export class BridgeAgentHost {
     const params = sessionFilterParams(this.sessionFilter);
     const result = record(await this.bridge.request("list_sessions", params, 30_000));
     const rows = Array.isArray(result.sessions) ? (result.sessions as SessionRow[]) : [];
+    if (rows.some((row) => row.venue === "frontend")) this.usedServer = true;
     const include = Boolean(this.sessionFilter.includeArchived);
     this.post({
       type: "sessions",
@@ -816,7 +951,7 @@ export class BridgeAgentHost {
    * starts it (`initialize {venue: frontend}`, then `session.venue_start`). */
   async newSession(): Promise<void> {
     if (this.refuseWhileTurn()) return;
-    const venue = await this.pickVenue();
+    const { venue, serverDown } = await this.pickVenue();
     if (venue === "frontend") return this.venue.startNew(() => this.pickNewRemoteWeb(), (web) => this.createServerSession(web));
     if (!venue) return;
     this.clearPending(this.sessionId);
@@ -829,18 +964,29 @@ export class BridgeAgentHost {
       throw error;
     }
     this.selectFromSnapshot(record(record(this.bridge.initResult).session), [], true);
+    // Said in the new chat, the one on screen (it was filed under the chat being left).
+    if (serverDown !== undefined) this.noteServerUnavailable(serverDown);
     await this.refreshSessions();
   }
 
-  /** The picker over the console's options; a disabled row says why. */
-  private async pickVenue(): Promise<VenueChoice | null> {
-    if (!this.hooks.pickVenue) return "local";
+  /** Where the new chat runs: asked only when more than one place works
+   * (review 2026-12-30: each New chat listed two places that did not). With
+   * this computer alone it starts here at once; someone who has run chats on
+   * the server is told once why it is not offered (`serverDown`: the reason,
+   * for the notice the new chat shows). */
+  private async pickVenue(): Promise<{ venue: VenueChoice | null; serverDown?: string }> {
+    if (!this.hooks.pickVenue) return { venue: "local" };
     const probe = await this.probeRemote();
-    const options = venuePickerOptions(probe.available, probe.reason);
-    const picked = await this.hooks.pickVenue(options);
-    const option = options.find((o) => o.choice === picked);
-    if (option?.disabled) this.post({ type: "notice", sessionId: this.sessionId, text: `${option.label}: ${option.disabledReason}` });
-    return option && !option.disabled ? option.choice : null;
+    const usable = usableVenues(venuePickerOptions(probe.available, probe.reason));
+    if (usable.length <= 1) return { venue: "local", serverDown: probe.reason };
+    const picked = await this.hooks.pickVenue(usable);
+    return { venue: usable.find((o) => o.choice === picked)?.choice ?? null };
+  }
+
+  private noteServerUnavailable(reason: string): void {
+    if (!this.usedServer || this.serverNoticeSaid) return;
+    this.serverNoticeSaid = true;
+    this.post({ type: "notice", sessionId: this.sessionId, text: serverUnavailableNotice(reason) });
   }
 
   /** The journal probe behind the Server row (2 s, as the console's). */
@@ -977,7 +1123,7 @@ export class BridgeAgentHost {
   /** Before a turn: the picked model is the session's. False = it could not
    * be set; nothing is sent and the text goes back to the composer. */
   private async modelReady(model: string, line: string): Promise<boolean> {
-    if (!model || model === this.viewModel) {
+    if (!model || model === this.viewModel || EDITOR_ONLY_SLASH.test(line)) {
       this.wantedModel = "";
       return true;
     }
@@ -986,21 +1132,22 @@ export class BridgeAgentHost {
       return true;
     } catch (error) {
       this.wantedModel = "";
-      this.post({ type: "error", sessionId: this.sessionId, message: `could not use ${model}: ${errorText(error)}` });
+      this.post({ type: "error", sessionId: this.sessionId, message: scrubSecrets(`could not use ${model}: ${errorText(error)}`, loginSecrets(line)) });
       this.post({ type: "modelChanged", sessionId: this.sessionId, model: this.viewModel });
-      if (line) this.post({ type: "restoreDraft", sessionId: this.sessionId, text: line });
+      if (line) this.post({ type: "restoreDraft", sessionId: this.sessionId, text: redactSlashSecrets(line) });
       return false;
     }
   }
 
   /** The process runs (again), so the session on screen is the bridge's. */
   private async started(line: string): Promise<boolean> {
+    if (EDITOR_ONLY_SLASH.test(line)) return true;
     try {
       await this.bridge.ensureStarted();
       return true;
     } catch (error) {
-      this.post({ type: "error", sessionId: this.sessionId, message: errorText(error) });
-      this.post({ type: "restoreDraft", sessionId: this.sessionId, text: line });
+      this.post({ type: "error", sessionId: this.sessionId, message: scrubSecrets(errorText(error), loginSecrets(line)) });
+      this.post({ type: "restoreDraft", sessionId: this.sessionId, text: redactSlashSecrets(line) });
       return false;
     }
   }
@@ -1021,11 +1168,18 @@ export class BridgeAgentHost {
     // /btw is a side question: it works while a turn runs (not in the history).
     if (/^\/btw(\s|$)/i.test(line)) return this.verbs.btw(line.slice(4));
     if (this.fireArmedTeam(line)) return;
-    if (this.refuseSlashWhileTurn(line)) return;
-    this.hooks.onPrompt?.(line);
+    const nativeStop = /^\/stop\s*$/i.test(line);
+    if (!nativeStop && this.refuseSlashWhileTurn(line)) return;
+    this.recordPrompt(line);
+    // Cancellation is a control operation, not a turn: do not apply a deferred model first.
+    if (nativeStop) return this.runSlashLine(line);
     if (line.startsWith("!")) return this.runShell(line.slice(1).trim());
-    if (this.busy) return this.enqueue({ text: line, echo: line });
+    if (this.busy && !nativeStop) return this.enqueue({ text: line, echo: redactSlashSecrets(line) });
     await this.sendNow(line, model);
+  }
+
+  private recordPrompt(line: string): void {
+    if (!carriesSecret(line)) this.hooks.onPrompt?.(line);
   }
 
   private refuseSlashWhileTurn(line: string): boolean {
@@ -1069,7 +1223,7 @@ export class BridgeAgentHost {
     const args = rest.join(" ");
     const local = LOCAL_SLASH[verb.toLowerCase()];
     if (local && local.claims(args)) {
-      this.post({ type: "userMessage", sessionId: this.sessionId, text: line });
+      this.post({ type: "userMessage", sessionId: this.sessionId, text: redactSlashSecrets(line) });
       await local.run(this, args);
       return;
     }
@@ -1185,35 +1339,51 @@ export class BridgeAgentHost {
   /** Plan card: `execute_auto` (autopilot), `execute_ask` (chat) or `keep_planning`. */
   async confirmPlan(action: string): Promise<void> {
     if (!PLAN_ACTIONS.includes(action)) return;
+    // The card is answered: it closes and the transcript keeps the choice
+    // (it used to stay, live, until the next message). Its text is kept: a
+    // run that is stopped leaves the same plan waiting again.
+    const open = this.planOpen.get(this.sessionId);
+    if (open) this.planOpen.set(this.sessionId, { ...open, answered: action });
+    this.post({ type: "planResolved", sessionId: this.sessionId, action });
     await this.runTurn("confirm_plan", { action }, undefined);
   }
 
   private async runSlash(line: string): Promise<void> {
     const sessionId = this.sessionId;
-    this.post({ type: "userMessage", sessionId, text: line });
+    const secrets = loginSecrets(line);
+    const echo = redactSlashSecrets(line);
+    const previousSecrets = this.postSecrets;
+    this.postSecrets = secrets;
     try {
+      this.post({ type: "userMessage", sessionId, text: echo });
       const result = record(await this.bridge.request("dispatch_slash_command", { command: line }, Number.POSITIVE_INFINITY));
       if (result.cleared) this.selectFromSnapshot(record(record(result.state).session), [], true);
       else this.followSession(sessionId, record(record(result.state).session));
-      const lines = slashLines(result.output);
+      const lines = slashLines(result.output).map((row) => ({ ...row, text: scrubSecrets(row.text, secrets) }));
       // /retry cuts its turn from the session: drop the same rows (the console does).
       const dropped = Array.isArray(result.dropped_turn_ids) ? result.dropped_turn_ids.map(str).filter(Boolean) : [];
       if (dropped.length) this.post({ type: "dropTurns", sessionId: this.sessionId, turnIds: dropped });
       if (!result.handled && lines.length === 0) {
-        this.post({ type: "error", sessionId: this.sessionId, message: `Command not handled: ${line}` });
+        this.post({ type: "error", sessionId: this.sessionId, message: unknownCommandText(echo, this.tools.commandNames()) });
       } else {
-        this.post({ type: "slashOutput", sessionId: this.sessionId, command: line, lines });
+        this.post({ type: "slashOutput", sessionId: this.sessionId, command: echo, lines });
       }
       const followUps = Array.isArray(result.follow_up_messages) ? result.follow_up_messages.map(str).filter(Boolean) : [];
-      for (const message of followUps) await this.runTurn("send_message", { text: message }, message);
+      for (const message of followUps) {
+        const safeMessage = scrubSecrets(message, secrets);
+        await this.runTurn("send_message", { text: safeMessage }, safeMessage);
+      }
+      await this.refreshSessions().catch(() => undefined);
     } catch (error) {
-      this.post({ type: "error", sessionId, message: errorText(error) });
+      this.post({ type: "error", sessionId, message: scrubSecrets(errorText(error), secrets) });
+    } finally {
+      this.postSecrets = previousSecrets;
     }
-    await this.refreshSessions().catch(() => undefined);
   }
 
   private async runTurn(method: "send_message" | "confirm_plan", params: Record<string, unknown>, echo: string | undefined): Promise<void> {
     const sessionId = this.sessionId;
+    this.unanswered = echo ?? "";
     if (echo !== undefined) this.post({ type: "userMessage", sessionId, text: echo });
     this.post({ type: "sessionState", sessionId, state: "running" });
     const fold = new TurnReplyFold();
@@ -1225,13 +1395,21 @@ export class BridgeAgentHost {
       }
     };
     this.turnActive = true;
+    this.completionAttention.start();
     this.bridge.on("event", onEvent);
     try {
       const result = record(await this.bridge.request(method, params, Number.POSITIVE_INFINITY));
-      if (isQueuedRemote(result)) await this.watchRemote(sessionId, result);
-      else this.finishTurn(sessionId, result);
+      if (isQueuedRemote(result)) {
+        const end = await this.watchRemote(sessionId, result);
+        this.completionAttention.finish(end === "finished");
+      } else {
+        this.finishTurn(sessionId, result);
+        this.completionAttention.finish(!result.cancelled);
+      }
+      this.unanswered = "";
     } catch (error) {
-      this.failTurn(sessionId, error, echo);
+      this.completionAttention.fail();
+      await this.failTurn(sessionId, error, echo);
     } finally {
       this.bridge.off("event", onEvent);
     }
@@ -1244,7 +1422,7 @@ export class BridgeAgentHost {
   /** A server session queued the turn: watch it until the journal has the
    * answer. The worker pops the session queue itself, so the local copy of
    * the queue is display only and clears when the watch ends. */
-  private async watchRemote(sessionId: string, result: Record<string, unknown>): Promise<void> {
+  private async watchRemote(sessionId: string, result: Record<string, unknown>): Promise<RemoteWatchEnd> {
     const watch = new RemoteTurnWatch(
       {
         request: (method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs),
@@ -1262,6 +1440,7 @@ export class BridgeAgentHost {
       const end = await watch.run();
       if (end === "stopped" || end === "left") this.post({ type: "cancelled", sessionId });
       this.post({ type: "sessionState", sessionId, state: end === "failed" ? "error" : "idle" });
+      return end;
     } finally {
       this.remoteWatch = null;
       this.remoteAsks.clear();
@@ -1374,7 +1553,25 @@ export class BridgeAgentHost {
     this.post({ type: "sessionState", sessionId, state: "idle" });
     const session = record(record(result.state).session);
     this.followSession(sessionId, session);
-    if (session.plan_awaiting_confirmation) this.post({ type: "planConfirm", sessionId, request: str(session.plan_pending_request) });
+    // A stopped turn says nothing about the plan: the card keeps its text.
+    this.postPlanState(sessionId, session, result.cancelled ? "" : str(result.response));
+  }
+
+  /** The plan card follows the snapshot: open while a plan waits, with the
+   * agent's latest reply for the request (bridge/plan-card.ts: the snapshot
+   * carries only the request, and keeps it across a typed revision); closed
+   * when none waits. */
+  private postPlanState(sessionId: string, session: Record<string, unknown>, reply: string): void {
+    const previous = this.planOpen.get(sessionId);
+    if (!session.plan_awaiting_confirmation) {
+      this.planOpen.delete(sessionId);
+      if (previous && !previous.answered) this.post({ type: "planResolved", sessionId });
+      return;
+    }
+    if (staysClosed(previous, reply)) return;
+    const card = nextPlanCard(previous, str(session.plan_pending_request), reply);
+    this.planOpen.set(sessionId, card);
+    this.post(planConfirmEvent(sessionId, card));
   }
 
   /** What a turn or a verb changed: the mode, and the model (`/model x`;
@@ -1389,21 +1586,53 @@ export class BridgeAgentHost {
 
   /** A turn or a verb can change the session's mode on the server (a plan
    * accepted with `execute_auto` runs in autopilot): the picker follows the
-   * snapshot's `interaction_mode` (hunt 44). */
+   * snapshot's `interaction_mode` (hunt 44). Permission mode is independent
+   * of that picker, so its snapshot value is forwarded on every follow. */
   private followMode(sessionId: string, session: Record<string, unknown>): void {
     const mode = MODE_TO_VIEW[str(session.interaction_mode)];
     if (mode) this.post({ type: "modeChanged", sessionId, mode });
+    this.post({ type: "permissionModeChanged", sessionId, mode: str(session.permission_mode) });
   }
 
   /** A typed `session_conflict` says whether the turn ran (TUI_REFERENCE §12):
    * `before_turn` gives the text back; `after_turn` must never be resent. */
-  private failTurn(sessionId: string, error: unknown, echo: string | undefined): void {
+  private async failTurn(sessionId: string, error: unknown, echo: string | undefined): Promise<void> {
     const stage = sessionErrorStage(error);
     let message = errorText(error);
     if (stage === "after_turn") message += "\nThe turn ran and was kept as a copy; do not send it again.";
-    this.post({ type: "error", sessionId, message });
+    // A failed run of a plan is retried on its card, not by sending the last
+    // typed message again (the backend would read that as a revision).
+    const plan = await this.planStillWaiting(sessionId);
+    this.post({ type: "error", sessionId, message, turn: true, ...(plan ? { retry: false } : {}) });
     if (stage === "before_turn" && echo) this.post({ type: "restoreDraft", sessionId, text: echo });
     this.post({ type: "sessionState", sessionId, state: "error" });
+    if (plan) this.reopenPlan(sessionId, plan);
+    // An ordinary failure (quota, a model error) was shown and is over; only
+    // a turn the process died under is still owed if R4 comes back in
+    // another session (`onExit` ran first: the bridge is not ready).
+    if (this.ready) this.unanswered = "";
+  }
+
+  private reopenPlan(sessionId: string, card: PlanCard): void {
+    this.planOpen.set(sessionId, card);
+    this.post(planConfirmEvent(sessionId, card));
+  }
+
+  /** The run chosen on a plan card failed: the card to put back, when the
+   * snapshot says the plan still waits (a run that failed after the plan
+   * was taken leaves none, and the card stays closed). */
+  private async planStillWaiting(sessionId: string): Promise<PlanCard | undefined> {
+    const card = reopenedAfterFailure(this.planOpen.get(sessionId));
+    if (!card || !this.ready) return undefined;
+    try {
+      const session = record(record(await this.bridge.request("get_state", {}, 30_000)).session);
+      this.followMode(sessionId, session);
+      if (session.plan_awaiting_confirmation) return card;
+    } catch {
+      // No snapshot: nothing is known to wait.
+    }
+    this.planOpen.delete(sessionId);
+    return undefined;
   }
 
   /** Stop: a running `!cmd`, the turn, and the queue (its text comes back). */
@@ -1473,7 +1702,7 @@ export class BridgeAgentHost {
     }
     if (!this.pendingQuestions.delete(String(id))) return;
     this.bridge.respondAskUser(id, answer);
-    this.post({ type: "askUserResolved", sessionId: this.sessionId, id });
+    this.post({ type: "askUserResolved", sessionId: this.sessionId, id, ...questionOutcome(answer) });
   }
 
   /** Cards nobody waits on any more: a Stop answers every open ask "no", and
@@ -1487,10 +1716,35 @@ export class BridgeAgentHost {
   }
 }
 
+/** How the user closed a question card: the transcript records it. */
+export function questionOutcome(answer: string | null): { outcome: "answered" | "declined"; answer?: string } {
+  return answer === null ? { outcome: "declined" } : { outcome: "answered", answer };
+}
+
 /** What a slash command printed, without empty lines. */
 function slashLines(output: unknown): { kind: string; text: string }[] {
   const rows = Array.isArray(output) ? output.map(record) : [];
   return rows.map((o) => ({ kind: str(o.kind) || "info", text: str(o.text) })).filter((line) => line.text);
+}
+
+/** Scrub a delegated login's token from every field of a host message. */
+function scrubPost(message: Record<string, unknown>, secrets: string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(message).map(([key, value]) => [scrubSecrets(key, secrets), scrubPostValue(value, secrets)]));
+}
+
+function scrubPostValue(value: unknown, secrets: string[]): unknown {
+  if (typeof value === "string") return scrubSecrets(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => scrubPostValue(item, secrets));
+  if (!value || typeof value !== "object") return value;
+  return scrubPost(value as Record<string, unknown>, secrets);
+}
+
+/** The inline login credential and its words, for every bridge reply. */
+function loginSecrets(line: string): string[] {
+  const login = /^\/\s*login\s+([\s\S]+)$/i.exec(line)?.[1]?.trim();
+  if (!login) return [];
+  const words = splitSlashWords(login).words;
+  return [login, ...words.flatMap((word) => [login.slice(word.start, word.end), word.value])];
 }
 
 /** A finished `!cmd` as the background list names it. */

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, cast
 from urllib.parse import urlsplit
 
+from ..external_sources import SOURCE_ID_RE
 from ..files import FilesClient
 from .base import CommandHandler
 from .intake_push import push_entry
@@ -289,7 +290,8 @@ def _worker_write(response: Mapping[str, Any]) -> None:
 
 @command
 class SourcesPullCommand(CommandHandler):
-    """Register and execute ``r4 sources pull``."""
+    """``r4 sources``: ``pull`` (the client lane) is here, the server-lane
+    verbs are in :mod:`.sources_server`."""
 
     name = "sources"
     help = "Import files from read-only external sources"
@@ -327,12 +329,20 @@ class SourcesPullCommand(CommandHandler):
             default=None,
             help="WebDAV username (otherwise R4_WEBDAV_USERNAME or the keyring entry)",
         )
+        from .sources_server import register_server_verbs
+
+        register_server_verbs(commands)
         return parser
 
     def handle(self, args: Namespace) -> int:
-        if getattr(args, "sources_command", None) != "pull":
-            print("Usage: r4 sources pull WEBDAV_URL REMOTE_DIR [--source-id ID]", file=sys.stderr)
+        verb = getattr(args, "sources_command", None)
+        if verb is None:
+            print("Usage: r4 sources add|ls|tree|import|pull|rm (see --help)", file=sys.stderr)
             return 2
+        if verb != "pull":
+            from .sources_server import handle_server_verb
+
+            return handle_server_verb(args)
         credential: tuple[str, str] | None = None
         try:
             credential = _credential(args.username, args.webdav_url)
@@ -374,12 +384,12 @@ def pull(
     The temporary spool is removed before this function returns or raises.
     """
     _validate_webdav_url(webdav_url)
+    root_label = _root_label(source_id)
     credential = credential or _credential(username, webdav_url)
     source, http_session = _source_for_pull(webdav_url, remote_dir, session, credential)
     owned_session = False
     intake_client = client or FilesClient()
     destination_bucket = bucket or os.environ.get("R4_SOURCES_BUCKET") or _DEFAULT_BUCKET
-    root_label = _root_label(remote_dir, source_id)
     try:
         with tempfile.TemporaryDirectory(prefix="r4-webdav-") as temporary:
             return _pull_records(
@@ -515,10 +525,12 @@ def _keyring_password(username: str) -> str | None:
         return None
 
 
-def _root_label(remote_dir: str, source_id: str | None) -> str:
-    candidate = source_id or remote_dir.rstrip("/").rsplit("/", 1)[-1] or "webdav"
-    candidate = re.sub(r"[^A-Za-z0-9_.-]+", "-", candidate).strip(".-")
-    return (candidate or "webdav")[:64]
+def _root_label(source_id: str | None) -> str:
+    if source_id is None:
+        return "webdav"
+    if not SOURCE_ID_RE.fullmatch(source_id):
+        raise ValueError("a source id looks like src- and 16 hex digits")
+    return source_id
 
 
 def _remote_records(

@@ -8,9 +8,9 @@ without manual migration.
 
 | Store | Path | Purpose |
 |---|---|---|
-| `sources.json` | `~/.config/r4/sources.json` | Primary credential store. Holds named sources (URL + api_key + kind); the *active* pointer selects the default source. |
+| `sources.json` | `~/.config/r4/sources.json` | Primary credential store. Holds named sources (URL + kind + a pasted api_key, or `login_profile`: the profile whose OIDC token in `tokens.json` serves the source); the *active* pointer selects the default source. |
 | `config.json` | `~/.config/r4/config.json` | Per-profile api_key. Kept for backward compatibility; `sources.json` takes precedence when both exist. |
-| SecretStorage | VS Code SecretStorage | Snapshot of the token. Used as fallback when `sources.json` has no active source with `api_key`. |
+| SecretStorage | VS Code SecretStorage | Snapshot of the token and the gateway it was saved for. Used as fallback, for that gateway only, when `sources.json` has no credential for the gateway in use. |
 | UMRS connections | `~/.config/umrs/connections/<name>.json` | Python-side ZMQ session/transport metadata for the matching r4 profile. |
 | Env vars | `R4_API_KEY`, `R4_GATEWAY_URL`, `R4_OIDC_*` | Override everything else; never persisted. |
 
@@ -45,7 +45,8 @@ vscode login → r4 auth login (delegated) → canonical store updated
 
 ## Reading order (extension)
 
-1. `sources.json` live `api_key` on the active source
+1. `sources.json`: the active source's `api_key` or login; with the
+   `r4.gatewayUrl` setting, those of the source registered for that URL
 2. VS Code SecretStorage (manual login snapshot)
 3. `config.json` per-profile `api_key`
 4. Environment variable `R4_API_KEY`

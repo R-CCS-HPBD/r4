@@ -3,8 +3,8 @@
  * its glyph, its detail words, and the text helpers they share. Pure.
  */
 
-import { type StateKey, SEP, plural, safeText } from "../../../../r4-console-core/src/render/index";
-import type { SessionEntry } from "./types";
+import { type StateKey, SEP, formatRelative, plural, safeText } from "../../../../r4-console-core/src/render/index";
+import { REMOTE_ONLY, type SessionEntry } from "./types";
 
 const STATE_KEYS: Readonly<Record<string, StateKey>> = {
   completed: "done",
@@ -46,4 +46,59 @@ export function oneLine(text: string): string {
 export function clip(text: string, max: number): string {
   const points = [...text];
   return points.length <= max ? text : points.slice(0, Math.max(0, max)).join("");
+}
+
+/** The session is only in the server's journal (IC-25). */
+export function isRemoteOnly(entry: Pick<SessionEntry, "sync"> | undefined): boolean {
+  return entry?.sync === REMOTE_ONLY;
+}
+
+/** The session runs, or ran, on a venue of the server. */
+export function onServer(entry: Pick<SessionEntry, "venue"> | undefined): boolean {
+  return entry !== undefined && entry.venue !== "" && entry.venue !== "local";
+}
+
+export interface FactsOptions {
+  now: number;
+  tzOffsetMin?: number;
+}
+
+/**
+ * What is known of one session, for the detail line of the selected row
+ * (audit compute IC-19, 2026-12-24; the classic pane's footer line): its
+ * id's first 8 characters, model, venue, state, sync word, turns, when it
+ * was made. A part the entry does not carry is left out; `pinned` and
+ * `archived` are said in words (the core's tables have no mark for them).
+ */
+export function entryFacts(entry: SessionEntry, opts: FactsOptions): string[] {
+  const made = entry.createdAt === undefined ? "" : formatRelative(entry.createdAt, opts.now, opts.tzOffsetMin ?? 0);
+  return [
+    entry.id.slice(0, 8),
+    oneLine(entry.model),
+    oneLine(entry.venue),
+    entry.state,
+    entry.sync ?? "",
+    entry.turns > 0 ? plural(entry.turns, "turn", "turns") : "",
+    made === "" ? "" : `created ${made}`,
+    ...flagWords(entry),
+  ].filter((part) => part !== "");
+}
+
+/** What the row's marks would say, in words. */
+function flagWords(entry: SessionEntry): string[] {
+  const child = entry.child && entry.parent ? `sub-agent of ${entry.parent.slice(0, 8)}` : "";
+  return [entry.pinned ? "pinned" : "", entry.archived ? "archived" : "", child];
+}
+
+/** Parts joined with the core's separator into lines no wider than
+ * `width` (by code points: the parts are ids, words and counts); a part is
+ * never split, so a lone part wider than the row stands on its own line. */
+export function wrapParts(parts: readonly string[], width: number): string[] {
+  const lines: string[] = [];
+  for (const part of parts) {
+    const last = lines.at(-1);
+    if (last !== undefined && [...last].length + SEP.length + [...part].length <= width) lines[lines.length - 1] = `${last}${SEP}${part}`;
+    else lines.push(part);
+  }
+  return lines;
 }

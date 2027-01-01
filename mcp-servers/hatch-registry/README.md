@@ -127,7 +127,13 @@ r4 mcp hatch connect knowledge-tools
 Each server resolves Gateway credentials in this order:
 
 1. `R4_GATEWAY_URL` + `R4_GATEWAY_TOKEN` environment variables
-2. The active source in `~/.config/r4/sources.json` (written by `r4 auth login`)
+2. The active source in `~/.config/r4/sources.json` (written by `r4 auth login`):
+   its URL and its key. With `R4_GATEWAY_URL` set and no `R4_GATEWAY_TOKEN`, the
+   key is used only when that URL is the source's own; otherwise none is sent.
+
+When r4 starts a server it passes the credential of its own requests. When they
+carry none, `R4_GATEWAY_TOKEN` is a placeholder that every gateway refuses, so
+the server does not look for a key in `sources.json`.
 
 ## Package contract
 

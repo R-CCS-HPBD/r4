@@ -107,6 +107,7 @@ tests/test_public_gateway_url_wiring.py
 tests/test_step_lane_converge_wiring.py
 tests/test_umrs_front_backend_probe.py
 tests/test_umrs_front_edge_probe_fail_safe.py
+tests/test_standalone_workspace_role_parity.py
 # Pins private model-storage paths and requires excluded inventory; these
 # private-config regressions are not public unit tests. The HPC profile test's
 # fleet deny-list also names the personal tokens its fixtures must never emit.
@@ -169,9 +170,12 @@ r4/tests/test_a1_deployment_operations_model_sandbox.py
 r4/tests/test_a1_egress_infrastructure_sandbox_language.py
 r4/tests/test_a1_hpc_identity_sandbox_language.py
 r4/tests/test_a1_main_deck_platform_identity.py
+r4/tests/test_a1_remaining_docs_platform_identity.py
 r4/tests/test_a1_remaining_platform_identity.py
+r4/tests/test_a1_remaining_surface_identity.py
 r4/tests/test_a1_slide_generators_model_sandbox.py
 r4/tests/test_a1_slides_model_sandbox_language.py
+r4/tests/test_a1_taskgraph_boundary.py
 r4/tests/test_a1_technical_deck_platform_identity.py
 r4/tests/test_a1_trust_model_knowledge_service.py
 r4/tests/test_a1_trust_model_sandbox_language.py

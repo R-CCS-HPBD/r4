@@ -6,7 +6,7 @@
  * composer row.
  */
 
-import { nextAsk } from "../../../../r4-console-core/src/tasks/index";
+import { gatedRuns, nextAsk } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type Task, type ViewState, TASK_KINDS, sessionView } from "../../../../r4-console-core/src/view/index";
 import { tableGet } from "../../../../r4-console-core/src/view/state";
 import { SEP } from "../../../../r4-console-core/src/render/index";
@@ -16,6 +16,10 @@ import type { EnterResult, GotoAsk, ThreadPath } from "./types";
 export const TASK_GONE = "that task is no longer listed";
 
 export const NO_OPEN_ASK = "nothing is waiting for you";
+
+/** Ctrl+G with no open Ask while a run is parked at a manual gate
+ * (2026-12-25): the header counts it, so "nothing" would be wrong. */
+export const GATE_WAITS = "a run waits for approval at a gate: ^T tasks, then . on its row";
 
 /** A chain of parents longer than this is cut (a parent cycle off the wire). */
 export const MAX_PATH = 16;
@@ -102,7 +106,7 @@ export function readOnlyLabel(view: SessionView, path: ThreadPath): string | nul
  * (the core's `nextAsk(state, current)`: the oldest when `current` is
  * undefined or no longer open; it wraps).
  *
- * - No open Ask: `{ kind: "none", toast: NO_OPEN_ASK }`.
+ * - No open Ask: `{ kind: "none", toast: NO_OPEN_ASK }`, or `GATE_WAITS`.
  * - The Ask is in session `focusSid`:
  *   `{ kind: "here", sid, askId, path }` (`path` is the target's `path`).
  * - Else `{ kind: "elsewhere", sid, askId, path, toast }` with the toast
@@ -111,7 +115,7 @@ export function readOnlyLabel(view: SessionView, path: ThreadPath): string | nul
  */
 export function gotoAsk(state: ViewState, current: string | undefined, focusSid: string): GotoAsk {
   const target = nextAsk(state, current);
-  if (!target) return { kind: "none", toast: NO_OPEN_ASK };
+  if (!target) return { kind: "none", toast: gatedRuns(state).length > 0 ? GATE_WAITS : NO_OPEN_ASK };
   const fields = { sid: target.sid, askId: target.ask.id, path: target.path };
   if (target.sid === focusSid) return { kind: "here", ...fields };
   const title = sessionView(state, target.sid)?.session.title || target.sid;

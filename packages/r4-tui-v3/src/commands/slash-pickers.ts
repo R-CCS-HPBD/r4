@@ -10,6 +10,8 @@ import { bridgeErrorHint } from "../bridge/jsonl-client";
 import { isOfflineBackend } from "../lib/console-mode";
 import { applyTheme, currentThemeName, listThemes } from "../themes";
 import { parseSlashLine, tokenizeSlashArgs } from "./slash";
+import { isKnownErrorKind, plainErrorLine } from "../lib/error-words";
+import type { PickerLegendWords } from "../lib/picker-legend";
 
 function bridgeEndpointStatus(status?: string): UiEndpoint["status"] {
   switch (status) {
@@ -43,6 +45,9 @@ export interface SlashPickerRequest {
   onHighlight?: (item: SlashPickerItem) => void;
   /** Fired on Esc/close-without-Enter — e.g. restore a previewed theme. */
   onCancel?: () => void;
+  /** What this picker's arrows, Enter and Esc do, for its one legend
+   * (lib/picker-legend.ts); absent: scroll, select, close. */
+  legend?: PickerLegendWords;
 }
 
 const ENDPOINT_UP_SUBCOMMANDS = new Set(["up", "start", "provision"]);
@@ -200,8 +205,9 @@ export function endpointPickerFailure(): string {
 
 /** A rejected bridge request as one line: its message, then its hint. */
 function bridgeFailureText(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
   const hint = bridgeErrorHint(err);
+  if (!hint && isKnownErrorKind(err)) return plainErrorLine(err, "This list");
+  const message = err instanceof Error ? err.message : String(err);
   return hint ? `${message} → ${hint}` : message;
 }
 
@@ -493,6 +499,10 @@ export function takeThemePreviewOrigin(replaced: string): string {
   return preview && preview.previewed === replaced ? preview.origin : replaced;
 }
 
+/** The theme picker's keys: moving previews, Enter keeps, Esc puts the
+ * theme back. */
+export const THEME_LEGEND: PickerLegendWords = { move: "preview", enter: "keep", esc: "the theme stays as it was" };
+
 /**
  * Theme picker — local, no bridge fetch; Enter dispatches `/theme <name>`.
  * Live preview: moving the highlight applies the theme un-persisted; Esc
@@ -501,7 +511,10 @@ export function takeThemePreviewOrigin(replaced: string): string {
 export function themePicker(): SlashPickerRequest {
   const previous = currentThemeName();
   const request: SlashPickerRequest = {
-    title: "Choose a color theme (↑↓ previews · Enter keeps · Esc restores)",
+    // 2027-01-01 (tui-next-rubric-07): the keys are in the picker's one
+    // legend, under the list, in this picker's words.
+    title: "Choose a color theme",
+    legend: THEME_LEGEND,
     commandPrefix: "/theme ",
     onHighlight: (item) => {
       // Preview: rewrite palette + bump the epoch. The overlay sits INSIDE the

@@ -55,6 +55,7 @@ r4 --mode autopilot
 | `/mode <mode>` | | Set the mode: `chat` (read-only tools run, others ask), `plan`, `autopilot` (Shift+Tab cycles) |
 | `/trust` | `/yolo` | Same as `/mode autopilot` (2026-10-31, ADR-104: `/approve` and `/allow-all` are retired) |
 | `/models` | `/model` | Show/switch provisioned model (picker on bare `/models`) |
+| `/effort [level\|default\|unset]` | | Show or set the model's reasoning effort for this session ([below](#reasoning-effort-effort)) |
 | `/skills` | `/skill` | Manage skill bundles |
 | `/decision-model on [model]\|off\|status` | `/decision` | The decision model (`decision_evaluate`: fast choice / score / yes-no judgments; `Bespoke-Nimble-9B`). **On by default since 2026-10-03** wherever the platform serves it (rccs, and every front that routes to it); `off` is saved in your profile and applies from the next message. While on, the session also uses it to read unclear replies to a plan, to ask before an auto-approved risky tool call that looks off-task, and to drop false lessons. It only ever adds caution (2026-10-02) |
 | `/usage` | | Billing usage view: calls, tokens, node-hours |
@@ -105,13 +106,38 @@ Research, governance, and utility commands (shared registry):
 | `/config` | | Configuration helpers |
 | `/new` | | Start a fresh session |
 | `/clear` | | Clear the screen |
-| `/worktree` | `[list]` · `<name>` · `exit [keep\|remove] [--discard]` · `mode [off\|auto]` | Work in an isolated git worktree of this repository (`.r4/worktrees/<name>`, branch `r4/<name>`; status chip `wt:<name>`). The tab's agent, `!` shell, git changes and @-mentions follow it. Refused while an answer streams. A changed worktree is kept on exit unless `--discard` (2026-11-03). `mode auto` (or `r4 config worktree auto`): the agent moves into a worktree by itself before its first write, and the chip and a notice follow. When the session ends, an unchanged worktree is removed and a changed one kept (2026-11-04) |
+| `/worktree` | `[list]` · `<name>` · `exit [keep\|remove] [--discard [why]]` · `mode [off\|auto]` | Work in an isolated git worktree of this repository (`.r4/worktrees/<name>`, branch `r4/<name>`; status chip `wt:<name>`). The tab's agent, `!` shell, git changes and @-mentions follow it. Refused while an answer streams. A changed worktree is kept on exit unless `--discard` (2026-11-03); that also archives the knowledge loops and team runs proposed in it, with your reason, the words after `--discard` (2026-12-25). `mode auto` (or `r4 config worktree auto`): the agent moves into a worktree by itself before its first write, and the chip and a notice follow. When the session ends, an unchanged worktree is removed and a changed one kept (2026-11-04) |
 
 Deferred slash commands (planned, not implemented in companion slash dispatcher yet):
 
 - `/milestone` (milestones are seeded when you apply a template via `/template`)
 
 `/retry` exists, but transcript presentation semantics are still under review.
+
+### Reasoning effort (`/effort`)
+
+*Added 2026-12-25.* `/effort` opens a picker of the levels the current model
+takes, with the current one marked. `/effort high` sets a level directly.
+It applies from the next message, to this session only.
+
+| Command | Effect |
+|---------|--------|
+| `/effort LEVEL` | Send this level. One the model's catalog entry does not list is refused, with the list |
+| `/effort default` | Send none, whatever the model's default says |
+| `/effort unset` | Forget the session's choice and follow the model's default ([`r4 model effort`](13-cli-reference.md#model-effort)), then `R4_COMPANION_REASONING_EFFORT` |
+
+- The footer shows the effort beside the model, `model · high`, when one is sent
+  and there is room for it. A default is not shown when the model's route (Ollama,
+  Bedrock) does not send it.
+- It is saved with the session, and is back when you resume it.
+- When you switch the model, the level stays only if the new model takes it;
+  otherwise it is dropped and the console says so.
+- Sub-agents, team plans and team-up roles started from the session inherit it.
+- A remote session is asked for what you set with `/effort`. The defaults stored
+  on your computer do not reach it. A remote session started with an older R4
+  ignores the setting, and the console cannot see that, so the reply says *asked
+  of the remote session*. When the setting could not be delivered, the reply says so.
+- `/effort` is refused while an answer is streaming.
 
 ## Guided Tour (`/tour`)
 

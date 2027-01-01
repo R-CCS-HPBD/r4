@@ -28,7 +28,7 @@
 
 
 
- ? waiting for you · 12s
+ ? waiting for you · shell_exec · 12s
  ┌ Run this command? ───────────────────────────────────────────────────────────────────────────────┐
  │ $ python fit.py --input data/picks.csv                                                           │
  │ cwd ~/proj/example · sandbox off · asked because: shell commands ask in chat                     │

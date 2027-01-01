@@ -53,12 +53,16 @@ class TestToolDiscovery:
         "job_events",
         "job_retry",
         "workflow_plan",
+        "job_plan",
         "rag_query",
         "rag_list_documents",
         # ADR-105 D-10 (S7): a job's receipt, from its manifest row.
         "job_receipt",
         # ADR-105 D-6 (S6a): the executions list, from its manifest row.
         "workflow_executions",
+        # ADR-131 S-6: external data sources, by id.
+        "source_tree",
+        "source_import",
     ]
 
     def test_all_tools_registered(self, server: PlatformServer):

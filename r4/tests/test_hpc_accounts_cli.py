@@ -366,7 +366,8 @@ def test_add_manual_prints_the_files_and_the_line_exactly(person, site, monkeypa
                 "",
                 "==> ~/.umrs/gate/allowed_signers (mode 0600) <==",
                 'alice namespaces="umrs-intent-v1@r4.example.org,umrs-grant-v1@r4.example.org,'
-                f'umrs-control-v1@r4.example.org" {key_type} {key_b64}',
+                f'umrs-control-v1@r4.example.org,umrs-build-v1@r4.example.org" '
+                f"{key_type} {key_b64}",
                 "==> end of allowed_signers <==",
                 "",
                 f"==> write {site_json} with exactly these bytes (mode 0600): run <==",

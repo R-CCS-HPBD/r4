@@ -1,17 +1,16 @@
 /**
- * Endpoints live view (G-P9-4 FR-2, WP-08 round 2).
+ * Endpoints: the models being served, as `/gw/endpoints` lists them.
  *
- * Renders `/gw/endpoints` rows exactly as served. Honest color mapping per
- * endpoint status; the backend_job_id column surfaces the ADR-058 WP-22
- * identity when the row carries one (additive: absent rows just render
- * blank, never fabricated).
+ * Rows are shown as served; the backend job column carries the scheduler's
+ * identity when the row has one (absent rows render blank, never made up).
  */
 
-import { useEffect, useState } from "react";
-import { gatewayFetch } from "../companion/gateway";
+import { LoadError, Purpose } from "../components/LoadError";
 import { Shell } from "../components/Shell";
+import { Status, Time } from "../components/Status";
+import { gatewayJson, useLoad, type Load } from "../components/useLoad";
 
-interface EndpointRow {
+export interface EndpointRow {
   job_id: string;
   backend_job_id?: string | null;
   project_id: string;
@@ -24,86 +23,65 @@ interface EndpointRow {
   backend?: string;
 }
 
-const STATUS_COLOR: Record<string, string> = {
-  ready: "#34d399",
-  degraded: "#fbbf24",
-  provisioning: "#38bdf8",
-  starting: "#38bdf8",
-  pending: "#fbbf24",
-  failed: "#f87171",
-  expired: "#a3a3a3",
-  terminated: "#a3a3a3",
-};
+function EndpointTableRow({ row }: { row: EndpointRow }) {
+  return (
+    <tr>
+      <td className="r4-id">{row.job_id}</td>
+      <td className="r4-id">{row.backend_job_id ?? ""}</td>
+      <td>{row.model}</td>
+      <td><Status value={row.status} /></td>
+      <td className="r4-id">{row.host}:{row.port}</td>
+      <td className="r4-nowrap">{row.ready_at ? <Time value={row.ready_at} /> : ""}</td>
+    </tr>
+  );
+}
+
+function EndpointsTable({ rows }: { rows: EndpointRow[] }) {
+  return (
+    <div className="r4-table-wrap">
+      <table className="r4-table">
+        <thead>
+          <tr>
+            <th>Instance</th>
+            <th>Backend job</th>
+            <th>Model</th>
+            <th>Status</th>
+            <th>Address</th>
+            <th>Ready since</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <EndpointTableRow key={`${row.project_id ?? ""}/${row.job_id}`} row={row} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function EndpointsBody({ load }: { load: Load<EndpointRow[]> }) {
+  if (load.failure) return <LoadError failure={load.failure} onRetry={load.retry} retrying={load.retrying} />;
+  if (load.data === null) return <p role="status">Loading endpoints…</p>;
+  if (load.data.length === 0) {
+    return (
+      <p>No model is being served. Endpoints appear when a workflow or a session starts one.</p>
+    );
+  }
+  return <EndpointsTable rows={load.data} />;
+}
 
 export function Endpoints() {
-  const [rows, setRows] = useState<EndpointRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    (async () => {
-      try {
-        const resp = await gatewayFetch("/gw/endpoints?include_stopped=true&limit=200", {
-          signal: abort.signal,
-        });
-        if (!resp.ok) {
-          setError(`/gw/endpoints answered ${resp.status}`);
-          return;
-        }
-        const body = (await resp.json()) as { endpoints: EndpointRow[] };
-        setRows(body.endpoints ?? []);
-      } catch (exc) {
-        if (abort.signal.aborted) return;
-        setError(exc instanceof Error ? exc.message : String(exc));
-      }
-    })();
-    return () => abort.abort();
-  }, []);
-
+  const load = useLoad<EndpointRow[]>("The endpoints could not be loaded", async (signal) =>
+    (await gatewayJson<{ endpoints: EndpointRow[] }>(
+      "/gw/endpoints?include_stopped=true&limit=200", signal,
+    )).endpoints ?? []);
   return (
-    <Shell title="Endpoints (live)">
-      <div style={{ padding: "1.25rem" }}>
-        {error ? (
-          <p style={{ color: "#f87171" }}>Failed to load endpoints: {error}</p>
-        ) : rows === null ? (
-          <p>Loading endpoints…</p>
-        ) : rows.length === 0 ? (
-          <p style={{ opacity: 0.8 }}>No endpoints returned (all sources empty or access denied).</p>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ textAlign: "left", opacity: 0.7 }}>
-                <th>Instance</th>
-                <th>Backend job</th>
-                <th>Model</th>
-                <th>Status</th>
-                <th>Host:Port</th>
-                <th>Ready at</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((e) => (
-                <tr key={`${e.project_id ?? ""}/${e.job_id}`} style={{ borderTop: "1px solid #26262c" }}>
-                  <td style={mono}>{e.job_id}</td>
-                  <td style={mono}>{e.backend_job_id ?? ""}</td>
-                  <td>{e.model}</td>
-                  <td>
-                    <span style={{ color: STATUS_COLOR[e.status] ?? "#d4d4d8" }}>
-                      {e.status}
-                    </span>
-                  </td>
-                  <td style={mono}>
-                    {e.host}:{e.port}
-                  </td>
-                  <td style={mono}>{(e.ready_at ?? "").slice(0, 16)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+    <Shell title="Endpoints">
+      <div className="r4-page">
+        <Purpose>Models being served for your projects.</Purpose>
+        <EndpointsBody load={load} />
       </div>
     </Shell>
   );
 }
-
-const mono = { fontFamily: "ui-monospace, monospace", fontSize: "0.8rem" };

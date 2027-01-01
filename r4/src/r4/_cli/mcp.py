@@ -7,11 +7,37 @@ The argparse parser stays in ``_build_parser`` in ``r4.cli``.
 
 from __future__ import annotations
 
-from argparse import ArgumentParser, Namespace
+import re
+from argparse import ArgumentParser, ArgumentTypeError, Namespace
+from typing import Any
 
 from ._helpers import _die
 from .base import CommandHandler
+from .mcp_credentials import CredentialFileError, load_credential_files
 from .registry import command
+
+
+def _non_empty_instance_id(value: str) -> str:
+    """Reject an empty instance id during normal argparse processing."""
+    if not value.strip():
+        raise ArgumentTypeError("instance_id must not be empty")
+    return value
+
+
+_MCP_PLACEMENT_RE = re.compile(
+    r"^(local|frontend|cluster:[a-z0-9][a-z0-9-]{0,62}|"
+    r"cpu:[a-z0-9][a-z0-9.-]{0,62}|"
+    r"trusted:[a-z0-9][a-z0-9.-]{0,62})$"
+)
+
+
+def _mcp_placement(value: str) -> str:
+    """Check placement syntax; UMRS still validates hosts and authorization."""
+    if not _MCP_PLACEMENT_RE.fullmatch(value):
+        raise ArgumentTypeError(
+            "placement must be local, frontend, cluster:<name>, cpu:<host>, or trusted:<host>"
+        )
+    return value
 
 
 @command
@@ -54,7 +80,14 @@ class MCPCommand(CommandHandler):
         )
 
         # mcp register (X-206)
-        mcp_register = sub.add_parser("register", help="Register an MCP server")
+        mcp_register = sub.add_parser(
+            "register",
+            help="Register an MCP server",
+            description=(
+                "Registering an existing server name replaces its whole credential "
+                "set, so every key must be given each time."
+            ),
+        )
         mcp_register.add_argument("name", help="Server name")
         mcp_register.add_argument("--url", "-u", required=True, help="Server URL")
         mcp_register.add_argument("--description", "-d", default="", help="Server description")
@@ -63,7 +96,28 @@ class MCPCommand(CommandHandler):
         )
         mcp_register.add_argument("--auth-token", help="Auth token (for bearer/api_key)")
         mcp_register.add_argument(
+            "--credential-file",
+            action="append",
+            metavar="KEY=PATH",
+            help=(
+                "Read credential KEY from PATH (repeatable; use - for piped stdin). "
+                "Registering again replaces the server's whole credential set, so "
+                "every key must be given each time."
+            ),
+        )
+        mcp_register.add_argument(
             "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
+        mcp_register.add_argument(
+            "--placement",
+            type=_mcp_placement,
+            metavar="{local,frontend,cluster:<name>,cpu:<host>,trusted:<host>}",
+            help="Declared server placement (UMRS validates declared hosts)",
+        )
+        mcp_register.add_argument(
+            "--trust-class",
+            choices=["local-safe", "front-end", "trusted-host-only"],
+            help="Declared trust class (trusted-host-only requires administrator scope)",
         )
 
         mcp_unregister = sub.add_parser("unregister", help="Unregister an MCP server")
@@ -76,7 +130,12 @@ class MCPCommand(CommandHandler):
         )
 
         mcp_health = sub.add_parser("health", help="Check server health")
-        mcp_health.add_argument("server_id", help="Server ID to check")
+        mcp_health.add_argument(
+            "server_id", nargs="?", help="Server ID to check (all registered servers if omitted)"
+        )
+        mcp_health.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
 
         # Hatchling MCP subcommands (A-703 to A-710)
         hatch = sub.add_parser(
@@ -145,7 +204,7 @@ class MCPCommand(CommandHandler):
         h_connect = hatch_sub.add_parser("connect", help="Connect installed package")
         h_connect.add_argument("package", help="Package name to connect")
 
-        h_list = hatch_sub.add_parser("list", help="List installed packages")
+        h_list = hatch_sub.add_parser("list", help="List installed packages or front-end instances")
         h_list.add_argument(
             "--available",
             "-a",
@@ -155,9 +214,51 @@ class MCPCommand(CommandHandler):
         h_list.add_argument(
             "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
         )
+        h_list.add_argument(
+            "--placement",
+            choices=("local", "frontend"),
+            default="local",
+            help="List local packages (default) or front-end instances",
+        )
+
+        h_start = hatch_sub.add_parser(
+            "start",
+            help="Start a front-end MCP instance",
+            description="Start a front-end MCP instance for a registered server",
+        )
+        h_start.add_argument("name", help="Registered MCP server name")
+        h_start.add_argument(
+            "--placement",
+            choices=("local", "frontend"),
+            default="local",
+            help="Front-end instances require --placement frontend",
+        )
 
         h_disconnect = hatch_sub.add_parser("disconnect", help="Disconnect package")
         h_disconnect.add_argument("package", help="Package name to disconnect")
+
+        h_stop = hatch_sub.add_parser("stop", help="Stop a front-end MCP instance")
+        h_stop.add_argument("instance_id", help="Front-end instance (job) ID")
+        h_stop.add_argument(
+            "--placement",
+            choices=("local", "frontend"),
+            default="local",
+            help="Front-end instances require --placement frontend",
+        )
+
+        h_restart = hatch_sub.add_parser("restart", help="Restart a front-end MCP instance")
+        h_restart.add_argument(
+            "instance_id", type=_non_empty_instance_id, help="Front-end instance (job) ID"
+        )
+        h_restart.add_argument(
+            "--placement",
+            choices=("local", "frontend"),
+            default="local",
+            help="Front-end instances require --placement frontend",
+        )
+        h_restart.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
 
         h_uninstall = hatch_sub.add_parser("uninstall", help="Uninstall package")
         h_uninstall.add_argument("package", help="Package name to uninstall")
@@ -211,6 +312,10 @@ def _print_mcp_server(server) -> None:
     print(f"      ID: {server.get('server_id') or server.get('id', 'N/A')}")
     print(f"      URL: {server.get('url', 'N/A')}")
     print(f"      Tools: {len(server.get('tools', []))}")
+    if server.get("placement"):
+        print(f"      Placement: {server['placement']}")
+    if server.get("trust_class"):
+        print(f"      Trust Class: {server['trust_class']}")
 
 
 def _print_mcp_servers(servers: list) -> None:
@@ -252,10 +357,12 @@ def _cmd_mcp_list(args, client):
             _print_mcp_tools(tools)
 
 
-def _cmd_mcp_register(args, client):
+def _cmd_mcp_register(args: Namespace, client: Any) -> None:
+    import sys
+
     from r4.mcp import discover_tools
 
-    auth_config = {"token": args.auth_token} if args.auth_token else {}
+    auth_config = _mcp_register_auth_config(args)
     tools = discover_tools(args.url, auth_config)
     result = client.mcp.register_server(
         name=args.name,
@@ -264,7 +371,14 @@ def _cmd_mcp_register(args, client):
         description=args.description,
         auth_type=args.auth_type,
         auth_config=auth_config,
+        placement=getattr(args, "placement", None),
+        trust_class=getattr(args, "trust_class", None),
     )
+    if getattr(args, "credential_file", None):
+        print(
+            f"Credential keys: {', '.join(auth_config)}",
+            file=sys.stderr if args.as_json else sys.stdout,
+        )
     if args.as_json:
         _json_print(result)
         return
@@ -277,6 +391,21 @@ def _cmd_mcp_register(args, client):
             f"  ⚠ {args.url}/tools listed no tools, so the agent cannot call it. "
             "Is the URL an r4 MCP bridge (r4 mcp hatch, or the remote-proxy runner)?"
         )
+
+
+def _mcp_register_auth_config(args: Namespace) -> dict[str, str]:
+    try:
+        auth_config = load_credential_files(getattr(args, "credential_file", None))
+    except CredentialFileError as exc:
+        _die(str(exc), action="mcp register")
+    if args.auth_token is not None and "token" in auth_config:
+        _die(
+            "credential 'token' was given by both --auth-token and --credential-file",
+            action="mcp register",
+        )
+    if args.auth_token:
+        return {"token": args.auth_token, **auth_config}
+    return auth_config
 
 
 def _cmd_mcp_unregister(args, client):
@@ -296,6 +425,10 @@ def _print_mcp_info(info: dict) -> None:
     print(f"  URL:         {info.get('url')}")
     print(f"  Status:      {info.get('status')}")
     print(f"  Description: {info.get('description', 'N/A')}")
+    if info.get("placement"):
+        print(f"  Placement: {info['placement']}")
+    if info.get("trust_class"):
+        print(f"  Trust Class: {info['trust_class']}")
     print(f"  Auth Type:   {info.get('auth_type', 'none')}")
     if info.get("last_health_check"):
         print(f"  Last Health: {info['last_health_check']}")
@@ -320,58 +453,103 @@ def _cmd_mcp_info(args, client):
 
 
 def _cmd_mcp_health(args, client):
-    import sys
-    from datetime import datetime, timezone
-    from urllib.error import URLError
-    from urllib.request import Request, urlopen
-
     from r4.errors import APIError
+
+    if args.server_id is None:
+        return _cmd_mcp_health_all(client, as_json=getattr(args, "as_json", False))
 
     try:
         result = client.mcp.check_server_health(args.server_id)
     except APIError as exc:
         if exc.status_code != 404:
             raise
-        # Registry miss — try local probe against the servers list.
-        # Default/Hatch packages live only locally; they have no UMRS registry
-        # entry so the gateway per-server route cannot resolve them.
-        servers = client.mcp.list_servers()
-        match = next(
-            (
-                s
-                for s in servers
-                if s.get("id") == args.server_id or s.get("name") == args.server_id
-            ),
-            None,
-        )
-        if match is None:
-            print(
-                f"MCP server '{args.server_id}' not found in the UMRS registry or "
-                "local probe cache.\n"
-                "  Local cached defaults do not expose per-server health; only "
-                "UMRS-registered servers (added via `r4 mcp register ...`) support "
-                "`r4 mcp health`.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        url = match.get("url", "")
-        checked_at = datetime.now(timezone.utc).isoformat()
-        healthy = False
-        if url:
-            try:
-                req = Request(url, method="HEAD")
-                with urlopen(req, timeout=5):
-                    healthy = True
-            except URLError:
-                healthy = False
+        result = _local_mcp_health(args, client)
+    if getattr(args, "as_json", False):
+        _json_print(result)
+    else:
+        _print_mcp_health_result(result)
+
+
+def _cmd_mcp_health_all(client: Any, as_json: bool = False) -> None:
+    """Check every registered server, continuing after individual failures."""
+    servers = client.mcp.list_servers()
+    if not servers and not as_json:
+        print("No MCP servers registered.")
+        return
+
+    results = [_mcp_health_result(client, server, as_json) for server in servers]
+    healthy_count = sum(bool(result.get("healthy", False)) for result in results)
+    if as_json:
+        _json_print({"servers": results, "healthy": healthy_count, "total": len(servers)})
+    else:
+        print(f"Summary: {healthy_count}/{len(servers)} healthy")
+
+
+def _mcp_health_result(client: Any, server: dict[str, Any], as_json: bool) -> dict[str, Any]:
+    server_id = server.get("server_id") or server.get("id")
+    name = server.get("name", server_id or "unknown")
+    if not as_json:
+        print(f"Server: {name} ({server_id or 'unknown'})")
+    if not server_id:
         result = {
-            "server": match.get("name", args.server_id),
-            "server_id": match.get("id", args.server_id),
-            "url": url,
-            "healthy": healthy,
-            "status": "healthy" if healthy else "unhealthy (local probe)",
-            "checked_at": checked_at,
+            "healthy": False,
+            "status": "health check failed: registry entry has no server id",
         }
+    else:
+        try:
+            result = client.mcp.check_server_health(server_id)
+        except Exception as exc:
+            result = {"healthy": False, "status": f"health check failed: {exc}"}
+    if not as_json:
+        _print_mcp_health_result(result)
+    return result
+
+
+def _local_mcp_health(args: Namespace, client: Any) -> dict[str, Any]:
+    import sys
+    from datetime import datetime, timezone
+    from urllib.error import URLError
+    from urllib.request import Request, urlopen
+
+    # Registry miss — try local probe against the servers list.
+    # Default/Hatch packages live only locally; they have no UMRS registry
+    # entry so the gateway per-server route cannot resolve them.
+    servers = client.mcp.list_servers()
+    match = next(
+        (s for s in servers if s.get("id") == args.server_id or s.get("name") == args.server_id),
+        None,
+    )
+    if match is None:
+        print(
+            f"MCP server '{args.server_id}' not found in the UMRS registry or "
+            "local probe cache.\n"
+            "  Local cached defaults do not expose per-server health; only "
+            "UMRS-registered servers (added via `r4 mcp register ...`) support "
+            "`r4 mcp health`.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    url = match.get("url", "")
+    checked_at = datetime.now(timezone.utc).isoformat()
+    healthy = False
+    if url:
+        try:
+            req = Request(url, method="HEAD")
+            with urlopen(req, timeout=5):
+                healthy = True
+        except URLError:
+            healthy = False
+    return {
+        "server": match.get("name", args.server_id),
+        "server_id": match.get("id", args.server_id),
+        "url": url,
+        "healthy": healthy,
+        "status": "healthy" if healthy else "unhealthy (local probe)",
+        "checked_at": checked_at,
+    }
+
+
+def _print_mcp_health_result(result: dict[str, Any]) -> None:
     healthy = result.get("healthy", False)
     icon = "✅" if healthy else "❌"
     print(f"{icon} Server health: {'healthy' if healthy else 'unhealthy'}")
@@ -406,8 +584,8 @@ def cmd_mcp_hatch(args):
     handler = _hatch_command_handlers().get(args.hatch_command)
     if handler is None:
         print(
-            "Unknown hatch command. Use: create, install, connect, list, "
-            "disconnect, uninstall, share",
+            "Unknown hatch command. Use: create, install, connect, list, start, "
+            "disconnect, stop, restart, uninstall, share",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -577,6 +755,14 @@ def _print_hatch_packages(packages: list) -> None:
 
 
 def _cmd_hatch_list(args, client):
+    if getattr(args, "placement", "local") == "frontend":
+        instances = client.mcp.list_instances()
+        if args.as_json:
+            _json_print(instances)
+        else:
+            _print_frontend_instances(instances)
+        return
+
     bridge = _hatch_bridge(client)
     packages = bridge.list_packages(include_available=args.available)
     data = [package.to_dict() for package in packages]
@@ -584,6 +770,121 @@ def _cmd_hatch_list(args, client):
         _json_print(data)
     else:
         _print_hatch_packages(packages)
+
+
+def _print_frontend_instances(instances: list[dict[str, Any]]) -> None:
+    if not instances:
+        print("No front-end instance is running.")
+        return
+    print("Front-end MCP instances:")
+    for instance in instances:
+        print(
+            f"  {instance.get('instance_id', 'unknown')}  "
+            f"{instance.get('server', 'unknown')}  {instance.get('state', 'unknown')}"
+        )
+
+
+def _cmd_hatch_start(args: Namespace, client: Any) -> None:
+    """Submit the durable job that starts one registered front-end server."""
+    if getattr(args, "placement", "local") != "frontend":
+        _die(
+            "Only --placement frontend can start an MCP instance.",
+            action="mcp hatch start",
+        )
+
+    from ..errors import R4Error
+
+    project_id = client.config.project_id
+    try:
+        job = client.jobs.create(
+            job_type="mcp_server",
+            spec={"server_name": args.name, "project_id": project_id},
+            project_id=project_id,
+            max_attempts=1,
+            restart_policy="never",
+        )
+    except R4Error as error:
+        _die(
+            str(error),
+            action="mcp hatch start",
+            error_id=str(error.details.get("code") or ""),
+        )
+
+    instance_id = getattr(job, "job_id", None) or getattr(job, "instance_id", None)
+    if isinstance(job, dict):
+        instance_id = job.get("instance_id") or job.get("job_id")
+    if not instance_id:
+        _die("UMRS returned no instance id.", action="mcp hatch start")
+    print(f"✓ Started front-end MCP instance {instance_id}")
+
+
+def _cmd_hatch_stop(args: Namespace, client: Any) -> None:
+    from ..errors import R4Error
+
+    if args.placement != "frontend":
+        _die(
+            "Only front-end instances are stopped with --placement frontend. "
+            "Disconnect a local package with `r4 mcp hatch disconnect <package>`.",
+            action="mcp hatch stop",
+        )
+    try:
+        response = client.mcp.stop_instance(args.instance_id)
+    except R4Error as error:
+        _die(str(error), action="mcp hatch stop")
+    if getattr(args, "as_json", False):
+        _json_print(response)
+    else:
+        instance_id = response.get("instance_id", args.instance_id)
+        print(f"✓ Stopped front-end MCP instance {instance_id}")
+
+
+def _cmd_hatch_restart(args: Namespace, client: Any) -> None:
+    from ..errors import R4Error
+
+    if args.placement != "frontend":
+        _die(
+            "Only front-end instances are restarted with --placement frontend. "
+            "Disconnect a local package with `r4 mcp hatch disconnect <package>`.",
+            action="mcp hatch restart",
+        )
+    try:
+        response = client.mcp.restart_instance(args.instance_id)
+    except R4Error as error:
+        _die(str(error), action="mcp hatch restart")
+
+    instance_id = response.get("instance_id", args.instance_id)
+    metadata: dict[str, Any] = {}
+    if "server" not in response or "attempt" not in response:
+        metadata = _restart_display_metadata(client, instance_id)
+    server = response.get("server", metadata.get("server", "unknown"))
+    state = response.get("state", response.get("status", "unknown"))
+    attempt = response.get("attempt", metadata.get("attempt", "unknown"))
+    if getattr(args, "as_json", False):
+        _json_print(
+            {
+                "instance_id": instance_id,
+                "server": server,
+                "state": state,
+                "attempt": attempt,
+            }
+        )
+        return
+    print(f"✓ Restarted front-end MCP instance {instance_id}")
+    print(f"  Server: {server}")
+    print(f"  State: {state}")
+    print(f"  Attempt: {attempt}")
+
+
+def _restart_display_metadata(client: Any, instance_id: str) -> dict[str, Any]:
+    """Fill sparse restart receipts from the public instance listing."""
+    try:
+        instances = client.mcp.list_instances()
+    except Exception:
+        return {}
+    for instance in instances:
+        if isinstance(instance, dict) and instance.get("instance_id") == instance_id:
+            return instance
+    return {}
 
 
 def _cmd_hatch_disconnect(args, client):
@@ -636,6 +937,9 @@ def _hatch_command_handlers():
         "registry": _cmd_hatch_registry,
         "connect": _cmd_hatch_connect,
         "list": _cmd_hatch_list,
+        "start": _cmd_hatch_start,
+        "stop": _cmd_hatch_stop,
+        "restart": _cmd_hatch_restart,
         "disconnect": _cmd_hatch_disconnect,
         "uninstall": _cmd_hatch_uninstall,
         "share": _cmd_hatch_share,

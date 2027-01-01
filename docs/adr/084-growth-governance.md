@@ -256,3 +256,16 @@ The actor header remains self-declared (see the server-derived identity note abo
 ## Acceptance note (2026-11-24)
 
 Accepted (KN-1; also satisfies ADR-108 D-0, so ADR-108 W3 is unblocked). Agent actors stay proposed; establishing is human-only; retraction and supersession never DELETE; machine-written wrong facts are repaired by an audited job that dry-runs first. Clarification of D-2 for multi-tenant loops: deterministic adapter records inherit the actor that **triggered** the job (`origin_actor` on the job spec), so a hosted loop or agent job never inherits its owner's tier. Hosted remote-session proxies stamp the actor server-side (K-12); a self-hosted or stand-alone local client stays client-honest, documented as such, because the owner is both client and server. Open items resolved: default reuse policy = ask; the extraction-provenance join is `knowledge_write_batches` (one store), not `a2l_agent_executions`.
+
+*2026-12-25 (D-2, KN-1; umrs #403 and #406, pin `e4a3de98`):* a run's own graph records (job node, artifact nodes, `produced_by` and failure rows) inherit the actor that caused the run. When a person's run writes the same artifact node as an agent's run, its record replaces the proposed one and is established: it is a deterministic record of a person's run, not a judgement.
+
+*2026-12-26 (D-1, D-2; umrs #424, not deployed):* bundles carry tiers. An artifact, node or edge row states its `tier`, a node or edge also its `confidence`.
+
+- **A person who may write the project, without a work level:** the import restores the stated tier. An unknown tier counts as proposed.
+- **An agent, or a request under a work level:** every row arrives proposed, whatever the bundle states and also from a bundle without tiers. An approved proposal permits the write; it is not a review.
+- **Deviation from D-2:** a bundle without tier information that such a person imports still arrives established, as before, and not proposed. The answer counts those rows in `review_state.not_stated`. Otherwise a restored project would have to be reviewed again from the start.
+- **Who established it:** an established row keeps `review.established_by` of the source and gains `review.imported_by`. A proposed row has no `review`.
+- **Stored rows:** an import never changes a stored node or edge, and a stored artifact keeps its tier.
+- **Limit:** a server from before this change ignores the fields and stores every row as established.
+
+Code: `umrs/src/umrs/knowledge/bundle_review.py`; `umrs/tests/test_bundle_review_state_pg.py`.

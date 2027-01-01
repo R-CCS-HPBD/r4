@@ -225,12 +225,14 @@ class EnvironmentProbe:
 
         if snap.gateway_reachable:
             try:
-                # Try listing models
-                resp = self._client._request("GET", "/v1/models")
-                if resp and "data" in resp:
-                    snap.available_models = [m.get("id", "") for m in resp["data"] if m.get("id")][
-                        :20
-                    ]
+                entries = self._client.model_entries(timeout=5)
+                snap.available_models = [
+                    model_id
+                    for entry in entries
+                    if isinstance(entry, dict)
+                    and isinstance(model_id := entry.get("id"), str)
+                    and model_id
+                ][:20]
             except Exception:
                 pass
 

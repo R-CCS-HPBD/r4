@@ -57,7 +57,7 @@ def _source_list() -> str:
     lines = []
     for src in store.list():
         mark = "*" if src.name == active else " "
-        auth = "key" if src.api_key else "-"
+        auth = "key" if src.api_key else "login" if src.login_profile else "-"
         lines.append(f"{mark} {src.name}  kind={src.kind}  url={src.url}  auth={auth}")
     return "\n".join(lines) if lines else "No sources registered."
 
@@ -594,7 +594,9 @@ def build_demo_tools(client: Optional["Client"]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def build_client_gap_tools(client: "Client") -> list[dict[str, Any]]:
+def build_client_gap_tools(
+    client: "Client", permission_manager: Any = None
+) -> list[dict[str, Any]]:
     def _endpoint_upgrade(endpoint_id: str, model_path: str, wait: bool = False) -> str:
         result = client.upgrade_endpoint(endpoint_id, model_path, wait=wait)
         return json.dumps(result, indent=2, default=str)
@@ -606,10 +608,13 @@ def build_client_gap_tools(client: "Client") -> list[dict[str, Any]]:
         approver: Optional[str] = None,
         comment: Optional[str] = None,
     ) -> str:
-        result = client.workflows.approve_gate(
-            execution_id, step_name, approved=approved, approver=approver, comment=comment
+        # The decision goes out as the person's only after their yes on this
+        # call's card, which the permission manager holds (ADR-139 D-1).
+        from .workflow_tools import gate_decision
+
+        return gate_decision(
+            client, permission_manager, execution_id, step_name, approved, approver, comment
         )
-        return json.dumps(result, indent=2, default=str)
 
     def _mcp_register_server(
         name: str,
@@ -654,7 +659,9 @@ def build_client_gap_tools(client: "Client") -> list[dict[str, Any]]:
         ),
         _tool(
             "workflow_approve_gate",
-            "Approve or reject a waiting manual-gate step of a workflow execution",
+            "Approve or reject a waiting manual-gate step of a workflow execution. The"
+            " person decides: it takes effect only when they answer this call's approval"
+            " card; unattended (autopilot, an 'always' rule) UMRS refuses it",
             {
                 "type": "object",
                 "properties": {
@@ -711,11 +718,14 @@ def build_client_gap_tools(client: "Client") -> list[dict[str, Any]]:
     ]
 
 
-def build_client_extra_tools(client: Optional["Client"]) -> list[dict[str, Any]]:
-    """Aggregate builder plugged into get_builtin_tools()."""
+def build_client_extra_tools(
+    client: Optional["Client"], permission_manager: Any = None
+) -> list[dict[str, Any]]:
+    """Aggregate builder plugged into get_builtin_tools(). The permission
+    manager tells the gate tool whether a person answered its card."""
     tools = build_source_tools()
     tools.extend(build_pool_tools())
     tools.extend(build_demo_tools(client))
     if client is not None:
-        tools.extend(build_client_gap_tools(client))
+        tools.extend(build_client_gap_tools(client, permission_manager))
     return tools

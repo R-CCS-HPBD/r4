@@ -61,13 +61,16 @@
 {"v":1,"sid":"fx-frozen","seq":61,"at":1795478401940,"op":"block.close","blockId":"t1:task:fxagent00001","state":"ok","patch":{"body":"residuals look gaussian"}}
 {"v":1,"sid":"fx-frozen","seq":62,"at":1795478401940,"op":"session.patch","patch":{"ctxPct":10}}
 {"v":1,"sid":"fx-frozen","seq":63,"at":1795478401940,"op":"block.add","block":{"id":"t1:b7","turnId":"t1","kind":"text","body":"RICH-TURN-DONE\n\n## Residual fit\n\nThe fit ran on **39 stations** with the `ak135` model [S1].\n\n| station | rms (s) |\n|---|---|\n| ST01 | 0.18 |\n| ST02 | 0.24 |\n\n- figure: `fit_out/residuals.png`\n- report: `fit_out/report.md`"}}
-{"v":1,"sid":"fx-frozen","seq":64,"at":1795478401940,"op":"artifact.add","artifact":{"id":"cite:fx-artifact-ak135","kind":"citation","title":"ak135 travel-time tables","ref":"S1","producedBy":{"turnId":"t1"}}}
-{"v":1,"sid":"fx-frozen","seq":65,"at":1795478401940,"op":"block.add","block":{"id":"t1:cite8","turnId":"t1","kind":"artifact","state":"ok","summary":"ak135 travel-time tables","ref":{"artifactId":"cite:fx-artifact-ak135"}}}
-{"v":1,"sid":"fx-frozen","seq":66,"at":1795478401940,"op":"turn.close","turnId":"t1","status":"done","usage":{"tokIn":45150,"tokOut":0,"cost":0.0169,"cited":1}}
-{"v":1,"sid":"fx-frozen","seq":67,"at":1795478401940,"op":"session.patch","patch":{"state":"idle"}}
-{"v":1,"sid":"fx-frozen","seq":68,"at":1795478401940,"op":"turn.open","turn":{"id":"fx-child-0001:t1","user":"check the fit residuals","taskId":"fxagent00001"}}
-{"v":1,"sid":"fx-frozen","seq":69,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:tool:call_fxc_01","turnId":"fx-child-0001:t1","kind":"tool","tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv","args":"fit_out/residuals.csv"}}}
-{"v":1,"sid":"fx-frozen","seq":70,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:tool:call_fxc_01","state":"ok","patch":{"tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv","args":"fit_out/residuals.csv","resultSize":"2 lines"},"body":"station,residual_s\nST01,0.18"}}
-{"v":1,"sid":"fx-frozen","seq":71,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:b1","turnId":"fx-child-0001:t1","kind":"text","body":"residuals look gaussian"}}
-{"v":1,"sid":"fx-frozen","seq":72,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:b1","state":"ok"}
-{"v":1,"sid":"fx-frozen","seq":73,"at":1795478401940,"op":"turn.close","turnId":"fx-child-0001:t1","status":"done"}
+{"v":1,"sid":"fx-frozen","seq":64,"at":1795478401940,"op":"artifact.add","artifact":{"id":"diff:fit_out/report.md","kind":"diff","title":"fit_out/report.md","ref":"fit_out/report.md","producedBy":{"turnId":"t1"}}}
+{"v":1,"sid":"fx-frozen","seq":65,"at":1795478401940,"op":"block.add","block":{"id":"t1:edit:fit_out/report.md","turnId":"t1","kind":"artifact","state":"ok","summary":"fit_out/report.md","ref":{"artifactId":"diff:fit_out/report.md"}}}
+{"v":1,"sid":"fx-frozen","seq":66,"at":1795478401940,"op":"artifact.add","artifact":{"id":"cite:fx-artifact-ak135","kind":"citation","title":"ak135 travel-time tables","ref":"S1","producedBy":{"turnId":"t1"}}}
+{"v":1,"sid":"fx-frozen","seq":67,"at":1795478401940,"op":"block.add","block":{"id":"t1:cite8","turnId":"t1","kind":"artifact","state":"ok","summary":"ak135 travel-time tables","ref":{"artifactId":"cite:fx-artifact-ak135"},"body":"Travel times for the ak135 one-dimensional velocity model."}}
+{"v":1,"sid":"fx-frozen","seq":68,"at":1795478401940,"op":"block.patch","blockId":"t1:b1","patch":{"body":"125 tool schemas in request (~18.9k tokens), 31 callable (family)\nmodel: fixture-model"}}
+{"v":1,"sid":"fx-frozen","seq":69,"at":1795478401940,"op":"turn.close","turnId":"t1","status":"done","usage":{"tokIn":45150,"tokOut":0,"rounds":[{"tokIn":9510,"tokOut":0},{"tokIn":10580,"tokOut":0},{"tokIn":12040,"tokOut":0},{"tokIn":13020,"tokOut":0}],"cost":0.0169,"cited":1}}
+{"v":1,"sid":"fx-frozen","seq":70,"at":1795478401940,"op":"session.patch","patch":{"state":"idle"}}
+{"v":1,"sid":"fx-frozen","seq":71,"at":1795478401940,"op":"turn.open","turn":{"id":"fx-child-0001:t1","user":"check the fit residuals","taskId":"fxagent00001"}}
+{"v":1,"sid":"fx-frozen","seq":72,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:tool:call_fxc_01","turnId":"fx-child-0001:t1","kind":"tool","tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv","args":"fit_out/residuals.csv"}}}
+{"v":1,"sid":"fx-frozen","seq":73,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:tool:call_fxc_01","state":"ok","patch":{"tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv","args":"fit_out/residuals.csv","resultSize":"2 lines"},"body":"station,residual_s\nST01,0.18"}}
+{"v":1,"sid":"fx-frozen","seq":74,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:b1","turnId":"fx-child-0001:t1","kind":"text","body":"residuals look gaussian"}}
+{"v":1,"sid":"fx-frozen","seq":75,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:b1","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":76,"at":1795478401940,"op":"turn.close","turnId":"fx-child-0001:t1","status":"done"}

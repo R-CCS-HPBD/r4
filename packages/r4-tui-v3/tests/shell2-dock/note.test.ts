@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ANSWER_EMPTY_HINT, NOTE_EMPTY_HINT } from "../../src/shell2/dock/hint";
 import { noteKey, notePaste } from "../../src/shell2/dock/note";
 import { type DockState, NOTE_MAX } from "../../src/shell2/dock/types";
 import { approval, focusedOn, freeQuestion, frozen, question } from "./helpers";
@@ -96,11 +97,21 @@ describe("noteKey: enter", () => {
     expect(result).toEqual({ state: RELEASED, used: true, effect: { kind: "answer", askId: "approval:7", optionId: "reject", note: "use the venv" } });
   });
 
-  it("an empty note sends the option alone: no note key", () => {
-    const result = noteKey(noting("   "), approval(), "enter");
-    expect(result.effect).toEqual({ kind: "answer", askId: "approval:7", optionId: "reject" });
-    expect(result.effect && Object.hasOwn(result.effect, "note")).toBe(false);
-    expect(result.state).toEqual(RELEASED);
+  // Finding persona-04 (2026-12-30): Tab then Enter approved a command.
+  it("an empty note sends nothing and says so", () => {
+    for (const pending of ["once", "reject"]) {
+      const state = { ...noting("   "), pending };
+      const result = noteKey(state, approval(), "enter");
+      expect(result).toEqual({ state, used: true, hint: NOTE_EMPTY_HINT });
+    }
+    const asked = freeQuestion();
+    const free = focusedOn(asked, { stage: "note", note: "" });
+    expect(noteKey(free, asked, "enter")).toEqual({ state: free, used: true, hint: ANSWER_EMPTY_HINT });
+  });
+
+  it("the note of a refusal can only reject", () => {
+    const result = noteKey(noting("yes do it, approve"), approval(), "enter");
+    expect(result.effect).toEqual({ kind: "answer", askId: "approval:7", optionId: "reject", note: "yes do it, approve" });
   });
 
   it("a free answer is sent as the note, with no optionId key", () => {

@@ -195,6 +195,9 @@ The Assistant Service supports three deployment modes:
 - Advantage: no GPU needed, persists across endpoint lifecycles, serves
   multiple endpoints, RAG service is co-located on the same host
 - Disadvantage: network hop from compute node to frontend for retrieval
+- The service has no login, so it listens on loopback and gets only the
+  variables it reads (2026-12-26). `umrs_front_assistant_frontend_host` sets
+  another address for a site with callers on other machines
 - **Implementation:**
   `deploy/ansible/roles/front_end/templates/frontend-assistant-service.yaml.j2`
 

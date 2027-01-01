@@ -39,10 +39,10 @@ afterEach(() => {
 });
 
 describe("catalog pane header", () => {
-  it("reads 'science catalog  0 assets' on one line, not overprinted", async () => {
+  it("reads 'data catalogue  0 assets' on one line, not overprinted", async () => {
     const s = await mount();
     const frame = s.captureCharFrame();
-    expect(frame).toContain("science catalog  0 assets");
+    expect(frame).toContain("data catalogue  0 assets");
     expect(frame).not.toContain("sc0eassetstalog");
   });
 

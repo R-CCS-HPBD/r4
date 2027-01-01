@@ -2,13 +2,18 @@
  * Graph view — knowledge graph visualization.
  *
  * Mirrors r4-tui-v3 KnowledgeGraphViewer component. Provides an interactive
- * node-based visualization of the knowledge graph with pan/zoom, node info,
- * and relationship edges rendered in canvas.
+ * node-based visualization of the knowledge graph of the selected project
+ * (the title bar's Project), drawn on a canvas that follows the page width.
+ * The graph is fitted to its frame until the person zooms or moves it.
  */
 
-import { useRef, useEffect, useState, useMemo, useCallback } from "react";
+import { useRef, useEffect, useState, useCallback, type MouseEvent, type RefObject, type WheelEvent } from "react";
+import { describeFailure, type Failure } from "../companion/format";
+import { fitView, frameSize, nodeAt, zoomAbout, type Frame, type GraphView } from "../companion/graphFit";
+import { LoadError, Purpose } from "../components/LoadError";
 import { Shell } from "../components/Shell";
-import { DEFAULT_PROJECT_ID } from "../companion/project";
+import { useSelectedProject } from "../components/useSelectedProject";
+import { setSelectedProject } from "../companion/project";
 import {
   fetchProjectKnowledgeGraph,
   layoutKnowledgeNodes,
@@ -18,49 +23,100 @@ import {
   typeColor,
   type GraphEdge,
   type GraphNode,
+  type KnowledgeGraphPayload,
 } from "../companion/knowledge";
+import { drawGraph, physicsStep } from "./graphDraw";
 
-/** Canvas size the physics + layout constants target. */
-const CANVAS_W = 800;
-const CANVAS_H = 500;
+/** The size the layout is seeded for; the view fits it to the frame on the page. */
+const LAYOUT_W = 800;
+const LAYOUT_H = 500;
+const FIRST_FRAME: Frame = { width: LAYOUT_W, height: LAYOUT_H };
 
-/** Live growth: poll cadence and spawn-pulse duration. */
+/** Live growth: poll cadence. */
 const POLL_MS = 4000;
-const PULSE_MS = 4500;
-
-/** Project to render: `?project=<id>` query param wins, else the console default. */
-function initialProjectId(): string {
-  const fromQuery = new URLSearchParams(window.location.search).get("project");
-  return fromQuery && fromQuery.trim() ? fromQuery.trim() : DEFAULT_PROJECT_ID;
-}
 
 /** Fetch lifecycle for the knowledge graph. */
-type LoadState =
+export type LoadState =
   | { status: "loading" }
   | { status: "ready" }
   | { status: "empty" }
-  | { status: "error"; message: string };
-/* ── Main view ─────────────────────────────────────────────────────────── */
+  | { status: "error"; failure: Failure; retrying?: boolean };
 
-export function Graph() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+/** What is shown while asking: after a failure and Retry, that failure, marked as asking again. */
+export function retryState(state: LoadState, again: boolean): LoadState {
+  if (again && state.status === "error") return { ...state, retrying: true };
+  return { status: "loading" };
+}
+
+/** The line above the graph: what is drawn, or that nothing can be. */
+function GraphSummary({ loadState, projectId, newCount, children }: {
+  loadState: LoadState;
+  projectId: string;
+  newCount: number;
+  children: React.ReactNode;
+}) {
+  if (loadState.status === "loading") return <>Loading project knowledge…</>;
+  if (loadState.status === "error") return <span style={{ color: "#fca5a5" }}>Unavailable</span>;
+  return (
+    <>
+      {children} · project {projectId}
+      {newCount > 0 && <span style={styles.newBadge}>+{newCount} new</span>}
+      <span style={styles.liveWrap} title={`Refreshing every ${POLL_MS / 1000}s`}>
+        <span style={styles.liveDot} />
+        live
+      </span>
+    </>
+  );
+}
+
+/** What the frame says while there is no graph to draw: three different displays. */
+export function GraphPlaceholder({ loadState, projectId, onRetry }: {
+  loadState: LoadState;
+  projectId: string;
+  onRetry: () => void;
+}) {
+  if (loadState.status === "error") {
+    return <LoadError failure={loadState.failure} onRetry={onRetry} retrying={loadState.retrying} />;
+  }
+  if (loadState.status === "empty") {
+    return (
+      <span>
+        No knowledge in project “{projectId}” yet.<br />
+        Feed files or run a research loop — nodes appear here as the graph builds.
+      </span>
+    );
+  }
+  return <span role="status">Loading…</span>;
+}
+/* ── Hooks ─────────────────────────────────────────────────────────────── */
+
+/**
+ * A link with `?project=<id>` selects that project for the console, once:
+ * the title bar says which project is shown, and the address does not
+ * override what the person picks afterwards.
+ */
+function useLinkedProject(): void {
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const linked = url.searchParams.get("project")?.trim();
+    if (!linked) return;
+    url.searchParams.delete("project");
+    window.history.replaceState(window.history.state, "", url.toString());
+    setSelectedProject(linked);
+  }, []);
+}
+
+/** The graph of one project, kept live: polled, and moved by the layout. */
+function useKnowledgeGraph(projectId: string) {
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [edges, setEdges] = useState<GraphEdge[]>([]);
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [panX, setPanX] = useState(0);
-  const [panY, setPanY] = useState(0);
-  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [recentAdds, setRecentAdds] = useState<GraphNode[]>([]);
-  /* Viewed project: chat-created projects are visible via ?project=<id> or
-     the top-bar field (interim until the console project switcher lands). */
-  const [projectId, setProjectId] = useState<string>(initialProjectId);
-  const [projectInput, setProjectInput] = useState<string>(initialProjectId);
   /* Poll reads latest nodes without re-arming effects; startedRef marks the
      initial attempt so silent polls never mask a first-load error. */
   const nodesRef = useRef<GraphNode[]>([]);
   const startedRef = useRef(false);
+  const shownProject = useRef(projectId);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -69,64 +125,63 @@ export function Graph() {
   /* Project switch: full reset (declared before the polling effect so it
      runs first on the same commit) — no cross-project pulse artifacts. */
   useEffect(() => {
+    shownProject.current = projectId;
     nodesRef.current = [];
     startedRef.current = false;
     setNodes([]);
     setEdges([]);
-    setSelectedNode(null);
     setRecentAdds([]);
   }, [projectId]);
 
-  /* Live fetch — initial load honors empty/error; silent polls merge so
-     existing nodes keep physics positions and newcomers spawn with bornAt
+  /* Existing nodes keep physics positions and newcomers spawn with bornAt
      stamps driving the pulse ring, activity ticker, and '+N new' badge. */
-  const load = useCallback(async () => {
+  const show = useCallback((payload: KnowledgeGraphPayload, first: boolean) => {
+    const seeded = layoutKnowledgeNodes(payload.nodes ?? [], LAYOUT_W, LAYOUT_H);
+    const { merged, added } = mergeGraphNodes(nodesRef.current, seeded, Date.now());
+    setNodes(merged);
+    setEdges(mapKnowledgeEdges(payload.edges ?? []));
+    if (!first && added.length > 0) {
+      setRecentAdds((prev) => [...added, ...prev].slice(0, 4));
+    }
+    setLoadState(seeded.length === 0 ? { status: "empty" } : { status: "ready" });
+  }, []);
+
+  /* Live fetch — initial load honors empty/error; silent polls merge. An
+     answer for a project that is no longer the selected one is dropped. */
+  const load = useCallback(async (again: boolean) => {
     const first = !startedRef.current;
     startedRef.current = true;
-    if (first) {
-      setLoadState({ status: "loading" });
-      setSelectedNode(null);
-    }
+    // A retry keeps the failure, and its Retry button, until the answer is here.
+    if (first) setLoadState((state) => retryState(state, again));
+    const stillShown = () => shownProject.current === projectId;
     try {
       const payload = await fetchProjectKnowledgeGraph(projectId);
-      const seeded = layoutKnowledgeNodes(payload.nodes ?? [], CANVAS_W, CANVAS_H);
-      const graphEdges = mapKnowledgeEdges(payload.edges ?? []);
-      const { merged, added } = mergeGraphNodes(nodesRef.current, seeded, Date.now());
-      setNodes(merged);
-      setEdges(graphEdges);
-      if (!first && added.length > 0) {
-        setRecentAdds((prev) => [...added, ...prev].slice(0, 4));
-      }
-      setLoadState(seeded.length === 0 ? { status: "empty" } : { status: "ready" });
+      if (stillShown()) show(payload, first);
     } catch (error) {
       /* Silent poll failures keep the last good graph on screen. */
-      if (first) {
+      if (first && stillShown()) {
         setLoadState({
           status: "error",
-          message: error instanceof Error ? error.message : "fetch failed",
+          failure: describeFailure("The knowledge graph could not be loaded", error),
         });
       }
     }
-  }, [projectId]);
+  }, [projectId, show]);
+
+  /* Ask again after a failed first load: a second failure is shown too. */
+  const retry = useCallback(() => {
+    startedRef.current = false;
+    void load(true);
+  }, [load]);
 
   /* Initial fetch + live polling (paused while the tab is hidden). */
   useEffect(() => {
-    void load();
+    void load(false);
     const timer = setInterval(() => {
-      if (!document.hidden) void load();
+      if (!document.hidden) void load(false);
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [load]);
-
-  /* Open a different project id — also syncs ?project= for shareable links. */
-  const openProject = useCallback(() => {
-    const next = projectInput.trim();
-    if (!next || next === projectId) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("project", next);
-    window.history.replaceState(null, "", url.toString());
-    setProjectId(next);
-  }, [projectInput, projectId]);
 
   /* Physics simulation */
   useEffect(() => {
@@ -134,279 +189,256 @@ export function Graph() {
     return () => clearInterval(interval);
   }, []);
 
-/* ── Physics + draw helpers (module level keeps component CCN low) ─────────── */
-
-function physicsStep(nodes: GraphNode[]): GraphNode[] {
-  const next = nodes.map((n) => ({ ...n, x: n.x + n.vx, y: n.y + n.vy }));
-  for (let i = 0; i < next.length; i++) {
-    for (let j = i + 1; j < next.length; j++) {
-      const dx = next[j].x - next[i].x;
-      const dy = next[j].y - next[i].y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      if (dist >= 200) continue;
-      const force = (200 - dist) * 0.005;
-      next[i].vx -= (dx / dist) * force;
-      next[i].vy -= (dy / dist) * force;
-      next[j].vx += (dx / dist) * force;
-      next[j].vy += (dy / dist) * force;
-    }
-  }
-  return next.map((n) => ({ ...n, vx: n.vx * 0.95, vy: n.vy * 0.95 }));
+  return { nodes, edges, loadState, recentAdds, retry };
 }
 
-interface DrawState {
+/** The frame follows the width the page gives it (companion/graphFit.ts). */
+function useFrameSize(): { box: RefObject<HTMLDivElement | null>; frame: Frame } {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [frame, setFrame] = useState<Frame>(FIRST_FRAME);
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      // 2: the frame's own border.
+      const next = frameSize(element.clientWidth - 2);
+      setFrame((was) => (was.width === next.width && was.height === next.height ? was : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { box, frame };
+}
+
+interface Pointer {
   nodes: GraphNode[];
-  edges: GraphEdge[];
-  hoveredId: string | null;
-  selectedNode: GraphNode | null;
-  panX: number;
-  panY: number;
-  zoom: number;
-  now: number;
+  view: GraphView;
+  onSelect: (node: GraphNode | null) => void;
+  onView: (view: GraphView) => void;
 }
 
-function drawEdge(ctx: CanvasRenderingContext2D, edge: GraphEdge, state: DrawState): void {
-  const src = state.nodes.find((n) => n.id === edge.source);
-  const tgt = state.nodes.find((n) => n.id === edge.target);
-  if (!src || !tgt) return;
-  const hits = [edge.source, edge.target];
-  const isHighlighted =
-    (state.hoveredId && hits.includes(state.hoveredId)) ||
-    (state.selectedNode && hits.includes(state.selectedNode.id));
-  ctx.beginPath();
-  ctx.moveTo(src.x, src.y);
-  ctx.lineTo(tgt.x, tgt.y);
-  ctx.strokeStyle = isHighlighted ? "rgba(56,189,248,0.8)" : "rgba(51,65,85,0.6)";
-  ctx.lineWidth = isHighlighted ? 2 : 1;
-  ctx.stroke();
+/** Where on the canvas an event happened, inside its border. */
+function pointOf(event: MouseEvent<HTMLCanvasElement>): { x: number; y: number } {
+  const canvas = event.currentTarget;
+  const rect = canvas.getBoundingClientRect();
+  return { x: event.clientX - rect.left - canvas.clientLeft, y: event.clientY - rect.top - canvas.clientTop };
 }
 
-function isNodeDimmed(state: DrawState, node: GraphNode): boolean {
-  if (!state.hoveredId || state.hoveredId === node.id) return false;
-  return !state.edges.some(
-    (e) =>
-      [e.source, e.target].includes(state.hoveredId as string) &&
-      [e.source, e.target].includes(node.id),
+/** The wheel zooms where the pointer is; a press selects a node, or starts
+ * moving the graph. Either ends the fitting until Fit is pressed. */
+function useGraphPointer({ nodes, view, onSelect, onView }: Pointer) {
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const release = () => {
+    drag.current = null;
+  };
+  return {
+    onWheel: (event: WheelEvent<HTMLCanvasElement>) => {
+      const at = pointOf(event);
+      onView(zoomAbout(view, event.deltaY > 0 ? 0.9 : 1.1, at.x, at.y));
+    },
+    onMouseDown: (event: MouseEvent<HTMLCanvasElement>) => {
+      const at = pointOf(event);
+      const hit = nodeAt(nodes, view, at.x, at.y) ?? null;
+      onSelect(hit);
+      drag.current = hit ? null : { x: event.clientX, y: event.clientY };
+    },
+    onMouseMove: (event: MouseEvent<HTMLCanvasElement>) => {
+      const from = drag.current;
+      if (!from || (event.clientX === from.x && event.clientY === from.y)) return;
+      drag.current = { x: event.clientX, y: event.clientY };
+      onView({ ...view, panX: view.panX + event.clientX - from.x, panY: view.panY + event.clientY - from.y });
+    },
+    onMouseUp: release,
+    onMouseLeave: release,
+  };
+}
+
+/* ── Parts ─────────────────────────────────────────────────────────────── */
+
+function ZoomControls({ view, frame, onView, onFit }: {
+  view: GraphView;
+  frame: Frame;
+  onView: (view: GraphView) => void;
+  onFit: () => void;
+}) {
+  const zoomBy = (factor: number) => onView(zoomAbout(view, factor, frame.width / 2, frame.height / 2));
+  return (
+    <div className="r4-graph-zoom" role="group" aria-label="Zoom">
+      <button type="button" className="r4-action" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(0.8)}>
+        −
+      </button>
+      <span style={styles.zoomLabel}>{Math.round(view.zoom * 100)}%</span>
+      <button type="button" className="r4-action" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.25)}>
+        +
+      </button>
+      <button type="button" className="r4-action" title="Show the whole graph in the frame" onClick={onFit}>
+        Fit
+      </button>
+    </div>
   );
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, node: GraphNode, state: DrawState): void {
-  const isHovered = state.hoveredId === node.id;
-  const isSelected = state.selectedNode?.id === node.id;
-  const isDimmed = isNodeDimmed(state, node);
-  const color = typeColor(node.kind);
-
-  ctx.beginPath();
-  ctx.arc(node.x, node.y, node.radius * (isHovered || isSelected ? 1.2 : 1), 0, Math.PI * 2);
-  ctx.fillStyle = isDimmed ? `${color}30` : color;
-  ctx.fill();
-  ctx.strokeStyle = isSelected ? "#ffffff" : `${color}80`;
-  ctx.lineWidth = isSelected ? 2.5 : 1;
-  ctx.stroke();
-
-  ctx.font = `${isHovered ? "bold " : ""}${isDimmed ? 9 : 11}px -apple-system, sans-serif`;
-  ctx.fillStyle = isDimmed ? `${color}40` : "#e2e8f0";
-  ctx.textAlign = "center" as CanvasTextAlign;
-  ctx.fillText(node.label, node.x, node.y + node.radius + 14);
-
-  /* Spawn pulse — expanding ring while the node is younger than PULSE_MS. */
-  if (node.bornAt > 0) {
-    const progress = (state.now - node.bornAt) / PULSE_MS;
-    if (progress >= 0 && progress < 1) {
-      ctx.save();
-      ctx.globalAlpha = (1 - progress) * 0.75;
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, node.radius + 4 + progress * 18, 0, Math.PI * 2);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
+/** The graph in words: the canvas itself says nothing to a screen reader. */
+function NodeList({ nodes }: { nodes: GraphNode[] }) {
+  if (nodes.length === 0) return null;
+  return (
+    <details className="r4-details">
+      <summary>Nodes as a list</summary>
+      <ul style={styles.nodeList}>
+        {presentTypes(nodes).map((kind) => (
+          <li key={kind}>
+            <span style={styles.legendLabel}>{kind}</span>:{" "}
+            {nodes.filter((node) => node.kind === kind).map((node) => node.label).join(", ")}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
-function drawGraph(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, state: DrawState): void {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.translate(state.panX, state.panY);
-  ctx.scale(state.zoom, state.zoom);
-  for (const edge of state.edges) drawEdge(ctx, edge, state);
-  for (const node of state.nodes) drawNode(ctx, node, state);
-  ctx.restore();
+/** Node legend — only types actually present get a swatch, each with its name. */
+function Legend({ nodes }: { nodes: GraphNode[] }) {
+  return (
+    <div style={styles.legend}>
+      {presentTypes(nodes).map((kind) => (
+        <div key={kind} style={styles.legendItem}>
+          <span style={{ ...styles.legendDot, backgroundColor: typeColor(kind) }} />
+          <span style={styles.legendLabel}>{kind}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
+
+/** The nodes joined to `selected` by an edge. */
+function connectedTo(selected: GraphNode, nodes: GraphNode[], edges: GraphEdge[]): GraphNode[] {
+  return edges
+    .filter((e) => e.source === selected.id || e.target === selected.id)
+    .map((e) => nodes.find((n) => n.id === (e.source === selected.id ? e.target : e.source)))
+    .filter(Boolean) as GraphNode[];
+}
+
+function NodeDetail({ node, connected }: { node: GraphNode; connected: GraphNode[] }) {
+  return (
+    <div style={styles.detailPanel}>
+      <h3 style={styles.detailTitle}>{node.label}</h3>
+      <div style={styles.detailRow}>
+        <span style={styles.detailLabel}>Type:</span>
+        <span style={{ color: typeColor(node.kind) }}>{node.kind}</span>
+      </div>
+      <div style={styles.detailRow}>
+        <span style={styles.detailLabel}>ID:</span>
+        <span style={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{node.id}</span>
+      </div>
+      {connected.length > 0 && (
+        <>
+          <div style={styles.detailSectionTitle}>Connections ({connected.length})</div>
+          {connected.map((cn) => (
+            <div key={cn.id} style={styles.connectionItem}>
+              <span style={{ color: typeColor(cn.kind) }}>{cn.label}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Activity ticker — newest arrivals first, keeps the last few spawns visible. */
+function Ticker({ adds }: { adds: GraphNode[] }) {
+  if (adds.length === 0) return null;
+  return (
+    <div style={styles.ticker}>
+      {adds.slice(0, 3).map((n) => (
+        <span key={n.id} style={styles.tickerItem}>
+          <span style={{ ...styles.legendDot, backgroundColor: typeColor(n.kind) }} />
+          ＋ {n.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/* ── Main view ─────────────────────────────────────────────────────────── */
+
+export function Graph() {
+  const projectId = useSelectedProject();
+  // After the line above: its listener is in place when the link selects.
+  useLinkedProject();
+  const { nodes, edges, loadState, recentAdds, retry } = useKnowledgeGraph(projectId);
+  const { box, frame } = useFrameSize();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  /* `null`: fitted to the frame. A view of the person's own once they zoom or move. */
+  const [ownView, setOwnView] = useState<GraphView | null>(null);
+  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const view = ownView ?? fitView(nodes, frame);
+
+  const select = (node: GraphNode | null) => {
+    setSelectedNode(node);
+    setHoveredId(node ? node.id : null);
+  };
+
+  /* Another project: its graph starts fitted, with nothing selected. */
+  useEffect(() => {
+    setOwnView(null);
+    setSelectedNode(null);
+    setHoveredId(null);
+  }, [projectId]);
 
   /* Render canvas */
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    drawGraph(ctx, canvas, { nodes, edges, hoveredId, selectedNode, panX, panY, zoom, now: Date.now() });
-  }, [nodes, edges, zoom, panX, panY, hoveredId, selectedNode]);
+    drawGraph(ctx, canvas, { nodes, edges, hoveredId, selectedNode, view, now: Date.now() });
+  }, [nodes, edges, view.zoom, view.panX, view.panY, hoveredId, selectedNode, frame]);
 
-  /* Mouse handlers */
-  const handleWheel = (e: React.WheelEvent) => {
-    const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    setZoom((z) => Math.max(0.3, Math.min(3, z * delta)));
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = (e.clientX - rect.left - panX) / zoom;
-    const my = (e.clientY - rect.top - panY) / zoom;
-
-    const clicked = nodes.find((n) => {
-      const dx = mx - n.x;
-      const dy = my - n.y;
-      return dx * dx + dy * dy < (n.radius + 5) * (n.radius + 5);
-    });
-
-    if (clicked) {
-      setSelectedNode(clicked);
-      setHoveredId(clicked.id);
-    } else {
-      setSelectedNode(null);
-      setHoveredId(null);
-    }
-  };
-
-  /* Connected nodes for selected node info */
-  const connectedNodes = useMemo(() => {
-    if (!selectedNode) return [];
-    return edges
-      .filter((e) => e.source === selectedNode.id || e.target === selectedNode.id)
-      .map((e) => {
-        const otherId = e.source === selectedNode.id ? e.target : e.source;
-        return nodes.find((n) => n.id === otherId);
-      })
-      .filter(Boolean) as GraphNode[];
-  }, [selectedNode, edges, nodes]);
-
+  const pointer = useGraphPointer({ nodes, view, onSelect: select, onView: setOwnView });
   /* Nodes that arrived while this view was open (bornAt set by live polls). */
   const newCount = nodes.reduce((count, n) => count + (n.bornAt > 0 ? 1 : 0), 0);
 
   return (
     <Shell title="Graph">
-      {/* Top bar */}
-      <div style={styles.topBar}>
+      <Purpose>What your project knows: findings, data and methods, and how they connect.</Purpose>
+      <div className="r4-graph-bar">
         <span style={styles.nodeCount}>
-          {loadState.status === "loading" && "Loading project knowledge…"}
-          {loadState.status === "error" && (
-            <span style={{ color: "#f87171" }}>Knowledge unavailable: {loadState.message}</span>
-          )}
-          {(loadState.status === "ready" || loadState.status === "empty") && (
-            <>
-              {nodes.length} nodes · {edges.length} edges · project {projectId}
-              {newCount > 0 && <span style={styles.newBadge}>+{newCount} new</span>}
-              <span style={styles.liveWrap} title={`Refreshing every ${POLL_MS / 1000}s`}>
-                <span style={styles.liveDot} />
-                live
-              </span>
-            </>
-          )}
+          <GraphSummary loadState={loadState} projectId={projectId} newCount={newCount}>
+            {nodes.length} nodes · {edges.length} edges
+          </GraphSummary>
         </span>
-        <input
-          style={styles.projectInput}
-          value={projectInput}
-          onChange={(e) => setProjectInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") openProject();
-          }}
-          placeholder="project id"
-          title="Knowledge project to render (chat project ids work here)"
-        />
-        <button style={{ ...styles.zoomBtn, width: "auto", padding: "0 0.5rem" }} onClick={openProject}>
-          open
-        </button>
-        <div style={styles.zoomControls}>
-          <button style={styles.zoomBtn} onClick={() => setZoom((z) => Math.max(0.3, z * 0.8))}>
-            −
-          </button>
-          <span style={styles.zoomLabel}>{Math.round(zoom * 100)}%</span>
-          <button style={styles.zoomBtn} onClick={() => setZoom((z) => Math.min(3, z * 1.25))}>
-            +
-          </button>
-          <button style={styles.zoomBtn} onClick={() => { setZoom(1); setPanX(0); setPanY(0); }}>
-            ⟲
-          </button>
-        </div>
+        <ZoomControls view={view} frame={frame} onView={setOwnView} onFit={() => setOwnView(null)} />
       </div>
+      <Ticker adds={recentAdds} />
 
-      {/* Activity ticker — newest arrivals first, keeps the last few spawns visible. */}
-      {recentAdds.length > 0 && (
-        <div style={styles.ticker}>
-          {recentAdds.slice(0, 3).map((n) => (
-            <span key={n.id} style={styles.tickerItem}>
-              <span style={{ ...styles.legendDot, backgroundColor: typeColor(n.kind) }} />
-              ＋ {n.label}
-            </span>
-          ))}
+      <div className="r4-graph-layout">
+        <div ref={box} className="r4-graph-frame">
+          {loadState.status === "ready" ? (
+            <canvas
+              ref={canvasRef}
+              width={frame.width}
+              height={frame.height}
+              className="r4-graph-canvas"
+              role="img"
+              aria-label={`Knowledge graph of project ${projectId}: ${nodes.length} nodes, ${edges.length} edges. The nodes are listed under the graph.`}
+              {...pointer}
+              onMouseEnter={() => setHoveredId(null)}
+            />
+          ) : (
+            <div className="r4-graph-canvas r4-graph-empty" style={{ minHeight: frame.height }}>
+              <GraphPlaceholder loadState={loadState} projectId={projectId} onRetry={retry} />
+            </div>
+          )}
+          <NodeList nodes={nodes} />
         </div>
-      )}
-
-      <div style={styles.graphLayout}>
-        {loadState.status === "ready" ? (
-          <canvas
-            ref={canvasRef}
-            width={CANVAS_W}
-            height={CANVAS_H}
-            style={styles.canvas}
-            onWheel={handleWheel}
-            onMouseDown={handleMouseDown}
-            onMouseEnter={() => setHoveredId(null)}
-          />
-        ) : (
-          <div style={{ ...styles.canvas, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontSize: "0.85rem", textAlign: "center", padding: "1rem" }}>
-            {loadState.status === "loading" && "Loading…"}
-            {loadState.status === "empty" && (
-              <>No knowledge in project “{projectId}” yet.<br />Feed files or run a research loop — nodes appear here as the graph builds.</>
-            )}
-            {loadState.status === "error" && (
-              <>
-                Knowledge graph unavailable — {loadState.message}<br />
-                <button style={{ ...styles.zoomBtn, width: "auto", padding: "0 0.5rem", marginTop: "0.75rem" }} onClick={() => void load()}>
-                  retry
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Node legend — only types actually present get a swatch */}
-        <div style={styles.legend}>
-          {presentTypes(nodes).map((kind) => (
-            <div key={kind} style={styles.legendItem}>
-              <span style={{ ...styles.legendDot, backgroundColor: typeColor(kind) }} />
-              <span style={styles.legendLabel}>{kind}</span>
-            </div>
-          ))}
+        <div className="r4-graph-side">
+          <Legend nodes={nodes} />
+          {selectedNode && (
+            <NodeDetail node={selectedNode} connected={connectedTo(selectedNode, nodes, edges)} />
+          )}
         </div>
-
-        {/* Selected node detail panel */}
-        {selectedNode && (
-          <div style={styles.detailPanel}>
-            <h3 style={styles.detailTitle}>{selectedNode.label}</h3>
-            <div style={styles.detailRow}>
-              <span style={styles.detailLabel}>Type:</span>
-              <span style={{ color: typeColor(selectedNode.kind) }}>{selectedNode.kind}</span>
-            </div>
-            <div style={styles.detailRow}>
-              <span style={styles.detailLabel}>ID:</span>
-              <span style={{ fontFamily: "monospace" }}>{selectedNode.id}</span>
-            </div>
-            {connectedNodes.length > 0 && (
-              <>
-                <div style={styles.detailSectionTitle}>Connections ({connectedNodes.length})</div>
-                {connectedNodes.map((cn) => (
-                  <div key={cn.id} style={styles.connectionItem}>
-                    <span style={{ color: typeColor(cn.kind) }}>{cn.label}</span>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-        )}
       </div>
     </Shell>
   );
@@ -415,15 +447,15 @@ function drawGraph(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, sta
 /* ── Styles ────────────────────────────────────────────────────────────── */
 
 const styles: Record<string, React.CSSProperties> = {
-  topBar: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "0.75rem",
-  },
   nodeCount: {
-    fontSize: "0.75rem",
-    color: "#64748b",
+    fontSize: "0.8rem",
+    color: "#94a3b8",
+  },
+  nodeList: {
+    margin: "0.5rem 0 0",
+    paddingLeft: "1.25rem",
+    fontSize: "0.8rem",
+    color: "#cbd5e1",
   },
   liveWrap: {
     display: "inline-flex",
@@ -465,52 +497,11 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "0.35rem",
     whiteSpace: "nowrap" as const,
   },
-  zoomControls: {
-    display: "flex",
-    alignItems: "center",
-    gap: "0.375rem",
-  },
-  projectInput: {
-    width: "140px",
-    height: "28px",
-    padding: "0 0.5rem",
-    backgroundColor: "#0f172a",
-    border: "1px solid #334155",
-    borderRadius: "6px",
-    color: "#e2e8f0",
-    fontSize: "0.75rem",
-    marginLeft: "auto",
-    marginRight: "0.375rem",
-  },
-  zoomBtn: {
-    width: "28px",
-    height: "28px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1e293b",
-    border: "1px solid #334155",
-    borderRadius: "6px",
-    color: "#94a3b8",
-    cursor: "pointer",
-    fontSize: "0.875rem",
-  },
   zoomLabel: {
     fontSize: "0.75rem",
     color: "#94a3b8",
     minWidth: "3ch",
     textAlign: "center" as const,
-  },
-  graphLayout: {
-    display: "grid",
-    gridTemplateColumns: "1fr 200px",
-    gap: "1rem",
-  },
-  canvas: {
-    backgroundColor: "#0f172a",
-    border: "1px solid #334155",
-    borderRadius: "8px",
-    cursor: "grab",
   },
   legend: {
     display: "flex",
@@ -538,7 +529,6 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #334155",
     borderRadius: "8px",
     padding: "1rem",
-    gridRow: "1 / 3",
   },
   detailTitle: {
     fontSize: "0.875rem",

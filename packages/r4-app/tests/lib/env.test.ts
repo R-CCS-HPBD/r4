@@ -15,6 +15,7 @@ function appEnv(fetch: ApiFetch): AppEnv {
     now: () => 0,
     setTitle: vi.fn(),
     assign: vi.fn(),
+    open: vi.fn(() => false),
   };
 }
 

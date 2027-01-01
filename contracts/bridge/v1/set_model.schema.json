@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://r4.dev/contracts/bridge/v1/set_model.schema.json",
   "title": "set_model",
-  "description": "Bounded UI snapshot of the active session (``get_state``).",
+  "description": "set_model: the new snapshot, and a ``notice`` about the set effort.",
   "x-bridge-protocol": 1,
-  "$ref": "#/$defs/StateSnapshot",
+  "$ref": "#/$defs/SetModelResult",
   "$defs": {
     "EndpointBudget": {
       "type": "object",
@@ -148,6 +148,70 @@
         "notice",
         "mcp_error",
         "detail"
+      ],
+      "additionalProperties": true
+    },
+    "SetModelResult": {
+      "type": "object",
+      "description": "set_model: the new snapshot, and a ``notice`` about the set effort.",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/SnapshotSession"
+        },
+        "config": {
+          "$ref": "#/$defs/SnapshotConfig"
+        },
+        "total_messages": {
+          "type": "integer"
+        },
+        "message_window": {
+          "type": "integer"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotMessage"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkillRow"
+          }
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageReport"
+        },
+        "active_endpoints": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "progress": {
+          "$ref": "#/$defs/ProgressSnapshot"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "session",
+        "config",
+        "total_messages",
+        "message_window",
+        "messages",
+        "skills",
+        "usage",
+        "active_endpoints",
+        "progress"
       ],
       "additionalProperties": true
     },
@@ -342,6 +406,9 @@
         },
         "sandbox": {
           "$ref": "#/$defs/SandboxState"
+        },
+        "reasoning_effort": {
+          "type": "string"
         }
       },
       "required": [
@@ -364,60 +431,6 @@
         "knowledge_acquisition",
         "venue",
         "venue_runtime"
-      ],
-      "additionalProperties": true
-    },
-    "StateSnapshot": {
-      "type": "object",
-      "description": "Bounded UI snapshot of the active session (``get_state``).",
-      "properties": {
-        "session": {
-          "$ref": "#/$defs/SnapshotSession"
-        },
-        "config": {
-          "$ref": "#/$defs/SnapshotConfig"
-        },
-        "total_messages": {
-          "type": "integer"
-        },
-        "message_window": {
-          "type": "integer"
-        },
-        "messages": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SnapshotMessage"
-          }
-        },
-        "skills": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SkillRow"
-          }
-        },
-        "usage": {
-          "$ref": "#/$defs/UsageReport"
-        },
-        "active_endpoints": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "progress": {
-          "$ref": "#/$defs/ProgressSnapshot"
-        }
-      },
-      "required": [
-        "session",
-        "config",
-        "total_messages",
-        "message_window",
-        "messages",
-        "skills",
-        "usage",
-        "active_endpoints",
-        "progress"
       ],
       "additionalProperties": true
     },

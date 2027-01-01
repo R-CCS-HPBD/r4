@@ -21,7 +21,7 @@ export interface WorktreeView {
 }
 
 export const WORKTREE_USAGE =
-  "usage: /worktree [list] · /worktree <name> · /worktree exit [keep|remove] [--discard] · /worktree mode [off|auto]";
+  "usage: /worktree [list] · /worktree <name> · /worktree exit [keep|remove] [--discard [why]] · /worktree mode [off|auto]";
 
 /** One registered worktree (`worktree.list` rows). */
 export interface WorktreeRowLike {
@@ -60,13 +60,24 @@ export function worktreeListText(rows: WorktreeRowLike[], current: string, error
 export type WorktreeArgs =
   | { verb: "list" }
   | { verb: "enter"; name: string; base: "head" | "default" }
-  | { verb: "exit"; action: "keep" | "remove"; discard: boolean }
+  | { verb: "exit"; action: "keep" | "remove"; discard: boolean; reason?: string }
   | { verb: "mode"; mode: string }
   | { verb: "usage" };
 
+/** The words after `--discard` are the reason, kept with archived knowledge. */
 function parseExit(rest: string[]): WorktreeArgs {
-  const action = rest.includes("remove") ? "remove" : "keep";
-  return { verb: "exit", action, discard: rest.includes("--discard") };
+  const at = rest.indexOf("--discard");
+  const why = at < 0 ? [] : rest.slice(at + 1);
+  const late = why[0] === "remove"; // `exit --discard remove`
+  const action = late || (at < 0 ? rest : rest.slice(0, at)).includes("remove") ? "remove" : "keep";
+  const reason = why.slice(late ? 1 : 0).join(" ");
+  return { verb: "exit", action, discard: at >= 0, ...(reason ? { reason } : {}) };
+}
+
+/** `worktree.exit` parameters. */
+export function worktreeExitParams(exit: Extract<WorktreeArgs, { verb: "exit" }>): Record<string, unknown> {
+  const { verb: _verb, ...params } = exit;
+  return params;
 }
 
 /** `/worktree` → what to do. */

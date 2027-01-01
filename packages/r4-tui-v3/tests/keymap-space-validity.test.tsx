@@ -66,8 +66,9 @@ describe("keymap binding spaces (live keymap)", () => {
     setup.renderer.destroy();
     expect(sessionsBound.length).toBeGreaterThanOrEqual(7); // up/down/enter/return/n/r/p/d/x
     expect(codeviewBound.length).toBeGreaterThanOrEqual(6); // up/down/o/r/R/t
-    // Click-only focus (2026-10-03): NO key moves terminal focus — no
-    // term.* commands, no ctrl+alt+t, no term-scoped bindings.
+    // The terminal has no bindings of its own (its shell takes every key):
+    // no term.* commands, no ctrl+alt+t, no term-scoped rows. Focus moves
+    // by F8 (the global pane-focus chord) or a click.
     expect(termBound.length).toBe(0);
     expect(keyFocusSwitch).toBeUndefined();
   });

@@ -145,7 +145,7 @@ afterEach(() => {
 });
 
 const {
-  LocalInput,
+  LocalInputPanel,
   LocalInputTable,
   lookupLocalFiles,
   rowsWithoutResults,
@@ -234,21 +234,21 @@ async function pushSingleFileWithStatus(status: string): Promise<string> {
     items: [{ rel_path: "a.txt", state: "absent" }],
   });
 
-  let tree = render(element(LocalInput));
+  let tree = render(element(LocalInputPanel));
   const directory = findElement(tree, (node) => node.props.type === "file");
   const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
   (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
   (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-  tree = rerender(element(LocalInput));
+  tree = rerender(element(LocalInputPanel));
   const lookupForm = findElement(tree, (node) => node.type === "form");
   await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-  tree = rerender(element(LocalInput));
+  tree = rerender(element(LocalInputPanel));
   const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
   await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-  tree = rerender(element(LocalInput));
+  tree = rerender(element(LocalInputPanel));
   return textContent(tree);
 }
 
@@ -275,19 +275,19 @@ describe("This computer view", () => {
         },
       });
     };
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const input = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     expect(input).not.toBeNull();
     (input!.props.onChange as (event: unknown) => void)({
       target: { value: "upload/one" },
     });
 
-    tree = rerender(element(LocalInput));
-    const form = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    tree = rerender(element(LocalInputPanel));
+    const form = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     expect(form).not.toBeNull();
     await (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(requests).toHaveLength(1);
     expect(requests[0]!.path).toBe("/gw/uploads/manifests/upload%2Fone");
     expect(requests[0]!.init?.method).toBe("GET");
@@ -299,30 +299,30 @@ describe("This computer view", () => {
   });
 
   test("shows a local error for an empty durable manifest id", async () => {
-    let tree = render(element(LocalInput));
-    const form = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    let tree = render(element(LocalInputPanel));
+    const form = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     expect(form).not.toBeNull();
     await (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("Enter an upload manifest id.");
     expect(gatewayFetchMock).not.toHaveBeenCalled();
   });
 
   test("shows durable status request failures without a request body", async () => {
     handler = async () => jsonResponse({ detail: "not found" }, 404);
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const input = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     (input!.props.onChange as (event: unknown) => void)({
       target: { value: "missing" },
     });
 
-    tree = rerender(element(LocalInput));
-    const form = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    tree = rerender(element(LocalInputPanel));
+    const form = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     await (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
-    expect(textContent(tree)).toContain("Durable upload status failed: the gateway returned HTTP 404");
+    tree = rerender(element(LocalInputPanel));
+    expect(textContent(tree)).toContain("Upload status failed: the gateway returned HTTP 404");
     expect(gatewayFetchMock).toHaveBeenCalledTimes(1);
     expect(gatewayFetchMock.mock.calls[0]?.[1]?.body).toBeUndefined();
   });
@@ -334,18 +334,18 @@ describe("This computer view", () => {
     });
     handler = async () => pendingStatus;
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const input = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     (input!.props.onChange as (event: unknown) => void)({
       target: { value: "upload/old" },
     });
 
-    tree = rerender(element(LocalInput));
-    const form = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    tree = rerender(element(LocalInputPanel));
+    const form = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     const submission = (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await waitForRequest();
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const changedInput = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     (changedInput!.props.onChange as (event: unknown) => void)({
       target: { value: "upload/new" },
@@ -359,7 +359,7 @@ describe("This computer view", () => {
     }));
     await submission;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).not.toContain("upload/old");
     expect(textContent(tree)).not.toContain("uploading");
 
@@ -370,11 +370,11 @@ describe("This computer view", () => {
         received_parts: [1, 2],
       },
     });
-    tree = rerender(element(LocalInput));
-    const currentForm = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    tree = rerender(element(LocalInputPanel));
+    const currentForm = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     await (currentForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("upload/new");
     expect(textContent(tree)).toContain("verified");
     expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
@@ -383,11 +383,12 @@ describe("This computer view", () => {
   });
 
   test("renders the directory picker and does not request lookup automatically", () => {
-    const tree = render(element(LocalInput));
+    const tree = render(element(LocalInputPanel));
     const text = textContent(tree);
     const serialized = JSON.stringify(tree);
 
-    expect(text).toContain("This computer");
+    // The title is the page's (MediaLocalInput.test.tsx); this is the content.
+    expect(text).toContain("Choose a folder on this computer.");
     expect(serialized).toContain('"type":"file"');
     expect(serialized).toContain("webkitdirectory");
     expect(text).toContain("Bucket");
@@ -421,7 +422,7 @@ describe("This computer view", () => {
       return pushResponse;
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
@@ -429,11 +430,11 @@ describe("This computer view", () => {
     const uploadId = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     (uploadId!.props.onChange as (event: unknown) => void)({ target: { value: "upload/old" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     const pendingLookup = (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await waitForRequest();
-    const durableForm = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    const durableForm = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     const pendingDurable = (durableForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
@@ -442,7 +443,7 @@ describe("This computer view", () => {
       PROJECT_SELECTION_CHANGE_EVENT,
       { detail: { projectId: "project-new" } },
     ));
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(lookupSignal?.aborted).toBe(true);
     expect(textContent(tree)).toContain("0 file(s) selected");
     expect(textContent(tree)).not.toContain("a.txt");
@@ -454,7 +455,7 @@ describe("This computer view", () => {
       manifest: { manifest_id: "upload/old", status: "verified", received_parts: [1] },
     }));
     await Promise.all([pendingLookup, pendingDurable]);
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).not.toContain("present_verified");
     expect(textContent(tree)).not.toContain("verified");
     expect(textContent(tree)).not.toContain("upload/old");
@@ -465,7 +466,7 @@ describe("This computer view", () => {
     (nextDirectory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const nextBucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (nextBucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const workerForm = findElement(tree, (node) => node.type === "form");
     const pendingWorker = (workerForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     const worker = TestWorker.instances[0]!;
@@ -477,7 +478,7 @@ describe("This computer view", () => {
     expect(worker.terminated).toBe(true);
     staleMessage?.({ data: { inventory: [{ path: "a.txt", size: 1, sha256: "stale" }] } });
     await pendingWorker;
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("0 file(s) selected");
     expect(textContent(tree)).not.toContain("a.txt");
     expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
@@ -487,11 +488,11 @@ describe("This computer view", () => {
     (pushDirectory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const pushBucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (pushBucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushLookupForm = findElement(tree, (node) => node.type === "form");
     handler = async () => jsonResponse({ items: [{ rel_path: "a.txt", state: "absent" }] });
     await (pushLookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const pendingPush = (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -504,7 +505,7 @@ describe("This computer view", () => {
     reportPushProgress?.(1, 1);
     resolvePush({ manifest: { manifest_id: "upload/old", status: "verified", received_parts: [1] } });
     await pendingPush;
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("0 file(s) selected");
     expect(textContent(tree)).not.toContain("a.txt");
     expect(textContent(tree)).not.toContain("upload/old");
@@ -527,9 +528,9 @@ describe("This computer view", () => {
     }) as typeof globalThis.removeEventListener;
 
     try {
-      render(element(LocalInput));
-      rerender(element(LocalInput));
-      rerender(element(LocalInput));
+      render(element(LocalInputPanel));
+      rerender(element(LocalInputPanel));
+      rerender(element(LocalInputPanel));
       expect(listeners.size).toBe(1);
 
       for (const cleanup of effectCleanups.splice(0)) cleanup();
@@ -574,7 +575,7 @@ describe("This computer view", () => {
       });
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     const root = findElement(tree, (node) => node.props.value === "root");
@@ -586,19 +587,19 @@ describe("This computer view", () => {
     (batch!.props.onChange as (event: unknown) => void)({ target: { value: "batch-1" } });
     (selections!.props.onChange as (event: unknown) => void)({ target: { value: "a.txt" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploadDurableFileMock).not.toHaveBeenCalled();
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploadDurableFileMock).not.toHaveBeenCalled();
     expect(JSON.parse(String(lookups[0]!.init?.body)).items).toHaveLength(1);
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     expect(pushForm).not.toBeNull();
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploads).toHaveLength(1);
     expect(uploads[0]!.bucket).toBe("bucket");
     expect(uploads[0]!.file).toBe(files[0]);
@@ -646,22 +647,22 @@ describe("This computer view", () => {
       });
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     expect(TestWorker.instances).toHaveLength(1);
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploadedPaths).toEqual(["b.txt"]);
     expect(uploadDurableFileMock).toHaveBeenCalledTimes(1);
     expect(TestWorker.instances).toHaveLength(1);
@@ -700,20 +701,20 @@ describe("This computer view", () => {
       ],
     });
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const pendingPush = (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const firstRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("a.txt"));
     const secondRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("b.txt"));
     expect(textContent(firstRow)).toContain("Uploaded: 1 / 4 bytes");
@@ -722,7 +723,7 @@ describe("This computer view", () => {
     reportFirstProgress?.(4, 4);
     resolveFirst({ manifest: { manifest_id: "upload/a.txt", status: "verified", received_parts: [1] } });
     await pendingPush;
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const completedRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("a.txt"));
     const failedRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("b.txt"));
     expect(textContent(completedRow)).toContain("Uploaded: 4 / 4 bytes");
@@ -751,21 +752,21 @@ describe("This computer view", () => {
       });
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const text = textContent(tree);
     expect(uploadedPaths).toEqual(["a.txt", "b.txt", "c.txt"]);
     expect(uploadDurableFileMock).toHaveBeenCalledTimes(3);
@@ -799,17 +800,17 @@ describe("This computer view", () => {
       });
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const submission = (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     for (let attempt = 0; attempt < 20 && uploadedPaths.length === 0; attempt += 1) {
@@ -854,26 +855,26 @@ describe("This computer view", () => {
       });
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const skip = findElement(tree, (node) => node.props["aria-label"] === "Select file nested/skip.txt");
     expect(skip?.props.type).toBe("checkbox");
     expect(findElement(tree, (node) => node.props["aria-label"] === "Select folder nested")).not.toBeNull();
     (skip!.props.onChange as (event: unknown) => void)({ target: { checked: false } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     expect(lookupPaths).toEqual([["keep.txt", "nested/also-keep.txt"]]);
     expect(TestWorker.instances.at(-1)?.request?.selections)
       .toEqual(["keep.txt", "nested/also-keep.txt"]);
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     expect(uploadedPaths).toEqual(["keep.txt", "nested/also-keep.txt"]);
@@ -884,7 +885,7 @@ describe("This computer view", () => {
   });
 
   test("folder toggles update descendants and a new selection resets checks", () => {
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({
       target: { files: [
@@ -894,12 +895,12 @@ describe("This computer view", () => {
       ] },
     });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const folder = findElement(tree, (node) => node.props["aria-label"] === "Select folder nested");
     expect(folder?.props.checked).toBe(true);
     (folder!.props.onChange as (event: unknown) => void)({ target: { checked: false } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     for (const path of ["nested/a.txt", "nested/deeper/b.txt"]) {
       const file = findElement(tree, (node) => node.props["aria-label"] === `Select file ${path}`);
       expect(file?.props.checked).toBe(false);
@@ -909,7 +910,7 @@ describe("This computer view", () => {
 
     const uncheckedFolder = findElement(tree, (node) => node.props["aria-label"] === "Select folder nested");
     (uncheckedFolder!.props.onChange as (event: unknown) => void)({ target: { checked: true } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     for (const path of ["nested/a.txt", "nested/deeper/b.txt"]) {
       const file = findElement(tree, (node) => node.props["aria-label"] === `Select file ${path}`);
       expect(file?.props.checked).toBe(true);
@@ -919,7 +920,7 @@ describe("This computer view", () => {
     (nextDirectory!.props.onChange as (event: unknown) => void)({
       target: { files: [selectedFile("chosen/fresh.txt", "fresh")] },
     });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(findElement(tree, (node) => node.props["aria-label"] === "Select file nested/a.txt")).toBeNull();
     const fresh = findElement(tree, (node) => node.props["aria-label"] === "Select file fresh.txt");
     expect(fresh?.props.checked).toBe(true);
@@ -958,7 +959,7 @@ describe("This computer view", () => {
       items: [{ rel_path: "a.txt", state: "absent" }],
     });
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({
       target: { files },
@@ -967,15 +968,15 @@ describe("This computer view", () => {
     (bucket!.props.onChange as (event: unknown) => void)({
       target: { value: "bucket" },
     });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("absent");
 
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const text = textContent(tree);
     expect(text).toContain("part upload failed");
     expect(text).toContain("a.txt");
@@ -1036,25 +1037,25 @@ describe("This computer view", () => {
       return response();
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     let pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("upload part request failed: HTTP 503");
     expect(uploadOptions).toHaveLength(1);
 
     pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
 
     expect(uploadOptions).toHaveLength(2);
     expect(uploadOptions[1]?.resumeManifest?.manifest_id).toBe("upload/resume");
@@ -1115,19 +1116,19 @@ describe("This computer view", () => {
       throw new Error(`unexpected gateway request: ${method} ${path}`);
     };
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("interrupted push");
     expect(reportedManifestId).toBe("upload/resume");
     expect(uploadDurableFileMock).toHaveBeenCalledTimes(1);
@@ -1136,11 +1137,11 @@ describe("This computer view", () => {
     (manifestInput!.props.onChange as (event: unknown) => void)({
       target: { value: reportedManifestId },
     });
-    tree = rerender(element(LocalInput));
-    const statusForm = findElement(tree, (node) => node.props["aria-label"] === "Durable upload status");
+    tree = rerender(element(LocalInputPanel));
+    const statusForm = findElement(tree, (node) => node.props["aria-label"] === "Upload status");
     await (statusForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const statusSummary = findElement(tree, (node) => node.type === "dl");
     expect(textContent(statusSummary)).toContain("upload/resume");
     expect(textContent(statusSummary)).toContain("uploading");
@@ -1154,7 +1155,7 @@ describe("This computer view", () => {
     const resumeForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     await (resumeForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploadDurableFileMock).toHaveBeenCalledTimes(2);
     expect(uploadOptions[0]?.resumeManifest).toBeUndefined();
     expect(uploadOptions[1]?.resumeManifest?.manifest_id).toBe("upload/resume");
@@ -1181,32 +1182,32 @@ describe("This computer view", () => {
     };
     handler = async () => jsonResponse({ items: [] });
 
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "old-bucket" } });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const lookupForm = findElement(tree, (node) => node.type === "form");
     await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const pendingPush = (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     expect(uploadedPaths).toEqual(["a.txt"]);
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const changedBucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (changedBucket!.props.onChange as (event: unknown) => void)({ target: { value: "new-bucket" } });
     expect(firstSignal?.aborted).toBe(true);
     resolveFirst();
     await pendingPush;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(uploadedPaths).toEqual(["a.txt"]);
     expect(textContent(tree)).not.toContain("Pushing…");
     const nextLookupForm = findElement(tree, (node) => node.type === "form");
     await (nextLookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const nextPushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
     const nextPushButton = findElement(nextPushForm, (node) => node.type === "button");
     expect(nextPushButton?.props.disabled).toBe(false);
@@ -1287,7 +1288,7 @@ describe("This computer view", () => {
       });
     };
     const file = selectedFile("chosen/a.txt", "local-only-file-contents");
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files: [file] } });
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
@@ -1295,14 +1296,14 @@ describe("This computer view", () => {
       target: { value: "project.inputs" },
     });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const batch = findElement(tree, (node) => node.props.placeholder === "all batches");
     expect(batch).not.toBeNull();
     (batch!.props.onChange as (event: unknown) => void)({
       target: { value: "  batch-2026-01  " },
     });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const form = findElement(tree, (node) => node.type === "form");
     expect(form).not.toBeNull();
     await (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
@@ -1401,7 +1402,7 @@ describe("This computer view", () => {
 
   test("terminates pending hashing when the selection changes", async () => {
     TestWorker.defer = true;
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     expect(directory).not.toBeNull();
@@ -1411,7 +1412,7 @@ describe("This computer view", () => {
     });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const form = findElement(tree, (node) => node.type === "form");
     const submission = (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     expect(TestWorker.instances).toHaveLength(1);
@@ -1420,7 +1421,7 @@ describe("This computer view", () => {
     expect(String(worker.url)).toContain("localFiles.worker.ts");
     const staleMessage = worker.onmessage;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const changedDirectory = findElement(tree, (node) => node.props.type === "file");
     (changedDirectory!.props.onChange as (event: unknown) => void)({
       target: { files: [selectedFile("chosen/b.txt", "b")] },
@@ -1429,7 +1430,7 @@ describe("This computer view", () => {
     staleMessage?.({ data: { inventory: [{ path: "a.txt", size: 1, sha256: "stale" }] } });
     await submission;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(gatewayFetchMock).not.toHaveBeenCalled();
     expect(textContent(tree)).not.toContain("a.txt");
   });
@@ -1490,29 +1491,29 @@ describe("This computer view", () => {
         throw new Error("a non-matching file was read");
       },
     });
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({ target: { files: [file] } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const selections = findElement(
       tree,
-      (node) => node.props.placeholder === "one root-relative path per line",
+      (node) => node.props.placeholder === "one path inside the folder per line",
     );
     expect(selections).not.toBeNull();
     (selections!.props.onChange as (event: unknown) => void)({
       target: { value: "missing.txt" },
     });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const form = findElement(tree, (node) => node.type === "form");
     await (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain(
       "No files match the supplied selections; no lookup request was sent.",
     );
@@ -1527,7 +1528,7 @@ describe("This computer view", () => {
     handler = () => new Promise<Response>((resolve) => {
       resolveResponse = resolve;
     });
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     expect(directory).not.toBeNull();
@@ -1537,7 +1538,7 @@ describe("This computer view", () => {
     });
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "old-bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(textContent(tree)).toContain("1 file(s) selected");
     const currentBucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     expect(currentBucket?.props.value).toBe("old-bucket");
@@ -1546,7 +1547,7 @@ describe("This computer view", () => {
     const submission = (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await waitForRequest();
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const changedBucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (changedBucket!.props.onChange as (event: unknown) => void)({
       target: { value: "new-bucket" },
@@ -1556,7 +1557,7 @@ describe("This computer view", () => {
     }));
     await submission;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(gatewayFetchMock).toHaveBeenCalledTimes(1);
     expect(textContent(tree)).not.toContain("present_verified");
   });
@@ -1566,7 +1567,7 @@ describe("This computer view", () => {
     handler = async () => new Promise<Response>((resolve) => {
       resolveResponse = resolve;
     });
-    let tree = render(element(LocalInput));
+    let tree = render(element(LocalInputPanel));
     const directory = findElement(tree, (node) => node.props.type === "file");
     (directory!.props.onChange as (event: unknown) => void)({
       target: { files: [selectedFile("chosen/a.txt", "a")] },
@@ -1574,18 +1575,18 @@ describe("This computer view", () => {
     const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
     (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const batch = findElement(tree, (node) => node.props.placeholder === "all batches");
     (batch!.props.onChange as (event: unknown) => void)({
       target: { value: "old-batch" },
     });
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const form = findElement(tree, (node) => node.type === "form");
     const submission = (form!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
     await waitForRequest();
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     const changedBatch = findElement(tree, (node) => node.props.placeholder === "all batches");
     (changedBatch!.props.onChange as (event: unknown) => void)({
       target: { value: "new-batch" },
@@ -1595,7 +1596,7 @@ describe("This computer view", () => {
     }));
     await submission;
 
-    tree = rerender(element(LocalInput));
+    tree = rerender(element(LocalInputPanel));
     expect(gatewayFetchMock).toHaveBeenCalledTimes(1);
     expect(textContent(tree)).not.toContain("present_verified");
   });

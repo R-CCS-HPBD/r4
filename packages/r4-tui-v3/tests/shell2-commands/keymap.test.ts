@@ -42,7 +42,14 @@ describe("removed keys", () => {
       expect(removedKeyToast(chord)).toBeDefined();
     }
     expect(removedKeyToast("ctrl+alt+w")).toContain("^N");
-    expect(removedKeyToast("ctrl+b")).toBe("background a turn: not in shell2 yet; Esc Esc stops, Enter queues");
+    // 2026-12-24 (keys audit rows 2 and 18, lane chrome): Ctrl+B works
+    // again, so it is no removed key; the activity-tab and Logs-pane keys
+    // say what they were, not what PgUp and Ctrl+Y do.
+    expect(removedKeyToast("ctrl+b")).toBeUndefined();
+    for (const chord of ["ctrl+pageup", "ctrl+pagedown", "ctrl+shift+[", "ctrl+shift+]"]) {
+      expect(removedKeyToast(chord)).toBe("the activity tabs are removed: ^T opens Tasks, /log the log; PgUp and PgDn scroll the Thread");
+    }
+    expect(removedKeyToast("ctrl+shift+y")).toBe("Ctrl+Shift+Y (Logs pane) is removed: /log for the log; the Thread and Tasks show the work");
     // Alt+Left and Alt+Right move by word in the text input.
     expect(removedKeyToast("alt+left")).toBeUndefined();
     expect(removedKeyToast("alt+right")).toBeUndefined();

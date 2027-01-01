@@ -87,6 +87,13 @@ def _add_json_flag(parser: ArgumentParser) -> None:
     )
 
 
+def _print_request_error(exc: Exception, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+    else:
+        print(f"Error: {exc}", file=sys.stderr)
+
+
 def _register_provenance_show(sub) -> None:
     sub_show = sub.add_parser("show", help="Show provenance for a job")
     sub_show.add_argument("job_id", help="Job ID")
@@ -135,7 +142,7 @@ def _cmd_provenance_show(args: Namespace) -> int:
     try:
         data = client.http.request("GET", url)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     if getattr(args, "as_json", False):
@@ -239,7 +246,12 @@ def _cmd_provenance_list(args: Namespace) -> int:
 
     client = Client()
     url = f"{client.config.gateway_url}{getattr(client, '_api_prefix', '/gw')}/provenance"
-    data = _request_provenance_list(client, url, _provenance_list_params(args))
+    data = _request_provenance_list(
+        client,
+        url,
+        _provenance_list_params(args),
+        as_json=getattr(args, "as_json", False),
+    )
     if data is None:
         return 1
 
@@ -263,11 +275,17 @@ def _provenance_list_params(args: Namespace) -> dict[str, str | int]:
     return params
 
 
-def _request_provenance_list(client, url: str, params: dict[str, str | int]) -> dict | None:
+def _request_provenance_list(
+    client,
+    url: str,
+    params: dict[str, str | int],
+    *,
+    as_json: bool = False,
+) -> dict | None:
     try:
         return client.http.request("GET", url, params=params)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return None
 
 
@@ -304,7 +322,7 @@ def _cmd_provenance_lineage(args: Namespace) -> int:
     try:
         data = client.http.request("GET", url)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     if getattr(args, "as_json", False):
@@ -429,7 +447,7 @@ def _cmd_provenance_diff(args: Namespace) -> int:
             params={"job_a": args.job_id_a, "job_b": args.job_id_b},
         )
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=getattr(args, "as_json", False))
         return 1
 
     if getattr(args, "as_json", False):

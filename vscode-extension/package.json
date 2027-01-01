@@ -32,7 +32,9 @@
     "agent",
     "mcp"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "chatParticipants": [
@@ -112,38 +114,93 @@
         {
           "id": "r4.agent",
           "name": "Agent",
-          "type": "webview"
+          "type": "webview",
+          "initialSize": 6
         },
         {
           "id": "r4.endpoints",
-          "name": "Endpoints"
+          "name": "Endpoints",
+          "visibility": "collapsed"
         },
         {
           "id": "r4.jobs",
-          "name": "Jobs"
+          "name": "Jobs",
+          "visibility": "collapsed"
         },
         {
           "id": "r4.models",
-          "name": "Models"
+          "name": "Models",
+          "visibility": "collapsed"
         },
         {
           "id": "r4.mcp",
-          "name": "MCP Tools"
+          "name": "MCP Tools",
+          "visibility": "collapsed"
         },
         {
           "id": "r4.workflows",
-          "name": "Workflows"
+          "name": "Workflows",
+          "visibility": "collapsed"
         },
         {
           "id": "r4.companion",
-          "name": "Research Companion"
+          "name": "Research Companion",
+          "visibility": "collapsed"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "r4.endpoints",
+        "contents": "Not signed in. Sign in to see your endpoints.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      },
+      {
+        "view": "r4.jobs",
+        "contents": "Not signed in. Sign in to see your jobs.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      },
+      {
+        "view": "r4.models",
+        "contents": "Not signed in. Sign in to see the models you can use.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      },
+      {
+        "view": "r4.mcp",
+        "contents": "Not signed in. Sign in to see the MCP tools.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      },
+      {
+        "view": "r4.workflows",
+        "contents": "Not signed in. Sign in to see your workflows.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      },
+      {
+        "view": "r4.companion",
+        "contents": "Not signed in. Sign in to see the research companion.\n[Sign in to R4](command:r4.login)",
+        "when": "r4.signedIn == false"
+      }
+    ],
     "commands": [
       {
         "command": "r4.focusAgent",
         "title": "R4: Focus Agent"
+      },
+      {
+        "command": "r4.agent.restart",
+        "title": "R4: Restart Agent"
+      },
+      {
+        "command": "r4.agent.chooseBackend",
+        "title": "R4: Choose Agent Backend"
+      },
+      {
+        "command": "r4.showHelp",
+        "title": "R4: Show Help"
+      },
+      {
+        "command": "r4.openSettings",
+        "title": "R4: Open Settings"
       },
       {
         "command": "r4.openConsole",
@@ -151,7 +208,7 @@
       },
       {
         "command": "r4.tab.new",
-        "title": "R4: New Chat Tab",
+        "title": "R4: New Chat in Editor Tab",
         "icon": "$(add)"
       },
       {
@@ -204,6 +261,15 @@
         "title": "R4: Logout"
       },
       {
+        "command": "r4.account",
+        "title": "R4: Account and Source"
+      },
+      {
+        "command": "r4.retryView",
+        "title": "R4: Retry",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "r4.switchSource",
         "title": "R4: Switch Source",
         "icon": "$(arrow-swap)"
@@ -215,7 +281,7 @@
       },
       {
         "command": "r4.selectModel",
-        "title": "R4: Select Model"
+        "title": "R4: Choose Default Model"
       },
       {
         "command": "r4.refreshEndpoints",
@@ -272,6 +338,11 @@
         "icon": "$(close)"
       },
       {
+        "command": "r4.jobRetry",
+        "title": "R4: Retry Job",
+        "icon": "$(debug-restart)"
+      },
+      {
         "command": "r4.jobLogs",
         "title": "R4: View Job Details",
         "icon": "$(output)"
@@ -293,7 +364,7 @@
       },
       {
         "command": "r4.triggerWorkflow",
-        "title": "R4: Trigger Workflow",
+        "title": "R4: Run Workflow",
         "icon": "$(play)"
       },
       {
@@ -322,19 +393,16 @@
       {
         "command": "r4.configureVisionProxy",
         "title": "R4: Configure Vision Proxy",
-        "category": "R4 Platform",
         "icon": "$(eye)"
       },
       {
         "command": "r4.activateMcpApps",
-        "title": "Activate MCP Apps (SSE)",
-        "category": "R4 Platform",
+        "title": "R4: Activate MCP Apps (SSE)",
         "icon": ""
       },
       {
         "command": "r4.mcpInstall",
-        "title": "Install Custom MCP Server...",
-        "category": "R4 Platform",
+        "title": "R4: Install Custom MCP Server...",
         "icon": "$(package)"
       },
       {
@@ -358,6 +426,27 @@
         "win": "ctrl+alt+k",
         "linux": "ctrl+alt+k",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "r4.tab.new",
+        "key": "cmd+alt+n",
+        "mac": "cmd+alt+n",
+        "win": "ctrl+alt+n",
+        "linux": "ctrl+alt+n"
+      },
+      {
+        "command": "r4.tab.reopen",
+        "key": "cmd+alt+shift+t",
+        "mac": "cmd+alt+shift+t",
+        "win": "ctrl+alt+shift+t",
+        "linux": "ctrl+alt+shift+t"
+      },
+      {
+        "command": "r4.focusAgent",
+        "key": "cmd+alt+a",
+        "mac": "cmd+alt+a",
+        "win": "ctrl+alt+a",
+        "linux": "ctrl+alt+a"
       }
     ],
     "menus": {
@@ -469,8 +558,18 @@
           "group": "inline"
         },
         {
+          "command": "r4.jobRetry",
+          "when": "view == r4.jobs && viewItem == job-failed",
+          "group": "inline"
+        },
+        {
           "command": "r4.jobLogs",
-          "when": "view == r4.jobs",
+          "when": "view == r4.jobs && viewItem =~ /^job-(?!error$|empty$|unavailable$)/",
+          "group": "inline"
+        },
+        {
+          "command": "r4.retryView",
+          "when": "view =~ /^r4\\.(endpoints|jobs|models|mcp|workflows)$/ && viewItem =~ /^(endpoint|job|model|mcp|workflow)-error$/",
           "group": "inline"
         },
         {
@@ -486,7 +585,27 @@
       ],
       "commandPalette": [
         {
+          "command": "r4.retryView",
+          "when": "false"
+        },
+        {
           "command": "r4.tab.open",
+          "when": "false"
+        },
+        {
+          "command": "r4.focusChat",
+          "when": "false"
+        },
+        {
+          "command": "r4.companionChat",
+          "when": "false"
+        },
+        {
+          "command": "r4.edits.acceptUri",
+          "when": "false"
+        },
+        {
+          "command": "r4.edits.rejectUri",
           "when": "false"
         }
       ]
@@ -525,17 +644,17 @@
             "bridge"
           ],
           "enumDescriptions": [
-            "The r4 acp rail (the current agent view).",
-            "The companion bridge the console uses (ADR-103; wired in wave VP-2 of the parity plan)."
+            "The older r4 acp program: fewer slash commands, approvals asked in VS Code dialogs.",
+            "The same engine as the R4 console: slash commands, approval cards and plan cards work in the view. The default."
           ],
-          "default": "acp",
-          "description": "Backend of the R4 Agent view. 'bridge' is the console's backend and becomes the default in wave VP-3 of the parity plan.",
+          "default": "bridge",
+          "description": "Which program runs the chat in the R4 Agent view. bridge (the default): the same engine as the R4 console, with slash commands, approval cards and plan cards. acp: the older r4 acp program, with fewer commands. A change takes effect after \"R4: Restart Agent\" or a window reload. Chat tabs in the editor always use bridge.",
           "order": 2
         },
         "r4.defaultModel": {
           "type": "string",
           "default": "",
-          "description": "Default model name for chat requests. If empty, uses the first available model.",
+          "description": "The model @r4 uses in VS Code's Chat when none is picked there (\"R4: Choose Default Model\" sets it). Empty: the first model that is ready. The R4 Agent view chooses its model in its own Chat model list.",
           "order": 3
         },
         "r4.modelContextWindows": {
@@ -614,6 +733,18 @@
           "editPresentation": "multilineText",
           "description": "Prompt sent to the R4 vision proxy model when describing image attachments. Empty uses the built-in concise description prompt.",
           "order": 10
+        },
+        "r4.statusline.command": {
+          "type": "string",
+          "default": "",
+          "description": "Native VS Code statusline command. Empty means no command is configured. This extension stores the command as configuration and does not execute it.",
+          "order": 11
+        },
+        "r4.completionBell": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a non-modal information notification when a bridge turn that ran for at least 20 seconds completes successfully.",
+          "order": 12
         }
       }
     }
@@ -629,7 +760,7 @@
     "test": "npm run package && vscode-test",
     "test:host": "vscode-test",
     "test:bundle": "./node_modules/.bin/esbuild webview-ui/src/lib/mgmt-slash.ts --bundle --format=cjs --outfile=test/mgmt-slash-parser.bundle.cjs && ./node_modules/.bin/esbuild src/mgmt-card-map.ts --bundle --format=cjs --outfile=test/mgmt-card.bundle.cjs && ./node_modules/.bin/esbuild src/prompt-history.ts --bundle --format=cjs --platform=node --outfile=test/prompt-history.bundle.cjs",
-    "test:unit": "npm run test:bundle && node --test test/manifest.test.mjs test/acp-client.test.mjs test/agent-tools.test.mjs test/agent-view.test.mjs test/agent-engine.test.mjs test/think-filter.test.mjs test/thinking-routing.test.mjs test/reasoning-roundtrip.test.mjs test/vision-proxy.test.mjs test/max-tokens.test.mjs test/auth-sources.test.mjs test/edit-session-core.test.mjs test/topic-graph.test.mjs test/store-catalog-scoping.test.mjs test/store-knowledge-scoping.test.mjs test/store-tool-selection.test.mjs test/store-stream-boundary.test.mjs test/mgmt-slash-parser.test.mjs test/mgmt-card.test.mjs test/prompt-history.test.mjs test/parity-matrix.test.mjs test/shared-modules.test.mjs test/companion-bridge.test.mjs test/companion-bridge-live.test.mjs test/bridge-agent-host.test.mjs test/bridge-view-router.test.mjs test/bridge-turn-acceptance.test.mjs test/store-asks.test.mjs test/store-vp2b.test.mjs test/shell-runner.test.mjs test/chat-panels.test.mjs test/venue-host.test.mjs test/remote-turn.test.mjs test/store-agent-event-filter.test.mjs test/chat-verbs.test.mjs test/chat-tasks-verb.test.mjs test/chat-source-verb.test.mjs test/evidence-verb.test.mjs test/chat-governance-verbs.test.mjs test/console-tools.test.mjs test/model-mode.test.mjs test/ops-verbs.test.mjs test/store-thinking.test.mjs test/teamup-verbs.test.mjs test/teamup-live.test.mjs test/work-verbs.test.mjs test/workflow-versions.test.mjs test/tool-status.test.mjs test/lm-provider.test.mjs test/lm-convert.test.mjs test/gateway-client.test.mjs test/chat-participant.test.mjs test/chat-participant.plan-test.mjs test/auth-cli-visibility.test.mjs test/auth-convergence.test.mjs test/delta-batcher.test.mjs test/shell-stream-store.test.mjs",
+    "test:unit": "npm run test:bundle && node --test test/manifest.test.mjs test/tree-rows.test.mjs test/status-bar.test.mjs test/job-commands.test.mjs test/job-retry.test.mjs test/workflow-commands.test.mjs test/venue-picker.test.mjs test/bridge-default.test.mjs test/acp-client.test.mjs test/agent-tools.test.mjs test/agent-view.test.mjs test/agent-engine.test.mjs test/think-filter.test.mjs test/thinking-routing.test.mjs test/reasoning-roundtrip.test.mjs test/vision-proxy.test.mjs test/max-tokens.test.mjs test/auth-sources.test.mjs test/auth-one-place.test.mjs test/edit-session-core.test.mjs test/topic-graph.test.mjs test/store-catalog-scoping.test.mjs test/store-knowledge-scoping.test.mjs test/store-tool-selection.test.mjs test/store-stream-boundary.test.mjs test/mgmt-slash-parser.test.mjs test/mgmt-card.test.mjs test/workflow-export-card.test.mjs test/prompt-history.test.mjs test/parity-matrix.test.mjs test/shared-modules.test.mjs test/companion-bridge.test.mjs test/companion-bridge-live.test.mjs test/bridge-agent-host.test.mjs test/completion-attention.test.mjs test/chat-native-session-controls.test.mjs test/chat-research-controls.test.mjs test/chat-research-verb.test.mjs test/statusbar-source-stale.test.mjs test/chat-tab-keybindings.test.mjs test/bridge-view-router.test.mjs test/bridge-turn-acceptance.test.mjs test/store-asks.test.mjs test/ask-cards.test.mjs test/slash-enter.test.mjs test/esc-ladder.test.mjs test/send-gate.test.mjs test/f16-composer-disconnected.test.mjs test/composer-blocked.test.mjs test/composer-notice.test.mjs test/topbar-layout.test.mjs test/focus-agent.test.mjs test/store-vp2b.test.mjs test/store-status.test.mjs test/help-content.test.mjs test/agent-commands.test.mjs test/shell-runner.test.mjs test/chat-panels.test.mjs test/venue-host.test.mjs test/remote-turn.test.mjs test/store-agent-event-filter.test.mjs test/chat-verbs.test.mjs test/chat-circles-verb.test.mjs test/chat-circles-write-verbs.test.mjs test/chat-circles-retire.test.mjs test/chat-tasks-verb.test.mjs test/chat-source-verb.test.mjs test/chat-tour-verb.test.mjs test/evidence-verb.test.mjs test/chat-governance-verbs.test.mjs test/chat-admin-verb.test.mjs test/governance-overview.test.mjs test/research-publication-verb.test.mjs test/research-start-verb.test.mjs test/research-start-host.test.mjs test/research-start-parity.test.mjs test/console-tools.test.mjs test/model-mode.test.mjs test/model-registry.test.mjs test/ops-verbs.test.mjs test/store-thinking.test.mjs test/teamup-verbs.test.mjs test/teamup-live.test.mjs test/work-verbs.test.mjs test/workflow-graph.test.mjs test/workflow-executions.test.mjs test/workflow-versions.test.mjs test/workflow-badge.test.mjs test/tool-status.test.mjs test/lm-provider.test.mjs test/lm-convert.test.mjs test/gateway-client.test.mjs test/chat-participant.test.mjs test/chat-participant.plan-test.mjs test/auth-cli-visibility.test.mjs test/auth-convergence.test.mjs test/delta-batcher.test.mjs test/shell-stream-store.test.mjs",
     "webview:dev": "cd webview-ui && npm run dev",
     "webview:build": "cd webview-ui && npm run build",
     "webview:check-types": "cd webview-ui && npm run typecheck",

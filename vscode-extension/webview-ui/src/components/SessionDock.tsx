@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { openChange, revertChange } from '@/lib/actions';
 import { PLAN_GLYPH, planSummary, type ExtrasSlice } from '@/state/extras';
 import { useApp } from '@/state/store';
+import { openAsks } from '@/state/asks';
 import type { ChangedFile, PlanStepRow } from '@/types/protocol';
 
 function QueueRow({ items }: { items: string[] }) {
@@ -24,9 +25,11 @@ function QueueRow({ items }: { items: string[] }) {
   );
 }
 
-function PlanPanel({ steps }: { steps: PlanStepRow[] }) {
+/** `collapsed`: a card is waiting, so the list folds to its one-line summary
+ * (the card and the message it is about need the room); it can be reopened. */
+function PlanPanel({ steps, collapsed }: { steps: PlanStepRow[]; collapsed: boolean }) {
   return (
-    <details className="r4-dock-panel" open>
+    <details className="r4-dock-panel" key={collapsed ? 'folded' : 'open'} open={!collapsed}>
       <summary className="r4-dock-label">todos · {planSummary(steps)}</summary>
       <ul className="r4-dock-list">
         {steps.map((step) => (
@@ -99,13 +102,14 @@ function dockRows(extras: ExtrasSlice, sessionId: string | undefined) {
 }
 
 export default function SessionDock() {
-  const { currentId, extras } = useApp();
+  const { currentId, extras, asks } = useApp();
   const rows = dockRows(extras, currentId);
+  const askOpen = openAsks(asks, currentId) !== null;
   if (!rows) return null;
   return (
     <section className="r4-dock" aria-label="Session">
       {rows.queue.length > 0 && <QueueRow items={rows.queue} />}
-      {rows.steps.length > 0 && <PlanPanel steps={rows.steps} />}
+      {rows.steps.length > 0 && <PlanPanel steps={rows.steps} collapsed={askOpen} />}
       {rows.files.length > 0 && <FilesPanel files={rows.files} focus={filesFocus(extras, currentId)} />}
     </section>
   );

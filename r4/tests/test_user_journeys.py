@@ -406,8 +406,10 @@ class TestAuthFailureRecovery:
         with patch("r4.client.Client", return_value=mock_client):
             exit_code, out, err = _run_main_capturing("endpoint", "list")
 
+        from r4.i18n import hint_label
+
         assert exit_code == 1
-        assert "hint:" in err
+        assert f"{hint_label()}:" in err
         assert "r4 auth login" in err
 
     def test_verbose_flag_enables_debug_logging(self):

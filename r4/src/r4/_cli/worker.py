@@ -115,6 +115,13 @@ def _add_run(sub: Any) -> None:
     run.add_argument("--model", "-m", dest="worker_model", metavar="M", help="Model to run on")
     run.add_argument("--source", "-s", dest="worker_source", metavar="S", help="Source to use")
     run.add_argument(
+        "--effort",
+        metavar="LEVEL",
+        help="The model's reasoning effort, as its catalog names it; 'default' sends none. "
+        "With --continue: the value task ID recorded is kept unless one is given "
+        "(a configured default only on the same model)",
+    )
+    run.add_argument(
         "--base",
         metavar="REF",
         help="head (default: your current state), default (the default branch) or a commit; "
@@ -189,6 +196,7 @@ def _options(args: Namespace) -> Any:
         task_text=text,
         model=args.worker_model,
         source=args.worker_source,
+        effort=args.effort,
         base=args.base or "head",
         timeout_sec=timeout,
         validate=args.validate,

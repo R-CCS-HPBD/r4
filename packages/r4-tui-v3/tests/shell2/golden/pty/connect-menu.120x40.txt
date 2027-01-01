@@ -4,12 +4,12 @@
 
 
 
-                   connect — probe-user
-                   ▸ 🔑 Login with JWT / onboarding token — guided
+                   Sign-in: signed in as probe-user
+                   ▸ 🔑 Sign in with a different token
                      🦙 Add local Ollama (one-shot) → r4 source add-ollama
                      ➕ Add public endpoint — guided
-                     🚪 Log out of the active profile (r4 auth logout)
-                     ↻ Refresh connection status
+                     🚪 Sign out of the active profile (r4 auth logout)
+                     ↻ Check again who is signed in
 
 
 
@@ -26,7 +26,7 @@
 
 
 
-                    Enter asks for the token once (masked) and runs /login
+                    Enter asks for your token once (masked)
 
                    ↑↓ select · Enter run · Esc close
 
@@ -36,5 +36,5 @@
 
 
 
- › Message R4…
- fixture-model · chat · ctx 0%                                                                      ^K sessions · ? help
+ ›
+ fixture-model · chat · ctx 0%                                                                                 esc close

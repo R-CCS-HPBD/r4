@@ -11,14 +11,15 @@ import {
   type ComposerState,
   type ConsoleState,
   type TaskListEffect,
+  NO_TITLE,
   askById,
-  askCommand,
   openAsks,
   sessionView,
   sessionViews,
   takeQueued,
 } from "../ui";
-import { type AppAction, APP_TITLE, type CreateOutcome, type Route } from "../types";
+import { type AppAction, APP_TITLE, type CreateOutcome, PHASE_TITLE, type Route } from "../types";
+import { threadPhase } from "./thread";
 
 const NONE: AppAction = { kind: "none" };
 const NO_SESSION_ID = "the server sent no session id";
@@ -76,15 +77,6 @@ function askRoute(effect: { sid: string; askId: string }, state: ConsoleState): 
   return { kind: "navigate", route };
 }
 
-function answerAction(effect: { sid: string; askId: string; index: number }, state: ConsoleState): AppAction {
-  const ask = askOf(state, effect.sid, effect.askId);
-  if (ask === undefined || ask.state !== "open") return NONE;
-  const option = ask.options[effect.index];
-  if (option === undefined) return NONE;
-  const command = askCommand(effect.sid, ask, { kind: "answer", askId: ask.id, optionId: option.id });
-  return { kind: "send", command };
-}
-
 /**
  * What a Task tree effect does (console-ui TaskTree `onEffect`):
  *
@@ -93,11 +85,10 @@ function answerAction(effect: { sid: string; askId: string; index: number }, sta
  *   `askById` on the session's view, `sessionView(state.view, sid)`) has a
  *   `taskId` → `{ page: "task", sid, taskId }`; else
  *   `{ page: "session", sid }`. Session or Ask unknown → session route.
- * - `answer` → the Ask's option at `index` (`ask.options[index]`):
- *   send `askCommand(sid, ask, { kind: "answer", askId: ask.id, optionId })`
- *   (console-ui). Unknown session, unknown Ask, Ask not `open`, or no
- *   option at `index` → none.
- * - `close` → none.
+ *   (A digit on a Needs you row gives this effect too: the Task tree
+ *   never answers an Ask, its card does.)
+ * - `close` (Escape with no filter, ArrowLeft) → `{ kind: "close" }`: the
+ *   mount closes the Activity panel and shows the conversation again.
  */
 export function taskAction(effect: TaskListEffect, state: ConsoleState): AppAction {
   switch (effect.kind) {
@@ -105,11 +96,26 @@ export function taskAction(effect: TaskListEffect, state: ConsoleState): AppActi
       return { kind: "navigate", route: { page: "task", sid: effect.sid, taskId: effect.taskId } };
     case "ask":
       return askRoute(effect, state);
-    case "answer":
-      return answerAction(effect, state);
+    case "close":
+      return { kind: "close" };
     default:
       return NONE;
   }
+}
+
+/**
+ * Is the Activity panel open after the app arrived at `route`?
+ *
+ * - A Task route always shows the panel (the Task's Thread lives in it).
+ * - A session route in the narrow layout closes it: there the panel takes
+ *   the conversation's place, and going to a session means going to its
+ *   conversation.
+ * - Anything else leaves it as it is (`open`).
+ */
+export function panelAfter(open: boolean, route: Route, narrow: boolean): boolean {
+  if (route.page === "task") return true;
+  if (route.page === "session" && narrow) return false;
+  return open;
 }
 
 function sessionIdOf(data: unknown): string | undefined {
@@ -138,10 +144,16 @@ function openAskCount(state: ConsoleState): number {
   return sessionViews(state.view).reduce((count, view) => count + openAsks(view).length, 0);
 }
 
-function routeTitle(state: ConsoleState, route: Route): string {
+function sessionTitle(state: ConsoleState, sid: string, listed: boolean | undefined): string {
+  const view = sessionView(state.view, sid);
+  const phase = threadPhase(view, state.streams[sid], listed);
+  if (phase !== "ready") return PHASE_TITLE[phase];
+  return view?.session.title.trim() || NO_TITLE;
+}
+
+function routeTitle(state: ConsoleState, route: Route, listed: boolean | undefined): string {
   if (route.page !== "session" && route.page !== "task") return APP_TITLE;
-  const title = sessionView(state.view, route.sid)?.session.title.trim();
-  return `${title === undefined || title === "" ? "new session" : title} · ${APP_TITLE}`;
+  return `${sessionTitle(state, route.sid, listed)} · ${APP_TITLE}`;
 }
 
 /**
@@ -150,14 +162,16 @@ function routeTitle(state: ConsoleState, route: Route): string {
  * - The number of open Asks across every session of `state.view` (core
  *   `sessionViews` + `openAsks`) is n. Prefix `(n) ` when n > 0.
  * - home or missing → `R4` (APP_TITLE).
- * - session or task → `<title> · R4`, where title is the session's title
- *   from the view, or "new session" when it is "" after trim or the
- *   session is not in the view.
+ * - session or task → `<title> · R4`. While the session is not on screen
+ *   (lib/thread.ts `threadPhase(view, state.streams[sid], listed)` is not
+ *   `ready`) the title is PHASE_TITLE of the phase: `Loading`,
+ *   `Reconnecting`, `Not loaded`, `Not found`. Else it is the session's
+ *   title from the view, or "new session" when that is "" after trim.
  *
- *   "R4", "(2) R4", "Notes · R4", "(1) new session · R4"
+ *   "R4", "(2) R4", "Notes · R4", "(1) new session · R4", "Not found · R4"
  */
-export function documentTitle(state: ConsoleState, route: Route): string {
+export function documentTitle(state: ConsoleState, route: Route, listed?: boolean): string {
   const count = openAskCount(state);
   const prefix = count > 0 ? `(${count}) ` : "";
-  return prefix + routeTitle(state, route);
+  return prefix + routeTitle(state, route, listed);
 }

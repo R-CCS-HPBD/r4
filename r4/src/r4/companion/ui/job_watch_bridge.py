@@ -209,6 +209,14 @@ class JobWatchBridge:
             payload["execution_id"] = execution_id
         return payload
 
+    @classmethod
+    def _with_cancel_state(cls, payload: dict[str, Any], detail: dict[str, Any]) -> dict[str, Any]:
+        """Pass on how far a cancel got (ADR-139 D-5), as the event names it,
+        so the console need not show a request as the end. No key when the
+        event names no state (an older server, an event that is no cancel)."""
+        cancel_state = cls._bounded(detail.get("cancel_state"), MAX_STATUS_CHARS)
+        return {**payload, "cancel_state": cancel_state} if cancel_state else payload
+
     def _line_for(
         self,
         session: Any,
@@ -229,7 +237,7 @@ class JobWatchBridge:
         status = self._bounded(detail.get("status"), MAX_STATUS_CHARS).lower()
         if status not in _TERMINAL_STATUSES:
             status = kind.rsplit(".", 1)[-1]
-        payload = self._payload(sid, status, job_id, execution_id)
+        payload = self._with_cancel_state(self._payload(sid, status, job_id, execution_id), detail)
         event_id = self._bounded(event.get("id"), MAX_ID_CHARS)
         key = (sid, event_id, job_id, execution_id, status)
         return {"job_notification": payload}, key

@@ -28,7 +28,7 @@ _SYLLABUS_TEMPLATE_EN = """# Course Syllabus — {course_title}
 
 ## Overview
 
-This course uses UMRS as the research compute backbone. Students
+This course uses the R4 client with UMRS as the research compute backbone. Students
 should leave with the ability to (a) run a reproducible LLM workflow,
 (b) define their own knowledge bundles, and (c) demonstrate one creative
 project with R4 research loops on UMRS.
@@ -91,7 +91,7 @@ _SYLLABUS_TEMPLATE_JA = """# コース シラバス — {course_title_jp}
 
 _README_EN = """# {course_title}
 
-University course kit on the UMRS platform.
+University course kit for the R4 client on the R4 + UMRS platform.
 
 ## What's inside
 

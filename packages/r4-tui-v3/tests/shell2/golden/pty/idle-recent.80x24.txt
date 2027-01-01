@@ -5,17 +5,17 @@
    ██╔══██╗╚════██║
    ██║  ██║     ██║
    ╚═╝  ╚═╝     ╚═╝
-   Research Companion Console · v0.3.4
+   Research Companion Console · v0.3.5
 
    R4 · fixture-model via local
+   signed in with an API key
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys
    New here? /tour
 
    Recent
-     ◦ fixture session 0 with a de…                                      3h ago
-     ✓ fixture session 1 with a de…                                      6h ago
-     ✓ fixture session 2 with a de…                                      9h ago
-
+     ◦ fixture session 0 with a deliberately long descriptive name f…    3h ago
+     ✓ fixture session 1 with a deliberately long descriptive name f…    6h ago
+     ✓ fixture session 2 with a deliberately long descriptive name f…    9h ago
 
 
 

@@ -23,6 +23,7 @@ from .agent_workspace import WorkspaceEscape, contained, current_workspace
 from .agent_workspace import resolve as _ws_resolve
 from .agent_workspace import resolve_cwd as _ws_cwd
 from .apply_patch import apply_patch as _apply_patch_impl
+from .cancellation import killed_on_cancel
 from .client_extra_tools import build_client_extra_tools
 from .coding import (
     compile_code,
@@ -383,7 +384,8 @@ def _drain_after_kill(proc: subprocess.Popen[str]) -> tuple[str, str]:
 def _run_captured(
     args: str | list[str], *, shell: bool, cwd: str, timeout: int, env: dict[str, str]
 ) -> _ExecOutcome:
-    """Run *args* in a new session, capture its output, kill the group on timeout.
+    """Run *args* in a new session, capture its output, kill the group on timeout
+    or when the turn is cancelled.
 
     The child leads its own process group (``start_new_session``), so the
     timeout kill reaches every member: both sides of ``a && b``, pipelines and
@@ -405,7 +407,8 @@ def _run_captured(
         stdin=subprocess.DEVNULL,
     )
     try:
-        out, err = proc.communicate(timeout=timeout)
+        with killed_on_cancel(proc):
+            out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_process_group(proc)
         out, err = _drain_after_kill(proc)
@@ -523,10 +526,10 @@ def _tool_spawn_env() -> dict[str, str]:
     PYTHONUNBUFFERED=1 (unless set) so Python run through the shell flushes as
     it goes and a timeout still returns partial output (W2, 2026-10-05).
     ``R4_COMPANION_SESSION=1`` marks the subprocess as the agent's hands: an
-    ``r4`` CLI started there sends its knowledge calls as ``agent`` and will
-    not decide or establish (review of K1 part A, 2026-10-24; K-12).
+    ``r4`` CLI started there sends its knowledge calls and the runs it starts as
+    ``agent`` and will not decide or establish (review of K1 part A, 2026-10-24; K-12).
     """
-    from ..knowledge import COMPANION_SHELL_ENV
+    from ..actor import COMPANION_SHELL_ENV
 
     try:
         from ..venue import sanitize_tool_spawn_env
@@ -1341,8 +1344,10 @@ def _workflow_armed_refusal(tool: str) -> str | None:
     )
 
 
-def _hpc_submit(script_path: str, dry_run: bool = False) -> str:
-    """Submit a Slurm job script (cluster venue only — see _HPC_OFF_CLUSTER_REFUSAL)."""
+def _hpc_submit(script_path: str, dry_run: bool = False, *, session_id: str = "") -> str:
+    """Submit a Slurm job script (cluster venue only — see _HPC_OFF_CLUSTER_REFUSAL).
+
+    ``session_id`` is the calling session's id (see :func:`_bind_hpc_submit_session`)."""
     refusal = _off_cluster("hpc_submit")
     if refusal is not None:
         return refusal
@@ -1355,7 +1360,7 @@ def _hpc_submit(script_path: str, dry_run: bool = False) -> str:
     # hands the script to the server; the server owns sbatch via SSH.
     # DEC-037 / ADR-062 amendment 2 (2026-11-24): R4 never talks to a
     # scheduler, so there is no local-sbatch fallback (S-D37-1).
-    durable = _hpc_submit_via_umrs(str(p))
+    durable = _hpc_submit_via_umrs(str(p), session_id=session_id)
     if durable is not None:
         return durable
     return _workflow_armed_refusal("hpc_submit") or _HPC_NOTHING_SUBMITTED
@@ -1400,6 +1405,12 @@ _HPC_ACCESS_ASK_OPERATOR = (
 )
 
 
+def _typed_code(error: Exception) -> str:
+    """The server's typed code on an r4 error, else ""."""
+    details = getattr(error, "details", None)
+    return str(details.get("code") or "") if isinstance(details, dict) else ""
+
+
 def _hpc_access_refusal(error: Exception) -> str | None:
     """The tool result for a site-policy refusal (ADR-112 ``hpcaccess.*``),
     or None for any other failure.
@@ -1410,7 +1421,7 @@ def _hpc_access_refusal(error: Exception) -> str | None:
     advice (review 2026-11-08).
     """
     text = str(error)
-    code = getattr(error, "error_code", None) or ""
+    code = _typed_code(error)
     match = _HPC_ACCESS_CODE.search(f"{code} {text}")
     if match is None:
         return None
@@ -1421,31 +1432,120 @@ def _hpc_access_refusal(error: Exception) -> str | None:
     )
 
 
-def _hpc_submit_via_umrs(script_path: str) -> str | None:
-    """POST an hpc_script durable job; None when UMRS is unreachable (legacy lane)."""
+def _plan_required_refusal(error: Exception, script_path: str) -> str | None:
+    """The tool result when the project starts script jobs only from a plan
+    (``jobs.plan_required``, ADR-105 D-4), or None for any other failure."""
+    if _typed_code(error) != "jobs.plan_required":
+        return None
+    return (
+        "Error: this project needs a plan for every script job (jobs.plan_required). "
+        f"Nothing was submitted. Call job_plan with script_path={script_path!r} and the "
+        "sbatch arguments, show the plan to the user, then call job_commit with it."
+    )
+
+
+def _typed_refusal(error: Exception) -> str | None:
+    """The tool result for any other typed answer: the server was reached, so
+    its reason goes back. None without a typed code."""
+    code = _typed_code(error)
+    if not code:
+        return None
+    # The database can fail after the job row was written.
+    outcome = (
+        "The job may exist: look for it with job_list before you submit again."
+        if code == "database.unavailable"
+        else "Nothing was submitted."
+    )
+    return f"Error: UMRS did not accept this job ({code}): {error}. {outcome}"
+
+
+# UMRS takes the caller from the gateway's verified headers, yet its create-job
+# model still requires both identity fields in the body: without them the
+# request is refused as malformed before any policy check runs.
+_HPC_NO_PROJECT = (
+    "Error: no project is selected, so the job cannot be submitted. Nothing was "
+    "submitted. Ask the person to choose one with `r4 project switch <project>` "
+    "in their own terminal, then submit again."
+)
+
+
+def _hpc_job_body(client: Any, script_path: str) -> dict[str, Any] | None:
+    """The create-job body for a script, as ``JobClient.create`` sends it, or
+    None when the client has no project."""
+    project_id = str(getattr(client.config, "project_id", None) or "")
+    if not project_id:
+        return None
+    return {
+        "project_id": project_id,
+        "user_id": "cli-user",
+        "job_type": "hpc_script",
+        "spec": {"script_path": script_path},
+        "enqueue_immediately": True,
+    }
+
+
+def _hpc_submit_failure(error: Exception, script_path: str) -> str | None:
+    """The tool result for a failed submit; None when UMRS was not reached in
+    an armed session (the caller then refuses by name)."""
+    refusal = (
+        _hpc_access_refusal(error)
+        or _plan_required_refusal(error, script_path)
+        or _typed_refusal(error)
+    )
+    if refusal is not None:
+        return refusal
+    # Unarmed sessions get the honest error: nothing was submitted anywhere
+    # (C-2(vi) 2026-10-19; since DEC-037 2026-11-24 there is no local-sbatch
+    # lane to point at either).
+    if _WORKFLOW_ARMED:
+        return None
+    return f"Error: durable UMRS submit failed ({str(error)[:120]}); " + _HPC_NOTHING_SUBMITTED_HINT
+
+
+def _hpc_session_kwargs(session_id: str) -> dict[str, dict[str, str]]:
+    """The ``headers`` argument carrying ``x-r4-session-id``: UMRS stamps the
+    job with it, so the session's job watch adopts the job and the receipt
+    names the session. Empty without a session (a team role, a recipe)."""
+    sid = session_id.strip()
+    return {"headers": {"x-r4-session-id": sid}} if sid else {}
+
+
+def _bind_hpc_submit_session(tools: list[dict[str, Any]], session_id: Any) -> None:
+    """Have ``hpc_submit`` send the id of the session these tools belong to.
+
+    The id is this session's own accessor, read at each call. It is not read
+    from the client: one client serves every session of a process, so the id
+    stamped on it is the id of whichever session started a turn last."""
+    if not callable(session_id):
+        return
+
+    def submit(script_path: str, dry_run: bool = False) -> str:
+        return _hpc_submit(script_path, dry_run, session_id=str(session_id() or ""))
+
+    for tool in tools:
+        if tool.get("name") == "hpc_submit":
+            tool["execute"] = submit
+
+
+def _hpc_submit_via_umrs(script_path: str, *, session_id: str = "") -> str | None:
+    """POST an hpc_script durable job; None when UMRS is unreachable (legacy lane).
+
+    The ``Client()`` here is fresh and bound to no session, so the calling
+    session's id comes as an argument and goes out as the request's header."""
     try:
         from ..client import Client
 
         client = Client()
+        body = _hpc_job_body(client, script_path)
+        if body is None:
+            return _HPC_NO_PROJECT
         data = client.post(
             f"{getattr(client, '_api_prefix', '/gw')}/jobs",
-            json={
-                "job_type": "hpc_script",
-                "spec": {"script_path": script_path},
-                "enqueue_immediately": True,
-            },
+            json=body,
+            **_hpc_session_kwargs(session_id),
         )
     except Exception as e:
-        refusal = _hpc_access_refusal(e)
-        if refusal is not None:
-            return refusal
-        # UMRS unreachable: armed sessions get None (the caller refuses by
-        # name). Unarmed sessions get the honest error — nothing submitted
-        # anywhere (C-2(vi) 2026-10-19; since DEC-037 2026-11-24 there is no
-        # local-sbatch lane to point at either).
-        if _WORKFLOW_ARMED:
-            return None
-        return f"Error: durable UMRS submit failed ({str(e)[:120]}); " + _HPC_NOTHING_SUBMITTED_HINT
+        return _hpc_submit_failure(e, script_path)
     job_id = str(data.get("job_id") or "")
     if not job_id:
         return f"Error: UMRS returned no job id for {script_path}"
@@ -1634,6 +1734,70 @@ def _hpc_sites_json(client: Any, *, refresh: bool = False) -> str:
     except Exception as e:  # noqa: BLE001 — the tool reports, never raises
         return f"Error listing HPC sites: {e}"
     return json.dumps({"sites": [r.to_dict() for r in rows]}, indent=2, default=str)
+
+
+def _hpc_capabilities_json(
+    client: Any,
+    site: Any = None,
+    partition: Any = None,
+    modules: Any = None,
+    refresh: Any = False,
+) -> str:
+    """``hpc_capabilities``: one site's measured record as the bounded
+    summary of ``site_record`` (ADR-141 D-5). A read: it never raises, and a
+    failure is one line of safe text."""
+    from .. import site_record
+    from ..sites import safe_text
+
+    try:
+        target = _client_for_site(client, str(site) if site else None)
+        record = site_record.for_client(target.client, site=target.site, refresh=bool(refresh))
+        summary = site_record.summary(
+            record,
+            partition=str(partition) if partition else None,
+            modules=str(modules) if modules else None,
+        )
+        return json.dumps(summary)
+    except Exception as e:  # noqa: BLE001 — the tool reports, never raises
+        return f"Error reading HPC capabilities: {safe_text(e)}"
+
+
+_HPC_CAPABILITIES_DESCRIPTION = (
+    "Measured facts of an HPC site: partitions and their limits, node hardware, "
+    "modules, compilers. Read-only; facts grant nothing and a missing entry proves nothing."
+)
+
+
+def _hpc_capabilities_tool(client: Any) -> dict[str, Any]:
+    def _execute(
+        site: Any = None, partition: Any = None, modules: Any = None, refresh: Any = False
+    ) -> str:
+        return _hpc_capabilities_json(client, site, partition, modules, refresh)
+
+    return _tool(
+        "hpc_capabilities",
+        _HPC_CAPABILITIES_DESCRIPTION,
+        {
+            "type": "object",
+            "properties": {
+                "site": _SITE_PARAM,
+                "partition": {
+                    "type": "string",
+                    "description": "One partition, with its compute-node facts",
+                },
+                "modules": {
+                    "type": "string",
+                    "description": "List module names containing this text (first 50)",
+                },
+                "refresh": {
+                    "type": "boolean",
+                    "description": "Read again (skip the cache)",
+                    "default": False,
+                },
+            },
+        },
+        _execute,
+    )
 
 
 def _project_scaffold(
@@ -2691,6 +2855,7 @@ def _client_tools(  # noqa: C901
     reader: SessionModel = None,
     web_access: Any = None,
     evidence: Any = None,
+    defer_mcp: bool = False,
 ) -> list[dict[str, Any]]:
     """Return tool definitions that require a connected r4 client.
 
@@ -3066,8 +3231,15 @@ def _client_tools(  # noqa: C901
     def _job_receipt(job_id: str, site: str | None = None) -> str:
         try:
             target = _client_for_site(client, site, job_id)
+            from ..job_receipt_view import with_summary
+
             receipt = target.client.jobs.receipt(target.ident)
-            return json.dumps(receipt, indent=2, default=str)
+            # The server's fields, plus the lines every receipt surface shows
+            # for who started the job and its cancel. A build's receipt holds
+            # what a job reported: built again, never as served.
+            from ..build_receipt import with_checked
+
+            return json.dumps(with_summary(with_checked(receipt)), indent=2, default=str)
         except Exception as e:
             return f"Error getting job receipt: {e}"
 
@@ -3076,7 +3248,13 @@ def _client_tools(  # noqa: C901
             "job_receipt",
             "A finished job's results as references (ADR-105 D-10): stored outputs "
             "and whether each was ingested, registered artifacts, and the knowledge "
-            "ingest jobs it chained. Ids, URIs and hashes only, never content.",
+            "ingest jobs it chained. Ids, URIs and hashes only, never content. "
+            "With a server that records it (ADR-139 D-6): attribution (who started "
+            "the job) and cancellation (the stored cancel record), and summary_lines, "
+            "the same two in words. attribution.approved_by is shown only where the "
+            "server proved a plan commit started the job: null means not shown or "
+            "not recorded, never 'not approved'; a warning says why when one is "
+            "withheld. Report a cancel with the sentence in summary_lines.",
             {
                 "type": "object",
                 "properties": {
@@ -3091,18 +3269,21 @@ def _client_tools(  # noqa: C901
 
     def _job_cancel(job_id: str, site: str | None = None) -> str:
         try:
+            from ..cancel_state import job_cancel_text
             from .site_routing import job_action_target
 
             target = job_action_target(client, site, job_id)
             job = target.client.jobs.cancel(target.ident)
-            return f"Job {job.job_id}@{target.site} cancelled (status={job.status})"
+            # ADR-139 D-5: the answer means requested, so say how far it got.
+            return job_cancel_text(f"{job.job_id}@{target.site}", job)
         except Exception as e:
             return f"Error cancelling job: {e}"
 
     tools.append(
         _tool(
             "job_cancel",
-            "Cancel a running or queued platform job",
+            "Cancel a running or queued platform job. The answer says how far the "
+            "cancel got; only cancel_state=cancelled means the work has ended",
             {
                 "type": "object",
                 "properties": {
@@ -3116,6 +3297,8 @@ def _client_tools(  # noqa: C901
     )
 
     for build_family in _TOOL_FAMILY_BUILDERS:
+        if defer_mcp and build_family is build_first_class_mcp_tools:
+            continue
         tools.extend(_family_tools(build_family, client, reading, web_access, evidence))
     tools.append(
         _tool(
@@ -3819,6 +4002,7 @@ def _client_tools(  # noqa: C901
             lambda refresh=False: _hpc_sites_json(client, refresh=refresh),
         )
     )
+    tools.append(_hpc_capabilities_tool(client))
 
     tools.extend(_client_lab_tools(client, session_model=session_model))
 
@@ -3917,6 +4101,7 @@ def _teamup_tools(
     usage_hooks: Any = None,
     plan_executor: Any = None,
     web_access: Any = None,
+    session_effort: Any = None,
 ) -> list[dict[str, Any]]:
     """Return the teamup tools (list/status + gated create).
 
@@ -3927,8 +4112,12 @@ def _teamup_tools(
     this session's team plan executor: every crew but ``hpc`` is a plan
     template and runs through it (ADR-092 slice 4). ``web_access`` is the
     chat session's web-access accessor: the roles' web tools follow the
-    lead's choice (ADR-099 D-9, RS-1 fix W3).
+    lead's choice (ADR-099 D-9, RS-1 fix W3). ``session_effort`` is its
+    accessor for the reasoning effort it was asked for: the roles inherit it
+    (ADR-129 D-4).
     """
+    from ..model_effort import lead_effort
+
     tools: list[dict[str, Any]] = []
 
     # Teamup read-only tools (bug.memo C2, 2026-04-25). Companion can list
@@ -4152,6 +4341,7 @@ def _teamup_tools(
                 session_model=session_model,
                 usage_hooks=usage_hooks,
                 web_access=web_access,
+                lead_effort=lead_effort(session_effort),
             )
             session, tailor = bootstrap_team(
                 client,
@@ -4288,6 +4478,7 @@ def _teamup_tools(
             session = TeamupSession.load(session_id, client)
             session._usage_hooks = usage_hooks  # ADR-092 MD-7: the rounds charge this chat
             session._web_access = web_access  # ADR-099 D-9: the lead's web choice
+            session._lead_effort = lead_effort(session_effort)  # ADR-129 D-4
             _start_iteration_async(session, iterations)
             return json.dumps(
                 {
@@ -4330,6 +4521,7 @@ def _project_and_teamup_tools(
     usage_hooks: Any = None,
     turn_cancel: Any = None,
     web_access: Any = None,
+    session_effort: Any = None,
 ) -> list[dict[str, Any]]:
     """Return project, teamup and team plan tool definitions (mostly client-free).
 
@@ -4340,7 +4532,8 @@ def _project_and_teamup_tools(
     call); the teamup tools bind its current value. ``turn_cancel`` is the
     session's accessor for the running turn's cancellation token: a plan a
     turn starts is cancelled with that turn (ADR-092 slice 3). ``web_access``
-    is the session's web-access accessor, handed to every team agent.
+    is the session's web-access accessor, handed to every team agent, as is
+    ``session_effort``, the accessor for the effort it was asked for.
     """
     plan_tools = build_team_plan_tools(
         client,
@@ -4349,6 +4542,7 @@ def _project_and_teamup_tools(
         usage_hooks=usage_hooks,
         turn_cancel=turn_cancel,
         web_access=web_access,
+        session_effort=session_effort,
     )
     return [
         *_project_tools(client),
@@ -4360,6 +4554,7 @@ def _project_and_teamup_tools(
             # ADR-092 slice 4: crews are plan templates, run by this executor.
             plan_executor=team_plan_executor_of(plan_tools),
             web_access=web_access,
+            session_effort=session_effort,
         ),
         *plan_tools,
     ]
@@ -4393,6 +4588,7 @@ _CONCURRENCY_SAFE_TOOLS: frozenset[str] = frozenset(
         "kg_path",
         "kg_lineage",
         "kg_runs",
+        "kg_proposals",
         "list_models",
         "endpoint_list",
         "endpoint_status",
@@ -4408,6 +4604,7 @@ _CONCURRENCY_SAFE_TOOLS: frozenset[str] = frozenset(
         "rag_list_documents",
         "platform_health",
         "hpc_sites",
+        "hpc_capabilities",
         "project_list",
         "teamup_list",
         "teamup_status",
@@ -4438,6 +4635,9 @@ def get_builtin_tools(
     turn_cancel: Any = None,
     web_access: Any = None,
     evidence: Any = None,
+    session_effort: Any = None,
+    defer_mcp: bool = False,
+    session_id: Any = None,
 ) -> list[dict[str, Any]]:
     """Return all built-in tool definitions.
 
@@ -4451,8 +4651,13 @@ def get_builtin_tools(
     ``web_fetch`` and ``web_search`` behind the user's choice (ADR-099 D-9).
     ``evidence`` (the session's ToolEvidence) has the knowledge tools record
     their passages in the session's evidence ledger (K1.4).
+    ``session_effort`` (the session's accessor for the reasoning effort it was
+    asked for) is inherited by the teams it starts (ADR-129 D-4).
+    ``session_id`` (the session's accessor for its own id) goes out with the
+    job ``hpc_submit`` creates, so UMRS attributes the job to that session.
     """
     tools = _core_tools()
+    _bind_hpc_submit_session(tools, session_id)
     # ADR-108 W1c: the session's worktree (local; no platform needed).
     from .worktree_tools import build_worktree_tools
 
@@ -4465,6 +4670,7 @@ def get_builtin_tools(
                 reader=session_model,
                 web_access=web_access,
                 evidence=evidence,
+                defer_mcp=defer_mcp,
             )
         )
     tools.extend(
@@ -4475,9 +4681,10 @@ def get_builtin_tools(
             usage_hooks=usage_hooks,
             turn_cancel=turn_cancel,
             web_access=web_access,
+            session_effort=session_effort,
         )
     )
-    tools.extend(build_client_extra_tools(client))
+    tools.extend(build_client_extra_tools(client, permission_manager))
     if client is not None:  # ADR-105 D-4: the commit tool reads who approved it
         tools.extend(build_plan_commit_tools(client, permission_manager))
 

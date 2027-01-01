@@ -5,8 +5,10 @@
  * a local session, whether `web_search` has a backend (ADR-102: the local
  * SearXNG of /search-server, or `R4_WEB_SEARCH_URL`).
  *
- *   web:off · web:allow · web:public · web:?      (the choice; ? = not chosen)
- *   … srch:up · srch:down · srch:none · srch:…    (local backend; … = starting)
+ *   web:off · web:allow · web:public · web:not set
+ *   … search:up · search:down · search:none · search:… (starting; nothing while unknown)
+ *
+ * Words, not "web:? srch:?" (UX review 2026-12-30, tui-classic-persona-12).
  *
  * A frontend (remote) session searches on the server, so it shows the choice
  * alone. Pure, bridge-free (shared with the VS Code host like sandbox.ts).
@@ -30,11 +32,11 @@ export function searchBackend(status: Partial<SearchServerStatusResult> | null |
 const MODE_LABEL: Record<string, string> = { none: "off", allowlist: "allow", public: "public" };
 
 const SEARCH_LABEL: Record<SearchBackend, string> = {
-  up: "srch:up",
-  down: "srch:down",
-  none: "srch:none",
-  starting: "srch:…",
-  unknown: "srch:?",
+  up: "search:up",
+  down: "search:down",
+  none: "search:none",
+  starting: "search:…",
+  unknown: "",
 };
 
 function chipState(mode: string, backend: SearchBackend | null): ChipState {
@@ -50,8 +52,10 @@ export function webStatusChip(
   venue: string | undefined,
 ): { label: string; state: ChipState } {
   const mode = access?.mode ?? "";
-  const head = `web:${MODE_LABEL[mode] ?? "?"}`;
+  const head = `web:${MODE_LABEL[mode] ?? "not set"}`;
   const local = venue !== "frontend" ? backend : null;
-  const label = local === null ? head : `${head} ${SEARCH_LABEL[local]}`;
+  // A backend that is not known yet is left out, not shown as "?".
+  const search = local === null ? "" : SEARCH_LABEL[local];
+  const label = search ? `${head} ${search}` : head;
   return { label, state: chipState(mode, local) };
 }

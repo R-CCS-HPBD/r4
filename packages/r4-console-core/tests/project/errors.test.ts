@@ -36,7 +36,10 @@ describe("rate_limit covers both refusals", () => {
     expect(view.turns.byId.t1?.status).toBe("failed");
     expect(view.session.state).toBe("error");
     expect(JSON.stringify(ops)).not.toContain("bridge_exit");
-    expect(view.turns.byId.t1?.usage).toEqual({ tokIn: 9160, tokOut: 0, cost: 0.0031 });
+    // 2026-12-24 (parity row G06): the two model rounds of the turn; the
+    // second one failed before it used a token.
+    const rounds = [{ tokIn: 9160, tokOut: 0 }, { tokIn: 0, tokOut: 0 }];
+    expect(view.turns.byId.t1?.usage).toEqual({ tokIn: 9160, tokOut: 0, cost: 0.0031, rounds });
   });
 
   test("by type alone, and by text when the type is generic", () => {

@@ -113,6 +113,10 @@ class Scripted:
         _ = json
         return self._answer(path)
 
+    def put(self, path: str, json: Any = None, **_kw: Any) -> Any:
+        _ = json
+        return self._answer(path)
+
     def delete(self, path: str, **_kw: Any) -> Any:
         return self._answer(path.split("?", 1)[0])
 

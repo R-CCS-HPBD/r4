@@ -20,6 +20,7 @@ from r4.files import _validate_lookup_entry
 
 _USERNAME = "researcher"
 _PASSWORD = "test-only-webdav-secret"
+_SOURCE_ID = "src-0123456789abcdef"
 _FILES = {
     "alpha.txt": b"alpha from WebDAV\n",
     "nested/beta.bin": b"\x00\x01beta from WebDAV\xff",
@@ -195,7 +196,7 @@ def _args(url: str) -> Namespace:
         sources_command="pull",
         webdav_url=url,
         remote_dir="/data",
-        source_id="research-data",
+        source_id=_SOURCE_ID,
         bucket="research-inputs",
         batch=None,
         select=[],
@@ -246,6 +247,61 @@ def test_injected_session_uses_s1_webdav_adapter() -> None:
     assert len(intake.created) == len(_FILES)
     assert len(intake.completed) == len(_FILES)
     assert {create["origin"]["remote_path"] for create in intake.created} == set(_FILES)
+
+
+def test_pull_namespaces_intake_root_by_source_id() -> None:
+    server, thread = _server()
+    intake = _FakeIntake()
+    session = requests.Session()
+    selected = ["alpha.txt", "nested/beta.bin"]
+    try:
+        results = sources_pull.pull(
+            f"http://127.0.0.1:{server.server_port}/dav",
+            "/data",
+            source_id=_SOURCE_ID,
+            client=intake,
+            credential=(_USERNAME, _PASSWORD),
+            session=session,
+            select=selected,
+        )
+    finally:
+        session.close()
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+    assert [result["path"] for result in results] == selected
+    assert len(intake.created) == len(selected)
+    for create in intake.created:
+        assert create["key"].startswith(f"intake/local/{_SOURCE_ID}/")
+        assert create["root_label"] == _SOURCE_ID
+        assert create["origin"]["source_id"] == _SOURCE_ID
+
+
+def test_pull_without_source_uses_webdav_root() -> None:
+    server, thread = _server()
+    intake = _FakeIntake()
+    session = requests.Session()
+    try:
+        sources_pull.pull(
+            f"http://127.0.0.1:{server.server_port}/dav",
+            "/data",
+            client=intake,
+            credential=(_USERNAME, _PASSWORD),
+            session=session,
+            select=["alpha.txt", "nested/beta.bin"],
+        )
+    finally:
+        session.close()
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+    assert len(intake.created) == 2
+    for create in intake.created:
+        assert create["key"].startswith("intake/local/webdav/")
+        assert create["root_label"] == "webdav"
+        assert create["origin"]["source_id"] is None
 
 
 def test_pull_select_filters_before_download(monkeypatch, capsys) -> None:
@@ -438,7 +494,7 @@ def _assert_lookups(intake: _FakeIntake) -> None:
     expected = {
         "bucket": "research-inputs",
         "files": _expected_lookup(),
-        "root_label": "research-data",
+        "root_label": _SOURCE_ID,
     }
     assert intake.lookup_calls == [expected, expected]
 
@@ -470,7 +526,7 @@ def _assert_origin(body: dict[str, Any], path: str, content: bytes) -> None:
     digest = hashlib.sha256(content).hexdigest()
     assert body["origin"] == {
         "kind": "webdav",
-        "source_id": "research-data",
+        "source_id": _SOURCE_ID,
         "lane": "client",
         "remote_path": path,
         "remote_version": f'"{path.rsplit("/", 1)[-1]}-v1"',
@@ -560,7 +616,7 @@ def test_lookup_mismatched_identity_is_not_skipped(monkeypatch) -> None:
     results = sources_pull.pull(
         "https://example.test/dav",
         "/data",
-        source_id="test-source",
+        source_id=_SOURCE_ID,
         bucket="bucket",
         client=intake,
         credential=("test-user", "test-password"),

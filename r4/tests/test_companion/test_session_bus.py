@@ -235,6 +235,26 @@ def test_malformed_inbox_object_is_skipped_without_hiding_valid_messages():
     assert bus.unread("sess-aaaaaaa1") == []
 
 
+def test_unread_ignores_message_for_another_recipient():
+    bus = _bus()
+    owner = "sess-aaaaaaa1"
+    _live(bus, owner)
+    valid = bus.send(sender_id="x", sender_name="X", recipient_id=owner, body="for the owner")
+    misplaced_row = valid.as_dict()
+    misplaced_row.update(
+        message_id="msg-for-another-recipient",
+        recipient_id="sess-bbbbbbb2",
+        body="must not be exposed",
+    )
+    misplaced_path = bus.root / "inbox" / owner / "00000000000000000000-misplaced.json"
+    misplaced_path.write_text(json.dumps(misplaced_row), encoding="utf-8")
+
+    assert bus.unread(owner) == [valid]
+    assert bus.take(owner) == [valid]
+    assert misplaced_path.exists()
+    assert bus.unread(owner) == []
+
+
 def test_send_refusals():
     bus = _bus()
     _live(bus, "sess-aaaaaaa1")
@@ -634,6 +654,170 @@ def test_cli_live_and_send(capsys):
     )
     assert (
         session_bus_cli.handle_send(Namespace(session_id="lab", answer_args=[], as_json=False)) == 2
+    )
+
+
+def test_cli_remote_send_uses_owner_bus(monkeypatch, capsys):
+    from r4._cli import session_bus_cli
+
+    client = MagicMock()
+    client._api_prefix = "/umrs"
+
+    def post(_url, **kwargs):
+        request = kwargs["json"]
+        return {
+            "message": {
+                **request,
+                "sender_id": "sess-aaaaaaaaaaaa",
+                "sent_at": 4.0,
+            }
+        }
+
+    client.post.side_effect = post
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    monkeypatch.setattr(
+        "r4.companion.session_bus_remote.uuid.uuid4",
+        lambda: SimpleNamespace(hex="0123456789ab"),
+    )
+    args = Namespace(
+        session_id="sess-bbbbbbbbbbbb",
+        answer_args=["rerun", "remotely"],
+        as_json=True,
+        remote=True,
+        sender_id="sess-aaaaaaaaaaaa",
+        sender_name="sender",
+    )
+
+    assert session_bus_cli.handle_send(args) == 0
+    client.post.assert_called_once_with(
+        "/umrs/companion/sessions/sess-aaaaaaaaaaaa/session-bus/send",
+        json={
+            "message_id": "msg-0123456789ab",
+            "recipient_id": "sess-bbbbbbbbbbbb",
+            "body": "rerun remotely",
+            "sender_name": "sender",
+            "sender_kind": "user",
+            "reply_to": "",
+        },
+        timeout=15,
+    )
+    assert json.loads(capsys.readouterr().out) == {
+        "sent": "msg-0123456789ab",
+        "from": "sess-aaaaaaaaaaaa",
+        "to": "sess-bbbbbbbbbbbb",
+        "body": "rerun remotely",
+    }
+
+
+def test_cli_remote_send_outage_does_not_write_local_inbox(monkeypatch, capsys):
+    from r4._cli import session_bus_cli
+    from r4.errors import APIError
+
+    client = MagicMock()
+    client._api_prefix = "/umrs"
+    client.post.side_effect = APIError("remote unavailable", status_code=503)
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    args = Namespace(
+        session_id="sess-bbbbbbbbbbbb",
+        answer_args=["do", "not", "queue"],
+        as_json=False,
+        remote=True,
+        sender_id="sess-aaaaaaaaaaaa",
+        sender_name="sender",
+    )
+
+    assert session_bus_cli.handle_send(args) == 1
+    assert "not sent: remote session bus unavailable (APIError)" in capsys.readouterr().err
+    client.post.assert_called_once()
+    assert client.post.call_args.args[0] == (
+        "/umrs/companion/sessions/sess-aaaaaaaaaaaa/session-bus/send"
+    )
+    assert _bus().unread("sess-bbbbbbbbbbbb") == []
+
+
+def test_cli_send_json_reports_local_and_remote_receipts(monkeypatch, capsys):
+    from r4._cli import session_bus_cli
+    from r4.companion.session_bus import BusMessage
+
+    local_bus = MagicMock()
+    local_bus.resolve.return_value = LiveSession(session_id="sess-local", name="lab")
+    local_bus.send.return_value = BusMessage(
+        message_id="local-message",
+        sender_id="terminal",
+        sender_name="you (terminal)",
+        recipient_id="sess-local",
+        body="local body",
+        sent_at=1.0,
+        sender_kind="user",
+    )
+    monkeypatch.setattr(session_bus_cli, "_bus", lambda: local_bus)
+
+    assert (
+        session_bus_cli.handle_send(
+            Namespace(session_id="lab", answer_args=["local", "body"], as_json=True)
+        )
+        == 0
+    )
+    local_output = capsys.readouterr()
+    assert local_output.err == ""
+    assert json.loads(local_output.out) == {
+        "sent": "local-message",
+        "from": "terminal",
+        "to": "sess-local",
+        "body": "local body",
+    }
+    local_bus.resolve.assert_called_once_with("lab")
+    local_bus.send.assert_called_once_with(
+        sender_id="terminal",
+        sender_name="you (terminal)",
+        recipient_id="sess-local",
+        body="local body",
+        sender_kind="user",
+    )
+
+    remote_bus = MagicMock()
+    remote_bus.send.return_value = BusMessage(
+        message_id="remote-message",
+        sender_id="sess-aaaaaaaaaaaa",
+        sender_name="owner",
+        recipient_id="sess-bbbbbbbbbbbb",
+        body="remote body",
+        sent_at=2.0,
+        sender_kind="user",
+    )
+    monkeypatch.setattr("r4.client.Client", MagicMock())
+    monkeypatch.setattr(
+        "r4.companion.session_bus_remote.for_owner_client", lambda owner, sender: remote_bus
+    )
+
+    assert (
+        session_bus_cli.handle_send(
+            Namespace(
+                session_id="sess-bbbbbbbbbbbb",
+                answer_args=["remote", "body"],
+                as_json=True,
+                remote=True,
+                sender_id="sess-aaaaaaaaaaaa",
+                sender_name="owner",
+            )
+        )
+        == 0
+    )
+    remote_output = capsys.readouterr()
+    assert remote_output.err == ""
+    assert json.loads(remote_output.out) == {
+        "sent": "remote-message",
+        "from": "sess-aaaaaaaaaaaa",
+        "to": "sess-bbbbbbbbbbbb",
+        "body": "remote body",
+    }
+    assert remote_output.out.count("\n") == 1
+    remote_bus.send.assert_called_once_with(
+        sender_id="sess-aaaaaaaaaaaa",
+        sender_name="owner",
+        recipient_id="sess-bbbbbbbbbbbb",
+        body="remote body",
+        sender_kind="user",
     )
 
 

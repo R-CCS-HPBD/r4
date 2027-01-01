@@ -49,7 +49,7 @@ async function typeLine(app: Awaited<ReturnType<typeof mount>>, text: string): P
 }
 
 describe("pages in the app", () => {
-  it("/settings opens Settings over the Thread; Enter on Mode names its command; Esc closes", async () => {
+  it("/settings opens Settings over the Thread; Enter on Mode opens the mode page; Esc goes back, then closes", async () => {
     const app = await mount();
     await typeLine(app, "/settings");
     requestOf(app.bridge, "get_state").resolve({ session: { model: "fixture-model", interaction_mode: "chat", venue: "local" }, config: { project_id: "example" } });
@@ -62,9 +62,14 @@ describe("pages in the app", () => {
 
     app.setup.mockInput.pressArrow("down");
     app.setup.mockInput.pressEnter();
-    rows = await app.until((now) => (now[23] ?? "").includes("Shift+Tab"));
-    expect(rows[23]).toContain("Shift+Tab cycles the mode");
+    // 2026-12-24 (IC-15): Enter opens what each mode runs; it was a toast that named Shift+Tab.
+    rows = await app.until((now) => (now[0] ?? "").includes("Settings › Mode"));
+    expect(rows[1]).toBe(" What each mode runs without asking");
+    expect(rows.join("\n")).toContain("switch: Shift+Tab or /mode");
 
+    app.setup.mockInput.pressEscape();
+    rows = await app.until((now) => !(now[0] ?? "").includes("Mode"));
+    expect(rows[0]).toBe(" example › Settings");
     app.setup.mockInput.pressEscape();
     rows = await app.until((now) => !(now[0] ?? "").includes("Settings"));
     expect(rows[0]).toMatch(/^ example · fixture session/u);
@@ -97,7 +102,7 @@ describe("pages in the app", () => {
     await settle();
     const rows = await app.frame();
     expect(rows[0]).toBe(" example › Status");
-    expect(rows.join("\n")).toContain("bridge          up");
+    expect(rows.join("\n")).toContain("local agent     running");
     expect(rows.join("\n")).toContain("gateway         ready");
     app.done();
   });

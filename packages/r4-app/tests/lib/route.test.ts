@@ -88,6 +88,8 @@ describe("route", () => {
     expect(routePath({ page: "models" }, NEXT)).toBe("/app/next/models");
     expect(routePath({ page: "workflows" }, NEXT)).toBe("/app/next/workflows");
     expect(routePath({ page: "workflow", executionId: "wf/a 1" }, NEXT)).toBe("/app/next/workflows/wf%2Fa%201");
+    expect(routePath({ page: "media" }, NEXT)).toBe("/app/next/media");
+    expect(routePath({ page: "media", executionId: "wf/a 1" }, NEXT)).toBe("/app/next/media/run/wf%2Fa%201");
     expect(routePath({ page: "missing", path: "/x" }, NEXT)).toBe("/app/next/");
     expect(routePath({ page: "session", sid: "abc" }, "/")).toBe("/s/abc");
   });
@@ -100,10 +102,21 @@ describe("route", () => {
     { page: "models" },
     { page: "workflows" },
     { page: "workflow", executionId: "wf/a ?#" },
+    { page: "media" },
+    { page: "media", executionId: "wf/a ?#" },
   ];
   test.each(roundTrips)("parseRoute(routePath(r)) is r: %j", (route) => {
     expect(parseRoute(routePath(route, NEXT), NEXT)).toEqual(route);
     expect(parseRoute(routePath(route, "/app/"), "/app/")).toEqual(route);
+  });
+
+  test("media/run/<id> is one run's outputs; other paths under media are missing", () => {
+    expect(parseRoute("/app/next/media/run/wf-1", NEXT)).toEqual({ page: "media", executionId: "wf-1" });
+    for (const path of ["/app/next/media/review", "/app/next/media/run", "/app/next/media/run/%20", "/app/next/media/run/a/b"]) {
+      expect(parseRoute(path, NEXT)).toEqual({ page: "missing", path });
+    }
+    expect(sameRoute({ page: "media" }, { page: "media", executionId: "wf-1" })).toBe(false);
+    expect(sameRoute({ page: "media", executionId: "wf-1" }, { page: "media", executionId: "wf-1" })).toBe(true);
   });
 
   test("sameRoute compares page and ids", () => {

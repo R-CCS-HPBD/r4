@@ -176,7 +176,8 @@ describe("a draft does not trap the keys in the composer (#67)", () => {
     actions.selectObject("ep-1");
     setup.mockInput.pressKey("s");
     await settle(setup);
-    expect(workspace.spaceFeedback ?? "").toContain("Stopping endpoint");
+    // The letter acts: it asks before it stops (D5, UX review 2026-12-30).
+    expect(workspace.spaceFeedback ?? "").toContain("Stop endpoint m-one (ep-1)?");
     expect(workspace.chatDraft).toBe("half typed");
     setup.renderer.destroy();
   });

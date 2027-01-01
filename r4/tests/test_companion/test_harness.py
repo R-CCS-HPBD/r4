@@ -2,6 +2,28 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+
+class _FakeModelClient:
+    def __init__(self, entries=(), error=None):
+        self.entries = entries
+        self.error = error
+        self.timeouts = []
+        self.request_calls = []
+        self.mcp = SimpleNamespace(list_tools=lambda: [])
+
+    def model_entries(self, *, timeout):
+        self.timeouts.append(timeout)
+        if self.error is not None:
+            raise self.error
+        return self.entries
+
+    def _request(self, *args, **kwargs):
+        self.request_calls.append((args, kwargs))
+        raise AssertionError("private chat request must not be used for model discovery")
+
+
 # -- EnvironmentProbe tests ------------------------------------------------
 
 
@@ -68,6 +90,41 @@ class TestEnvironmentProbe:
         prompt = EnvironmentProbe.as_prompt(snap)
         assert "testpkg" in prompt
         assert "Working directory" in prompt
+
+    def test_probe_gateway_uses_resolved_client_model_entries(self):
+        from r4.companion.harness.probe import EnvironmentProbe, EnvironmentSnapshot
+
+        client = _FakeModelClient(
+            entries=[
+                {"id": "resolved-model"},
+                {"id": "public-model"},
+                {"id": ""},
+                {"id": None},
+                {"id": 42},
+                {"name": "missing-id"},
+                "not-a-dictionary",
+            ]
+        )
+        snap = EnvironmentSnapshot(cwd="/work")
+
+        EnvironmentProbe(client=client)._probe_gateway(snap)
+
+        assert snap.available_models == ["resolved-model", "public-model"]
+        assert client.timeouts == [5]
+        assert client.request_calls == []
+
+    def test_probe_gateway_model_entries_failure_is_best_effort(self):
+        from r4.companion.harness.probe import EnvironmentProbe, EnvironmentSnapshot
+
+        client = _FakeModelClient(error=RuntimeError("discovery unavailable"))
+        snap = EnvironmentSnapshot(cwd="/work")
+
+        EnvironmentProbe(client=client)._probe_gateway(snap)
+
+        assert snap.cwd == "/work"
+        assert snap.available_models == []
+        assert client.timeouts == [5]
+        assert client.request_calls == []
 
 
 # -- QualitySensor tests ---------------------------------------------------

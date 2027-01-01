@@ -10,6 +10,8 @@ import pytest
 
 pytest.importorskip("umrs")
 
+from umrs.knowledge.readiness import IssueSeverity, ReadinessIssue, ResearchReadinessGate
+
 from r4._cli.project import cmd_project
 from r4.project import ProjectConfig, ProjectManager
 
@@ -94,7 +96,19 @@ class TestProjectKnowledgeCLI:
         assert exc_info.value.code == 1
         assert "No artifacts" in capsys.readouterr().err
 
-    def test_readiness_json(self, isolated_pm, sample_sources, capsys):
+    def test_readiness_json(self, isolated_pm, sample_sources, capsys, monkeypatch):
+        real = ResearchReadinessGate._generate_issues
+
+        def one_issue(gate, report, *args, **kwargs):
+            real(gate, report, *args, **kwargs)
+            warning = IssueSeverity.WARNING
+            report.issues = [
+                ReadinessIssue(
+                    severity=warning, category="data", description="fx", recommendation="fx fix"
+                )
+            ]
+
+        monkeypatch.setattr(ResearchReadinessGate, "_generate_issues", one_issue)
         isolated_pm.create(ProjectConfig(project_id="demo2", name="Demo 2"))
         project_id = "demo2"
 
@@ -118,6 +132,10 @@ class TestProjectKnowledgeCLI:
         )
         payload = json.loads(capsys.readouterr().out)
         assert "readiness_level" in payload
+        # 2026-12-25: what is wrong and how to fix it, for the console's page.
+        (issue,) = payload["issues"]
+        assert issue["severity"] == "warning"
+        assert issue["recommendation"] == "fx fix"
         assert "recommendation" in payload
 
     def test_plan_json(self, isolated_pm, sample_sources, capsys):

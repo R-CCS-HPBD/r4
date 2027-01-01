@@ -285,12 +285,14 @@ test("dispose stops the poller", async () => {
   assert.equal(clock.stopped, 1);
 });
 
-test("a new session asks where it runs: Local restarts the bridge; a disabled Server row says why", async () => {
+// Review 2026-12-30 (vscode-bridge-rubric-22): each New chat listed three
+// places of which two did not work, in the console's internal words.
+test("a new chat starts here at once when only this computer works: nothing is asked, nothing is said", async () => {
   const picks = [];
   const ctx = makeHost(LOCAL, { list_sessions: (p) => (p.limit === 1 ? { sessions: [], remote_available: false, remote_reason: "no gateway" } : { sessions: [] }) }, {
     pickVenue: async (options) => {
       picks.push(options);
-      return picks.length === 1 ? "local" : "frontend";
+      return "frontend";
     },
   });
   ctx.bridge.reconnect = async () => {
@@ -299,12 +301,50 @@ test("a new session asks where it runs: Local restarts the bridge; a disabled Se
   };
   await ctx.host.initialize();
   await ctx.host.newSession();
-  assert.deepEqual(picks[0].map((o) => [o.choice, o.disabled]), [["local", false], ["frontend", true], ["cluster:pending", true]]);
-  assert.equal(picks[0][1].disabledReason, "unavailable — no gateway");
+  assert.deepEqual(picks, [], "no question when there is one place");
   assert.equal(ctx.host.currentSessionId, "s-2");
+  assert.equal(ctx.bridge.calls.filter(([m]) => m === "reconnect").length, 1);
+  assert.ok(!ctx.posts.some((p) => p.type === "notice" && /server/i.test(p.text)), "someone who never used the server is not told about it");
+});
+
+test("someone who has chats on the server is told once, in plain words, why a new chat runs here", async () => {
+  const picks = [];
+  const rows = [{ id: "s-9", venue: "frontend", name: "old" }];
+  const ctx = makeHost(LOCAL, { list_sessions: (p) => (p.limit === 1 ? { sessions: [], remote_available: false, remote_reason: "session journal did not answer" } : { sessions: rows }) }, {
+    pickVenue: async (options) => {
+      picks.push(options);
+      return "local";
+    },
+  });
+  ctx.bridge.reconnect = async () => {
+    ctx.bridge.initResult = { session: { ...LOCAL, id: "s-2" } };
+  };
+  await ctx.host.initialize();
+  await ctx.host.refreshSessions();
   await ctx.host.newSession();
-  assert.equal(ctx.last("notice").text, "Server (frontend): unavailable — no gateway");
-  assert.equal(ctx.bridge.calls.filter(([m]) => m === "reconnect").length, 1, "a disabled row creates nothing");
+  await ctx.host.newSession();
+  const notices = ctx.posts.filter((p) => p.type === "notice" && /R4 server/.test(p.text));
+  assert.deepEqual(notices.map((p) => p.text), ["This chat runs on this computer: chats on the R4 server are unavailable right now (the R4 server did not answer)."]);
+  // The webview files a notice under its chat: it is said in the new chat, not in the one being left.
+  assert.equal(notices[0].sessionId, "s-2");
+  assert.deepEqual(picks, []);
+});
+
+test("with the server available the question offers the two places that work, never the cluster", async () => {
+  const picks = [];
+  const ctx = makeHost(LOCAL, { list_sessions: (p) => (p.limit === 1 ? { sessions: [], remote_available: true } : { sessions: [] }) }, {
+    pickVenue: async (options) => {
+      picks.push(options);
+      return "cluster:pending";
+    },
+  });
+  ctx.bridge.reconnect = async () => {
+    ctx.bridge.calls.push(["reconnect", {}]);
+  };
+  await ctx.host.initialize();
+  await ctx.host.newSession();
+  assert.deepEqual(picks[0].map((o) => o.choice), ["local", "frontend"]);
+  assert.equal(ctx.bridge.calls.filter(([m]) => m === "reconnect").length, 0, "an answer that was not offered starts nothing");
 });
 
 test("a new Server session: the web answer, a source, initialize {venue: frontend} once, then venue_start", async () => {

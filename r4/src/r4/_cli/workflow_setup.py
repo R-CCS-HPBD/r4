@@ -39,7 +39,7 @@ import zipfile
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from ..files import FilesClient
 from ..workflow_selection import validate_selection
@@ -180,6 +180,8 @@ class _Selection:
     max_bytes: int | None
     max_bytes_field: str
     selection_digest: str | None
+    #: The server splits the selection: its limits bound one chunk, not all.
+    chunked: bool = False
 
 
 def apply_selection(
@@ -189,17 +191,23 @@ def apply_selection(
     *,
     files: Any = None,
 ) -> None:
-    """Put ``--select`` refs/stems or ``--input-batch`` in the declared parameter.
+    """Put explicit/file refs in the declared parameter.
 
-    The existing trigger route receives only ``parameters``; no top-level batch
-    payload is invented. A supplied frozen digest stays beside the refs/stems.
-    Object metadata supplies sizes for the local byte cap.
+    UMRS derives stems, splits a chunked selection and expands an input batch
+    itself (an older server refuses the last two by name). A supplied frozen
+    digest stays beside the refs. Object metadata supplies sizes for the local
+    byte cap.
     """
     selected = list(getattr(args, "select", None) or [])
     batch = getattr(args, "input_batch", None)
     selection_digest = getattr(args, "selection_digest", None)
+    select_from = getattr(args, "select_from", None)
+    _reject_explicit_and_file_selection(selected, select_from)
+    if select_from is not None:
+        selected, file_digest = _load_selection_file(select_from)
+        selection_digest = _merge_selection_digests(selection_digest, file_digest)
     if selection_digest is not None and not selected:
-        raise SetupError("--selection-digest requires --select")
+        raise SetupError("--selection-digest requires --select or --select-from")
     if not selected and batch is None:
         return
     raw_selection = manifest.get("selection")
@@ -209,9 +217,51 @@ def apply_selection(
         selected, batch, params, selection.param, getattr(args, "input_file", None)
     )
     if batch is not None:
-        params[selection.param] = {"input_batch": batch}
-    else:
-        _apply_refs(selected, params, selection, files, selection_digest)
+        params[selection.param] = {"input_batch": batch.strip()}
+        return
+    _apply_refs(selected, params, selection, files, selection_digest)
+
+
+def _reject_explicit_and_file_selection(selected: list[str], select_from: str | None) -> None:
+    if selected and select_from is not None:
+        raise SetupError("Use only one of --select and --select-from.")
+
+
+def _load_selection_file(path: str) -> tuple[list[str], str | None]:
+    """Read the same refs/digest object the existing trigger parameter accepts."""
+    try:
+        payload = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SetupError(f"cannot read --select-from file {path!r}: {exc}") from exc
+    return _selection_file_payload(payload)
+
+
+def _selection_file_payload(payload: Any) -> tuple[list[str], str | None]:
+    if not isinstance(payload, dict) or set(payload) - {"refs", "selection_digest"}:
+        raise SetupError(
+            "--select-from file must be a JSON object with only refs and optional selection_digest"
+        )
+    refs = payload.get("refs")
+    if not isinstance(refs, list) or any(not _selection_file_ref(ref) for ref in refs):
+        raise SetupError("--select-from file refs must be an array of object-reference strings")
+    if not refs:
+        raise SetupError("--select-from file refs must not be empty")
+    digest = payload.get("selection_digest")
+    if "selection_digest" in payload and not isinstance(digest, str):
+        raise SetupError("--select-from file selection_digest must be a string")
+    return cast(list[str], refs), digest
+
+
+def _selection_file_ref(ref: Any) -> bool:
+    return isinstance(ref, str) and bool(ref)
+
+
+def _merge_selection_digests(explicit: str | None, recorded: str | None) -> str | None:
+    if explicit is not None and recorded is not None and explicit != recorded:
+        raise SetupError(
+            "--selection-digest does not match the selection_digest recorded in --select-from file"
+        )
+    return explicit if explicit is not None else recorded
 
 
 def _validate_frozen_digest(raw_selection: Any, selection_digest: str | None) -> None:
@@ -229,10 +279,10 @@ def _refuse_selection_conflicts(
     selected: list[str], batch: Any, params: Mapping[str, Any], param: str, input_files: Any
 ) -> None:
     if selected and batch is not None:
-        raise SetupError("Use only one of --select and --input-batch.")
+        raise SetupError("Use only one of --select/--select-from and --input-batch.")
     if param == "input_files" and input_files:
         raise SetupError(
-            "--select/--input-batch conflicts with --input-file when "
+            "--select/--select-from/--input-batch conflicts with --input-file when "
             "selection.param is 'input_files'"
         )
     if param in params:
@@ -257,13 +307,12 @@ def _apply_refs(
             f"expected {selection.selection_digest}, got {selection_digest}"
         )
     values = _selection_refs(refs, selection)
-    if selection.max_items is not None and len(values) > selection.max_items:
-        raise SetupError(f"selection has {len(values)} items; max_items is {selection.max_items}")
-    _check_selection_bytes(refs, selection, files)
+    if not selection.chunked:
+        _check_selection_limits(refs, selection, files)
     params[selection.param] = values
     if selection_digest is not None:
         params[selection.param] = {
-            selection.form: values,
+            "refs": values,
             "selection_digest": selection_digest,
         }
 
@@ -286,6 +335,7 @@ def _selection_of(raw: Any) -> _Selection:
         max_bytes=_selection_byte_limit(raw),
         max_bytes_field="max_total_bytes" if "max_total_bytes" in raw else "max_bytes",
         selection_digest=raw.get("selection_digest"),
+        chunked=raw.get("mode") == "chunked",
     )
 
 
@@ -332,12 +382,11 @@ def _selection_refs(refs: list[str], selection: _Selection) -> list[str]:
         raise SetupError(
             "selected object extension is not accepted; allowed: " + ", ".join(selection.accept)
         )
-    if selection.form == "refs":
-        return list(refs)
-    stems = [PurePosixPath(ref).stem for ref in refs]
-    if len(set(stems)) != len(stems):
-        raise SetupError("selection.stem_collision: selected refs have the same basename stem")
-    return stems
+    if selection.form == "stems":
+        stems = [PurePosixPath(ref).stem for ref in refs]
+        if len(set(stems)) != len(stems):
+            raise SetupError("selection.stem_collision: selected refs have the same basename stem")
+    return list(refs)
 
 
 def _valid_object_ref(ref: str) -> bool:
@@ -345,6 +394,12 @@ def _valid_object_ref(ref: str) -> bool:
         return False
     bucket, key = ref[5:].split("/", 1)
     return bool(bucket) and bool(key) and not any(char.isspace() for char in ref)
+
+
+def _check_selection_limits(refs: list[str], selection: _Selection, files: Any) -> None:
+    if selection.max_items is not None and len(refs) > selection.max_items:
+        raise SetupError(f"selection has {len(refs)} items; max_items is {selection.max_items}")
+    _check_selection_bytes(refs, selection, files)
 
 
 def _check_selection_bytes(refs: list[str], selection: _Selection, files: Any) -> None:

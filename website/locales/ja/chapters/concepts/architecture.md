@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 1a2af8c8e6c76007e1969448b4096910df8536e0d5f3252c9c8484ef4f4949e0 -->
+<!-- r4-source-sha256: 632fe8129e2701563172d18324a90cea0d953353e7f4803213a48aea2ebdc246 -->
 
 # R4 + UMRS — アーキテクチャ
 
@@ -20,12 +20,12 @@ flowchart TD
     R4 <--> SC[Scientific Catalog<br/>RAG · vector DB · KG · skills]
     R4 <--> MCP[Custom MCP servers<br/>Hatch / Hatchling]
     R4 -- ZeroMQ data plane + HTTPS control plane --> U[UMRS server + edge<br/>front-end]
-    U --> JOB[Workflow jobs<br/>mini-RiVault on Slurm / k8s / Podman]
-    U --> AG[Remote agent sessions<br/>front-end or CPU-only servers]
+    U --> JOB[Workflow jobs<br/>scheduler-managed job isolation on Slurm / k8s / Podman]
+    U --> AG[Remote agent sessions<br/>optional R4 session add-on<br/>front-end or CPU-only servers]
     U --> S3[(S3 buckets<br/>raw + processed data)]
     U -- raw → vector --> PG[(Postgres + pgvector)]
     PG -. vector DB .-> SC
-    JOB --> MOD[Self-deployed<br/>LLM · Vision · VLM]
+    U --> MOD[Self-deployed<br/>LLM · Vision · VLM]
     AG <--> SC
     U -.registry.-> MCP
 ```
@@ -36,9 +36,9 @@ flowchart TD
 | UMRS | アカウントとクォータ、クライアント・サーバー間転送（ZeroMQ/CurveZMQ/ZAP データプレーン + エッジプロセス経由の HTTPS コントロールプレーン、ADR-059）、Slurm / Kubernetes / Podman 上でのワークフロージョブのスケジューリング、フロントエンドまたは CPU 専用サーバー上でのリモートエージェントセッションのスケジューリング、mini-RiVault サンドボックス内への LLM / Vision / VLM サーバーの自己デプロイ、Postgres + pgvector への生データ → ベクトル変換、プロジェクトごとの S3 ストレージ、MCP レジストリー。UMRS は、起動するすべてのものの親プロセスです。 |
 | Scientific Catalog | 領域またはプロジェクトごとの、ポータブルでバージョン管理された 1 つのバンドル。元資料、RAG インデックス + ベクトル、ナレッジグラフ（エンティティ、関係、手順、結果、来歴）、スキル、MCP サーバー定義、メタデータ（領域、貢献者、バージョン、来歴、ライセンス）を含みます。明示的な投入と、ループサイクルからの半自動的な取り込みによって拡張され、インストール環境間でエクスポート／インポートできます。 |
 | カスタム MCP サーバー | Hatch で構築・公開し、Hatchling で検出、取得、実行します。バージョン、所有者、必要な配置場所（ローカル / フロントエンド / 信頼されたホスト）とともに UMRS に登録します。ハードウェアに結び付いたサーバーは信頼されたホスト上でのみ実行し、UMRS 経由で到達します。 |
-| mini-RiVault | 単一のサンドボックスタイプ。あらゆるジョブ、エージェントセッション、モデルサーバーを囲む、ファイアウォールで保護された Podman コンテナで、ingress/egress が制御され、マウントされたデータのみにアクセスできます。 |
+| mini-RiVault | モデルサービング用サンドボックス。自己デプロイしたモデルサーバーを囲む、ファイアウォールで保護された Podman コンテナで、ingress/egress が制御され、マウントされたデータのみにアクセスできます。 |
 
-セキュリティは、1 つのゲートウェイ（UMRS：サーバー + エッジプロセス）、1 つのサンドボックスタイプ（mini-RiVault）、認証された 1 対の転送（ZeroMQ/Curve/ZAP データプレーン + HTTPS コントロールプレーン）、2 つのストア（S3、Postgres + pgvector）として説明できることを意図しています。これは ADR-059 以降の設計の表現です（このファイルでは 2026-10-18 まで「1 つの転送」と記載されていました）。
+セキュリティは、1 つのゲートウェイ（UMRS：サーバー + エッジプロセス）、1 つのモデルサービング用サンドボックス（mini-RiVault）、認証された 1 対の転送（ZeroMQ/Curve/ZAP データプレーン + HTTPS コントロールプレーン）、2 つのストア（S3、Postgres + pgvector）として説明できることを意図しています。これは ADR-059 以降の設計の表現です（このファイルでは 2026-10-18 まで「1 つの転送」と記載されていました）。
 
 ---
 
@@ -58,7 +58,7 @@ flowchart TD
 | UMRS サーバーコア | `umrs/src/server_umrs.py`、`umrs/src/umrs/core/`（ZeroMQ `MessageQueue`、CURVE/ZAP）、`umrs/src/umrs/server/http_sidecar.py`（FastAPI ルーターレジストリー）、`umrs/src/umrs/api/`（レーン分類された 26 のファミリー） | 実装済み |
 | 永続ジョブ | `umrs/src/umrs/jobs/`（Job/Attempt、スケジューラー、reconciler、`JobType` ごとのバックエンド：インデックス構築、埋め込み、パイプライン、ワークフロー、エンドポイントプロビジョニング、モデルダウンロード、ナレッジの ingest/understand/embed/verify/export/reindex、companion worker、frontend session、研究ループ、vision infer、batch infer、model eval、ゲート付き fine-tune） | 実装済み（ADR-002/004/044/047） |
 | オーケストレーション | `umrs/src/umrs/orchestrator/` — `slurm_podman_backend.py`（推奨）、`slurm_backend.py`（Singularity、レガシー）、`kubernetes_backend.py`、`compose_backend.py`、`hybrid/`、`site_config.py` + `site_profiles/` | Podman パスを推奨。Singularity も依然として存在（D-12） |
-| mini-RiVault ランタイム | `umrs/src/umrs/mini-rivault-llm/`（`serve-model.yaml` の compose プロファイル `harness` / `vllm` / `vision-bentoml`、`serve-model.slurm`、`venue.sh`、`assert-offline.sh`、`attempt_budget.sh`） | コンピュートサンドボックス。名前付きプロファイルのコントラクトなし（D-13） |
+| mini-RiVault ランタイム | `umrs/src/umrs/mini-rivault-llm/`（`serve-model.yaml` の compose プロファイル `harness` / `vllm` / `vision-bentoml`、`serve-model.slurm`、`venue.sh`、`assert-offline.sh`、`attempt_budget.sh`） | モデルサービング用サンドボックス。名前付きプロファイルのコントラクトなし（D-13） |
 | モデル | `umrs/src/umrs/model_registry/`（スコープ system/project/user、バージョン、認定、capability 検出）、`umrs/src/umrs/api/llm.py`（LiteLLM への OpenAI 互換プロキシー）、`umrs/src/umrs/vision_service/`（BentoML。SAM3、MAE、HMAE） | LLM + vision は実装済み。VLM パスは文書化なし（D-10）。単一の推論コントラクトなし（D-11） |
 | ナレッジスパイン | `umrs/src/umrs/knowledge/`（ingest、understand、extract、ontology、graph registry、proposals、verify、bundle export/import、planner、loop）、`knowledge_graph/`、`knowledge_model/`、`scientific_memory/`、`embeddings_api/`、`search_api/`、`evidence/`、`experiment_registry/`。マイグレーション 0055–0093 | 部品としては実装済み。カタログオブジェクトなし（D-39） |
 | ベクトルストア | Postgres + pgvector：`memory_vectors`（0010、HNSW）、`knowledge_node_embeddings`（0075）、`umrs/src/umrs/inference/embeddings.py` 内の埋め込みジョブ、`jobs/vector_version_store.py` | テキストは実装済み。画像は一部実装。動画は未実装（D-14、D-15） |
@@ -80,8 +80,8 @@ flowchart TD
 
 | | 設計 | 現在 |
 |---|---|---|
-| コントロールプレーン | UMRS のエッジプロセスへの HTTPS（ADR-059） | ゲートウェイ（`/gw/*`）→ UMRS HTTP sidecar への HTTPS。JWT は auth sidecar が検証 |
-| データプレーン | ZeroMQ + CurveZMQ + ZAP | 直接 TCP。CURVE セッション鍵は `r4 auth login` で発行。umrs-front のポートはサイトごとに異なり、RCCS は 50090 + 50091–50098、AI4S は 50100 + 50101–50108、BDRT は 50110 + 50111–50118、Octopus は 50120 + 50121–50128。通常、クライアントはハードコードされたプロファイルではなく、ログイン時に `/gw/ops/connect-info` からこれらを取得。`r4/src/r4/config.py` で操作をルーティング（`OPERATION_ZMQ_ELIGIBLE`：status、models、jobs、workflows、ファイルのアップロード／ダウンロード、埋め込みエクスポート。`OPERATION_GATEWAY_ONLY`：chat、MCP） |
+| コントロールプレーン | UMRS のエッジプロセスへの HTTPS（ADR-059） | ゲートウェイ（`/gw/*`）→ UMRS HTTP sidecar への HTTPS。JWT は auth sidecar が検証。ワークフローのカタログ、実行、アップロードの各操作はこのレーンを使用 |
+| データプレーン | ZeroMQ + CurveZMQ + ZAP | 直接 TCP。CURVE セッション鍵は `r4 auth login` で発行。umrs-front のポートはサイトごとに異なり、RCCS は 50090 + 50091–50098、AI4S は 50100 + 50101–50108、BDRT は 50110 + 50111–50118、Octopus は 50120 + 50121–50128。通常、クライアントはハードコードされたプロファイルではなく、ログイン時に `/gw/ops/connect-info` からこれらを取得。`r4/src/r4/config.py` で操作をルーティング（`OPERATION_ZMQ_ELIGIBLE`：status、models、jobs、ファイルのアップロード／ダウンロード、埋め込みエクスポート。`OPERATION_GATEWAY_ONLY`：chat、MCP） |
 | アイデンティティー | UMRS アカウントが管理する ZAP 鍵 | JWT ログイン（管理者発行または OIDC）→ TTL 付きの session-CURVE 鍵ペア。ユーザーレコード上の長期アカウント鍵（`curve_public_key`、失効）も同じパスで ZAP が受け付ける（D-03 実装済み、umrs `5b4a1263`、`0df7daf9`） |
 | バージョニング | バージョン管理された公開プロトコル | 両レーンでプロトコル v1.0（[docs/R4-UMRS-PROTOCOL.md](docs/R4-UMRS-PROTOCOL.md)、`r4_contracts.protocol.PROTOCOL_VERSION`、ZeroMQ ハンドシェイク `READY!:v1.0`）。ブリッジ JSONL v1（D-04 実装済み） |
 
@@ -92,8 +92,8 @@ flowchart TD
 | ワークロード | 現在のサンドボックス | 設計目標 |
 |---|---|---|
 | GPU ノード上の LLM / vision エンドポイント | Slurm ラッパーが起動する podman-compose スタック。起動時はオフライン。階層ごとの EgressGuard | mini-RiVault の `model-server` プロファイル |
-| ワークフロージョブ | 同じスタック（`umrs_job` / `python_exec` / `shell_exec` の各ステップはエンドポイントの attempt 配下で実行） | mini-RiVault の `gpu-job` |
-| リモートエージェントセッション | フロントエンド上のルートレス Podman、`egress-net`、認証情報を注入するプロキシー。nftables ガードは特権が必要でオプトイン | mini-RiVault の `cpu-agent` |
+| ワークフロージョブ | 同じスタック（`umrs_job` / `python_exec` / `shell_exec` の各ステップはエンドポイントの attempt 配下で実行） | Slurm / Kubernetes / Podman 上の、スケジューラー管理のジョブ分離 |
+| リモートエージェントセッション | フロントエンド上のルートレス Podman、`egress-net`、認証情報を注入するプロキシー。nftables ガードは特権が必要でオプトイン | オプションの R4 セッションアドオン |
 | Docling + GLiNER の ingest | デフォルトはウォーム状態の `umrs-docmodels` コンテナー。オプションのワンショット ingest サンドボックスは境界付きフォールバックで、それ以外のプロセス配置は設定に依存 | mini-RiVault `embedding-job` の対象範囲拡大は依然として目標（D-12） |
 | テキスト埋め込み | 独立したテキスト埋め込みバックエンド。`UMRS_EMBEDDING_SANDBOX=podman` でワンショットサンドボックスをオプトインし、それ以外は設定された backend/server プロセス内で実行 | mini-RiVault の `embedding-job`（D-12） |
 | その他のナレッジ抽出 | 普遍的にはサンドボックス化されず、設定された server/API プロセスのパスに従う | すべてを mini-RiVault の対象とすることは依然として目標（D-12） |

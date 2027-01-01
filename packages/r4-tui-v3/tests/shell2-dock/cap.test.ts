@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "bun:test";
 import type { Row } from "../../../r4-console-core/src/render/index";
-import { dockCap, fitThread, placeDock } from "../../src/shell2/dock/cap";
+import { THREAD_MIN_ROWS, dockCap, fitThread, placeDock } from "../../src/shell2/dock/cap";
 import { frozen } from "./helpers";
 
 function rows(region: Row["region"], count: number, tag: string = region): Row[] {
@@ -50,6 +50,36 @@ describe("dockCap", () => {
     expect(dockCap(7, 4)).toBe(3);
     expect(dockCap(6, 4)).toBe(2);
     expect(dockCap(12, 3)).toBe(3);
+  });
+
+  // UX review 2026-12-30 (rubric-03): the rows a card needs to show what
+  // it asks about come from the Thread, which keeps 3.
+  it("a card that needs more than the half takes it, down to 3 rows of Thread", () => {
+    expect(dockCap(24, 4, 13)).toBe(13);
+    expect(dockCap(24, 4, 40)).toBe(17);
+    expect(24 - 4 - dockCap(24, 4, 40)).toBe(THREAD_MIN_ROWS);
+    expect(dockCap(40, 4, 25)).toBe(25);
+    expect(dockCap(40, 4, 99)).toBe(33);
+  });
+
+  it("a card that needs less than the half changes nothing", () => {
+    expect(dockCap(24, 4, 5)).toBe(dockCap(24, 4));
+    expect(dockCap(24, 4, 8)).toBe(8);
+    expect(dockCap(40, 4, 0)).toBe(16);
+  });
+
+  it("a need never takes more than the screen has, or less than before", () => {
+    for (let height = 3; height <= 60; height += 1) {
+      for (const fixed of [3, 4, 11]) {
+        for (const need of [0, 3, 9, 20, 200]) {
+          const cap = dockCap(height, fixed, need);
+          expect(cap).toBeGreaterThanOrEqual(dockCap(height, fixed));
+          expect(cap).toBeLessThanOrEqual(Math.max(0, height - fixed));
+          if (cap > dockCap(height, fixed)) expect(height - fixed - cap).toBeGreaterThanOrEqual(THREAD_MIN_ROWS);
+        }
+      }
+    }
+    expect(dockCap(10, 4, 40)).toBe(3);
   });
 
   it("an odd height: the Thread keeps the half rounded down", () => {

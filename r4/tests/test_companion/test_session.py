@@ -11,6 +11,7 @@ import pytest
 from r4.companion.agent import COMPANION_SYSTEM_PROMPT
 from r4.companion.permissions import PermissionMode
 from r4.companion.session import CompanionSession, CompanionSessionStore, SessionMessage
+from r4.companion.session_models import BudgetLimitExceededError
 
 
 def _assert_plan_read_set(names) -> None:
@@ -262,6 +263,37 @@ def test_session_token_limit_prevents_send(store, mock_client):
 
     assert response == "Budget limit reached: per-session token budget reached (0)"
     assert session.usage_summary.llm_calls == 0
+
+
+def test_session_per_model_token_budget_uses_effective_model(mock_client):
+    session = CompanionSession(
+        session_id="per-model-token-budget",
+        name="Per-model token budget",
+        client=mock_client,
+        model="model-a",
+        max_tokens_per_model={"model-a": 5, "model-b": 5},
+    )
+    session._record_usage("turn", {"total_tokens": 5, "model": "model-a"})
+
+    with pytest.raises(
+        BudgetLimitExceededError,
+        match=r"per-model token budget.*model-a.*5",
+    ):
+        session._guard_llm_call("turn")
+
+    session.agent.model = "model-b"
+    session._guard_llm_call("turn")
+
+
+@pytest.mark.parametrize("ceiling", [-1, 1.5, True])
+def test_session_per_model_token_budget_rejects_invalid_ceilings(mock_client, ceiling):
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        CompanionSession(
+            session_id="invalid-per-model-token-budget",
+            name="Invalid per-model token budget",
+            client=mock_client,
+            max_tokens_per_model={"model-a": ceiling},
+        )
 
 
 def test_send_fits_full_payload_before_agent_call(store, mock_client):
@@ -808,6 +840,7 @@ def test_send_does_not_block_when_expensive_tool_is_unavailable(store, mock_clie
     # Default-active baseline (umrs) includes list_models; this test isolates
     # the no-available-tools path
     session.skills.deactivate("umrs")
+    session._hydrate_mcp()  # hydration precedes this deliberately minimal tool fixture
     session.tools = [
         {
             "name": "list_models",

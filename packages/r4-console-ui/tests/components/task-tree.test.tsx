@@ -80,8 +80,40 @@ describe("TaskTree", () => {
     const { container } = mount(<Harness state={state} now={now} width={80} onEffect={vi.fn()} />);
     const tree = one(container, ".r4-tasks");
     for (const key of ["z", "z", "q"]) press(tree, key);
-    expect(one(container, ".r4-tasks-filter").textContent).toBe("zzq");
+    expect(one(container, ".r4-tasks-filter-text").textContent).toBe("zzq");
     expect(one(container, ".r4-task-empty").textContent).toBe('no task matches "zzq"');
+  });
+
+  test("a filter shows how to clear it: Escape, or the clear button (web-next-rubric-21)", () => {
+    const { state, now } = fixtureState();
+    const onEffect = vi.fn();
+    const { container } = mount(<Harness state={state} now={now} width={80} onEffect={onEffect} />);
+    const tree = one(container, ".r4-tasks");
+    const all0 = texts(container);
+    expect(one(container, ".r4-tasks-filter").textContent).toBe("type to filter");
+    expect(all(container, ".r4-tasks-clear")).toHaveLength(0);
+
+    for (const key of ["z", "z"]) press(tree, key);
+    expect(texts(container)).toEqual([]);
+    expect(one(container, ".r4-tasks-filter-hint").textContent).toBe("Esc clears");
+    expect(press(tree, "Escape")).toBe(true);
+    expect(one(container, ".r4-tasks-filter").textContent).toBe("type to filter");
+    expect(texts(container).length).toBe(all0.length);
+    expect(onEffect).not.toHaveBeenCalled();
+
+    press(tree, "z");
+    const clear = one(container, "button.r4-tasks-clear");
+    expect(clear.getAttribute("aria-label")).toBe("Clear filter");
+    // Enter on the button is the button's key: the tree neither takes it
+    // nor enters a row with it.
+    expect(press(clear, "Enter")).toBe(false);
+    click(clear);
+    expect(one(container, ".r4-tasks-filter").textContent).toBe("type to filter");
+    expect(document.activeElement).toBe(tree);
+    expect(onEffect).not.toHaveBeenCalled();
+
+    press(tree, "Escape");
+    expect(onEffect.mock.calls).toEqual([[{ kind: "close" }]]);
   });
 
   test("a click focuses the row and enters a task", () => {

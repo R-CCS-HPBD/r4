@@ -227,6 +227,28 @@ rows:
     notes: "2026-12-20 I-5: /gw/uploads/ rewrites to /umrs/uploads/ behind nginx auth_request and forwards the signed identity tuple. Parts stream with proxy_request_buffering off, an 80 MiB edge body limit (64 MiB part plus headers), and X-Part-SHA256; UMRS enforces manifest ownership and owned/shared-bucket lookup. scripts/e2e-canary.sh checks owner 200 and other-user 404/403 when its external two-identity fixture is provisioned; the anonymous uploads probe remains the matrix verification id."
     review: "2026-12-20"
 
+  - id: media
+    path_prefix: /umrs/media
+    methods: [GET]
+    mutating: false
+    gateway_auth: auth_request
+    umrs_authz: owner-scope
+    ux_gate: none
+    verified_by: media-playable
+    notes: "GET /playable only (ADR-115 D-8, M-3/M-4). The handler resolves the signed caller (request_caller_scope, 401 in strict mode) and applies the owned/shared bucket read rule before any store call; a bucket the caller may not read answers 404 files.not_found, not 403. A copy in an unreadable bucket is not described. The edge answers 503 media.membership_mode_required unless GATEWAY_PROJECT_MEMBERSHIP is live or enforce. verified_by is the anonymous deny only; scripts/e2e-canary.sh (canary_media_authz) checks owner 200, other user 404 and anonymous 401 when its external fixture is provisioned."
+    review: "2026-12-24"
+
+  - id: sources
+    path_prefix: /umrs/sources
+    methods: [GET, POST, DELETE]
+    mutating: true
+    gateway_auth: auth_request
+    umrs_authz: owner-scope
+    ux_gate: none
+    verified_by: sources
+    notes: "2026-12-24 ADR-131 S-6: /gw/sources and /gw/sources/ rewrite to /umrs/sources behind nginx auth_request and forward the signed identity tuple. UMRS (umrs/src/umrs/api/sources.py): every route depends on get_caller_scope; a user source is its owner's alone, a project source is seen by the verified project's members and connected or disconnected by the project's owner or an admin; a source the caller may not see answers 404; an import also needs the caller's own bucket and a project they may write. A credential is accepted on create only, sealed before storage and returned by no route. Canary: the anonymous /gw/sources deny."
+    review: "2026-12-24"
+
   - id: zmq-sessions
     path_prefix: /umrs/zmq
     methods: [GET, POST, DELETE]

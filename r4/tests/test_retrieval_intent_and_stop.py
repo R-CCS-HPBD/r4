@@ -254,7 +254,7 @@ def test_family_selection_reads_the_intent(monkeypatch):
 
     seen: list[str] = []
 
-    def select(*, tools, message_text):
+    def select(*, tools, message_text, **_kwargs):
         seen.append(message_text)
         return tools, {}, None
 

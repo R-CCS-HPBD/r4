@@ -29,7 +29,7 @@ def test_arm_refuses_the_non_umrs_lane(tmp_path, monkeypatch) -> None:
     script = tmp_path / "job.sh"
     script.write_text("#!/bin/bash\necho hi\n")
     monkeypatch.setattr(tools_mod, "_off_cluster", lambda _t: None)
-    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p: None)
+    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p, **_k: None)
     tools_mod.set_workflow_armed_flag(True)
     out = tools_mod._hpc_submit(str(script))
     assert "workflow arm is ON" in out
@@ -42,7 +42,7 @@ def test_unarmed_runs_no_local_lane(tmp_path, monkeypatch) -> None:
     script = tmp_path / "job.sh"
     script.write_text("#!/bin/bash\necho hi\n")
     monkeypatch.setattr(tools_mod, "_off_cluster", lambda _t: None)
-    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p: None)
+    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p, **_k: None)
     ran: list = []
     monkeypatch.setattr(tools_mod.subprocess, "run", lambda *a, **kw: ran.append(a))
     out = tools_mod._hpc_submit(str(script))
@@ -59,6 +59,7 @@ def test_umrs_unreachable_note_becomes_refusal_only_when_armed(monkeypatch) -> N
 
     class _DeadClient:
         _api_prefix = "/gw"  # mode-aware since C-2(v) 2026-10-19
+        config = SimpleNamespace(project_id="p")
 
         def post(self, *_a, **_kw):
             raise ConnectionError("unreachable")

@@ -6,15 +6,19 @@ import { verbCommand } from "../menu/actions";
 import { turnVerbs } from "../menu/model";
 import type { VerbCommand } from "../menu/types";
 import { canEnter } from "../tasks/thread-nav";
+import { isLocalBlock } from "../thread/local-rows";
+import { citationHandles } from "../viewers/citation-steps";
 import { artifactTarget, taskTarget } from "../viewers/targets";
 import type { ViewerTarget } from "../viewers/types";
 import { NO_OBJECT, discloseObject, objectAt } from "./model";
-import type {
-  ObjectAction,
-  ObjectActivation,
-  ObjectMenuItem,
-  ObjectSelection,
-  ThreadObject,
+import {
+  type ObjectAction,
+  type ObjectActivation,
+  type ObjectMenuItem,
+  type ObjectSelection,
+  TURN_VERB_IDS,
+  type ThreadObject,
+  type TurnVerbId,
 } from "./types";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -28,9 +32,13 @@ function cleanId(value: string): boolean {
 }
 
 function rawCopy(object: ThreadObject): ObjectAction {
+  // A row only this shell draws has no id anything else knows (2026-12-30).
+  if (isLocalBlock(object.block?.id)) return unavailable("copy_id", "this row has no id to copy");
   const text = object.kind === "turn" ? object.turn.id : (object.block?.id ?? object.id);
   if (!cleanId(text)) return unavailable("copy_id", "that id contains control characters and cannot be copied");
-  return { kind: "run_verb", command: { kind: "copy", text, done: `copied ${text}` } };
+  // 2026-12-25: `copied t2` did not say what t2 is.
+  const what = object.kind === "turn" ? "turn" : "row";
+  return { kind: "run_verb", command: { kind: "copy", text, done: `copied the id of this ${what}: ${text}` } };
 }
 
 /** Controls other than newline and tab: never put on the clipboard. */
@@ -102,12 +110,47 @@ function taskViewOrThread(object: ThreadObject, verb: "dag" | "logs"): ObjectAct
   return existingCommand(verb, verbCommand(task, verb));
 }
 
+/** An edit row's viewer target with the diff the write tool reported
+ * (parity row G01, 2026-12-24): the viewer shows it when the session's
+ * changes do not hold the file. */
+function withReportedDiff(target: ViewerTarget & { kind: "diff" }, block: Block | undefined): ViewerTarget {
+  const body = block?.kind === "artifact" ? (block.body ?? "") : "";
+  return body.trim() === "" ? target : { ...target, reported: body };
+}
+
+/** A citation's viewer target with what its row carried (knowledge rows
+ * Ci1 and Ci3, 2026-12-24): the handles `citation.open` falls back on, and
+ * the preview text. Controls never reach a target. */
+function withCitationNotes(target: ViewerTarget, block: Block | undefined): ViewerTarget {
+  if (target.kind === "diff") return withReportedDiff(target, block);
+  if (target.kind !== "citation") return target;
+  // The turn too (2026-12-25): the viewer steps through its citations.
+  return { ...target, ...citationHandles(block), ...(block === undefined ? {} : { turnId: block.turnId }) };
+}
+
+/** The id of the knowledge artifact a citation row names: the part of its
+ * Artifact id after `cite:`, unless that is only the citation's own label
+ * (a passage the wire gave no artifact for). */
+function citedArtifactId(object: ThreadObject): string {
+  const artifact = object.artifact;
+  if (artifact?.kind !== "citation" || !artifact.id.startsWith("cite:")) return "";
+  const id = artifact.id.slice("cite:".length);
+  return id === artifact.ref ? "" : id;
+}
+
+function libraryAction(object: ThreadObject, verb: string): ObjectAction {
+  const target = citedArtifactId(object);
+  if (!cleanId(target)) return unavailable(verb, "this citation names no knowledge artifact");
+  return { kind: "open_page", page: "knowledge", target, title: safeText(object.artifact?.title ?? target) };
+}
+
 function artifactAction(object: ThreadObject, verb: string): ObjectAction {
   if (!object.artifact) return unavailable(verb, "the Artifact named by this row is not in the session");
+  if (verb === "library") return libraryAction(object, verb);
   const target = artifactTarget(object.artifact);
   if ("refused" in target) return unavailable(verb, target.refused);
   if (!targetSafe(target)) return unavailable(verb, "the viewer target has an invalid id");
-  return { kind: "open_viewer", target };
+  return { kind: "open_viewer", target: withCitationNotes(target, object.block) };
 }
 
 function askAction(object: ThreadObject, verb: string): ObjectAction {
@@ -118,12 +161,14 @@ function askAction(object: ThreadObject, verb: string): ObjectAction {
   return { kind: "focus_ask", sid: ask.sessionId, askId: ask.id };
 }
 
+function isTurnVerb(verb: string): verb is TurnVerbId {
+  return (TURN_VERB_IDS as readonly string[]).includes(verb);
+}
+
 function turnAction(object: ThreadObject, requested: string): ObjectAction {
   const verb = requested === "open" ? "details" : requested;
   const supported = turnVerbs(object.turn).some((item) => item.id === verb);
-  if (!supported || (verb !== "retry" && verb !== "edit" && verb !== "details")) {
-    return unavailable(requested, `${requested} is not available for this turn`);
-  }
+  if (!supported || !isTurnVerb(verb)) return unavailable(requested, `${requested} is not available for this turn`);
   if (!cleanId(object.turn.sessionId) || !cleanId(object.turn.id)) return unavailable(requested, "the turn target has an invalid id");
   return { kind: "turn_verb", sid: object.turn.sessionId, turnId: object.turn.id, verb };
 }
@@ -132,7 +177,11 @@ function rawCopyRequested(object: ThreadObject, verb: string): boolean {
   return verb === "copy_id" && (object.kind !== "task" || !object.task);
 }
 
+/** The verbs an object's owner answers, whatever its kind. */
+const OWNER_VERBS: ReadonlySet<string> = new Set(["copy_id", "open", "library"]);
+
 function openAction(object: ThreadObject, verb: string): ObjectAction {
+  if (verb === "library" && object.kind !== "artifact") return unavailable(verb, "only a citation opens in Knowledge");
   if (object.kind === "artifact") return artifactAction(object, verb);
   if (object.kind === "ask") return askAction(object, verb);
   if (object.kind === "turn") return turnAction(object, verb);
@@ -146,7 +195,7 @@ export function resolveObjectAction(selection: ObjectSelection, verb: string, id
   if (!object) return unavailable(verb, NO_OBJECT);
   if (verb === "copy_text") return copyTextAction(object);
   if (rawCopyRequested(object, verb)) return rawCopy(object);
-  if (verb === "copy_id" || verb === "open" || object.kind === "task") return openAction(object, verb);
+  if (OWNER_VERBS.has(verb) || object.kind === "task") return openAction(object, verb);
   if (object.kind === "turn") return turnAction(object, verb);
   return unavailable(verb, `no ${verb} action for this ${object.kind} object`);
 }
@@ -175,9 +224,15 @@ function textCopy(selection: ObjectSelection, object: ThreadObject): ObjectMenuI
   return texted ? [menuItem(selection, object, "copy_text", "copy text")] : [];
 }
 
+/** `open in Knowledge` on a citation that names an artifact (keys C14). */
+function libraryItem(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
+  return citedArtifactId(object) === "" ? [] : [menuItem(selection, object, "library", "open in Knowledge")];
+}
+
 function baseMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
-  const copy = [...textCopy(selection, object), menuItem(selection, object, "copy_id", "copy id")];
-  if (object.kind === "artifact") return [menuItem(selection, object, "open", "open viewer"), ...copy];
+  const copyId = isLocalBlock(object.block?.id) ? [] : [menuItem(selection, object, "copy_id", "copy id")];
+  const copy = [...textCopy(selection, object), ...copyId];
+  if (object.kind === "artifact") return [menuItem(selection, object, "open", "open viewer"), ...libraryItem(selection, object), ...copy];
   if (object.kind === "ask") return [menuItem(selection, object, "open", "open Ask"), ...copy];
   if (object.kind === "turn") {
     return [...turnVerbs(object.turn).map((verb) => menuItem(selection, object, verb.id, verb.label)), ...copy];
@@ -189,6 +244,30 @@ function baseMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuI
 }
 
 /** Actual-owner menu. Future kinds offer no made-up lifecycle actions. */
+function firstLineOf(text: string | undefined): string {
+  return (text ?? "").split("\n", 1)[0]?.trim() ?? "";
+}
+
+/** The words a block is known by on its row. */
+function blockTitle(object: ThreadObject): string {
+  const block = object.block;
+  const named = [object.artifact?.title, object.task?.title, object.ask?.prompt, block?.tool && `${block.tool.name} ${block.tool.primaryArg ?? ""}`, block?.summary];
+  return named.map(firstLineOf).find((text) => text !== "") ?? block?.kind ?? object.kind;
+}
+
+/**
+ * The title of an object's verb menu: the words of its row, never its id
+ * (2026-12-24: the menu was titled `footer:t1`, `t1:cite8`). A turn's menu
+ * is titled by its prompt; `""` for an id that names no object.
+ */
+export function objectTitle(selection: ObjectSelection, id?: string): string {
+  const object = objectAt(selection, id);
+  if (!object) return "";
+  if (object.block) return blockTitle(object);
+  const prompt = firstLineOf(object.turn.user);
+  return prompt === "" ? "turn" : `turn: ${prompt}`;
+}
+
 export function objectMenu(selection: ObjectSelection, id?: string): readonly ObjectMenuItem[] {
   const object = objectAt(selection, id);
   if (!object) return [];

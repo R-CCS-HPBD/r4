@@ -134,11 +134,11 @@ const tick = () => new Promise((r) => setImmediate(r));
 test("initialize selects the bridge's session, its mode, and lists live sessions", async () => {
   const { host, posts, types } = makeHost();
   await host.initialize();
-  assert.deepEqual(types(), ["status", "backendInfo", "sessionSelected", "modeChanged", "venueState", "policyState", "sessions", "status", "slashCatalog"]);
+  assert.deepEqual(types(), ["status", "backendInfo", "sessionSelected", "modeChanged", "permissionModeChanged", "venueState", "policyState", "sessions", "status", "slashCatalog"]);
   assert.equal(posts[2].session.id, "s-1");
   assert.equal(posts[3].mode, "ask", "bridge chat mode is the webview's ask mode");
-  assert.equal(posts[4].chip, "", "a local session has no remote: chip");
-  assert.deepEqual(posts[6].sessions.map((s) => s.id), ["s-1"], "archived rows are dropped");
+  assert.equal(posts[5].chip, "", "a local session has no remote: chip");
+  assert.deepEqual(posts[7].sessions.map((s) => s.id), ["s-1"], "archived rows are dropped");
   assert.equal(host.currentSessionId, "s-1");
 });
 
@@ -329,10 +329,177 @@ test("a plan awaiting confirmation asks; confirm sends the action", async () => 
   });
   await host.initialize();
   await host.send("plan it");
-  assert.deepEqual(posts.find((p) => p.type === "planConfirm"), { type: "planConfirm", sessionId: "s-1", request: "refactor" });
+  // Review 2026-12-30 (vscode-bridge-rubric-06): the card carries the plan's text, not only the request.
+  assert.deepEqual(posts.find((p) => p.type === "planConfirm"), { type: "planConfirm", sessionId: "s-1", request: "refactor", plan: "1. do it" });
   await host.confirmPlan("bogus");
+  assert.equal(posts.some((p) => p.type === "planResolved"), false, "an unknown action answers nothing");
   await host.confirmPlan("execute_auto");
   assert.deepEqual(bridge.calls.filter(([m]) => m === "confirm_plan"), [["confirm_plan", { action: "execute_auto" }]]);
+});
+
+// Review 2026-12-30 (vscode-bridge-rubric-06): an answered plan card closes; it used to stay, live, until the next message.
+test("an answered plan card is closed before its turn runs, with the choice", async () => {
+  const awaiting = { session: { ...SESSION, plan_awaiting_confirmation: true, plan_pending_request: "refactor" } };
+  const { host, posts, types } = makeHost({
+    send_message: () => ({ response: "1. do it", state: awaiting }),
+    confirm_plan: () => ({ response: "", state: { session: { ...SESSION } } }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.confirmPlan("keep_planning");
+  const resolved = posts.filter((p) => p.type === "planResolved");
+  assert.deepEqual(resolved, [{ type: "planResolved", sessionId: "s-1", action: "keep_planning" }], "closed once, by the answer");
+  assert.ok(types().indexOf("planResolved") < types().lastIndexOf("sessionState"), "before the turn's end");
+});
+
+// Repair round 1 (vscode-bridge-rubric-06): the backend keeps the request
+// unchanged when the user revises a waiting plan by typing, so an unchanged
+// request is not an unchanged plan. The card used to keep the old plan's text.
+const planWaiting = (request) => ({ session: { ...SESSION, plan_awaiting_confirmation: true, plan_pending_request: request } });
+const planCards = (posts) => posts.filter((p) => p.type === "planConfirm").map(({ plan, earlier }) => ({ plan, earlier }));
+
+test("a typed revision of a waiting plan puts the revised plan on the card, the earlier one behind it", async () => {
+  const replies = ["1. read\n2. fit", "1. read\n2. fit\n3. plot", "Not sure whether to run the plan.", "1. only read"];
+  const requests = ["plan it", "plan it", "plan it", "another request"];
+  let turn = 0;
+  const { host, posts } = makeHost({
+    send_message: () => {
+      const at = turn++;
+      return { response: replies[at], state: planWaiting(requests[at]) };
+    },
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.send("add a plot at the end");
+  assert.deepEqual(posts.filter((p) => p.type === "planConfirm").at(-1), {
+    type: "planConfirm", sessionId: "s-1", request: "plan it", plan: "1. read\n2. fit\n3. plot", earlier: ["1. read\n2. fit"],
+  });
+  await host.send("hmm");
+  await host.send("another request");
+  assert.deepEqual(planCards(posts), [
+    { plan: "1. read\n2. fit", earlier: undefined },
+    { plan: "1. read\n2. fit\n3. plot", earlier: ["1. read\n2. fit"] },
+    { plan: "Not sure whether to run the plan.", earlier: ["1. read\n2. fit\n3. plot", "1. read\n2. fit"] },
+    { plan: "1. only read", earlier: undefined },
+  ]);
+});
+
+test("a turn that says nothing about the plan (a Stop) leaves the card's text as it was", async () => {
+  const results = [{ response: "1. read\n2. fit" }, { response: "Stopped.", cancelled: true }];
+  let turn = 0;
+  const { host, posts } = makeHost({ send_message: () => ({ ...results[turn++], state: planWaiting("plan it") }) });
+  await host.initialize();
+  await host.send("plan it");
+  await host.send("and also");
+  assert.deepEqual(planCards(posts), [{ plan: "1. read\n2. fit", earlier: undefined }, { plan: "1. read\n2. fit", earlier: undefined }]);
+});
+
+test("'Keep planning' closes the card although the plan still waits; the next reply opens it with that reply", async () => {
+  const replies = ["1. read\n2. fit", "1. read\n2. fit\n3. plot"];
+  let turn = 0;
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: replies[turn++], state: planWaiting("plan it") }),
+    confirm_plan: () => ({ response: "", state: planWaiting("plan it") }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.confirmPlan("keep_planning");
+  assert.equal(posts.filter((p) => p.type === "planConfirm").length, 1, "the answered card is not put back at once");
+  assert.deepEqual(posts.filter((p) => p.type === "planResolved"), [{ type: "planResolved", sessionId: "s-1", action: "keep_planning" }]);
+  await host.send("add a plot");
+  assert.deepEqual(planCards(posts).at(-1), { plan: "1. read\n2. fit\n3. plot", earlier: ["1. read\n2. fit"] });
+});
+
+test("a run of the plan that is stopped brings the card back with the plan, not with nothing", async () => {
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: "1. read\n2. fit", state: planWaiting("plan it") }),
+    confirm_plan: () => ({ response: "Stopped.", cancelled: true, state: planWaiting("plan it") }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.confirmPlan("execute_ask");
+  assert.deepEqual(planCards(posts), [{ plan: "1. read\n2. fit", earlier: undefined }, { plan: "1. read\n2. fit", earlier: undefined }]);
+});
+
+// Repair round 2 (vscode-bridge-rubric-06): a failed run left the card closed, and the only
+// step offered was to send the last typed message again (a revision, to the backend).
+test("a run of the plan that fails brings the card back when the plan still waits, and offers no resend", async () => {
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: "1. read\n2. fit", state: planWaiting("plan it") }),
+    confirm_plan: () => {
+      throw new Error("Rate limit exceeded: 429");
+    },
+    get_state: () => planWaiting("plan it"),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.confirmPlan("execute_ask");
+  const failure = posts.find((p) => p.type === "error");
+  assert.deepEqual(failure, { type: "error", sessionId: "s-1", message: "Rate limit exceeded: 429", turn: true, retry: false });
+  assert.deepEqual(planCards(posts), [{ plan: "1. read\n2. fit", earlier: undefined }, { plan: "1. read\n2. fit", earlier: undefined }]);
+  assert.ok(posts.indexOf(failure) < posts.findLastIndex((p) => p.type === "planConfirm"), "the card comes back after the failure is shown");
+  // The card is open again: the choice can be made again, and is recorded again.
+  await host.confirmPlan("execute_ask");
+  assert.equal(posts.filter((p) => p.type === "planResolved" && p.action === "execute_ask").length, 2);
+});
+
+test("a run of the plan that fails after the plan was taken leaves the card closed and the usual next step", async () => {
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: "1. read\n2. fit", state: planWaiting("plan it") }),
+    confirm_plan: () => {
+      throw new Error("model quota exceeded");
+    },
+    get_state: () => ({ session: { ...SESSION, interaction_mode: "chat" } }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  await host.confirmPlan("execute_ask");
+  assert.deepEqual(posts.find((p) => p.type === "error"), { type: "error", sessionId: "s-1", message: "model quota exceeded", turn: true });
+  assert.equal(posts.filter((p) => p.type === "planConfirm").length, 1, "nothing waits: no card");
+  // An ordinary failed message is unchanged: no snapshot is asked for, the resend stays.
+  const plain = makeHost({
+    send_message: () => {
+      throw new Error("boom");
+    },
+  });
+  await plain.host.initialize();
+  await plain.host.send("hello");
+  assert.deepEqual(plain.posts.find((p) => p.type === "error"), { type: "error", sessionId: "s-1", message: "boom", turn: true });
+  assert.equal(plain.bridge.calls.some(([m]) => m === "get_state"), false);
+});
+
+test("a plan that stops waiting without an answer closes its card; a turn with no plan posts nothing about plans", async () => {
+  let awaiting = true;
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: "ok", state: { session: { ...SESSION, plan_awaiting_confirmation: awaiting } } }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  awaiting = false;
+  await host.send("never mind, just answer");
+  assert.deepEqual(posts.filter((p) => p.type === "planResolved"), [{ type: "planResolved", sessionId: "s-1" }]);
+  await host.send("another");
+  assert.equal(posts.filter((p) => p.type === "planResolved").length, 1);
+});
+
+// Review 2026-12-30 (vscode-bridge-rubric-16, -17): the transcript can record a declined question and mark a failed turn.
+test("a question's answer says whether it was answered or declined; a failed turn is flagged as one", async () => {
+  const { host, bridge, posts } = makeHost({
+    send_message: () => {
+      throw new Error("Rate limit exceeded: 429");
+    },
+  });
+  await host.initialize();
+  bridge.emit("ask_user", { id: "q1", question: "Which file?", options: [] });
+  host.answerQuestion("q1", null);
+  assert.deepEqual(posts.at(-1), { type: "askUserResolved", sessionId: "s-1", id: "q1", outcome: "declined" });
+  bridge.emit("ask_user", { id: "q2", question: "Which file?", options: [] });
+  host.answerQuestion("q2", "a.txt");
+  assert.deepEqual(posts.at(-1), { type: "askUserResolved", sessionId: "s-1", id: "q2", outcome: "answered", answer: "a.txt" });
+  await host.send("go");
+  const error = posts.find((p) => p.type === "error");
+  assert.equal(error.turn, true);
+  assert.match(error.message, /Rate limit exceeded: 429/);
 });
 
 test("a before_turn conflict gives the text back; an after_turn one warns against resending", async () => {
@@ -527,7 +694,10 @@ test("a slash line that cut turns drops their rows; an unhandled one says so", a
   await host.send("/retry");
   assert.deepEqual(posts.find((p) => p.type === "dropTurns"), { type: "dropTurns", sessionId: "s-1", turnIds: ["t-1"] });
   await host.send("/nonsense");
-  assert.equal(posts.filter((p) => p.type === "error").at(-1).message, "Command not handled: /nonsense");
+  assert.equal(posts.filter((p) => p.type === "error").at(-1).message, "There is no command /nonsense. Type / to see the list.");
+  // Review 2026-12-30 (D2, D6): a near miss names the command, and is not run as it.
+  await host.send("/hlp");
+  assert.equal(posts.filter((p) => p.type === "error").at(-1).message, "There is no command /hlp. Did you mean /help? Type / to see the list.");
 });
 
 test("a declined publish confirmation saves nothing, and asks again next time", async () => {
@@ -875,7 +1045,56 @@ test("after a crash the chat says so and stays in its session; a lost session is
   assert.equal(posts.some((p) => p.type === "sessionSelected"), false, "the transcript stays");
   bridge.emit("init_state", { session: { id: "s-8", name: "New" } });
   assert.equal(posts.find((p) => p.type === "sessionSelected").session.id, "s-8");
-  assert.match(posts.findLast((p) => p.type === "notice").text, /could not open session s-1/);
+  assert.deepEqual(posts.find((p) => p.type === "sessionSelected").replaced, { from: "s-1" }, "the view is told which session was lost");
+});
+
+// Review 2026-12-30, D3 (vscode-bridge-rubric-08).
+test("a crash during a turn that lands in another session hands the unanswered prompt back", async () => {
+  const { host, bridge, posts } = makeHost({
+    // As the real bridge does: the exit is announced, then the turn fails.
+    send_message: async (_params, fake) => {
+      const gone = new Error("bridge exited: killed");
+      fake.emit("exit", gone);
+      throw gone;
+    },
+  });
+  await host.initialize();
+  posts.length = 0;
+  await host.send("second question in flight");
+  assert.ok(posts.some((p) => p.type === "userMessage" && p.text === "second question in flight"));
+  bridge.emit("init_state", { session: { id: "s-8", name: "New" } });
+  const selected = posts.findLast((p) => p.type === "sessionSelected");
+  assert.equal(selected.session.id, "s-8");
+  assert.deepEqual(selected.replaced, { from: "s-1", lostPrompt: "second question in flight" });
+  assert.equal(posts.some((p) => p.type === "notice" && /could not open/.test(p.text)), false, "one account of it, in the view");
+});
+
+// Repair round 1: a failure the user already saw is not "unanswered" later.
+test("a turn that failed for its own reason is not handed back when R4 later lands in another session", async () => {
+  const { host, bridge, posts } = makeHost({
+    send_message: async () => {
+      throw new Error("model quota exceeded");
+    },
+  });
+  await host.initialize();
+  await host.send("a question the model refused");
+  assert.match(posts.findLast((p) => p.type === "error").message, /quota/);
+  posts.length = 0;
+  bridge.emit("exit", new Error("bridge exited: later"));
+  bridge.emit("init_state", { session: { id: "s-8", name: "New" } });
+  assert.deepEqual(posts.findLast((p) => p.type === "sessionSelected").replaced, { from: "s-1" }, "no lostPrompt");
+});
+
+test("an answered turn leaves nothing to hand back; Restart into another session says which was lost", async () => {
+  const { host, posts } = makeHost({ send_message: () => ({ response: "ok", state: { session: SESSION } }) });
+  await host.initialize();
+  await host.send("answered");
+  posts.length = 0;
+  await host.restart(); // the fake bridge reconnects into s-3
+  const selected = posts.find((p) => p.type === "sessionSelected");
+  assert.equal(selected.session.id, "s-3");
+  assert.deepEqual(selected.replaced, { from: "s-1" });
+  assert.equal(posts.at(-1).status, "ready");
 });
 
 test("New chat leaves the session; Restart comes back to it, also from a stuck turn", async () => {

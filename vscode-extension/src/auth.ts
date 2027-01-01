@@ -1,6 +1,8 @@
 /**
  * Authentication manager — resolves Gateway credentials from:
- *   1. R4 CLI sources (<config home>/sources.json) — primary credential store
+ *   1. R4 CLI sources (<config home>/sources.json) — primary credential store;
+ *      a row served by an OIDC login names it (login_profile) and the token is
+ *      read from tokens.json, the one place r4 stores it
  *   2. VS Code SecretStorage (manual login fallback)
  *   3. R4 CLI config (<config home>/config.json profiles)
  *   4. Environment variables (R4_API_KEY, R4_GATEWAY_URL)
@@ -10,6 +12,11 @@
  * project_id) are picked up automatically and the extension stays in
  * sync with the `r4` CLI. SecretStorage is used only when no active
  * source api_key is available (manual login / env-only setups).
+ *
+ * URL and token belong together (ADR-137): a stored credential is returned
+ * only for the gateway it was made for (credentialMayGo). With the
+ * r4.gatewayUrl setting that is the source registered for that URL, whichever
+ * source is active.
  *
  * On login, offers to import from existing CLI sources/profiles.
  */
@@ -21,6 +28,8 @@ import * as path from "path";
 import { configHome } from "./config-home";
 
 const SECRET_KEY_TOKEN = "r4.gatewayToken";
+/** The gateway that token was saved for. */
+const SECRET_KEY_TOKEN_GATEWAY = "r4.gatewayTokenUrl";
 const SECRET_KEY_ACTIVE_SOURCE = "r4.activeSource";
 
 interface R4Source {
@@ -28,6 +37,8 @@ interface R4Source {
   kind?: string;
   url?: string;
   api_key?: string;
+  /** The r4 profile whose OIDC login (tokens.json) serves this row. */
+  login_profile?: string;
   gateway_url?: string;
   provider?: string;
   description?: string;
@@ -46,8 +57,21 @@ export interface LlmSourceConfig {
   kind: "platform" | "public";
 }
 
+interface R4StoredToken {
+  access_token?: string;
+  expires_at?: number | null;
+  /** A site token of one login (ADR-137): the login service that gave it. */
+  login_url?: string;
+}
+
+/** A site token is renewed when this much of it is left. */
+const RENEW_BEFORE_SECONDS = 300;
+/** After a renewal, good or bad, r4 is not asked again for this long. */
+const RENEW_PAUSE_MS = 120_000;
+
 interface R4Profile {
   api_key?: string;
+  login_gateway_url?: string;
   gateway_url?: string;
   project_id?: string;
   model?: string;
@@ -58,45 +82,70 @@ interface R4Config {
 }
 
 export class AuthManager {
+  private lastRenewal = -RENEW_PAUSE_MS;
+
   constructor(private readonly secrets: vscode.SecretStorage) {}
 
   // ── Token resolution (active source → SecretStorage → profile → env) ──
 
-  /** Retrieve API token from best available source. */
+  /** Retrieve the API token for the gateway `getGatewayUrl` names. */
   async getToken(): Promise<string | undefined> {
+    const url = await this.getGatewayUrl();
     // 1. R4 CLI sources.json (primary credential store). The live source
     //    api_key wins over the SecretStorage snapshot so re-issued JWTs
     //    (e.g. a corrected project_id) are picked up without a re-login,
     //    keeping the extension in sync with the `r4` CLI.
-    const source = await this.getActiveCliSource();
-    if (source?.api_key) {
-      return source.api_key;
+    const source = await this.sourceForGateway(url);
+    if (source?.api_key || source?.login_profile) {
+      // An ended login yields no token: another credential is never sent
+      // to that source in its place.
+      return this.sourceToken(source);
     }
 
     // 2. VS Code SecretStorage (manual login fallback)
     const stored = await this.secrets.get(SECRET_KEY_TOKEN);
-    if (stored) {
+    const savedFor = await this.secrets.get(SECRET_KEY_TOKEN_GATEWAY);
+    if (stored && credentialMayGo(savedFor || decodeTokenGatewayUrl(stored), url)) {
       return stored;
     }
 
     // 3. R4 CLI config.json profile
     const profile = this.getActiveCliProfile();
-    if (profile?.api_key) {
-      return profile.api_key;
+    const key = profile?.api_key;
+    if (key && profile && profileKeyMayGo(profile, key, url)) {
+      return key;
     }
 
     // 4. Environment variable
     return process.env.R4_API_KEY ?? undefined;
   }
 
-  /** Store an API token securely. */
-  async setToken(token: string): Promise<void> {
+  /** The CLI source whose credential serves `url`: the active one when that is
+   * its deployment, else the first with a credential for that deployment. */
+  private async sourceForGateway(url: string): Promise<R4Source | undefined> {
+    const active = await this.getActiveCliSource();
+    if (active && credentialMayGo(sourceUrl(active), url)) {
+      return active;
+    }
+    return this.listCliSources().find(
+      (s) => (s.api_key || s.login_profile) && sameDeployment(sourceUrl(s), url),
+    );
+  }
+
+  /** Store an API token securely, with the gateway it is for. */
+  async setToken(token: string, gatewayUrl?: string): Promise<void> {
     await this.secrets.store(SECRET_KEY_TOKEN, token);
+    if (gatewayUrl) {
+      await this.secrets.store(SECRET_KEY_TOKEN_GATEWAY, gatewayUrl);
+    } else {
+      await this.secrets.delete(SECRET_KEY_TOKEN_GATEWAY);
+    }
   }
 
   /** Delete the stored token. */
   async clearToken(): Promise<void> {
     await this.secrets.delete(SECRET_KEY_TOKEN);
+    await this.secrets.delete(SECRET_KEY_TOKEN_GATEWAY);
   }
 
   // ── Gateway URL resolution (settings → CLI source → profile → env) ──
@@ -113,8 +162,9 @@ export class AuthManager {
 
     // 2. R4 CLI sources.json
     const source = await this.getActiveCliSource();
-    if (source?.url) {
-      return source.url;
+    const fromSource = source && sourceUrl(source);
+    if (fromSource) {
+      return fromSource;
     }
 
     // 3. R4 CLI config.json profile
@@ -168,6 +218,52 @@ export class AuthManager {
     } catch {
       return undefined;
     }
+  }
+
+  /** The credential of one CLI source: its pasted key, else the unexpired
+   * token of the OIDC login its row names, when that login was made for the
+   * source's own deployment (same rule as r4's `login_token`). */
+  sourceToken(source: R4Source): string | undefined {
+    if (source.api_key || !source.login_profile) {
+      return source.api_key;
+    }
+    const token = this.readStoredToken(source.login_profile);
+    if (!token) {
+      return undefined;
+    }
+    const profile = this.readCliConfig()?.profiles?.[source.login_profile];
+    const home = loginHome(profile, token);
+    return home && credentialMayGo(home, sourceUrl(source)) ? token : undefined;
+  }
+
+  /** The unexpired access token stored for an r4 profile (tokens.json). */
+  private readStoredToken(profile: string): string | undefined {
+    const token = this.readLogins()[profile];
+    const expired = token?.expires_at != null && Date.now() / 1000 > token.expires_at - 60;
+    return expired ? undefined : token?.access_token;
+  }
+
+  private readLogins(): Record<string, R4StoredToken> {
+    try {
+      const raw = fs.readFileSync(path.join(this.getConfigDir(), "tokens.json"), "utf-8");
+      return JSON.parse(raw) as Record<string, R4StoredToken>;
+    } catch {
+      return {};
+    }
+  }
+
+  /** Have the r4 CLI renew the site token of the gateway in use when it ends
+   * soon (ADR-137). Only r4 speaks to the login service. True = r4 renewed. */
+  async renewSiteToken(cliPath: string): Promise<boolean> {
+    const profile = (await this.sourceForGateway(await this.getGatewayUrl()))?.login_profile;
+    const token = profile ? this.readLogins()[profile] : undefined;
+    const left = (token?.expires_at ?? 0) - Date.now() / 1000;
+    const paused = Date.now() - this.lastRenewal < RENEW_PAUSE_MS;
+    if (!profile || !token?.login_url || left > RENEW_BEFORE_SECONDS || paused) {
+      return false;
+    }
+    this.lastRenewal = Date.now();
+    return (await runR4WithInput(cliPath, ["auth", "refresh", "--profile", profile], "")) === 0;
   }
 
   /** Get the VS Code-persisted active source name (SecretStorage). */
@@ -297,31 +393,31 @@ export class AuthManager {
   /**
    * List platform sources with resolved url+token, ready to build a
    * GatewayClient per source for multi-source polling. Only sources that
-   * have both a url and an api_key are returned.
+   * have both a url and a credential are returned.
    */
   listPlatformSourceConfigs(): { name: string; url: string; token: string }[] {
     return this.listPlatformSources()
-      .filter((s) => s.url && s.api_key)
-      .map((s) => ({ name: s.name, url: s.url as string, token: s.api_key as string }));
+      .map((s) => ({ name: s.name, url: s.url ?? "", token: this.sourceToken(s) ?? "" }))
+      .filter((s) => s.url && s.token);
   }
 
   /**
    * List every source that can serve LLM traffic — platform gateways *and*
    * public OpenAI-compatible endpoints.
    *
-   * Platform sources need an api_key (the gateway rejects anonymous calls);
+   * Platform sources need a credential (the gateway rejects anonymous calls);
    * public endpoints may legitimately be unauthenticated (e.g. a local
    * Ollama), so only a url is required there.
    */
   listLlmSourceConfigs(): LlmSourceConfig[] {
     return this.listCliSources()
-      .filter((s) => s.url && (s.kind === "public" || s.api_key))
       .map((s) => ({
         name: s.name,
-        url: s.url as string,
-        token: s.api_key ?? "",
+        url: s.url ?? "",
+        token: this.sourceToken(s) ?? "",
         kind: s.kind === "public" ? ("public" as const) : ("platform" as const),
-      }));
+      }))
+      .filter((s) => s.url && (s.kind === "public" || s.token));
   }
 
   /** Get a specific source by name. */
@@ -344,7 +440,11 @@ export class AuthManager {
     }
     this.writeCliActiveSource(sourceName);
     await this.setActiveSourceName(sourceName);
-    vscode.window.showInformationMessage(`R4: Switched to source '${sourceName}'`);
+    const pinned = vscode.workspace.getConfiguration("r4").get<string>("gatewayUrl", "");
+    const overrides = pinned && !sameDeployment(pinned, sourceUrl(source))
+      ? ` The r4.gatewayUrl setting still points at ${pinned}; clear it to use this source.`
+      : "";
+    vscode.window.showInformationMessage(`R4: Switched to source '${sourceName}'.${overrides}`);
     return source;
   }
 
@@ -417,7 +517,9 @@ export class AuthManager {
   /** Interactive login: import from CLI profile or manual entry. */
   async login(): Promise<boolean> {
     // Check for existing CLI sources (primary) and profiles
-    const sources = this.listCliSources().filter((s) => s.api_key && (s.url || s.gateway_url));
+    const sources = this.listCliSources().filter(
+      (s) => this.sourceToken(s) && (s.url || s.gateway_url),
+    );
     const profiles = this.listCliProfiles().filter(
       (p) => p.profile.api_key && p.profile.gateway_url,
     );
@@ -520,8 +622,9 @@ async function importCredential(
 ): Promise<boolean> {
   const src = sources.find((s) => s.name === name);
   if (src) {
-    await auth.setToken(src.api_key!);
-    await maybeSetGatewayUrl(src.url ?? src.gateway_url);
+    // The row gives both the URL and the credential, read from r4's store each
+    // time. The r4.gatewayUrl setting would outlive the next source switch.
+    await auth.switchSource(name);
     return true;
   }
 
@@ -529,8 +632,11 @@ async function importCredential(
   if (!selected) {
     return false;
   }
-  await auth.setToken(selected.profile.api_key!);
-  await maybeSetGatewayUrl(selected.profile.gateway_url);
+  const { login_gateway_url: madeFor, gateway_url: gateway, api_key: key } = selected.profile;
+  await maybeSetGatewayUrl(gateway);
+  // The profile's own gateway_url when that is the one in use, as for r4 itself.
+  const beside = sameDeployment(gateway, await auth.getGatewayUrl()) ? gateway : undefined;
+  await auth.setToken(key!, beside || madeFor || decodeTokenGatewayUrl(key!) || gateway);
   await maybeSetDefaultModel(selected.profile.model);
   return true;
 }
@@ -575,6 +681,19 @@ async function resolveR4CliPath(): Promise<string> {
         resolve(stdout.trim());
       }
     });
+  });
+}
+
+/** Run `r4 <args>` with `input` on its standard input; resolves to the exit code. */
+async function runR4WithInput(cliPath: string, args: string[], input: string): Promise<number> {
+  const { execFile } = await import("node:child_process");
+  return new Promise<number>((resolve) => {
+    const child = execFile(cliPath, args, { timeout: 120_000, maxBuffer: 1_000_000 }, (err) => {
+      resolve(err ? (typeof err.code === "number" ? err.code : 1) : 0);
+    });
+    // A command that ends without reading its input is reported by its exit code.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
 }
 
@@ -638,17 +757,13 @@ async function loginViaR4Cli(auth: AuthManager): Promise<boolean | undefined> {
     return false;
   }
 
-  const args = ["auth", "login", "--gateway-url", gatewayUrl, "--api-key", apiKey];
+  // The key goes on standard input: arguments are visible in process lists.
+  const args = ["auth", "login", "--gateway-url", gatewayUrl, "--api-key-stdin"];
   if (profile.trim()) {
     args.push("--profile", profile.trim());
   }
 
-  const { execFile } = await import("node:child_process");
-  const exitCode = await new Promise<number>((resolve) => {
-    execFile(cliPath, args, { timeout: 120_000, maxBuffer: 1_000_000 }, (err) => {
-      resolve(err ? (err as NodeJS.ErrnoException & { code?: number }).code ?? 1 : 0 as number);
-    });
-  });
+  const exitCode = await runR4WithInput(cliPath, args, apiKey);
 
   if (exitCode !== 0) {
     const retry = await vscode.window.showErrorMessage(
@@ -669,7 +784,7 @@ async function loginViaR4Cli(auth: AuthManager): Promise<boolean | undefined> {
   // r4 has already written sources.json, the profile, and SecretStorage
   // (via the CLI). Mirror the token into SecretStorage so deployments
   // without an active CLI source still resolve auth.
-  await auth.setToken(apiKey);
+  await auth.setToken(apiKey, gatewayUrl);
   vscode.window.showInformationMessage(`R4: Logged in via \`r4 auth login\` (profile: ${profile.trim() || "default"}).`);
   return true;
 }
@@ -706,7 +821,7 @@ async function loginManual(auth: AuthManager): Promise<boolean> {
     await vscode.workspace
       .getConfiguration("r4")
       .update("gatewayUrl", jwtUrl, vscode.ConfigurationTarget.Global);
-    await auth.setToken(token);
+    await auth.setToken(token, jwtUrl);
     return true;
   }
 
@@ -728,8 +843,53 @@ async function loginManual(auth: AuthManager): Promise<boolean> {
       .update("gatewayUrl", url, vscode.ConfigurationTarget.Global);
   }
 
-  await auth.setToken(token);
+  await auth.setToken(token, url);
   return true;
+}
+
+/** Whether a stored credential made for `home` may be sent to `url`: r4's
+ * `login_may_go`. One that records no gateway goes where the URL points. */
+function credentialMayGo(home: string | undefined, url: string | undefined): boolean {
+  return !home || sameDeployment(home, url);
+}
+
+/** Whether an r4 profile's key may be sent to `url`: to the gateway it records,
+ *  or to the `gateway_url` kept beside it in config.json (r4's
+ *  `stored_key_homes`). */
+function profileKeyMayGo(profile: R4Profile, key: string, url: string | undefined): boolean {
+  const home = profile.login_gateway_url || decodeTokenGatewayUrl(key);
+  return credentialMayGo(home, url) || sameDeployment(profile.gateway_url, url);
+}
+
+/** The gateway of a CLI source's row (`gateway_url` in a hand-written one). */
+function sourceUrl(source: R4Source): string | undefined {
+  return source.url || source.gateway_url;
+}
+
+/** The deployment a login was made for: r4's `recorded_login_home`. */
+function loginHome(profile: R4Profile | undefined, token: string): string | undefined {
+  return profile?.login_gateway_url || decodeTokenGatewayUrl(token) || profile?.gateway_url;
+}
+
+/** Scheme, host, port and path of a gateway URL, for comparing deployments.
+ *  `URL` lower-cases the host, drops a default port and shortens an IP. */
+function deploymentKey(url: string | undefined): string | undefined {
+  const text = (url ?? "").trim();
+  const local = /^(localhost|127\.0\.0\.1)(?=[:/]|$)/.test(text);
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(text) ? text : `${local ? "http" : "https"}://${text}`);
+    const host = parsed.hostname.replace(/\.$/, "");
+    const canonical = host === "localhost" ? "127.0.0.1" : host;
+    return [parsed.protocol, canonical, parsed.port, parsed.pathname.replace(/\/+$/, "")].join(" ");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two URLs name one deployment: r4's `same_deployment`. */
+function sameDeployment(a: string | undefined, b: string | undefined): boolean {
+  const key = deploymentKey(a);
+  return key !== undefined && key === deploymentKey(b);
 }
 
 // ── JWT helpers ────────────────────────────────────────────────

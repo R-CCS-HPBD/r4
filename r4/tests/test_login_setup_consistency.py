@@ -6,7 +6,7 @@ Validates that after ``r4 login``, all configuration files are consistent:
 - umrs connections/<name>.token has the JWT
 - umrs current_connection_profile points to the profile
 - Duplicate sources by URL are detected and updated (not duplicated)
-- OIDC tokens are synced when API key is absent
+- OIDC tokens stay in tokens.json; the source row names the login (2026-12-23)
 """
 
 from __future__ import annotations
@@ -217,9 +217,9 @@ class TestUMRSProfileConsistency:
 
 
 class TestOIDCTokenSync:
-    """Gap 6: OIDC access_token should be synced to umrs."""
+    """An OIDC login names itself on the row; its token is not copied."""
 
-    def test_oidc_token_used_when_no_api_key(self, clean_env):
+    def test_oidc_login_is_named_not_copied(self, clean_env):
         from r4._cli.login import _sync_umrs_client_profile
         from r4.config import ProfileConfigStore
 
@@ -227,27 +227,20 @@ class TestOIDCTokenSync:
         store = ProfileConfigStore(config_dir=clean_env["r4_dir"])
         store.save("test-oidc", gateway_url="https://data0.ai.r-ccs.riken.jp/rccs")
 
-        # Mock auth manager: no API key, but OIDC token exists
-        from unittest.mock import MagicMock
+        from r4.auth import TokenInfo, TokenStore
+        from r4.source import get_source_store
 
-        from r4.auth import TokenInfo
+        TokenStore().save(TokenInfo(access_token="oidc-access-token-123"), "test-oidc")
+        with patch("r4._cli.login._autodiscover_zmq_ports"):
+            _sync_umrs_client_profile(
+                Namespace(profile="test-oidc", gateway_url=None, api_key=None)
+            )
 
-        mock_mgr = MagicMock()
-        mock_mgr.api_key_manager.get_api_key.return_value = None
-        mock_mgr.token_store.load.return_value = TokenInfo(
-            access_token="oidc-access-token-123",
-            token_type="bearer",
-        )
-
-        args = Namespace(profile="test-oidc", gateway_url=None, api_key=None)
-
-        with patch("r4.auth.get_auth_manager", return_value=mock_mgr):
-            _sync_umrs_client_profile(args)
-
-        # Verify token was written
-        token_path = clean_env["umrs_dir"] / "connections" / "test-oidc.token"
-        assert token_path.exists()
-        assert token_path.read_text().strip() == "oidc-access-token-123"
+        row = get_source_store().get("test-oidc")
+        assert (row.api_key, row.login_profile) == (None, "test-oidc")
+        connections = clean_env["umrs_dir"] / "connections"
+        assert (connections / "test-oidc.json").exists()
+        assert not (connections / "test-oidc.token").exists()
 
 
 class TestFullLoginFlow:

@@ -573,6 +573,14 @@ def _add_root_parser_args(parser: argparse.ArgumentParser) -> None:
             "not a mini-RiVault model-sandbox profile"
         ),
     )
+    # ADR-129 D-3 (plan wave E2); the console has `/effort`.
+    parser.add_argument(
+        "--effort",
+        dest="root_effort",
+        metavar="LEVEL",
+        default=None,
+        help="With -p: the model's reasoning effort, as its catalog names it (default: send none)",
+    )
     # ADR-108 D-2: start the console inside an isolated worktree of the
     # current repository (made if new, entered if it exists).
     parser.add_argument(
@@ -624,6 +632,21 @@ def _apply_sandbox_flag(args: argparse.Namespace) -> None:
     from .companion.sandbox import SANDBOX_LAUNCH_ENV
 
     os.environ[SANDBOX_LAUNCH_ENV] = str(mode)
+
+
+def _refuse_stray_effort(args: argparse.Namespace) -> None:
+    """``r4 --effort`` is for ``-p`` only: anywhere else it would be dropped
+    without a word (ADR-129 D-5)."""
+    if getattr(args, "root_effort", None) is None:
+        return
+    if args.command:
+        reason = f"it goes after the command, where that has it (r4 {args.command} --help)"
+    elif not (args.prompt or "").strip():
+        reason = "it needs -p PROMPT; in the console, use /effort LEVEL"
+    else:
+        return
+    print(f"--effort: {reason}", file=sys.stderr)
+    sys.exit(2)
 
 
 def _apply_worktree_flag(args: argparse.Namespace) -> None:
@@ -751,6 +774,25 @@ def _profile_authenticated(auth_manager) -> bool:
     return bool(getattr(auth_manager, "token", None) or getattr(auth_manager, "api_key", None))
 
 
+def _show_site_login(token: Any, profile: str) -> bool:
+    """The end of the login behind a site token; False = it is another kind."""
+    import time
+
+    from .site_tokens import grant_of, is_admin
+
+    if token is None or not getattr(token, "site", None):
+        return False
+    rights = ", administrator" if is_admin(token) else ""
+    print(f"    Site: {token.site}{rights} (r4 renews this token by itself)")
+    grant = grant_of(profile)
+    if grant is None:
+        print("    Your login has ended; this token still works until its own end")
+    else:
+        until = time.strftime("%Y-%m-%d %H:%M", time.localtime(grant.expires_at))
+        print(f"    Login ends: {until}")
+    return True
+
+
 def _show_jwt_identity(auth_manager, profile: str) -> None:
     """Display JWT claims for UX (never authoritative)."""
     import time
@@ -781,7 +823,7 @@ def _show_jwt_identity(auth_manager, profile: str) -> None:
         if key in claims:
             print(f"    {label}: {claims[key]}")
     expiry = claims.get("exp")
-    if expiry is None:
+    if expiry is None or _show_site_login(token_info, profile):
         return
     remaining = expiry - time.time()
     if remaining > 0:
@@ -831,7 +873,9 @@ def _print_platform_source_credentials_note() -> None:
     from .source import get_source_store
 
     sources = get_source_store().list()
-    platform_sources = [s.name for s in sources if s.kind == "platform" and s.api_key]
+    platform_sources = [
+        s.name for s in sources if s.kind == "platform" and (s.api_key or s.login_profile)
+    ]
     if not platform_sources:
         return
     print()
@@ -844,9 +888,10 @@ def _exit_when_bound_source_has_no_credential(config) -> None:
     """``auth status`` when the active source is another deployment than the
     profile's login and has no credential of its own: r4 sends it none, so
     there is nothing for its gateway to accept or reject (onboarding plan S1)."""
-    if not getattr(config, "bound_source", None) or config.api_key:
+    from .source_context import bound_login_hint, sent_credential
+
+    if not getattr(config, "bound_source", None) or config.api_key or sent_credential(config):
         return
-    from .source_context import bound_login_hint
 
     print(
         f"\u2717 Source '{config.bound_source}' has no credential of its own, so r4 sends "
@@ -896,8 +941,9 @@ def _print_auth_rejected(profile: str, config, auth_error) -> None:
 
 def _resolve_auth_command(args: argparse.Namespace) -> str | None:
     sub = getattr(args, "auth_command", None)
-    if sub not in ("status",):
-        return sub
+    if sub != "status":
+        # ``r4 auth key`` has its own handler; the others are top-level commands.
+        return {"key": "auth"}.get(str(sub), sub)
     from .auth import get_auth_manager
     from .config import reload_config
 
@@ -911,6 +957,12 @@ def _resolve_auth_command(args: argparse.Namespace) -> str | None:
     # profile's auth manager has none — `source list` showed AUTH ✓ while this
     # said "no credentials" (c2-cli, 2026-10-21).
     if not (_profile_authenticated(auth_manager) or config.api_key):
+        from .site_tokens import why_no_token
+
+        ended = why_no_token(getattr(config, "login_profile", None) or profile)
+        if ended:
+            print(f"\u2717 {ended}")
+            sys.exit(1)
         print(f"\u2717 Profile '{profile}' has no credentials.")
         _print_get_started_help()
         _print_platform_source_credentials_note()
@@ -1101,6 +1153,7 @@ def _launch_tui(args) -> None:
     _tui_model = getattr(args, "tui_model", None)
     _discover_tui_route(args, _tui_model)
 
+    effort = getattr(args, "root_effort", None)
     launch(
         client=Client(),
         model=_tui_model,
@@ -1109,6 +1162,7 @@ def _launch_tui(args) -> None:
         fs_root=getattr(args, "fs_root", None),
         allow_all_tools=getattr(args, "allow_all_tools", False),
         mode=getattr(args, "mode", None),
+        **({} if effort is None else {"effort": effort}),
     )
 
 
@@ -1148,6 +1202,7 @@ def _run_parsed(args: argparse.Namespace, parser: HelpfulArgumentParser) -> int:
     if args.command == "completion":
         return _handle_completion_command(args)
     _configure_verbose_logging(args)
+    _refuse_stray_effort(args)
     try:
         if not args.command:
             # No subcommand → launch the JS companion TUI.

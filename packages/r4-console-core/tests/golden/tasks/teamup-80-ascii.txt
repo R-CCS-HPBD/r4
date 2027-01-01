@@ -2,8 +2,8 @@
  | ? reviewer              write results/fit.md?        paper-review         21s
  RUNNING (3)
    > teamup paper-review   * 1/4 ?                      this session       3m12s
-     - experiment          * sbatch fit_array.sh · 6 tools                 2m58s
-       = job 468124        * rccs ng-dgx-m3 · array 3/8                    2m10s
+     - experiment          * sbatch fit_array.sh - 6 tools                 2m58s
+       = job 468124        * rccs ng-dgx-m3 - array 3/8                    2m10s
      - writer              o waiting
    @ loop tune-lr          o sleeping until 02:00, i... this session          2h
    > wf video-ai           * 3/7 detect (rccs)          session "mouse"    6m00s

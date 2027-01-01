@@ -12,6 +12,7 @@ project-specific constraints, naming conventions, test commands, etc.
 from __future__ import annotations
 
 import logging
+import stat
 from pathlib import Path
 from typing import Optional
 
@@ -111,25 +112,34 @@ def _read_instruction_file(path: Path) -> str:
     return _truncate_briefing(body, cap=_BRIEFING_FILE_CHAR_CAP)
 
 
+def _regular_file_identity(path: Path) -> Optional[tuple[int, int]]:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return (info.st_dev, info.st_ino) if stat.S_ISREG(info.st_mode) else None
+
+
 def find_instruction_files(
     start: Optional[Path] = None,
 ) -> list[tuple[str, Path]]:
-    """Walk up from *start*; yield (filename, path) once per unique filename.
+    """Walk up from *start*; yield (filename, path) once per unique file.
 
     Order is by instruction chain priority, not by directory. Files found at
     a closer parent level win over parents' (same filename in both levels).
+    Case aliases and hard links render only at the highest-priority name.
     """
     current = (start or Path.cwd()).resolve()
     found: dict[str, Path] = {}
+    identities: set[tuple[int, int]] = set()
     for parent in [current, *current.parents]:
         for name in _INSTRUCTION_FILES:
             if name in found:
                 continue
-            candidate = parent / name
-            if candidate.is_file():
-                found[name] = candidate
-        if len(found) == len(_INSTRUCTION_FILES):
-            break
+            identity = _regular_file_identity(parent / name)
+            if identity is not None and identity not in identities:
+                found[name] = parent / name
+                identities.add(identity)
     return [(name, found[name]) for name in _INSTRUCTION_FILES if name in found]
 
 

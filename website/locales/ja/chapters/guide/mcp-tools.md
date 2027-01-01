@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 3249312aa316013b159e64cbf78c4c41467349fc673c29d4fc6f82b9dafca060 -->
+<!-- r4-source-sha256: 59ff30fc5fa5e7fe4845331a92a2e14f21d7414167e33e592631f49679e6726a -->
 
 # 8. MCP ツール
 
@@ -33,7 +33,7 @@ Hatch パスを通じてパッケージを個別に接続・登録した場合�
 
 実行時のセキュリティは登録パスに従います。マウントされたカスタムサーバー、
 リモート登録されたサーバー、フロントエンドの Hatch パッケージのすべてが、
-1 つの Mini-RiVault コンテナー内で実行されるわけではなく、共通の包括的な
+1 つの mini-RiVault コンテナー内で実行されるわけではなく、共通の包括的な
 EgressGuard ルールを共有するわけでもありません。以下のマウントされた
 カスタムマニフェストの要件は、そのパスに固有のものです。
 
@@ -65,13 +65,13 @@ umrs-mcp
 | ワークフロー | `workflow_list`、`workflow_describe`、`workflow_status`、`workflow_executions`、`workflow_results` |
 | 永続ジョブ | `job_list`、`job_status`、`job_receipt`、`job_events` |
 | 検索 | `rag_list_documents`、`rag_query` |
-| 計画 | `workflow_plan` — 書き込みを伴わない操作。読み取り可能なプランは、実行の開始や実行許可を意味しません |
+| 計画 | `workflow_plan`、`job_plan` — 書き込みを伴わない操作。読み取り可能なプランは、実行の開始や実行許可を意味しません |
 
-昇格操作には、オペレーターによる明示的な opt-in が必要です。`--allow-elevated` を指定して起動するか `UMRS_MCP_MAX_RISK=elevated` を設定すると、ワークフローの実行／キャンセル、ジョブのキャンセル／再試行、エンドポイントの起動／停止、およびその他の既存の昇格操作を使用できます。ユーザーは、対象となる変更を個別に要求する必要があります。昇格はローカルでのツール公開設定であり、認可ではありません。Gateway と UMRS のポリシーが引き続き権威です。既定では安全なツール 32 件、昇格時には 43 件を公開します。`rag_upload` の multipart upload は昇格時にも公開しません。`workflow_upload` は別の ZIP 専用アダプターで、`UMRS_MCP_UPLOAD_ROOTS` 配下に限定されます。
+昇格操作には、オペレーターによる明示的な opt-in が必要です。`--allow-elevated` を指定して起動するか `UMRS_MCP_MAX_RISK=elevated` を設定すると、ワークフローの実行／キャンセル、ジョブのキャンセル／再試行、エンドポイントの起動／停止、およびその他の既存の昇格操作を使用できます。ユーザーは、対象となる変更を個別に要求する必要があります。昇格はローカルでのツール公開設定であり、認可ではありません。Gateway と UMRS のポリシーが引き続き権威です。既定では安全なツール 33 件、昇格時には 44 件を公開します。`rag_upload` の multipart upload は昇格時にも公開しません。`workflow_upload` は別の ZIP 専用アダプターで、`UMRS_MCP_UPLOAD_ROOTS` 配下に限定されます。
 
 ### 保存済み汎用プランの人間専用 CLI
 
-`workflow_commit` と `job_commit` は MCP ツールではありません。汎用の plan/commit を使用できる通常のプランでは、`structuredContent` オブジェクト（`workflow_plan` の結果）を、そのまま `PLAN_FILE` に保存します。`ok`／`http_status`／`platform_error_code`／`request_id`／`result` の完全なエンベロープが必要であり、MCP `CallToolResult` ラッパー全体や `result` だけではありません。次に、人間のオペレーターが同じソースチェックアウトで `umrs-mcp workflow commit PLAN_FILE` を実行します。
+`workflow_commit` と `job_commit` は MCP ツールではありません。以下のコマンドが受け付けるのは `workflow_plan` の結果だけです。スクリプトジョブは、人間が [`r4 job plan` と `r4 job commit`](09-workflows-jobs.md#plan-a-job-script-before-it-runs) で開始します。汎用の plan/commit を使用できる通常のプランでは、`structuredContent` オブジェクト（`workflow_plan` の結果）を、そのまま `PLAN_FILE` に保存します。`ok`／`http_status`／`platform_error_code`／`request_id`／`result` の完全なエンベロープが必要であり、MCP `CallToolResult` ラッパー全体や `result` だけではありません。次に、人間のオペレーターが同じソースチェックアウトで `umrs-mcp workflow commit PLAN_FILE` を実行します。
 
 ```bash
 umrs-mcp workflow commit PLAN_FILE
@@ -92,7 +92,7 @@ umrs-mcp skills export /explicit/destination/skills
 
 配布物には `platform`、`workflows`、`knowledge`、`compute` が含まれます。エクスポートは既存のスキルディレクトリを上書きせず、エージェントの設定を自動的には変更しません。制限付きの `workflow_upload` アダプターを除き、汎用のファイル／ナレッジ／RAG アップロード、モデルまたはイメージのステージング、raw ジョブ投入、ホスト型 MCP リスナー、エージェント再開／完了サービス、ホスト型の第三者スキル公開は提供しません。
 
-R4 独自の `r4-mcp platform` は別のアダプターです。R4 固有の残存ツール（エンドポイントのライフサイクル、`workflow_upload`、`workflow_wait`、`workflow_trigger`、`model_get`、`platform_guide`、`platform_health`）と、既存の workflow policy、設定、トランスポート、結果の挙動を保持します。共通の `umrs_protocol` manifest/schema/path builder を使用しても、両アダプターの役割や安全動作が同一になるわけではありません。
+R4 独自の `r4-mcp platform` は別のアダプターです。R4 固有の残存ツール（エンドポイントのライフサイクル、`workflow_upload`、`workflow_wait`、`workflow_trigger`、`model_get`、`platform_guide`、`platform_health`、外部データソース用の `source_tree` と `source_import`）と、既存の workflow policy、設定、トランスポート、結果の挙動を保持します。共通の `umrs_protocol` manifest/schema/path builder を使用しても、両アダプターの役割や安全動作が同一になるわけではありません。
 
 正確なプランエンベロープと失敗時の意味は[ネイティブクライアントガイド](../../umrs/doc/agent_mcp.md)、設計上の境界は [ADR-124](../adr/124-umrs-external-agent-client.md) を参照してください。
 

@@ -16,6 +16,9 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import socket
+import socketserver
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -26,6 +29,9 @@ import pytest
 # checkout.  This conftest is loaded before test modules import r4.
 _R4_SRC = str(Path(__file__).resolve().parents[1] / "src")
 sys.path.insert(0, _R4_SRC)
+# Some tests borrow helpers of the UMRS suite: with the path set here, each of
+# those files can also run alone, and not only after one that sets it.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "umrs" / "tests"))
 
 # Many r4 paths are ``expanduser("~/.config/r4/...")`` (companion memory and
 # lessons, teamup_sessions, logs, progress), several resolved at import time,
@@ -42,6 +48,50 @@ atexit.register(shutil.rmtree, _TEST_HOME, True)
 # .git/config). Tests get a clean git environment (plan H-3.3, 2026-10-18).
 for _git_var in [k for k in os.environ if k.startswith("GIT_")]:
     del os.environ[_git_var]
+
+# No test waits for the disk to flush (2026-12-25). A flush only matters when
+# the machine loses power, which no test can do, and it took 15 to 190 ms per
+# SQLite commit: a third of the suite's time. Locks, transactions and what
+# other connections see stay the same. Guard: tests/test_suite_waits.py.
+_sqlite_connect = sqlite3.connect
+
+
+def _connect_without_flush(*args, **kwargs):
+    conn = _sqlite_connect(*args, **kwargs)
+    try:
+        wait_ms = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute("PRAGMA busy_timeout=0")
+        try:
+            conn.execute("PRAGMA synchronous=OFF")
+        finally:
+            conn.execute(f"PRAGMA busy_timeout={wait_ms}")
+    except sqlite3.Error:
+        pass  # a locked or damaged file: the caller's own statement reports it
+    return conn
+
+
+sqlite3.connect = sqlite3.dbapi2.connect = _connect_without_flush
+os.fsync = os.fstat  # still refuses a closed descriptor
+
+
+# No test asks the network for a name (2026-12-25): the name of another machine
+# is unknown at once, as on a computer without DNS. Looking up "gateway.example"
+# took up to 4 s. Guard: tests/test_suite_waits.py.
+_getaddrinfo = socket.getaddrinfo
+
+
+def _resolve_this_machine_only(host, *args, **kwargs):
+    name = host.decode() if isinstance(host, bytes) else host or "localhost"
+    if name != socket.gethostname() and not name.endswith("localhost"):
+        _getaddrinfo(name, None, flags=socket.AI_NUMERICHOST)  # refuses a name
+    return _getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _resolve_this_machine_only
+
+# ``shutdown()`` of a test's HTTP server waits for the next poll of
+# ``serve_forever``: 0.5 s by default, for each server a test opened.
+socketserver.BaseServer.serve_forever.__defaults__ = (0.02,)
 
 
 @pytest.fixture(autouse=True)
@@ -96,8 +146,16 @@ def _no_process_sandbox_after_test():
 @pytest.fixture(autouse=True)
 def _isolate_r4_config(tmp_path_factory, monkeypatch):
     """Point the r4 config dir at an isolated temp dir for every test."""
-    cfg_dir = tmp_path_factory.mktemp("r4-config")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_dir))
+    # Not ``mktemp``: it reads the names of all earlier tests' dirs each time.
+    configs = tmp_path_factory.getbasetemp() / "r4-config"
+    configs.mkdir(exist_ok=True)
+    config_home = tempfile.mkdtemp(prefix="", dir=configs)
+    monkeypatch.setenv("XDG_CONFIG_HOME", config_home)
+    # An initialized but empty registry preserves legacy defaults in tests;
+    # missing-registry tests replace the source-store path explicitly.
+    registry = Path(config_home) / "r4" / "sources.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text('{"sources": []}', encoding="utf-8")
     # R4_CONFIG_HOME outranks XDG_CONFIG_HOME (2026-11-23); an outer value (the
     # v3 test preload, a developer shell) must not steer the suite.
     monkeypatch.delenv("R4_CONFIG_HOME", raising=False)
@@ -129,9 +187,58 @@ def _isolate_r4_config(tmp_path_factory, monkeypatch):
         rs.clear_cache()  # multi-HPC S2: site rows are cached per source
     except Exception:
         pass
+    _clear_site_record_caches()
     _offline_model_scale(monkeypatch)
     _no_host_mcp_daemon(monkeypatch)
+    _ask_no_host_for_a_login_service(monkeypatch)
     yield
+
+
+def _clear_site_record_caches() -> None:
+    """A site's capability record (ADR-141) is cached per gateway, and so is
+    the agent's block made from it: neither outlives a test."""
+    import r4.site_record as site_record
+
+    site_record.clear_cache()
+    try:
+        from r4.companion.site_capability_block import clear_cache
+    except ImportError:
+        return
+    clear_cache()
+
+
+def pytest_configure(config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "live_site_record: the test reads a site's capability record itself "
+        "(r4.site_record.read is not replaced)",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_site_asked_for_its_record(request, monkeypatch):
+    """No test asks a site for its capability record (ADR-141): every read
+    answers ``unsupported`` at once, with no request. A test that reads one
+    itself carries ``@pytest.mark.live_site_record``."""
+    if request.node.get_closest_marker("live_site_record"):
+        return
+    import r4.site_record as site_record
+
+    def unsupported(_client, *, site: str = "", timeout: float = 10.0):
+        return site_record.blank(site, "unsupported")
+
+    monkeypatch.setattr(site_record, "read", unsupported)
+
+
+def _ask_no_host_for_a_login_service(monkeypatch) -> None:
+    """A login in a test asks a gateway on this computer only (ADR-137)."""
+    import r4.login_service as service
+    from r4.source_context import is_loopback_url
+
+    real = service.discover
+    monkeypatch.setattr(
+        service, "discover", lambda url: real(url) if is_loopback_url(str(url or "")) else None
+    )
 
 
 #: A closed port: a probe that was not stubbed sees "no daemon", at once.
@@ -175,3 +282,13 @@ def _offline_model_scale(monkeypatch) -> None:
     monkeypatch.setattr(ms, "_TRANSPORT", offline)
     # The served-window probe of an Ollama route (2026-10-30) likewise.
     monkeypatch.setattr(ow, "_TRANSPORT", offline)
+
+
+@pytest.fixture(autouse=True)
+def _workflow_arm_ends_with_the_test():
+    """The arm is a flag of the process: left on, it made another test's
+    ``hpc_submit`` answer with the arm's refusal (main, 2026-12-25)."""
+    yield
+    tools = sys.modules.get("r4.companion.tools")
+    if tools is not None:
+        tools._WORKFLOW_ARMED = False

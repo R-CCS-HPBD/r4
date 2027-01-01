@@ -502,6 +502,8 @@ class CurveSessionManager:
     def _http_post(url: str, *, jwt_token: str, body: dict[str, Any]) -> dict[str, Any]:
         import urllib.request
 
+        from ._no_redirect import open_without_redirect
+
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             url,
@@ -512,17 +514,19 @@ class CurveSessionManager:
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with open_without_redirect(req, timeout=10) as resp:
             return json.loads(resp.read())
 
     @staticmethod
     def _http_delete(url: str, *, jwt_token: str) -> None:
         import urllib.request
 
+        from ._no_redirect import open_without_redirect
+
         req = urllib.request.Request(
             url,
             method="DELETE",
             headers={"Authorization": f"Bearer {jwt_token}"},
         )
-        with urllib.request.urlopen(req, timeout=10):
+        with open_without_redirect(req, timeout=10):
             pass

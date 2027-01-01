@@ -51,7 +51,7 @@ def _payload_session(keep_recent=4):
     return session, len(payload)
 
 
-class TestCompactHistoryApplies:
+class TestCompactHistoryApply:
     def test_compact_rewrites_messages(self):
         session, original_count = _payload_session()
         result = compact_history(session, keep_recent=4)
@@ -78,6 +78,29 @@ class TestCompactHistoryApplies:
         compact_history(session, keep_recent=4)
         assert hits, "expected CONTEXT_COMPACT emission"
         assert hits[0][2] == {"kept_messages": len(session.messages)}
+
+    def test_compact_preserves_kept_turn_metadata(self):
+        old = _msg("user", "old")
+        old.metadata = {"turn_id": "old-turn", "origin": "old"}
+        kept_user = _msg("user", "kept question")
+        kept_user.metadata = {"turn_id": "turn-user", "origin": "frontend"}
+        kept_assistant = _msg("assistant", "kept answer")
+        kept_assistant.metadata = {"turn_id": "turn-assistant", "stream": {"id": "stream-1"}}
+
+        def fake_compact(messages, keep_recent=6):
+            return [
+                {"role": "system", "content": "[Conversation summary]\nold"},
+                {"role": "user", "content": "kept question"},
+                {"role": "assistant", "content": "kept answer"},
+            ]
+
+        session = _make_session([old, kept_user, kept_assistant], context_compact=fake_compact)
+        result = compact_history(session, keep_recent=2)
+
+        assert result["changed"] is True
+        assert session.messages[0].metadata == {}
+        assert session.messages[1].metadata == kept_user.metadata
+        assert session.messages[2].metadata == kept_assistant.metadata
 
     def test_empty_content_messages_filtered(self):
         payload = [_msg("user", "x" * 10 + str(i)) for i in range(10)]

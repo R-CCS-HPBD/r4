@@ -98,7 +98,7 @@ function reviewRecord(input: MediaReviewSaveInput, savedAt: Date): Record<string
   return {
     schema_version: 1,
     note: input.note,
-    execution_id: input.executionId ?? null,
+    execution_id: input.executionId?.trim() ?? null,
     source: { bucket: input.source.bucket, key: input.source.key },
     ...candidateIdentity(candidate, input.etag),
     media_source: "umrs_stream",

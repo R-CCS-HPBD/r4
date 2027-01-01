@@ -199,6 +199,16 @@ class TestOutputFormatter:
 class TestChatWidget:
     """Tests for ChatWidget."""
 
+    def test_default_model_uses_chat_role(self):
+        """Test ChatWidget defaults to the servable chat role."""
+        from r4.widgets import ChatWidget
+
+        widget = ChatWidget()
+
+        assert widget.model == "svc-chat"
+        assert widget._history == []
+        assert ChatWidget(model="test-model").model == "test-model"
+
     def test_chat_widget_init(self):
         """Test ChatWidget initialization."""
         from r4.widgets import ChatWidget

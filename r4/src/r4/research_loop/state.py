@@ -27,6 +27,19 @@ def _loops_dir() -> Path:
     return _resolve_config_dir() / "research_loops"
 
 
+def _next_record_id(prefix: str, records: dict[str, Any]) -> str:
+    """Allocate after the highest numeric suffix, ignoring legacy IDs."""
+    prefix_with_separator = f"{prefix}-"
+    highest_suffix = 0
+    for record_id in records:
+        if not record_id.startswith(prefix_with_separator):
+            continue
+        suffix = record_id[len(prefix_with_separator) :]
+        if suffix.isascii() and suffix.isdigit():
+            highest_suffix = max(highest_suffix, int(suffix))
+    return f"{prefix}-{highest_suffix + 1:03d}"
+
+
 class LoopPhase(Enum):
     """Phases of a research loop iteration."""
 
@@ -159,6 +172,7 @@ class EvidenceRecord:
     statistical_test: Optional[str] = None  # e.g. "t-test", "ANOVA", "Cohen's d"
     p_value: Optional[float] = None
     effect_size: Optional[float] = None
+    sample_size: Optional[int] = None
 
 
 # -- Agent Assignments -----------------------------------------------------
@@ -341,7 +355,7 @@ class ResearchLoopState:
 
     def add_hypothesis(self, statement: str, confidence: float = 0.5) -> str:
         """Add a new hypothesis. Returns the hypothesis ID."""
-        h_id = f"H-{len(self.hypotheses) + 1:03d}"
+        h_id = _next_record_id("H", self.hypotheses)
         self.hypotheses[h_id] = HypothesisRecord(
             id=h_id,
             statement=statement,
@@ -353,7 +367,7 @@ class ResearchLoopState:
 
     def add_experiment(self, hypothesis_id: str, name: str = "") -> str:
         """Add a new experiment linked to a hypothesis. Returns experiment ID."""
-        e_id = f"E-{len(self.experiments) + 1:03d}"
+        e_id = _next_record_id("E", self.experiments)
         self.experiments[e_id] = ExperimentRecord(
             id=e_id,
             hypothesis_id=hypothesis_id,
@@ -368,9 +382,10 @@ class ResearchLoopState:
         supports: bool,
         strength: float,
         summary: str = "",
+        sample_size: Optional[int] = None,
     ) -> str:
         """Add evidence and link it to the hypothesis."""
-        ev_id = f"EV-{len(self.evidence_pool) + 1:03d}"
+        ev_id = _next_record_id("EV", self.evidence_pool)
         self.evidence_pool[ev_id] = EvidenceRecord(
             id=ev_id,
             experiment_id=experiment_id,
@@ -378,6 +393,7 @@ class ResearchLoopState:
             supports=supports,
             strength=strength,
             summary=summary,
+            sample_size=sample_size,
         )
         # Link evidence to hypothesis
         if supports:
@@ -465,18 +481,24 @@ class ResearchLoopState:
             phase=LoopPhase(data.get("phase", "formulating")),
             objective=data.get("objective", ""),
             domain=data.get("domain", ""),
-            hypotheses=_dict_load(data.get("hypotheses", {}), _hypothesis_from_dict),
+            hypotheses=_dict_load(
+                _section_or_default(data, "hypotheses", {}), _hypothesis_from_dict
+            ),
             current_hypothesis_id=data.get("current_hypothesis_id"),
-            experiments=_dict_load(data.get("experiments", {}), _experiment_from_dict),
-            evidence_pool=_dict_load(data.get("evidence_pool", {}), _evidence_from_dict),
-            agents=_dict_load(data.get("agents", {}), _agent_from_dict),
-            budget=_budget_from_dict(data.get("budget", {})),
+            experiments=_dict_load(
+                _section_or_default(data, "experiments", {}), _experiment_from_dict
+            ),
+            evidence_pool=_dict_load(
+                _section_or_default(data, "evidence_pool", {}), _evidence_from_dict
+            ),
+            agents=_dict_load(_section_or_default(data, "agents", {}), _agent_from_dict),
+            budget=_budget_from_dict(_section_or_default(data, "budget", {})),
             iteration_number=data.get("iteration_number", 0),
             cumulative_reward=float(data.get("cumulative_reward", 0.0)),
-            decisions=data.get("decisions", []),
-            phase_history=data.get("phase_history", []),
-            a2l_execution_ids=data.get("a2l_execution_ids", []),
-            pipeline_job_ids=data.get("pipeline_job_ids", []),
+            decisions=_section_or_default(data, "decisions", []),
+            phase_history=_section_or_default(data, "phase_history", []),
+            a2l_execution_ids=_section_or_default(data, "a2l_execution_ids", []),
+            pipeline_job_ids=_section_or_default(data, "pipeline_job_ids", []),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
         )
@@ -495,6 +517,12 @@ def _dict_load(
     dict comprehension pattern.
     """
     return {k: loader(v) for k, v in data.items()}
+
+
+def _section_or_default(data: dict[str, Any], key: str, default: Any) -> Any:
+    """Use an empty default for an omitted or explicit null section only."""
+    value = data.get(key)
+    return default if value is None else value
 
 
 def _hypothesis_to_dict(h: HypothesisRecord) -> dict[str, Any]:
@@ -571,6 +599,7 @@ def _evidence_to_dict(e: EvidenceRecord) -> dict[str, Any]:
         "statistical_test": e.statistical_test,
         "p_value": e.p_value,
         "effect_size": e.effect_size,
+        "sample_size": e.sample_size,
     }
 
 
@@ -586,6 +615,7 @@ def _evidence_from_dict(d: dict[str, Any]) -> EvidenceRecord:
         statistical_test=d.get("statistical_test"),
         p_value=float(d["p_value"]) if d.get("p_value") is not None else None,
         effect_size=float(d["effect_size"]) if d.get("effect_size") is not None else None,
+        sample_size=int(d["sample_size"]) if d.get("sample_size") is not None else None,
     )
 
 

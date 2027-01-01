@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json as _json
 import shutil
+import sqlite3
 import sys
 from argparse import ArgumentParser, Namespace
 from datetime import datetime, timedelta, timezone
@@ -98,6 +99,19 @@ class SessionsCommand(CommandHandler):
             "--no-remote",
             action="store_true",
             help="Skip the server snapshot journal merge (local rows only)",
+        )
+        parser.add_argument(
+            "--remote",
+            action="store_true",
+            help="Send to an exact durable remote session through the owner session bus",
+        )
+        parser.add_argument(
+            "--sender-id",
+            help="Sender durable session id (required with send --remote)",
+        )
+        parser.add_argument(
+            "--sender-name",
+            help="Sender display name (send --remote; defaults to --sender-id)",
         )
         parser.add_argument(
             "--include-archived", action="store_true", help="Include archived sessions"
@@ -216,8 +230,8 @@ def _handle_fork(args: Namespace) -> int:
     from ..companion.session_store import CompanionSessionStore, SessionExistsError
 
     new_id = getattr(args, "new_id", None) or f"sess-{uuid4().hex[:12]}"
-    store = CompanionSessionStore()
     try:
+        store = CompanionSessionStore()
         summary = _fork_with_journal(store, session_id, new_id, args, as_json=as_json)
     except KeyError as exc:
         if as_json:
@@ -235,6 +249,8 @@ def _handle_fork(args: Namespace) -> int:
         else:
             print(f"fork.turn_not_found: {exc.args[0]}", file=sys.stderr)
         return 1
+    except (OSError, sqlite3.Error) as exc:
+        return _fork_storage_failure(args, exc)
     except SessionExistsError as exc:
         print(f"{exc} (choose another --new-id)", file=sys.stderr)
         return 1
@@ -247,6 +263,21 @@ def _handle_fork(args: Namespace) -> int:
     msgs = summary["messages"]
     print(f"Forked {session_id} → {new_id} ({name}, {msgs} messages).")
     return 0
+
+
+def _fork_storage_failure(args: Namespace, exc: OSError | sqlite3.Error) -> int:
+    session_id = args.session_id
+    message = f"fork failed: local storage error for {session_id}: {exc}"
+    if getattr(args, "as_json", False):
+        print(
+            _json.dumps(
+                {"session_id": session_id, "ok": False, "error": message},
+                indent=2,
+            )
+        )
+    else:
+        print(message, file=sys.stderr)
+    return 1
 
 
 def _fork_with_journal(
@@ -339,12 +370,36 @@ def _handle_subagent_list(args: Namespace) -> int:
     return 0
 
 
+def _register_conclude_mirror(store: Any, client: Any) -> None:
+    """Register the optional journal mirror without changing local fallback."""
+    if client is None:
+        return
+    setter = getattr(store, "set_mirror_poster", None)
+    if callable(setter):
+        setter(client.post, client)
+
+
+def _pull_for_conclude(store: Any, client: Any, session_id: str, as_json: bool) -> int | None:
+    """Pull a remote-only row, reporting local storage failures consistently."""
+    try:
+        outcome = store.pull_session(client, session_id)
+    except (OSError, sqlite3.Error) as exc:
+        return _conclude_failure(
+            session_id,
+            as_json,
+            f"local storage error for {session_id}: {exc}",
+        )
+    if outcome not in ("pulled", "already-local"):
+        return _conclude_failure(session_id, as_json, _conclude_pull_error(outcome, session_id))
+    return None
+
+
 def _handle_conclude(args: Namespace) -> int:
     """Explicit completion (plan 2026-09-09): records state='completed'.
 
-    Never inferred by the engine. Companion rows only for round 1; remote
-    journal mirroring rides the next save/mirror window. A remote-only row
-    is pulled once before the same local state transition is applied.
+    Never inferred by the engine. Companion rows only for round 1; the
+    completed state mirrors to the remote journal immediately. A remote-only
+    row is pulled once before the same local state transition is applied.
     """
     session_id = getattr(args, "session_id", None)
     if not session_id:
@@ -360,10 +415,25 @@ def _handle_conclude(args: Namespace) -> int:
             client = Client()
         except Exception as exc:
             return _conclude_failure(session_id, as_json, f"client profile unavailable: {exc}")
-        outcome = store.pull_session(client, session_id)
-        if outcome not in ("pulled", "already-local"):
-            return _conclude_failure(session_id, as_json, _conclude_pull_error(outcome, session_id))
-    if store.set_state(session_id, "completed"):
+        pull_failure = _pull_for_conclude(store, client, session_id, as_json)
+        if pull_failure is not None:
+            return pull_failure
+    else:
+        try:
+            client = Client()
+        except Exception:
+            # A local conclusion remains useful when mirror setup is offline.
+            client = None
+    _register_conclude_mirror(store, client)
+    try:
+        transitioned = store.set_state(session_id, "completed")
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return _conclude_failure(
+            session_id,
+            as_json,
+            f"the local state transition to completed failed for {session_id}: {exc}",
+        )
+    if transitioned:
         if as_json:
             print(_json.dumps({"session_id": session_id, "concluded": True, "state": "completed"}))
         else:
@@ -419,6 +489,14 @@ def _venue_url(client, session_id: str, tail: str = "") -> str:
 def _venue_error(exc: Exception) -> str:
     code = str((getattr(exc, "details", None) or {}).get("code") or "")
     return f"{code}: {exc}" if code else str(exc)
+
+
+def _print_venue_failure(operation: str, exc: Exception, *, as_json: bool) -> None:
+    message = f"{operation} failed: {_venue_error(exc)}"
+    if as_json:
+        print(_json.dumps({"ok": False, "error": message}, indent=2))
+    else:
+        print(message, file=sys.stderr)
 
 
 def _field(payload: dict[str, Any], key: str, default: str = "-") -> Any:
@@ -556,21 +634,37 @@ def _handle_venue_start(args: Namespace) -> int:
     access = _venue_web_access(args, client, session_id, session)
     if access is None:
         return 2
-    _mark_frontend(session, access)
-    store.save(session)
-    # A copy older than the journal (a remote turn never adopted here): the
-    # journal wins, and the restarted worker restores that copy anyway.
-    adopted = store.adopt_newer_journal(session, client)
-    if adopted is not None:
-        session = adopted
+    try:
         _mark_frontend(session, access)
         store.save(session)
+        # A copy older than the journal (a remote turn never adopted here): the
+        # journal wins, and the restarted worker restores that copy anyway.
+        adopted = store.adopt_newer_journal(session, client)
+        if adopted is not None:
+            session = adopted
+            _mark_frontend(session, access)
+            store.save(session)
+    except (OSError, sqlite3.Error) as exc:
+        return _start_storage_failure(args, exc)
     sync = store.sync_status()
     if sync.get("mode") == "degraded":
         print(f"start failed: mirror degraded: {sync.get('error')}", file=sys.stderr)
         return 1
     body = _venue_start_body(args, sources, session)
     _push_agent_settings(client, session)
+    return _post_venue_start(args, client, session_id, body)
+
+
+def _start_storage_failure(args: Namespace, exc: OSError | sqlite3.Error) -> int:
+    message = f"start failed: local storage error for {args.session_id}: {exc}"
+    if getattr(args, "as_json", False):
+        print(_json.dumps({"ok": False, "error": message}, indent=2))
+    else:
+        print(message, file=sys.stderr)
+    return 1
+
+
+def _post_venue_start(args: Namespace, client: Any, session_id: str, body: dict[str, Any]) -> int:
     try:
         payload = client.post(_venue_url(client, session_id, "/start"), json=body, timeout=240)
     except Exception as exc:  # noqa: BLE001 — typed code on the error when present
@@ -631,10 +725,14 @@ def _handle_venue_stop(args: Namespace) -> int:
         return 2
     try:
         client, store = _venue_client_and_store()
-        _refuse_subagent_cli_session(store, session_id)
+        try:
+            _refuse_subagent_cli_session(store, session_id)
+        except ValueError as exc:  # preserve the subagent refusal's human diagnostic
+            print(f"stop failed: {_venue_error(exc)}", file=sys.stderr)
+            return 1
         payload = client.post(_venue_url(client, session_id, "/stop"), json={}, timeout=120)
     except Exception as exc:  # noqa: BLE001
-        print(f"stop failed: {_venue_error(exc)}", file=sys.stderr)
+        _print_venue_failure("stop", exc, as_json=bool(getattr(args, "as_json", False)))
         return 1
     _print_venue(payload if isinstance(payload, dict) else {}, as_json=bool(args.as_json))
     return 0
@@ -692,14 +790,18 @@ def _handle_venue_answer(args: Namespace) -> int:
         return 2
     try:
         client, store = _venue_client_and_store()
-        _refuse_subagent_cli_session(store, session_id)
+        try:
+            _refuse_subagent_cli_session(store, session_id)
+        except ValueError as exc:  # preserve the subagent refusal's human diagnostic
+            print(f"answer failed: {_venue_error(exc)}", file=sys.stderr)
+            return 1
         payload = client.post(
             _questions_url(client, session_id, f"/{rest[0]}/answer"),
             json={"answer": text},
             timeout=15,
         )
     except Exception as exc:  # noqa: BLE001 — typed code (question_closed) on the error
-        print(f"answer failed: {_venue_error(exc)}", file=sys.stderr)
+        _print_venue_failure("answer", exc, as_json=bool(getattr(args, "as_json", False)))
         return 1
     question = payload.get("question") if isinstance(payload, dict) else None
     if args.as_json:
@@ -709,26 +811,15 @@ def _handle_venue_answer(args: Namespace) -> int:
     return 0
 
 
-def _handle_pull(args: Namespace) -> int:
-    """Pull a remote-only session into the local store (plan P5.
-
-    Local rows always win — never overwrites an existing local row.
-    Outcomes map one-to-one on store.pull_session's vocabulary.
-    """
-    session_id = getattr(args, "session_id", None)
-    if not session_id:
-        print("session pull requires a session ID", file=sys.stderr)
-        return 2
-    from ..client import Client
+def _pull_session_with_storage_errors(client: Any, session_id: str, as_json: bool) -> int:
     from ..companion.session_store import CompanionSessionStore
 
     try:
-        client = Client()
-    except Exception as exc:  # noqa: BLE001 — profile optional
-        print(f"pull failed: client profile unavailable: {exc}", file=sys.stderr)
+        outcome = CompanionSessionStore().pull_session(client, session_id)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"pull failed: local storage error for {session_id}: {exc}", file=sys.stderr)
         return 1
-    outcome = CompanionSessionStore().pull_session(client, session_id)
-    if getattr(args, "as_json", False):
+    if as_json:
         ok = outcome in {"pulled", "already-local"}
         print(_json.dumps({"session_id": session_id, "outcome": outcome, "ok": ok}))
         return 0 if ok else 1
@@ -751,6 +842,53 @@ def _handle_pull(args: Namespace) -> int:
     return 1
 
 
+def _handle_pull(args: Namespace) -> int:
+    """Pull a remote-only session into the local store (plan P5.
+
+    Local rows always win — never overwrites an existing local row.
+    Outcomes map one-to-one on store.pull_session's vocabulary.
+    """
+    session_id = getattr(args, "session_id", None)
+    if not session_id:
+        print("session pull requires a session ID", file=sys.stderr)
+        return 2
+    from ..client import Client
+
+    try:
+        client = Client()
+    except Exception as exc:  # noqa: BLE001 — profile optional
+        print(f"pull failed: client profile unavailable: {exc}", file=sys.stderr)
+        return 1
+    return _pull_session_with_storage_errors(client, session_id, getattr(args, "as_json", False))
+
+
+def _reconcile_storage_failure(args: Namespace, exc: OSError | sqlite3.Error) -> int:
+    message = f"reconcile failed: local storage error: {exc}"
+    if getattr(args, "as_json", False):
+        print(_json.dumps({"reconciled": False, "error": message}, indent=2))
+    else:
+        print(message, file=sys.stderr)
+    return 1
+
+
+def _print_reconcile_result(counters: dict[str, int], *, as_json: bool) -> None:
+    if as_json:
+        print(_json.dumps(counters, indent=2))
+    else:
+        print(
+            "reconcile: " + ", ".join(f"{key}={value}" for key, value in counters.items() if value)
+            if any(counters.values())
+            else "reconcile: no drift (counters all zero)"
+        )
+    if counters.get("conflicts"):
+        print(
+            "note: "
+            f"{counters['conflicts']} conflict(s) recorded on row metadata "
+            "(_mirror_conflicts) — winners per revision, loser retained by upload/adopt",
+            file=sys.stderr,
+        )
+
+
 def _handle_reconcile(args: Namespace) -> int:
     """Full read-model pass against the journal (WP-04 follow-on).
 
@@ -766,26 +904,19 @@ def _handle_reconcile(args: Namespace) -> int:
     except Exception as exc:  # noqa: BLE001 — profile optional
         print(f"reconcile failed: client profile unavailable: {exc}", file=sys.stderr)
         return 1
-    counters = CompanionSessionStore().reconcile(client)
+    try:
+        counters = CompanionSessionStore().reconcile(client)
+    except (OSError, sqlite3.Error) as exc:
+        return _reconcile_storage_failure(args, exc)
     if counters is None:
-        print("reconcile failed: snapshot journal unreachable", file=sys.stderr)
+        message = "reconcile failed: snapshot journal unreachable"
+        if getattr(args, "as_json", False):
+            print(_json.dumps({"reconciled": False, "error": message}, indent=2))
+        else:
+            print(message, file=sys.stderr)
         return 1
-    if getattr(args, "as_json", False):
-        print(_json.dumps(counters, indent=2))
-        return 0
-    print(
-        "reconcile: " + ", ".join(f"{key}={value}" for key, value in counters.items() if value)
-        if any(counters.values())
-        else "reconcile: no drift (counters all zero)"
-    )
-    if counters.get("conflicts"):
-        print(
-            "note: "
-            f"{counters['conflicts']} conflict(s) recorded on row metadata "
-            "(_mirror_conflicts) — winners per revision, loser retained by upload/adopt",
-            file=sys.stderr,
-        )
-    return 0
+    _print_reconcile_result(counters, as_json=getattr(args, "as_json", False))
+    return 0 if counters.get("failed", 0) == 0 else 1
 
 
 def _validate_filter_tokens(args: Namespace) -> str | None:
@@ -908,31 +1039,194 @@ def _handle_prune(args: Namespace) -> int:
     pin, rename and conclude need the row. Listing first; removal needs
     ``--yes``, as every bulk remove does.
     """
+    as_json = bool(getattr(args, "as_json", False))
     days = getattr(args, "older_than_days", None)
     days = PRUNE_DEFAULT_DAYS if days is None else days
     if days < PRUNE_MIN_DAYS:
         print(f"--older-than-days must be at least {PRUNE_MIN_DAYS} for prune.", file=sys.stderr)
+        _print_prune_results([], as_json=as_json)
         return 2
-    targets = _prune_targets(days)
+    errors: list[dict[str, Any]] = []
+    targets = _select_prune_targets(args, days, errors if as_json else None)
     if not getattr(args, "yes", False):
+        return _prune_dry_run(targets, days, errors, as_json=as_json)
+    return _prune_sessions(targets, days, errors, as_json=as_json)
+
+
+def _select_prune_targets(
+    args: Namespace, days: int, errors: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    merge_remote = not getattr(args, "no_remote", False)
+    if errors is None or not merge_remote:
+        return _prune_targets(days, merge_remote=merge_remote)
+    return _prune_targets(days, merge_remote=merge_remote, errors=errors)
+
+
+def _prune_dry_run(
+    targets: list[dict[str, Any]],
+    days: int,
+    errors: list[dict[str, Any]],
+    *,
+    as_json: bool,
+) -> int:
+    if as_json:
+        results = errors + [_prune_dry_run_result(target) for target in targets]
+        _print_prune_results(results, as_json=True)
+    else:
         print(
             f"{len(targets)} empty session(s) older than {days} day(s); "
             "rerun with --yes to remove them."
         )
-        return 0
-    removed = sum(1 for row in targets if _remove_session("companion", row["id"]))
-    print(f"Removed {removed} empty session(s) older than {days} day(s).")
+    return 2 if errors else 0
+
+
+def _prune_sessions(
+    targets: list[dict[str, Any]],
+    days: int,
+    errors: list[dict[str, Any]],
+    *,
+    as_json: bool,
+) -> int:
+    results = list(errors)
+    removed = 0
+    for target in targets:
+        result = _prune_target(target)
+        results.append(result)
+        removed += int(result["deleted"])
+    if as_json:
+        _print_prune_results(results, as_json=True)
+    else:
+        print(f"Removed {removed} empty session(s) older than {days} day(s).")
+    if errors:
+        return 2
     return 0 if removed == len(targets) else 1
 
 
-def _prune_targets(days: int) -> list[dict[str, Any]]:
+def _prune_target(target: dict[str, Any]) -> dict[str, Any]:
+    deleted = bool(_remove_session("companion", target["id"]))
+    return {"kind": target["kind"], "id": target["id"], "deleted": deleted}
+
+
+def _prune_dry_run_result(target: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "kind": target["kind"],
+        "id": target["id"],
+        "deleted": False,
+        "dry_run": True,
+    }
+
+
+def _print_prune_results(results: list[dict[str, Any]], *, as_json: bool) -> None:
+    if as_json:
+        print(_json.dumps({"results": results}, indent=2))
+
+
+def _prune_targets(
+    days: int,
+    *,
+    merge_remote: bool = True,
+    errors: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """Empty drafts older than ``days`` whose console is not live right now."""
     live = _live_bus_ids()
-    return [
-        row
-        for row in _companion_rows()
-        if row.get("empty_draft") and row["id"] not in live and _older_than(row["updated_at"], days)
-    ]
+    rows = _companion_rows()
+    if merge_remote:
+        rows = _merge_remote_companion(rows)
+    targets: list[dict[str, Any]] = []
+    for row in rows:
+        if row["id"] in live or not _older_than(row["updated_at"], days):
+            continue
+        if errors is None:
+            materialized = _materialize_prune_row(row)
+        else:
+            materialized = _materialize_prune_row(row, errors=errors)
+        if materialized is None:
+            continue
+        row = materialized
+        if _is_prune_candidate(row, days):
+            targets.append(row)
+    return targets
+
+
+def _is_prune_candidate(row: dict[str, Any], days: int) -> bool:
+    """The detail-backed draft decision plus prune's retention protections."""
+    return (
+        bool(row.get("empty_draft"))
+        and not row.get("pinned")
+        and not row.get("named")
+        and not row.get("archived_at")
+        and row.get("state") != "archived"
+        and _older_than(row["updated_at"], days)
+    )
+
+
+def _materialize_prune_row(
+    row: dict[str, Any], *, errors: list[dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    """Pull a remote candidate, then use the store's full draft decision."""
+    if errors is None:
+        try:
+            return _materialize_remote_row(row)
+        except _SessionMaterializationError:
+            return None
+    try:
+        materialized = _materialize_remote_row(row, fail_on_missing=True)
+    except _SessionMaterializationError as exc:
+        _record_prune_materialization_error(row, str(exc), errors)
+        return None
+    except (OSError, sqlite3.Error) as exc:
+        message = f"local storage error for {row['id']}: {exc}"
+        _record_prune_materialization_error(row, message, errors)
+        return None
+    if materialized is None and row.get("sync") == "remote-only":
+        message = (
+            f"Session {row['id']} could not be materialized from the remote journal; "
+            "no local changes were made"
+        )
+        _record_prune_materialization_error(row, message, errors)
+    return materialized
+
+
+def _record_prune_materialization_error(
+    row: dict[str, Any], message: str, errors: list[dict[str, Any]]
+) -> None:
+    errors.append(
+        {
+            "kind": row["kind"],
+            "id": row["id"],
+            "deleted": False,
+            "error": message,
+        }
+    )
+    print(message, file=sys.stderr)
+
+
+def _materialize_remote_row(
+    row: dict[str, Any], *, fail_on_missing: bool = False
+) -> dict[str, Any] | None:
+    """Materialize a remote-only row and retain its local lifecycle flags."""
+    if row.get("sync") != "remote-only":
+        return row
+    if _explicit_action_record(row["id"], "companion", fail_on_missing=fail_on_missing) is None:
+        return None
+    from ..companion.session import CompanionSessionStore
+
+    record = CompanionSessionStore().get_session_record(row["id"])
+    if record is None:
+        if fail_on_missing:
+            raise _SessionMaterializationError(
+                f"Session {row['id']} was pulled but failed to materialize a local session record; "
+                "retry the pull and check the local session store"
+            )
+        return None
+    return {
+        **row,
+        "updated_at": record.get("updated_at", row["updated_at"]),
+        "archived_at": record.get("archived_at", row.get("archived_at", "")),
+        "empty_draft": bool(record.get("empty_draft")),
+        "pinned": bool(record.get("pinned")),
+        "named": bool(record.get("named")),
+    }
 
 
 def _live_bus_ids() -> set[str]:
@@ -956,13 +1250,19 @@ def _action_targets(
     session_id = getattr(args, "session_id", None)
     older_than_days = getattr(args, "older_than_days", None)
     if session_id:
-        record = _explicit_action_record(session_id, getattr(args, "kind", "all"))
-        return ([record] if record else []), None
+        return _explicit_action_targets(session_id, getattr(args, "kind", "all"))
     if older_than_days is None:
         return [], "session archive/remove requires a session ID or --older-than-days"
-    rows = _collect_rows(
-        args, include_archived=include_archived, apply_limit=False, merge_remote=False
-    )
+    try:
+        rows = _collect_rows(
+            args,
+            include_archived=include_archived,
+            apply_limit=False,
+            merge_remote=not getattr(args, "no_remote", False),
+            materialize_remote=True,
+        )
+    except _SessionMaterializationError as exc:
+        return [], str(exc)
     aged = [row for row in rows if _older_than(row.get("updated_at", ""), older_than_days)]
     targets = [row for row in aged if not _kept_by_user(row, protect_named=protect_named)]
     if len(targets) < len(aged):
@@ -974,7 +1274,42 @@ def _action_targets(
     return targets, None
 
 
-def _explicit_action_record(session_id: str, kind_filter: str) -> dict[str, Any] | None:
+class _SessionMaterializationError(RuntimeError):
+    """An explicit remote pull cannot provide a local row for a lifecycle action."""
+
+
+def _materialize_action_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Materialize before filtering; an unavailable pull aborts the bulk action."""
+    materialized: list[dict[str, Any]] = []
+    for row in rows:
+        record = _materialize_remote_row(row, fail_on_missing=True)
+        if record is not None:
+            materialized.append(record)
+    return materialized
+
+
+def _raise_for_unavailable_pull(outcome: str, session_id: str, *, fail_on_missing: bool) -> None:
+    """Fail an explicit lifecycle action when the remote journal is unavailable."""
+    if outcome == "unavailable" and fail_on_missing:
+        raise _SessionMaterializationError(
+            f"Session {session_id} could not be pulled because the remote journal is unavailable; "
+            "no local changes were made"
+        )
+
+
+def _explicit_action_targets(
+    session_id: str, kind_filter: str
+) -> tuple[list[dict[str, Any]], str | None]:
+    try:
+        record = _explicit_action_record(session_id, kind_filter, fail_on_missing=True)
+    except _SessionMaterializationError as exc:
+        return [], str(exc)
+    return ([record] if record else []), None
+
+
+def _explicit_action_record(
+    session_id: str, kind_filter: str, *, fail_on_missing: bool = False
+) -> dict[str, Any] | None:
     """Find an explicit target, materializing a remote-only companion once."""
     record = _find_record(session_id, kind_filter)
     if record is not None or kind_filter not in ("all", "companion"):
@@ -989,9 +1324,16 @@ def _explicit_action_record(session_id: str, kind_filter: str) -> dict[str, Any]
     except Exception:  # noqa: BLE001 — an offline pull keeps the old empty result
         return None
     outcome = store.pull_session(client, session_id)
+    _raise_for_unavailable_pull(outcome, session_id, fail_on_missing=fail_on_missing)
     if outcome not in ("pulled", "already-local"):
         return None
-    return _find_record(session_id, kind_filter)
+    record = _find_record(session_id, kind_filter)
+    if record is None and outcome == "pulled" and fail_on_missing:
+        raise _SessionMaterializationError(
+            f"Session {session_id} was pulled but failed to materialize a local session record; "
+            "retry the pull and check the local session store"
+        )
+    return record
 
 
 def _kept_by_user(row: dict[str, Any], *, protect_named: bool) -> bool:
@@ -1005,16 +1347,21 @@ def _collect_rows(
     include_archived: bool | None = None,
     apply_limit: bool = True,
     merge_remote: bool = True,
+    materialize_remote: bool = False,
 ) -> list[dict[str, Any]]:
+    show_archived = (
+        getattr(args, "include_archived", False) if include_archived is None else include_archived
+    )
     rows: list[dict[str, Any]] = []
     for kind in _selected_kinds(getattr(args, "kind", "all")):
         try:
             rows.extend(_rows_for_kind(kind))
         except Exception as exc:
             print(f"warning: {kind} registry unavailable: {exc}", file=sys.stderr)
-    wants_companion = "companion" in _selected_kinds(getattr(args, "kind", "all"))
-    if merge_remote and wants_companion and not getattr(args, "no_remote", False):
-        rows = _merge_remote_companion(rows)
+    if _merge_remote_requested(args, merge_remote=merge_remote):
+        rows = _merge_remote_companion(rows, include_archived=show_archived)
+    if materialize_remote:
+        rows = _materialize_action_rows(rows)
     rows = _filter_rows(rows, args, include_archived=include_archived)
     rows.sort(key=lambda session_row: session_row.get("updated_at", ""), reverse=True)
     limit = int(getattr(args, "limit", 50) or 0)
@@ -1023,20 +1370,39 @@ def _collect_rows(
     return rows
 
 
-def _fetch_session_journal() -> tuple[list[dict[str, Any]], str | None]:
-    """Fetch the snapshot journal; (snapshots, error) — error means unreachable."""
+def _merge_remote_requested(args: Namespace, *, merge_remote: bool) -> bool:
+    wants_companion = "companion" in _selected_kinds(getattr(args, "kind", "all"))
+    return merge_remote and wants_companion and not getattr(args, "no_remote", False)
+
+
+def _fetch_session_journal(
+    *, include_archived: bool = False
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Fetch the snapshot journal; (snapshots, error) — error means unavailable."""
     try:
         from ..client import Client
         from ..companion.session_store import journal_prefix
 
         client = Client()
-        listing = client.get(f"{journal_prefix(client)}/companion/sessions?limit=200") or {}
-        return listing.get("snapshots") or [], None
+        query = "?limit=200"
+        if include_archived:
+            query += "&include_archived=true"
+        listing = client.get(f"{journal_prefix(client)}/companion/sessions{query}")
+        if not isinstance(listing, dict):
+            return [], "malformed remote session journal response"
+        snapshots = listing.get("snapshots")
+        if not isinstance(snapshots, list) or not all(
+            isinstance(snapshot, dict) for snapshot in snapshots
+        ):
+            return [], "malformed remote session journal response"
+        return snapshots, None
     except Exception as exc:  # noqa: BLE001 — journal optional for listing
         return [], str(exc)
 
 
-def _merge_remote_companion(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _merge_remote_companion(
+    rows: list[dict[str, Any]], *, include_archived: bool = False
+) -> list[dict[str, Any]]:
     """Merge server snapshot journal rows with local companion rows.
 
     One unified listing (plan 2026-09-09): local row wins when an id is on
@@ -1045,7 +1411,7 @@ def _merge_remote_companion(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     remote-only / mirrored. Journal unreachable → local rows keep
     sync='local-only' and a warning is printed (never silent emulation).
     """
-    snapshots, error = _fetch_session_journal()
+    snapshots, error = _fetch_session_journal(include_archived=include_archived)
     if error is not None:
         print(f"warning: remote session journal unreachable: {error}", file=sys.stderr)
         _mark_sync(rows, set(), degraded=False)

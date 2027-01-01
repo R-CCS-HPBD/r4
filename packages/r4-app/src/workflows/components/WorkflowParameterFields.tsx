@@ -62,7 +62,7 @@ function TextControl({ entry, id, value, required, disabled, onChange }: Paramet
 function ParameterField({ entry, value, required, disabled, onChange }: Omit<ParameterControlProps, "id">): React.JSX.Element {
   const id = useId();
   const [name, schema] = entry;
-  const label = `${name} (${typeLabel(schema)})${required ? " — required by definition" : ""}`;
+  const label = `${name} (${typeLabel(schema)})${required ? " — required" : ""}`;
   return (
     <div className="r4-workflow-parameter">
       <label htmlFor={id}>{label}</label>
@@ -82,9 +82,9 @@ export function WorkflowParameterFields({ definition, draft, onChange, disabled 
   const entries = workflowSchemaEntries(definition).filter(([name]) => name !== "bucket");
   return (
     <fieldset className="r4-workflow-parameters" disabled={disabled}>
-      <legend>Definition parameters</legend>
-      <p>The selected caller-owned bucket supplies the mandatory parameters.bucket value.</p>
-      {entries.length === 0 ? <p>This definition declares no other parameter fields.</p> : null}
+      <legend>Workflow parameters</legend>
+      <p>The input folder chosen above is passed to the workflow.</p>
+      {entries.length === 0 ? <p>This workflow has no other parameters.</p> : null}
       {entries.map((entry) => (
         <div key={entry[0]} data-workflow-parameter-wrapper={entry[0]}>
           <ParameterField

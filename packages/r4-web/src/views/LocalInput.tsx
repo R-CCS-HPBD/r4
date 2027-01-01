@@ -517,7 +517,7 @@ async function readDurableUploadStatus(
     if (!isRecord(payload)) throw new Error("the gateway returned an invalid manifest");
     return durableUploadStatus(payload);
   } catch (error: unknown) {
-    throw stageError("Durable upload status failed", error, "the gateway request failed");
+    throw stageError("Upload status failed", error, "the server request failed");
   }
 }
 
@@ -695,6 +695,8 @@ interface PushControlsProps {
   onSubmit: (event?: { preventDefault: () => void }) => void;
 }
 
+const PUSH_REASON_ID = "local-push-reason";
+
 function PushControls(props: PushControlsProps) {
   return (
     <div>
@@ -712,10 +714,14 @@ function PushControls(props: PushControlsProps) {
           type="button"
           onClick={props.onSubmit}
           disabled={props.busy || props.pushBusy || !props.hasRows}
+          aria-describedby={props.hasRows ? undefined : PUSH_REASON_ID}
           style={styles.button}
         >
           {props.pushBusy ? "Pushing…" : "Push selected files"}
         </button>
+        {props.hasRows ? null : (
+          <p id={PUSH_REASON_ID} style={styles.selection}>Look up upload status first, then tick the files to push.</p>
+        )}
       </form>
       {props.error && <p role="alert" style={styles.error}>{props.error}</p>}
     </div>
@@ -740,7 +746,8 @@ function LookupRows({ rows }: { rows: LocalInputRow[] }) {
   return <div style={styles.results}><LocalInputTable rows={rows} /></div>;
 }
 
-export function LocalInput() {
+/** The page's content: also the 'This computer' tab of Workflows and outputs. */
+export function LocalInputPanel() {
   const [files, setFiles] = useState<File[]>([]);
   const [checkedPaths, setCheckedPaths] = useState<Set<string>>(new Set());
   const [selectionText, setSelectionText] = useState("");
@@ -1041,13 +1048,11 @@ export function LocalInput() {
   }
 
   return (
-    <Shell title="This computer">
       <div style={styles.container}>
         <p style={styles.intro}>
-          Choose a directory to hash its files locally. Lookup sends only root-relative paths,
-          sizes, and SHA-256 digests; the explicit push action sends selected file bytes through
-          the durable upload protocol. Optionally list root-relative files or directories below,
-          one per line, to look up or push only a subset.
+          Choose a folder on this computer. Only file names, sizes and checksums are sent until
+          you press Push selected files; that sends the files themselves. To use only part of
+          the folder, list files or folders below, one per line, as paths inside it.
         </p>
         <form onSubmit={handleLookup} style={styles.form}>
           <label style={styles.field}>
@@ -1076,7 +1081,7 @@ export function LocalInput() {
             <textarea
               value={selectionText}
               onChange={handleSelectionsChange}
-              placeholder="one root-relative path per line"
+              placeholder="one path inside the folder per line"
               rows={3}
               style={styles.input}
             />
@@ -1125,10 +1130,10 @@ export function LocalInput() {
         <form
           onSubmit={handleDurableStatus}
           noValidate
-          aria-label="Durable upload status"
+          aria-label="Upload status"
           style={styles.form}
         >
-          <h3>Durable upload status</h3>
+          <h3>Upload status</h3>
           <p style={styles.selection}>
             Read a server-side upload manifest. This does not send file contents.
           </p>
@@ -1158,6 +1163,14 @@ export function LocalInput() {
         {error && <p role="alert" style={styles.error}>{error}</p>}
         <LookupRows rows={rows} />
       </div>
+  );
+}
+
+/** The page of its own (/local-input): one title bar around the same content. */
+export function LocalInput() {
+  return (
+    <Shell title="This computer">
+      <LocalInputPanel />
     </Shell>
   );
 }

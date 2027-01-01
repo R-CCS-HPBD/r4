@@ -260,16 +260,17 @@ class GitHub:
         runs = self._runs_of(slug, branch, commits=1)
         return next((run for run in runs if run.get("conclusion") in ended), None)
 
+    def _jobs(self, slug: str, run_id: int) -> list[dict[str, Any]]:
+        path = f"repos/{slug}/actions/runs/{run_id}/jobs?per_page=100"
+        return self._json("api", path, "--jq", ".jobs") or []
+
     def _failed_jobs(self, slug: str, run_id: int) -> list[dict[str, Any]]:
         """The jobs of a run in which a step failed or that never started,
         the summary job left out. A job that failed and then cancelled the
         run ends "cancelled", so the step's result is asked, not the job's."""
-        jobs = self._json(
-            "api", f"repos/{slug}/actions/runs/{run_id}/jobs?per_page=100", "--jq", ".jobs"
-        )
         return [
             job
-            for job in jobs or []
+            for job in self._jobs(slug, run_id)
             if job.get("name") not in _SUMMARY_JOBS and (_step_failed(job) or _unstarted(job))
         ]
 
@@ -310,6 +311,16 @@ class GitHub:
             return False
         jobs = self._failed_jobs(slug, int(run.get("databaseId") or 0))
         return any(_step_failed(job) for job in jobs)
+
+    def only_cancelled(self, slug: str, branch: str) -> bool:
+        """True when the newest run on ``branch`` that did not pass was
+        cancelled before a step of it failed. Jobs that could not be read
+        are no such proof."""
+        run = self._not_passed(slug, branch)
+        if run is None or run.get("conclusion") != "cancelled":
+            return False
+        jobs = self._jobs(slug, int(run.get("databaseId") or 0))
+        return bool(jobs) and not any(map(_step_failed, jobs))
 
     def _base_verdicts(
         self, slug: str, base: str, workflow: str

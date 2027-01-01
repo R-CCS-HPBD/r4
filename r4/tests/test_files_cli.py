@@ -1,8 +1,8 @@
 """Regression tests for `r4 files upload/download` CLI verbs.
 
-The files surface is the Phase-2l canonical data transfer path:
-everything goes through the Gateway HTTP routes—no presigned URLs, no
-direct S3 access from clients.
+The files surface is the Phase-2l canonical data transfer path. These
+existing client tests pin the relay route explicitly; direct-transfer policy
+is covered by ``test_files_transfer_policy.py``.
 """
 
 from __future__ import annotations
@@ -78,7 +78,9 @@ def test_files_client_download_writes_file(tmp_path):
         ctx.stream.return_value.__enter__.return_value = mock_response
 
         dest = tmp_path / "sub" / "out.bin"
-        result = client.download_file("some/key", dest=dest, bucket="r4-data-output")
+        result = client.download_file(
+            "some/key", dest=dest, bucket="r4-data-output", transfer="relay"
+        )
 
     assert result is None
     assert dest.read_bytes() == b"raw bytes"  # streamed to disk, parent created
@@ -108,7 +110,10 @@ def test_download_file_verifies_expected_sha256(tmp_path):
         dest = tmp_path / "out.bin"
 
         result = client.download_file(
-            "some/key", dest=dest, expected_sha256=hashlib.sha256(payload).hexdigest()
+            "some/key",
+            dest=dest,
+            expected_sha256=hashlib.sha256(payload).hexdigest(),
+            transfer="relay",
         )
 
     assert result is None
@@ -138,7 +143,7 @@ def test_download_file_checksum_mismatch_removes_partial_file(tmp_path):
         dest.write_bytes(b"original")
 
         with pytest.raises(R4Error, match="sha256 mismatch"):
-            client.download_file("some/key", dest=dest, expected_sha256="0" * 64)
+            client.download_file("some/key", dest=dest, expected_sha256="0" * 64, transfer="relay")
 
     assert dest.read_bytes() == b"original"
     assert not dest.with_name(dest.name + ".part").exists()
@@ -585,6 +590,39 @@ def test_list_objects_follows_every_page():
     )
     assert [o["key"] for o in client.list_objects("alice.lab.videos", "runs/")] == ["a", "b"]
     assert calls[1][2] == {"bucket": "alice.lab.videos", "prefix": "runs/", "token": "t1"}
+
+
+def test_list_objects_rejects_repeated_pagination_token():
+    from r4.errors import R4Error
+
+    client, calls = _json_client(
+        [
+            {"objects": [{"key": "a"}], "next_token": "t1"},
+            {"objects": [{"key": "b"}], "next_token": "t1"},
+        ]
+    )
+
+    with pytest.raises(R4Error, match="repeated pagination token"):
+        client.list_objects("alice.lab.videos", "runs/")
+
+    assert [call[2].get("token") for call in calls] == [None, "t1"]
+
+
+def test_list_all_rejects_multi_page_token_cycle():
+    from r4.errors import R4Error
+
+    client, calls = _json_client(
+        [
+            {"objects": [{"key": "a"}], "next_token": "t1"},
+            {"objects": [{"key": "b"}], "next_token": "t2"},
+            {"objects": [{"key": "c"}], "next_token": "t1"},
+        ]
+    )
+
+    with pytest.raises(R4Error, match="repeated pagination token"):
+        client.list_objects("alice.lab.videos", "runs/")
+
+    assert [call[2].get("token") for call in calls] == [None, "t1", "t2"]
 
 
 def test_upload_with_bucket_sends_it_and_a_long_timeout(tmp_path):

@@ -17,6 +17,7 @@ Rules:
 - A measurement that failed is said, never left empty: `measure_error` is not empty and `issues` holds `measure_failed`. A reader must not take `modified_files: []` as "nothing changed" without checking it.
 - `measure_error` and `refs_changed` were added on 2026-11-26 (optional, version 1).
 - `continues`, `messages`, `unfinished`, `claimed.handoff` and the status `stopped` were added on 2026-12-22 (ADR-134; optional, version 1).
+- `effort` was added to both files, and `effort_from` to `task.json`, on 2026-12-24 (ADR-129 D-7; optional, version 1).
 - `inbox.jsonl` (written by `r4 worker tell` and `stop`), `turn-ended` (from then on the inbox is closed) and `conversation.json` (read by `--continue`) are private to r4: use the commands. The conversation holds what the agent read, file contents included.
 - A task with a `task.json` and no `report.json` is `running` while its `pid` is alive, else `interrupted`. Neither word is stored.
 

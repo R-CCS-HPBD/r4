@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -66,14 +67,19 @@ def _client():
     from r4.config import Config, TransportMode
 
     transport = MagicMock()
-    transport.request_workflow_upload.return_value = {
-        "status": "ok",
-        "workflow_name": "seg",
-        "accepted": True,
-        "source_path": "/srv/seg",
-        "message": "uploaded",
-    }
+    http = MagicMock()
+    http.post.return_value = SimpleNamespace(
+        status_code=202,
+        json=lambda: {
+            "status": "ok",
+            "workflow_name": "seg",
+            "accepted": True,
+            "source_path": "/srv/seg",
+            "message": "uploaded",
+        },
+    )
     parent = MagicMock()
+    parent.router = None
     parent.config = Config(
         project_id="p",
         gateway_url="http://gw:8000",
@@ -83,11 +89,12 @@ def _client():
     parent.transport = transport
     parent._ensure_transport_connected.return_value = True
     parent._get_username.return_value = "alice"
-    return WorkflowClient(parent), transport
+    parent._api_prefix = "/umrs"
+    return WorkflowClient(parent), transport, http
 
 
 def test_an_off_contract_bundle_is_refused_before_anything_is_sent(tmp_path):
-    client, transport = _client()
+    client, transport, http = _client()
     bundle = _bundle(tmp_path, _off_contract())
     with pytest.raises(R4Error) as exc:
         client.upload(str(bundle))
@@ -97,10 +104,11 @@ def test_an_off_contract_bundle_is_refused_before_anything_is_sent(tmp_path):
     assert '(2) steps[1] "measure".depends_on: missing' in message
     assert f"r4 workflow lint {bundle}" in message
     transport.request_workflow_upload.assert_not_called()
+    http.post.assert_not_called()
 
 
 def test_an_off_contract_zip_is_refused_too(tmp_path):
-    client, transport = _client()
+    client, transport, http = _client()
     archive = tmp_path / "seg.zip"
     with zipfile.ZipFile(archive, "w") as zf:
         zf.writestr(
@@ -109,10 +117,11 @@ def test_an_off_contract_zip_is_refused_too(tmp_path):
     with pytest.raises(R4Error, match="description: missing"):
         client.upload(str(archive))
     transport.request_workflow_upload.assert_not_called()
+    http.post.assert_not_called()
 
 
 def test_a_bundle_meeting_the_contract_is_packed_for_upload(tmp_path):
-    client, _transport = _client()
+    client, _transport, _http = _client()
     archive, name, cleanup = client._prepare_upload_archive(str(_bundle(tmp_path, _GOOD)), None)
     try:
         assert name == "seg" and cleanup
@@ -201,13 +210,14 @@ def test_the_upload_zip_leaves_out_caches_and_finder_litter(tmp_path):
 
 
 def test_an_upload_with_a_two_part_version_is_refused_before_anything_is_sent(tmp_path):
-    client, transport = _client()
+    client, transport, http = _client()
     wf = json.loads(json.dumps(_GOOD))
     wf["version"] = "1.0"
     with pytest.raises(R4Error) as exc:
         client.upload(str(_bundle(tmp_path, wf)))
     assert "ADR-113" in str(exc.value) and '"1.0.0"' in str(exc.value)
     transport.request_workflow_upload.assert_not_called()
+    http.post.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -260,7 +270,7 @@ def test_invalid_max_concurrent_children_is_refused_before_upload(value):
 def test_invalid_selection_declarations_are_refused_before_upload(
     tmp_path, kind, controls, problem
 ):
-    client, transport = _client()
+    client, transport, http = _client()
     manifest = json.loads(json.dumps(_GOOD))
     manifest["selection"] = {"param": "videos", "form": "refs", **controls}
 
@@ -271,10 +281,11 @@ def test_invalid_selection_declarations_are_refused_before_upload(
     assert "does not meet the upload contract" in message
     assert problem in message
     transport.request_workflow_upload.assert_not_called()
+    http.post.assert_not_called()
 
 
 def test_upload_rejects_non_object_selection(tmp_path):
-    client, transport = _client()
+    client, transport, http = _client()
     manifest = json.loads(json.dumps(_GOOD))
     manifest["selection"] = ["videos"]
 
@@ -282,6 +293,7 @@ def test_upload_rejects_non_object_selection(tmp_path):
         client.upload(str(_bundle(tmp_path, manifest)))
 
     transport.request_workflow_upload.assert_not_called()
+    http.post.assert_not_called()
 
 
 @pytest.mark.parametrize("kind", ["directory", "zip"])
@@ -297,13 +309,17 @@ def test_upload_rejects_non_object_selection(tmp_path):
     ids=["without-selection", "one-run", "chunked", "limits", "legacy-byte-limit"],
 )
 def test_valid_selection_declarations_still_upload(tmp_path, kind, selection):
-    client, transport = _client()
-    client._parent.router.execute.side_effect = lambda operation, http_fn, zmq_fn: zmq_fn()
+    client, transport, http = _client()
     manifest = json.loads(json.dumps(_GOOD))
     if selection is not None:
         manifest["selection"] = {"param": "videos", "form": "refs", **selection}
 
-    result = client.upload(str(_upload_path(tmp_path, manifest, kind)))
+    with patch("httpx.Client") as http_client:
+        http_client.return_value.__enter__.return_value = http
+        result = client.upload(str(_upload_path(tmp_path, manifest, kind)))
 
     assert result.accepted is True
-    transport.request_workflow_upload.assert_called_once()
+    http.post.assert_called_once()
+    assert http.post.call_args.args[0] == "http://gw:8000/umrs/workflows/upload"
+    assert http.post.call_args.kwargs["data"] == {"workflow_name": "seg"}
+    transport.request_workflow_upload.assert_not_called()

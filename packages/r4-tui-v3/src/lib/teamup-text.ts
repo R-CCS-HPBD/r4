@@ -29,12 +29,16 @@ export const TEAMUP_VERBS =
   "on [crew|plan:<template>] · off · create <name> [roles=…] [goal] · plans · list · " +
   "status|logs|report|run|pause|resume|cancel|tailor <sid> · engines · crews · hardware";
 
-export function teamupHelpText(): string {
-  return `/teamup verbs: ${TEAMUP_VERBS}`;
+function teamupVerbsWith(extraVerbs: string): string {
+  return extraVerbs ? `${TEAMUP_VERBS} · ${extraVerbs}` : TEAMUP_VERBS;
 }
 
-export function teamupUnknownText(first: string): string {
-  return `teamup: unknown sub "${first}" — use ${TEAMUP_VERBS}`;
+export function teamupHelpText(extraVerbs = ""): string {
+  return `/teamup verbs: ${teamupVerbsWith(extraVerbs)}`;
+}
+
+export function teamupUnknownText(first: string, extraVerbs = ""): string {
+  return `teamup: unknown sub "${first}" — use ${teamupVerbsWith(extraVerbs)}`;
 }
 
 /** `teamup.run` (async since 2026-09-27: the iteration starts on the server). */
@@ -218,6 +222,72 @@ export function planRefusalText(template: string, reply: Row | undefined): strin
 /** `team.plan_run` accepted. */
 export function planStartedText(template: string, reply: Row): string {
   return `⚙ plan ${str(reply.plan, template)} started (${str(reply.run_id)}) — agents stream below; Work pane → teams (Enter result, c cancel)`;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function stepCounts(reply: Row): { ok: number; nulls: number } {
+  let ok = 0;
+  let nulls = 0;
+  for (const step of Object.values(reply.steps ?? {})) {
+    if (!step || typeof step !== "object" || Array.isArray(step)) continue;
+    const tally = step as Row;
+    ok += finiteNumber(tally.ok) ?? 0;
+    nulls += finiteNumber(tally.null) ?? 0;
+  }
+  return { ok, nulls };
+}
+
+function objectRow(value: unknown): Row {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
+}
+
+function planResultCounts(reply: Row): { ok: number; nulls: number; tokens?: number } {
+  const progress = objectRow(reply.progress);
+  const budget = objectRow(reply.budget);
+  const steps = stepCounts(reply);
+  const hasSteps = Object.keys(objectRow(reply.steps)).length > 0;
+  const progressOk = finiteNumber(progress.agents_ok);
+  const progressNulls = finiteNumber(progress.agents_null);
+  return {
+    ok: hasSteps ? steps.ok : progressOk ?? steps.ok,
+    nulls: hasSteps ? steps.nulls : progressNulls ?? steps.nulls,
+    tokens: finiteNumber(progress.tokens) ?? finiteNumber(budget.spent_tokens),
+  };
+}
+
+function planResultOutput(reply: Row): string {
+  const output = reply.output ?? reply.result;
+  if (output !== undefined && output !== null) {
+    if (typeof output === "string") return output.trim() ? output : "(empty string)";
+    try {
+      return JSON.stringify(output, null, 2) ?? String(output);
+    } catch {
+      return "(stored result is not serializable)";
+    }
+  }
+  return str(reply.status) === "running"
+    ? "pending — the run has not stored an output yet"
+    : "empty — no stored output";
+}
+
+/** A stored `team.plan_result` reply, without exposing its result path. */
+function planResultTruncation(reply: Row): string {
+  const readMore = str(reply.read_more);
+  if (reply.truncated !== true && reply.output_truncated !== true && !readMore) return "";
+  return `\n(result truncated by the bridge${readMore ? ` — ${readMore}` : ""})`;
+}
+
+export function planStoredResultText(reply: Row): string {
+  const counts = planResultCounts(reply);
+  const tokens = counts.tokens === undefined ? "" : ` · ${formatTokens(counts.tokens)}`;
+  const error = str(reply.error);
+  const truncated = planResultTruncation(reply);
+  const name = str(reply.plan) || str(reply.run_id, "unknown");
+  const status = str(reply.status, "unknown");
+  return `plan ${name} — ${status} · ${counts.ok} ok · ${counts.nulls} null${tokens}${error ? ` · error: ${error}` : ""}\nresult: ${planResultOutput(reply)}${truncated}`;
 }
 
 /** The `team_started` event's row. */

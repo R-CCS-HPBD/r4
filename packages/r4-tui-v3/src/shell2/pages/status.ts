@@ -4,16 +4,26 @@
  * `/status`). Pure.
  *
  * Blocks (plan 2026-12-04, gaps CN5, CN6, O3; G9 circles):
- * - Connection: the bridge, the gateway's readiness and its words, the
+ * - Connection: the local agent, the gateway's readiness and its words, the
  *   UMRS and HPC rows (from the readiness `checks`/`components` when the
  *   server names them), and one platform check.
  * - Identity: who the console is signed in as, the credential KIND, the
  *   profile and the active source (`/connect`, `/source` change them).
- * - Session: project, model, mode, venue, web access, sandbox.
+ * - Session: project, model, mode, where it runs (`runs on`), web access, sandbox.
  * - Operations: endpoints ready (`list_stoppable_endpoints`, when the page
  *   read it), durable jobs by state, team-ups, loops and workflow runs
  *   (the Tasks the runtime polls into the session).
  * - Exceptions.
+ *
+ * 2026-12-24 (next-shell parity wave): with `more` (the page's own reads,
+ * `./status-more.ts`) the document also has what the classic status bar and
+ * `/health` showed: the remote runtime, its lease, its sources and web
+ * policy and the web search under Session; a Sources block; models, skills
+ * and this machine under Operations; a "Quota and usage" block; circles and
+ * the authorization check under Identity. What is off is shown first: the
+ * Exceptions block opens the document when it has a line, and closes it
+ * (`none`) when it has none. A document has no selected row, so its verbs
+ * are the page's (`STATUS_VERBS`, `.`).
  *
  * Security: the `get_status` reply carries the session snapshot, whose
  * `config` holds the gateway address and a credential field. This page
@@ -26,10 +36,11 @@
  * server cannot write a control sequence to the terminal.
  */
 
-import { type Span, SEP, pad, safeText, span } from "../../../../r4-console-core/src/render/index";
-import { failedMark } from "../settings/active";
+import { SEP, pad, safeText, span } from "../../../../r4-console-core/src/render/index";
 import { type SessionView, type Task, tableList } from "../../../../r4-console-core/src/view/index";
-import { displayWidth } from "../sessions/render-kit";
+import { NOT_REPORTED, heading, row, stateRow } from "./doc-kit";
+import { endpointState } from "./endpoint";
+import { type StatusMore, attentionLines, attentionRow, identityMoreRows, operationMoreRows, quotaUsageRows, runtimeRows, searchRow, sourceRows } from "./status-more";
 import type { DocLine } from "./types";
 
 export interface StatusInput {
@@ -42,9 +53,17 @@ export interface StatusInput {
   /** The footer's exceptions (`umrs down`, `signed out`, …). */
   exceptions: readonly string[];
   view: SessionView;
+  /** The list reads answered whole, by bridge method; absent: none was. */
+  listed?: ReadonlySet<string>;
   /** The `list_stoppable_endpoints` reply, when the page read it. */
   endpoints?: unknown;
+  /** The page's other reads (`./status-more.ts`); absent: their rows and
+   * blocks are not drawn (a caller that reads `get_status` alone). */
+  more?: StatusMore;
 }
+
+/** What `.` offers on the page: where each block is changed. */
+export const STATUS_VERBS: readonly string[] = ["sources", "connect", "governance", "web", "compute", "models", "settings", "authz"];
 
 /** Readiness keys shown, in order, when they hold a string, a number or a boolean. */
 export const READINESS_KEYS: readonly string[] = ["mode", "status", "version", "message", "error"];
@@ -59,10 +78,7 @@ const SERVICE_CHECKS: ReadonlyArray<readonly [string, RegExp]> = [
   ["umrs", /umrs/iu],
   ["hpc", /hpc|slurm/iu],
 ];
-const LABEL_WIDTH = 16;
 const MAP_ROWS_MAX = 24;
-const NOT_REPORTED = "not reported";
-const GOOD_STATES: ReadonlySet<string> = new Set(["ok", "ready", "up", "healthy", "true", "connected"]);
 
 type Rec = Record<string, unknown>;
 
@@ -74,21 +90,6 @@ function scalar(value: unknown): string {
   if (typeof value === "string") return safeText(value).trim();
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return "";
-}
-
-function heading(text: string): DocLine {
-  return [span(` ${text}`, "bold")];
-}
-
-function row(label: string, value: string, style?: Span["style"]): DocLine {
-  const name = safeText(label);
-  return [pad(3), span(name), pad(Math.max(1, LABEL_WIDTH - displayWidth(name))), span(value === "" ? "unknown" : safeText(value), style)];
-}
-
-/** A state word in the colour of what it says (gap G9: the classic circles). */
-function stateRow(label: string, value: string): DocLine {
-  if (value === "" || value === NOT_REPORTED) return row(label, value, "dim");
-  return row(label, value, GOOD_STATES.has(value.toLowerCase()) ? "done" : "failed");
 }
 
 function readinessOf(reply: unknown): Rec | null {
@@ -117,9 +118,14 @@ function mapEntries(readiness: Rec): Array<readonly [string, string]> {
   return entries;
 }
 
+/** The label of a readiness word. The gateway's `mode` is how the
+ * console is connected, not the session's mode: the page had two rows
+ * named `mode` (UX review 2026-12-30, persona-16). */
+const READINESS_LABELS: Readonly<Record<string, string>> = { mode: "connection" };
+
 function readinessRows(readiness: Rec | null): DocLine[] {
   if (readiness === null) return [];
-  const words = READINESS_KEYS.map((key) => [key, scalar(readiness[key])] as const).filter(([, value]) => value !== "");
+  const words = READINESS_KEYS.map((key) => [READINESS_LABELS[key] ?? key, scalar(readiness[key])] as const).filter(([, value]) => value !== "");
   return [...words.map(([key, value]) => row(key, value)), ...mapEntries(readiness).map(([name, value]) => stateRow(name, value))];
 }
 
@@ -144,15 +150,16 @@ function configOf(reply: unknown): Rec {
   return reply.state.config;
 }
 
-/** The credential as its kind word, never its value. */
+const CREDENTIAL_WORDS: Readonly<Record<string, string>> = { jwt: "a login token", "api-key": "an API key", none: "none (signed out)" };
+
+/** The credential as its kind in words, never its value. */
 function credentialWord(value: unknown): string {
   const kind = scalar(value).toLowerCase();
-  if (!CREDENTIAL_KINDS.has(kind)) return "";
-  return kind === "none" ? "none (signed out)" : kind;
+  return CREDENTIAL_KINDS.has(kind) ? (CREDENTIAL_WORDS[kind] ?? "") : "";
 }
 
-function identityRows(reply: unknown): DocLine[] {
-  const config = configOf(reply);
+function identityRows(input: StatusInput): DocLine[] {
+  const config = configOf(input.reply);
   const user = scalar(config.username);
   const credential = credentialWord(config.credential);
   return [
@@ -161,6 +168,7 @@ function identityRows(reply: unknown): DocLine[] {
     row("signed in with", credential, credential.startsWith("none") ? "failed" : undefined),
     row("profile", scalar(config.profile)),
     row("source", scalar(config.source_name)),
+    ...(input.more === undefined ? [] : identityMoreRows(input.more)),
   ];
 }
 
@@ -176,10 +184,12 @@ function sessionRows(input: StatusInput): DocLine[] {
     heading("Session"),
     row("project", session.project),
     row("model", session.model),
-    row("mode", session.mode),
-    row("venue", session.venue),
+    row("session mode", session.mode),
+    row("runs on", session.venue),
     row("web access", sessionSetting(input.reply, "web_access")),
+    ...(input.more === undefined ? [] : [searchRow(input.more)]),
     row("sandbox", sessionSetting(input.reply, "sandbox")),
+    ...(input.more === undefined ? [] : runtimeRows(input.reply, input.more.now)),
   ];
 }
 
@@ -187,7 +197,8 @@ function sessionRows(input: StatusInput): DocLine[] {
 function endpointsWord(reply: unknown): string {
   const list = isRec(reply) && Array.isArray(reply.endpoints) ? reply.endpoints : undefined;
   if (list === undefined) return "not read here: /compute lists them";
-  const ready = list.filter((one) => isRec(one) && scalar(one.status).toLowerCase() === "ready").length;
+  // 2026-12-24: the words the endpoint rows read as ready (`endpoint.ts`), not `ready` alone.
+  const ready = list.filter((one) => isRec(one) && endpointState(scalar(one.status)) === "done").length;
   return `${ready} of ${list.length}`;
 }
 
@@ -195,9 +206,25 @@ function tasksOf(view: SessionView, kind: string): Task[] {
   return view.tasks ? tableList(view.tasks).filter((task) => task.kind === kind) : [];
 }
 
-/** `2 running · 1 failed`, or `none`. */
+/** The lists that hold each kind of work: a plan run is a team-up too. */
+const LISTS = {
+  job: ["jobs.durable.list"],
+  workflow: ["workflow.executions.list"],
+  teamup: ["teamup.list", "team.runs"],
+  loop: ["loops.list"],
+} as const;
+
+/** `2 running · 1 failed`, or `none`. 2026-12-25: until the server's list
+ * was read whole it is `not known yet`, or what is known and that there
+ * may be more; it said `none` of a list nobody had asked for. */
+function workRow(input: StatusInput, label: string, kind: keyof typeof LISTS): DocLine {
+  const read = LISTS[kind].every((method) => input.listed?.has(method));
+  const tasks = tasksOf(input.view, kind);
+  if (tasks.length === 0) return row(label, read ? "none" : "not known yet", read ? undefined : "dim");
+  return row(label, `${byState(tasks)}${read ? "" : `${SEP}there may be more`}`);
+}
+
 function byState(tasks: readonly Task[]): string {
-  if (tasks.length === 0) return "none";
   const counts = new Map<string, number>();
   for (const task of tasks) counts.set(task.state, (counts.get(task.state) ?? 0) + 1);
   return [...counts].map(([state, count]) => `${count} ${state}`).join(SEP);
@@ -207,23 +234,46 @@ function operationRows(input: StatusInput): DocLine[] {
   return [
     heading("Operations"),
     row("endpoints ready", endpointsWord(input.endpoints)),
-    row("jobs", byState(tasksOf(input.view, "job"))),
-    row("workflow runs", byState(tasksOf(input.view, "workflow"))),
-    row("team-ups", byState(tasksOf(input.view, "teamup"))),
-    row("loops", byState(tasksOf(input.view, "loop"))),
+    workRow(input, "jobs", "job"),
+    workRow(input, "workflow runs", "workflow"),
+    workRow(input, "team-ups", "teamup"),
+    workRow(input, "loops", "loop"),
+    ...(input.more === undefined ? [] : operationMoreRows(input.reply, input.more)),
   ];
+}
+
+/** Everything that is off: the footer's exceptions, then what the page's
+ * own reads found (`attentionLines`). */
+export function statusExceptions(input: StatusInput): string[] {
+  return [...input.exceptions, ...(input.more === undefined ? [] : attentionLines(input.reply, input.more))];
 }
 
 function exceptionRows(exceptions: readonly string[]): DocLine[] {
   if (exceptions.length === 0) return [heading("Exceptions"), [pad(3), span("none", "dim")]];
-  return [heading("Exceptions"), ...exceptions.map((text): DocLine => [pad(3), span(`${failedMark()} ${safeText(text)}`, "failed")])];
+  // The row has its own failure mark: a word that carries one (`✗ agent
+  // stopped`) was drawn `✗ ✗ …`.
+  return [heading("Exceptions"), ...exceptions.map((text) => attentionRow(text.replace(/^✗\s+/u, "")))];
+}
+
+/** The blocks only the page's own reads fill; [] without them. */
+function moreBlocks(input: StatusInput): DocLine[][] {
+  if (input.more === undefined) return [];
+  return [sourceRows(input.more, scalar(configOf(input.reply).source_name)), quotaUsageRows(input.reply, input.more)];
+}
+
+/** The local agent process (the runtime's bridge state) in the footer's
+ * words (`state/status-words.ts`): `agent stopped`, `offline`. */
+const AGENT_WORDS: Readonly<Record<string, string>> = { up: "running", starting: "starting", down: "stopped: Enter on an empty line starts it again", offline: "none: the console is offline" };
+
+function agentWord(bridge: string): string {
+  return AGENT_WORDS[bridge] ?? bridge;
 }
 
 function connectionRows(input: StatusInput, readiness: Rec | null): DocLine[] {
   const bridgeUp = input.bridge === "up";
   return [
     heading("Connection"),
-    row("bridge", input.bridge, bridgeUp ? "done" : "failed"),
+    row("local agent", agentWord(input.bridge), bridgeUp ? "done" : "failed"),
     readyRow(readiness, input.error),
     ...readinessRows(readiness),
     ...serviceRows(readiness),
@@ -231,25 +281,28 @@ function connectionRows(input: StatusInput, readiness: Rec | null): DocLine[] {
   ];
 }
 
-/** The `/status` document. */
+/** The `/status` document: what is off first, then the blocks, one blank
+ * line between two. */
 export function statusLines(input: StatusInput): DocLine[] {
   const readiness = readinessOf(input.reply);
-  return [
-    ...connectionRows(input, readiness),
-    [],
-    ...identityRows(input.reply),
-    [],
-    ...sessionRows(input),
-    [],
-    ...operationRows(input),
-    [],
-    ...exceptionRows(input.exceptions),
-  ];
+  const off = statusExceptions(input);
+  const [sources = [], quota = []] = moreBlocks(input);
+  const blocks = [
+    off.length > 0 ? exceptionRows(off) : [],
+    connectionRows(input, readiness),
+    identityRows(input),
+    sessionRows(input),
+    sources,
+    operationRows(input),
+    quota,
+    off.length > 0 ? [] : exceptionRows(off),
+  ].filter((block) => block.length > 0);
+  return blocks.flatMap((block, index) => (index === 0 ? block : [[], ...block]));
 }
 
-/** One line for a toast or a plain dump: `bridge up · gateway ready`. */
+/** One line for a toast or a plain dump: `local agent running · gateway ready`. */
 export function statusSummary(input: StatusInput): string {
   const readiness = readinessOf(input.reply);
   const gateway = readiness === null ? "gateway not known" : readiness.ready === true ? "gateway ready" : "gateway not ready";
-  return [`bridge ${input.bridge}`, gateway, ...input.exceptions.map((text) => safeText(text))].join(SEP);
+  return [`local agent ${agentWord(input.bridge).split(":")[0]}`, gateway, ...input.exceptions.map((text) => safeText(text))].join(SEP);
 }

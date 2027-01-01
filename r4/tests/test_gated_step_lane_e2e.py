@@ -91,7 +91,10 @@ VERSION = "1.0.0"
 IMAGE = "localhost/umrs-step:e2e0123456"
 HEADERS = {"X-User-ID": USER, "X-Verified-Project-ID": PROJECT}
 LOGIN = pwd.getpwuid(os.geteuid()).pw_name
-ARCH = platform.machine() if platform.machine() in ("x86_64", "aarch64") else "x86_64"
+ARCH = {"x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(
+    platform.machine(), "x86_64"
+)
+DOCKER_ARCHITECTURE = {"x86_64": "amd64", "aarch64": "arm64"}[ARCH]
 UMRS_SRC = Path(__file__).resolve().parents[2] / "umrs" / "src"
 INPUT = b"hello gated world"
 LABELS = {"org.umrs.step-contract": "1", "org.umrs.step-payload": "pickle,json"}
@@ -400,7 +403,9 @@ def _script(path: Path, text: str, **values: Any) -> None:
 
 def _docker_archive(salt: str = "") -> tuple[bytes, str]:
     """A docker-archive tar (manifest.json + config); (bytes, image_id)."""
-    config = json.dumps({"architecture": "amd64", "config": {"Labels": LABELS}, "salt": salt})
+    config = json.dumps(
+        {"architecture": DOCKER_ARCHITECTURE, "config": {"Labels": LABELS}, "salt": salt}
+    )
     raw = config.encode()
     image_id = hashlib.sha256(raw).hexdigest()
     manifest = json.dumps([{"Config": f"{image_id}.json", "RepoTags": [IMAGE], "Layers": []}])
@@ -464,9 +469,19 @@ def _mkdirs(tmp: Path) -> Cluster:
     )  # fmt: skip
 
 
+UNAME_FAKE = """#!/bin/sh
+if [ "${1:-}" = "-m" ]; then
+    printf '%s\\n' '__ARCH__'
+else
+    /usr/bin/uname "$@"
+fi
+"""
+
+
 def _install_fakes(c: Cluster) -> None:
     node_bin = c.node / "bin"
     node_bin.mkdir(mode=0o700)
+    _script(node_bin / "uname", UNAME_FAKE, ARCH=ARCH)
     shim = c.node / "worker_shim.py"
     shim.write_text(WORKER_SHIM)
     _script(node_bin / "podman", FAKE_PODMAN, STATE=str(c.node), SHIM=str(shim), SRC=str(UMRS_SRC))

@@ -168,7 +168,7 @@ describe("glyph options", () => {
     expect(Object.keys(ASCII_GLYPHS.kind)).toEqual(Object.keys(GLYPHS.kind));
     const all = [...Object.values(ASCII_GLYPHS.tone), ...Object.values(ASCII_GLYPHS.kind), ASCII_GLYPHS.unknownKind, ASCII_GLYPHS.focusBar];
     for (const glyph of all) expect(glyph).toMatch(/^[\x21-\x7e]$/);
-    expect(new Set(Object.values(ASCII_GLYPHS.tone)).size).toBe(6);
+    expect(new Set(Object.values(ASCII_GLYPHS.tone)).size).toBe(7);
   });
 
   test("every default glyph is one column wide", () => {
@@ -231,6 +231,25 @@ describe("taskRowText", () => {
     expect(row.indexOf("⤷")).toBe(3 + 12);
     expect(taskRowText({ ...parts, indent: 150 }, 40)).toContain("⤷ reviewer");
     expect(taskRowText({ ...parts, indent: 3 }, 80).indexOf("⤷")).toBe(3 + 6);
+  });
+
+  test("2026-12-24 (audit WJ-09): a run's version is shown when it fits; when it does not, the name stays whole", () => {
+    const log = new Log("s1").task({ id: "workflow:r1", kind: "workflow", title: "fx-alpha-residuals@1.0.0", state: "running", activity: "alpha-fit", progress: { n: 0, m: 2 } });
+    const run = partsOf(log, "workflow:r1");
+    expect(run).toMatchObject({ title: "wf fx-alpha-residuals@1.0.0", plainTitle: "wf fx-alpha-residuals" });
+    // 80 columns: the title cell is 23 columns; the whole title is 29.
+    expect(taskRowText(run, 80)).toContain("▶ wf fx-alpha-residuals ");
+    expect(taskRowText(run, 80)).not.toContain("…");
+    // 120 columns and more: the version fits.
+    expect(taskRowText(run, 120)).toContain("▶ wf fx-alpha-residuals@1.0.0 ");
+    // A narrow row flows: the version goes before the activity is cut.
+    expect(taskRowText(run, 44)).toContain("wf fx-alpha-residuals ");
+    expect(taskRowText(run, 44)).toContain("alpha-fit");
+    for (let width = 30; width <= 200; width += 1) expect(displayWidth(taskRowText(run, width))).toBeLessThanOrEqual(width);
+    // A title without a version, and another kind whose title holds an @, have no second form.
+    expect(partsOf(new Log("s1").task({ id: "workflow:r2", kind: "workflow", title: "fit", state: "running" }), "workflow:r2")).not.toHaveProperty("plainTitle");
+    expect(partsOf(new Log("s1").task({ id: "job:9", kind: "job", title: "a@b", state: "running" }), "job:9")).not.toHaveProperty("plainTitle");
+    expect(partsOf(new Log("s1").task({ id: "workflow:r3", kind: "workflow", title: "@odd", state: "running" }), "workflow:r3")).not.toHaveProperty("plainTitle");
   });
 
   test("no row has trailing spaces", () => {

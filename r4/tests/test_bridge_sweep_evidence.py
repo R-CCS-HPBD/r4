@@ -11,7 +11,7 @@ import r4.sweep_templates
 from r4.companion.permissions import PermissionManager
 from r4.companion.session_models import UsageSummary
 from r4.companion.skills import SkillRegistry
-from r4.companion.ui.bridge_server import CompanionBridgeServer
+from r4.companion.ui.bridge_server import CompanionBridgeServer, _bridge_rpc_bindings
 
 
 class _FakeStore:
@@ -159,6 +159,47 @@ def test_evidence_list_passes_filters_and_rows():
     out = bridge.evidence_list({"status": "retracted", "limit": 10})
     bridge.session.client.list_evidence.assert_called_once_with(status="retracted", limit=10)
     assert out == {"evidence": rows, "count": 1}
+
+
+def test_evidence_search_and_get_pass_through():
+    rows = [{"evidence_id": "ev-1", "content": "matching content"}]
+    record = {**rows[0], "citation": "doi:10.1234/example", "content_uri": "s3://evidence/1"}
+    search_result = {"evidence": rows, "count": 1}
+    bridge = _bridge()
+    bridge.session.client.search_evidence = MagicMock(return_value=search_result)
+    bridge.session.client.get_evidence = MagicMock(return_value=record)
+
+    assert bridge.evidence_search({"query": "  needle  ", "limit": 7}) is search_result
+    bridge.session.client.search_evidence.assert_called_once_with("needle", limit=7)
+    assert bridge.evidence_get({"evidence_id": "  ev-1  "}) is record
+    bridge.session.client.get_evidence.assert_called_once_with("ev-1")
+
+    bindings = _bridge_rpc_bindings(bridge)
+    assert bindings["evidence.search"] == bridge.evidence_search
+    assert bindings["evidence.get"] == bridge.evidence_get
+
+    for params in ({}, {"query": "   "}):
+        with pytest.raises(ValueError, match="evidence.search requires query"):
+            bridge.evidence_search(params)
+    with pytest.raises(ValueError, match="limit must be between 1 and 100"):
+        bridge.evidence_search({"query": "needle", "limit": 0})
+    with pytest.raises(ValueError, match="limit must be between 1 and 100"):
+        bridge.evidence_search({"query": "needle", "limit": 101})
+    for params in ({}, {"evidence_id": "   "}):
+        with pytest.raises(ValueError, match="evidence.get requires evidence_id"):
+            bridge.evidence_get(params)
+
+    search_error = RuntimeError("search transport failed")
+    bridge.session.client.search_evidence.side_effect = search_error
+    with pytest.raises(RuntimeError) as raised_search:
+        bridge.evidence_search({"query": "needle"})
+    assert raised_search.value is search_error
+
+    get_error = RuntimeError("item transport failed")
+    bridge.session.client.get_evidence.side_effect = get_error
+    with pytest.raises(RuntimeError) as raised_get:
+        bridge.evidence_get({"evidence_id": "ev-1"})
+    assert raised_get.value is get_error
 
 
 def test_traces_execution_hits_the_execution_route_and_wraps():

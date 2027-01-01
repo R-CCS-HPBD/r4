@@ -16,6 +16,7 @@ from collections.abc import Callable
 from r4.companion.ui import view_ops_agents as agents
 from r4.companion.ui import view_ops_replies as replies
 from r4.companion.ui import view_ops_tools as tools
+from r4.companion.ui.view_ops_closing import start_round
 from r4.companion.ui.view_ops_errors import classify_error
 from r4.companion.ui.view_ops_state import Projection, Rec, Thread, count, first_line, text
 from r4.companion.ui.view_ops_turn import (
@@ -77,8 +78,10 @@ def _turn_opened(p: Projection, thread: Thread, at: int, data: Rec, _message: st
         replies.turn_opened(p, at, data)
 
 
-def _response_start(_p: Projection, thread: Thread, _at: int, _data: Rec, _message: str) -> None:
+def _response_start(_p: Projection, thread: Thread, at: int, _data: Rec, _message: str) -> None:
+    """A model round begins: one more entry of the turn's ``rounds``."""
     thread.streamed = False
+    start_round(thread, at)
 
 
 def _response_chunk(p: Projection, thread: Thread, at: int, _data: Rec, message: str) -> None:
@@ -108,7 +111,9 @@ def _tool_call(p: Projection, thread: Thread, at: int, data: Rec, _message: str)
     primary = tools.primary_arg_of(data.get("arguments"))
     args = tools.args_text_of(data.get("arguments"))
     call_id = text(data.get("tool_call_id"))
-    tools.tool_start(p, thread, at, call_id, text(data.get("name")), primary, args)
+    name = text(data.get("name"))
+    tools.tool_start(p, thread, at, call_id, name, primary, args)
+    tools.todo_call(p, thread, at, call_id, name, data.get("arguments"))
 
 
 def _tool_result(p: Projection, thread: Thread, at: int, data: Rec, message: str) -> None:

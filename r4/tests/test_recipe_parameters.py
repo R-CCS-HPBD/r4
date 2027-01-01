@@ -1,5 +1,7 @@
 """Focused regression tests for recipe declaration validation."""
 
+import json
+
 import pytest
 
 from r4.recipes import RecipeDefinition, RecipeParameter, load_recipe_string, scan_recipe
@@ -120,6 +122,30 @@ parameters:
     assert recipe.validate_params({"target": 42}) == ["Parameter 'target' expected string, got int"]
 
 
+def test_optional_parameter_without_default_renders_empty_string():
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Optional parameter without default",
+        prompt="Before{{ optional }}After",
+        parameters=[RecipeParameter("optional")],
+    )
+
+    assert recipe.validate_params({}) == []
+    assert recipe.resolve_prompt({}) == "BeforeAfter"
+
+
+@pytest.mark.parametrize(("value", "expected"), [(False, "False"), (0, "0"), ("", "")])
+def test_resolve_prompt_preserves_explicit_falsy_values(value, expected):
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Explicit falsy parameter",
+        prompt="Value: {{ value }}",
+        parameters=[RecipeParameter("value")],
+    )
+
+    assert recipe.resolve_prompt({"value": value}) == f"Value: {expected}"
+
+
 def test_resolve_prompt_accepts_placeholder_whitespace():
     recipe = RecipeDefinition(
         version="1.0.0",
@@ -131,6 +157,22 @@ def test_resolve_prompt_accepts_placeholder_whitespace():
     assert recipe.resolve_prompt({"target": "papers", "count": 3}) == (
         "Read papers, papers, and papers; keep 3."
     )
+
+
+def test_resolve_prompt_does_not_recursively_expand_parameter_values():
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Literal parameter values",
+        parameters=[
+            RecipeParameter("first"),
+            RecipeParameter("other"),
+            RecipeParameter("last"),
+        ],
+        prompt="{{last}} / {{first}} / {{ other }}",
+    )
+
+    values = {"first": "{{other}}", "other": "expanded", "last": "{{first}}"}
+    assert recipe.resolve_prompt(values) == "{{first}} / {{other}} / expanded"
 
 
 def test_load_recipe_string_rejects_duplicate_parameter_keys():
@@ -182,6 +224,65 @@ tools:
         ("omitted", None),
     ]
     assert recipe.tools == ["file_read", "shell_exec"]
+
+
+@pytest.mark.parametrize(
+    ("tools_yaml", "expected_tools", "expected_declared"),
+    [
+        ("", [], False),
+        ("tools: []\n", [], True),
+        ("tools:\n  - file_read\n", ["file_read"], True),
+    ],
+    ids=["omitted", "explicit-empty", "named"],
+)
+def test_load_recipe_string_preserves_tools_declaration(
+    tools_yaml, expected_tools, expected_declared
+):
+    recipe = load_recipe_string(f'version: "1.0.0"\ntitle: "Tool declaration"\n{tools_yaml}')
+
+    assert recipe.tools == expected_tools
+    assert recipe.tools_declared is expected_declared
+
+
+@pytest.mark.parametrize(
+    ("field", "parameter"),
+    [
+        ("title", False),
+        ("description", False),
+        ("instructions", False),
+        ("model", False),
+        ("prompt", False),
+        ("key", True),
+        ("input_type", True),
+        ("requirement", True),
+        ("description", True),
+    ],
+    ids=[
+        "title",
+        "description",
+        "instructions",
+        "model",
+        "prompt",
+        "parameter-key",
+        "parameter-input_type",
+        "parameter-requirement",
+        "parameter-description",
+    ],
+)
+@pytest.mark.parametrize(
+    "value",
+    [None, 123, True, ["text"], {"nested": "text"}],
+    ids=["null", "numeric", "boolean", "list", "mapping"],
+)
+def test_load_recipe_string_rejects_non_string_text_fields(field, parameter, value):
+    raw = {"version": "1.0.0", "title": "Valid title"}
+    if parameter:
+        raw["parameters"] = [{"key": "target", field: value}]
+    else:
+        raw[field] = value
+
+    with pytest.raises(ValueError, match=rf"{field}.*must be a string"):
+        load_recipe_string(json.dumps(raw))
 
 
 @pytest.mark.parametrize("parameters", ["value", "{key: value}", "null"])

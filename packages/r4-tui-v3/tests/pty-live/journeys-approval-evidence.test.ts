@@ -9,6 +9,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APPROVAL_COMMAND, APPROVAL_DIFF } from "./fixture-bridge/approval-evidence";
 import { KEYS, spawnTui, type TuiProcess } from "./driver";
@@ -33,7 +34,7 @@ interface Entry {
   line: Record<string, unknown>;
 }
 
-const dir = RUN ? mkdtempSync(join("/tmp/opencode", "r4-approval-evidence-")) : "";
+const dir = RUN ? mkdtempSync(join(tmpdir(), "r4-approval-evidence-")) : "";
 let wireSeq = 0;
 afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
@@ -111,7 +112,9 @@ async function commandEvidence(tui: TuiProcess, width: number, height: number): 
   await reveal(tui, COMMAND_HEAD, PGUP);
   const card = await reveal(tui, "COMMAND-TAIL-7f3a", PGDN);
   expect(card).toContain(FENCE_REASON);
-  if (height === 24) expect(card).toContain("lines above ↑");
+  // 2026-12-30 (UX review, rubric-03): at 80x24 the card takes rows from
+  // the Thread and shows the whole command; it paged here before.
+  if (height === 24) expect(card).toContain(COMMAND_HEAD);
   expect(card).not.toContain("Yes, always");
   await tui.snap(`approval-command-evidence-${width}`);
   await answerOnce(tui, "APPROVAL-COMMAND-EVIDENCE-END");
@@ -124,7 +127,8 @@ async function diffEvidence(tui: TuiProcess, width: number, height: number): Pro
   const card = await reveal(tui, '+let gate = "new"; // DIFF-TAIL-91c2', PGDN);
   expect(card).toContain('-let gate = "old";');
   expect(card).toContain(FENCE_REASON);
-  if (height === 24) expect(card).toContain("lines above ↑");
+  // 2026-12-30 (rubric-03): the whole diff shows at 80x24, with nothing to page.
+  if (height === 24) expect(initial).toContain('+let gate = "new"; // DIFF-TAIL-91c2');
   expect(card).not.toContain("Yes, always");
   await tui.snap(`approval-diff-evidence-${width}`);
   await answerOnce(tui, "APPROVAL-DIFF-EVIDENCE-END");

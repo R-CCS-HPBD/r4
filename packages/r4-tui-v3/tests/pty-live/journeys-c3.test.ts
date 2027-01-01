@@ -17,7 +17,7 @@ async function boot(opts: { rows?: number; cols?: number } = {}): Promise<TuiPro
   const tui = await spawnTui({ fixture: true, ...opts });
   const first = await tui.waitFor("esc to skip", 20_000);
   if (first.includes("esc to skip")) tui.send(KEYS.esc);
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   await tui.waitFor("workspace ready", 20_000);
   return tui;
 }
@@ -72,14 +72,26 @@ suite("pty journeys, cycle 3 (offline fixture bridge)", () => {
         await tui.pump(150);
         tui.send(KEYS.enter);
         // Base: only lines 1-4 showed and no key legend.
-        const card = await expectScreen(tui, "y/Enter once", 15_000);
+        // UX review 2026-12-30 (D1): the pinned legend names every answer
+        // key (Enter no longer means "allow") and the rows not shown yet.
+        const card = await expectScreen(tui, "r/Esc reject", 15_000);
         expect(card).toContain("long-cmd-line-1");
+        // Review round 1: Enter is named with the row it answers.
+        expect(card).toContain("y/Enter once");
+        expect(card).toContain("a+Enter always");
+        expect(card).toContain("n feedback");
+        expect(card).toMatch(/PgDn \d+ more rows/);
         for (let k = 0; k < 20; k++) {
           tui.send(KEYS.down);
           await tui.pump(60);
         }
         const scrolled = await expectScreen(tui, "long-cmd-line-18", 5_000);
-        expect(scrolled).toContain("y/Enter once"); // ADR-104 tight legend
+        expect(scrolled).toMatch(/y\/Enter (allow )?once/); // ADR-104 tight legend (more words fit once the scroll note is gone)
+        expect(scrolled).toContain("r/Esc reject");
+        expect(scrolled).not.toMatch(/PgDn \d+ more rows/); // read to the end
+        // The last rows were shown a moment ago: allowing waits for the
+        // person to read them (lib/card-guard, the reveal guard).
+        await tui.pump(700);
         tui.send("y");
         await expectScreen(tui, "›", 10_000);
       } finally {

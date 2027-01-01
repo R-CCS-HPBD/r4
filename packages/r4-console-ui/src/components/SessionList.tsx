@@ -7,7 +7,7 @@
  *
  * DOM, from `sessionGroups(state, { currentSid, filter })`:
  *
- *   <nav class="r4-sessions" aria-label="Sessions" tabIndex={0} onKeyDown>
+ *   <nav class="r4-sessions" aria-label="Conversations" tabIndex={0} onKeyDown>
  *     <section class="r4-session-group" data-group={group.id}>
  *       <h3>{group.title}</h3>
  *       <ul>
@@ -35,7 +35,7 @@
  *   when used, `event.preventDefault()`; the cursor is kept; `open` →
  *   `onOpen(open)`. Enter or Space on a row button is left to that button
  *   (its click opens ITS session).
- * - No groups: the nav holds one `<p>` with the text `no sessions`.
+ * - No groups: the nav holds one `<p>` with the text `No conversations yet`.
  */
 
 import { type KeyboardEvent, type ReactElement, useState } from "react";
@@ -85,8 +85,8 @@ export function SessionList(props: SessionListProps): ReactElement {
   }
 
   return (
-    <nav className="r4-sessions" aria-label="Sessions" tabIndex={0} onKeyDown={onKeyDown}>
-      {groups.length === 0 ? <p>no sessions</p> : null}
+    <nav className="r4-sessions" aria-label="Conversations" tabIndex={0} onKeyDown={onKeyDown}>
+      {groups.length === 0 ? <p>No conversations yet</p> : null}
       {groups.map((group) => (
         <section key={group.id} className="r4-session-group" data-group={group.id}>
           <h3>{group.title}</h3>

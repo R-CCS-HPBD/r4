@@ -22,7 +22,7 @@ async function boot(extraEnv?: Record<string, string>): Promise<TuiProcess> {
   const tui = await spawnTui({ fixture: true, rows: 40, cols: 140, extraEnv });
   const first = await tui.waitFor("esc to skip", 20_000);
   if (first.includes("esc to skip")) tui.send(KEYS.esc);
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   await tui.waitFor("workspace ready", 20_000);
   return tui;
 }

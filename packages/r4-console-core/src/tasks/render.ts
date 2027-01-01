@@ -8,6 +8,7 @@
  */
 
 import { displayWidth, sliceColumns } from "../lib/markdown-wrap";
+import { asciiRow } from "../render/ascii";
 import { spansText } from "../render/spans";
 import { stateRowSpans } from "../render/state-row";
 import type { ViewState } from "../view/state";
@@ -28,10 +29,11 @@ function clip(text: string, width: number): string {
 /** The one line of a list with no row, as the pane state row every client
  * prints (`render/state-row.ts`): ` · no tasks`, or under a filter
  * ` · no task matches "<filter>"`; at most `width` columns. */
-export function emptyTasksLine(filter: string | undefined, width: number): string {
+export function emptyTasksLine(filter: string | undefined, width: number, ascii = false): string {
   const typed = (filter ?? "").trim();
   const text = typed === "" ? "no tasks" : `no task matches "${typed}"`;
-  return spansText(stateRowSpans({ kind: "empty", text }, { width: Math.max(0, width) }));
+  const spans = stateRowSpans({ kind: "empty", text }, { width: Math.max(0, width) });
+  return spansText(ascii ? asciiRow({ spans }).spans : spans);
 }
 
 /** The lines of sections already selected, so a client that keeps the
@@ -45,7 +47,7 @@ export function sectionLines(sections: TaskSections, width: number, options: Tas
     lines.push(clip(` ${SECTION_TITLES[id]} (${sections.counts[id]})`, width));
     for (const ref of rows) lines.push(taskRow(ref, width, { ...options, focused: ref === focused }));
   }
-  return lines.length > 0 ? lines : [emptyTasksLine(options.filter, width)];
+  return lines.length > 0 ? lines : [emptyTasksLine(options.filter, width, options.ascii)];
 }
 
 /** The Tasks list of every session in `width` columns. */

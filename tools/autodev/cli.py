@@ -84,7 +84,7 @@ def _once(sup: Supervisor) -> int:
         print("another supervisor holds the lock of this state directory", file=sys.stderr)
         return EXIT_FAILED
     sup.tick()
-    while sup.mem.active or sup.mem.plan is not None:
+    while sup.mem.active or sup.planning():
         time.sleep(5)
         sup.reap()
         sup._file_plan()

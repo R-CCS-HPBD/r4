@@ -60,17 +60,26 @@ export interface ObjectSelection {
 
 export type FocusMove = "first" | "last" | "next" | "previous" | "pageNext" | "pagePrevious";
 
+/** The verbs of a turn (`menu/model.ts` `turnVerbs`). 2026-12-24: `save`
+ * and `fork` joined (parity rows G21, keys C12 and C13); 2026-12-25: `log`
+ * of a failed turn (keys C6). */
+export const TURN_VERB_IDS = ["retry", "edit", "details", "log", "save", "fork"] as const;
+export type TurnVerbId = (typeof TURN_VERB_IDS)[number];
+
 /** Parent wiring only. Nothing here executes an RPC, an adapter action, or an answer. */
 export type ObjectAction =
   | { readonly kind: "open_task"; readonly sid: string; readonly taskId: string }
   | { readonly kind: "focus_ask"; readonly sid: string; readonly askId: string }
   | { readonly kind: "open_viewer"; readonly target: ViewerTarget }
+  /** A page beside the chat, with what to look for on it (keys C14,
+   * 2026-12-24: a citation's artifact, on the Knowledge page). */
+  | { readonly kind: "open_page"; readonly page: "knowledge"; readonly target: string; readonly title: string }
   | { readonly kind: "run_verb"; readonly command: VerbCommand }
   | {
       readonly kind: "turn_verb";
       readonly sid: string;
       readonly turnId: string;
-      readonly verb: "retry" | "edit" | "details";
+      readonly verb: TurnVerbId;
     }
   | { readonly kind: "unavailable"; readonly reason: string; readonly verb?: string };
 

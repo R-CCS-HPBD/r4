@@ -19,7 +19,8 @@
  *   own (a loop's iteration rows carry none) ended with its parent.
  * - **Order.** Siblings that need the user come first, then running, then
  *   waiting, sleeping, ended; arrival order inside a rank. Steps and
- *   iterations are a sequence and keep their arrival order.
+ *   iterations are a sequence: they keep their arrival order and stand
+ *   before any other child (a job nested under the run, 2026-12-25).
  * - **The session plan is the first node**: the newest `plan` block of the
  *   session's own turns, as a node of kind `plan`.
  */
@@ -28,6 +29,7 @@ import { openAsks, tasksOf, turnsOf } from "../view/selectors";
 import { type SessionView, tableGet } from "../view/state";
 import type { Ask, Block, BlockState, Task, TaskState } from "../view/types";
 import { taskEnded } from "./project";
+import { runAtGate } from "./verbs";
 
 export const FOLD_AFTER_MS = 60_000;
 export const OPEN_ITERATIONS = 3;
@@ -139,15 +141,27 @@ const STATE_RANK: Readonly<Record<TaskState, number>> = {
   stopped: 4,
 };
 
+/** The node itself waits for the user: an open Ask, or a run parked at a
+ * manual gate (2026-12-25). */
+export function needsUser(node: Pick<TaskNode, "task" | "ask">): boolean {
+  return node.ask !== undefined || runAtGate(node.task);
+}
+
 function rank(node: TaskNode): number {
-  if (node.ask || node.asksBelow > 0) return 0;
+  if (needsUser(node) || node.asksBelow > 0) return 0;
   if (node.liveBelow && !node.live) return 1;
   return STATE_RANK[node.task.state];
 }
 
-/** Siblings by rank, arrival order inside a rank; a sequence is left alone. */
+/** The sequence as it arrived, then the other siblings by rank, arrival
+ * order inside a rank. */
 function ordered(nodes: TaskNode[]): TaskNode[] {
-  if (nodes.every((node) => SEQUENCE_KINDS.includes(node.task.kind))) return nodes;
+  const sequence = nodes.filter((node) => SEQUENCE_KINDS.includes(node.task.kind));
+  const others = nodes.filter((node) => !SEQUENCE_KINDS.includes(node.task.kind));
+  return [...sequence, ...byRank(others)];
+}
+
+function byRank(nodes: TaskNode[]): TaskNode[] {
   return nodes
     .map((node, index) => ({ node, index, rank: rank(node) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
@@ -287,8 +301,60 @@ export function taskTree(view: SessionView, options: TreeOptions): TaskNode[] {
   };
   const top = roots(build, tasks);
   for (const root of top) fold(build, root, false);
-  const plan = planNode(view);
-  return plan ? [plan, ...top] : top;
+  return planFirst(view, top, planNode(view));
+}
+
+/**
+ * The plan node first. The plan of record (2026-12-24, audit TODO-2, D3) is
+ * a real Task with the plan node's id and its steps below it: it takes the
+ * place of the node made from the Thread's plan block, and keeps that
+ * block's open Asks, so a session never shows two plan rows.
+ */
+function planFirst(view: SessionView, top: TaskNode[], gate: TaskNode | undefined): TaskNode[] {
+  const id = planTaskId(view.session.id);
+  const record = top.find((root) => root.task.id === id);
+  if (!record) return gate ? [gate, ...top] : top;
+  const rest = top.filter((root) => root !== record);
+  if (!gate || gate.asks.length === 0) return [record, ...rest];
+  const asks = [...record.asks, ...gate.asks];
+  return [{ ...record, asks, ask: asks[0] }, ...rest];
+}
+
+/** `nodes` without the Tasks in `seen`, at any depth; the same objects where
+ * nothing goes. */
+function unseen(nodes: readonly TaskNode[], seen: ReadonlySet<string>): TaskNode[] {
+  return nodes.filter((item) => !seen.has(item.task.id)).map((item) => {
+    const children = unseen(item.children, seen);
+    if (children.length === item.children.length && children.every((child, index) => child === item.children[index])) return item;
+    return { ...item, children, size: sum(children, (child) => child.size + 1), liveBelow: children.some((child) => child.live || child.liveBelow) };
+  });
+}
+
+/** One session's tree in a list of several. */
+export interface SessionTree {
+  view: SessionView;
+  /** The whole tree of the session. */
+  all: TaskNode[];
+  /** `all` without the Tasks an earlier session of the list has. */
+  own: TaskNode[];
+}
+
+/**
+ * The trees of several sessions, each Task once (2026-12-25). Team-ups,
+ * loops, runs and jobs are the server's: every session that was on screen
+ * keeps its last copy, so after a switch the same run was listed and
+ * counted twice. The session `focusSid` comes first and its copy wins (it
+ * is the one the poll feeds); then the order of `views`.
+ */
+export function sessionTrees(views: readonly SessionView[], options: TreeOptions, focusSid?: string): SessionTree[] {
+  const seen = new Set<string>();
+  const focus = views.filter((view) => view.session.id === focusSid);
+  return [...focus, ...views.filter((view) => view.session.id !== focusSid)].map((view) => {
+    const all = taskTree(view, options);
+    const own = unseen(all, seen);
+    for (const item of flattenNodes(own)) seen.add(item.task.id);
+    return { view, all, own };
+  });
 }
 
 /** Every node of `nodes` and below, parents first. Folded children included. */

@@ -14,6 +14,7 @@ import inspect
 import os
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -58,6 +59,7 @@ def _script(tmp_path: Path) -> Path:
 def _umrs_down(monkeypatch: pytest.MonkeyPatch) -> None:
     class _DeadClient:
         _api_prefix = "/gw"
+        config = SimpleNamespace(project_id="p")
 
         def post(self, *_a, **_kw):
             raise ConnectionError("gateway unreachable")
@@ -83,7 +85,7 @@ def test_umrs_down_with_sbatch_on_path_spawns_nothing(
 def test_no_durable_answer_still_spawns_nothing(tmp_path, monkeypatch, fake_sbatch, spawn_spy):
     """The old code ran ``sbatch`` whenever the durable helper answered None
     in an unarmed session; now that path returns the honest error."""
-    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p: None)
+    monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p, **_k: None)
     out = tools_mod._hpc_submit(str(_script(tmp_path)))
     assert out == tools_mod._HPC_NOTHING_SUBMITTED
     assert spawn_spy == []

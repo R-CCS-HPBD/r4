@@ -20,7 +20,8 @@ describe("Shell", () => {
     expect(frame).toContain("Chat with R4");
     expect(frame).toContain("Message R4");
     // Wave E: identity anchors the left status segment (acct/project · agents).
-    expect(frame).toContain("? · agents");
+    // Nothing reported yet: the profile, not "default/?" (UX review 2026-12-30).
+    expect(frame).toContain("profile default · agents");
     expect(frame).not.toContain("Command Center");
     setup.renderer.destroy();
   });
@@ -38,19 +39,20 @@ describe("Shell", () => {
 
   it("identity chip names the credential state without an account (2026-10-07)", async () => {
     // "default/{project}" masqueraded the profile as an account — the no-JWT
-    // states are named instead: key-only(profile) / signed-out.
+    // states are named instead, in words since the UX review of 2026-12-30
+    // (tui-classic-persona-12): "API key only (profile)" / "not signed in".
     actions.setIdentityState({ projectId: "r4-dev", profile: "default", credential: "api-key" });
     const setup = await testRender(() => <Shell />, { width: 160, height: 60 });
     await setup.renderOnce();
-    expect(setup.captureCharFrame()).toContain("r4-dev · key-only(default) · agents");
+    expect(setup.captureCharFrame()).toContain("API key only (default) · r4-dev · agents");
     setup.renderer.destroy();
   });
 
-  it("identity chip says signed-out with no credentials at all", async () => {
+  it("identity chip says not signed in with no credentials at all", async () => {
     actions.setIdentityState({ projectId: "r4-dev", profile: "default", credential: "none" });
     const setup = await testRender(() => <Shell />, { width: 160, height: 60 });
     await setup.renderOnce();
-    expect(setup.captureCharFrame()).toContain("r4-dev · signed-out · agents");
+    expect(setup.captureCharFrame()).toContain("not signed in · r4-dev · agents");
     setup.renderer.destroy();
   });
 

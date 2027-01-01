@@ -7,12 +7,16 @@ with the ``model@source`` notation (e.g. ``Qwen/Qwen2.5-7B@rccs-cloud``).
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
-from .errors import ModelRouteRefusedError, R4Error
+from .errors import R4Error
+
+if TYPE_CHECKING:
+    from .source import Source
 
 RouteKind = Literal["platform", "public"]
 
@@ -96,7 +100,6 @@ def normalize_route_kind(value: object) -> RouteKind | None:
 
 def _route_for_source(source) -> ModelRoute:
     """Build a ``ModelRoute`` from a ``Source`` object."""
-    _ensure_source_allowed(source)
     if source.kind == "platform":
         from ._http import probe_api_prefix
 
@@ -110,90 +113,78 @@ def _route_for_source(source) -> ModelRoute:
     return ModelRoute(kind="public", base_url=url, source_name=source.name)
 
 
-def _project_data_class(project: Any) -> Optional[str]:
-    """Return the class, or ``None`` when project metadata is unreadable."""
-    try:
-        metadata = project.metadata
-    except AttributeError:
-        # Older project doubles (and unknown legacy rows) have no class.
-        return ""
-    except Exception:  # noqa: BLE001 - policy lookup must fail closed
+def _normalized_source_url(url: object, kind: RouteKind) -> str:
+    """Normalize a source URL the same way as its resolved route."""
+    normalized = str(url or "").rstrip("/")
+    if kind == "public" and normalized.endswith("/v1"):
+        normalized = normalized[:-3].rstrip("/")
+    return normalized
+
+
+def _registered_source_for_url(store: Any, kind: RouteKind, url: object) -> Source | None:
+    """Find a registered source using route URL normalization."""
+    wanted = _normalized_source_url(url, kind)
+    if not wanted:
         return None
-    if not isinstance(metadata, dict):
-        return None
-    try:
-        return str(metadata.get("data_class", "") or "").strip().lower()
-    except Exception:  # noqa: BLE001 - policy lookup must fail closed
-        return None
+    for source in store.list():
+        if source.kind != kind:
+            continue
+        if _normalized_source_url(source.url, kind) == wanted:
+            return cast("Source", source)
+    return None
 
 
-def _current_project() -> Any:
-    """Read the current project through the current or legacy manager API."""
-    from .project import get_project_manager
+def _public_source_for_route(config: Any, store: Any, route: ModelRoute) -> tuple[Source, bool]:
+    """Resolve an unnamed public route without mixing source credentials."""
+    from .source import Source
 
-    manager = get_project_manager()
-    get_config = getattr(manager, "get_current_config", None)
-    if callable(get_config):
-        return get_config()
-    current = manager.get_current()
-    return manager.get(current) if current else None
-
-
-def _project_allowed_sources(project: Any) -> Optional[frozenset[str]]:
-    """Return a sensitive project's allowlist, or ``None`` when unrestricted."""
-    data_class = _project_data_class(project) if project is not None else ""
-    if data_class is None:
-        return frozenset()
-    if data_class != "sensitive":
-        return None
-    try:
-        allowed = project.allowed_sources
-        if not isinstance(allowed, (list, tuple, set, frozenset)):
-            return frozenset()
-        return frozenset(name for name in allowed if isinstance(name, str) and name)
-    except Exception:  # noqa: BLE001 - an unreadable list allows nothing
-        return frozenset()
-
-
-def _sensitive_project_allowed_sources() -> Optional[frozenset[str]]:
-    """Return the current sensitive project's allowlist, or ``None`` if unrestricted."""
-    try:
-        return _project_allowed_sources(_current_project())
-    except Exception:  # noqa: BLE001 - policy lookup must fail closed
-        return frozenset()
-
-
-def _source_name(source: Any) -> str:
-    """Get a source or probe's registered name without trusting its shape."""
-    return str(getattr(source, "name", None) or getattr(source, "source_name", "") or "")
-
-
-def _source_allowed(source: Any, allowed: Optional[frozenset[str]]) -> bool:
-    """Whether a source may be used under the current project policy."""
-    if getattr(source, "kind", "public") == "platform" or allowed is None:
-        return True
-    return _source_name(source) in allowed
-
-
-def _ensure_source_allowed(source: Any) -> None:
-    """Refuse a named public source omitted from a sensitive project's list."""
-    if getattr(source, "kind", "public") == "platform":
-        return
-    allowed = _sensitive_project_allowed_sources()
-    if _source_allowed(source, allowed):
-        return
-    raise ModelRouteRefusedError(
-        f"Public source '{_source_name(source)}' is not allowed by the current "
-        "sensitive project's model-source allowlist."
+    configured_url = getattr(config, "endpoint_url", None) or ""
+    provider = getattr(config, "endpoint_provider", None)
+    # Bedrock has a placeholder route URL but no configured HTTP endpoint.
+    url_for_match = configured_url or ("" if provider == "bedrock" else route.base_url)
+    synthetic = Source(
+        name="public",
+        kind="public",
+        url=configured_url,
+        provider=provider,
+        api_key=getattr(config, "endpoint_api_key", None),
     )
+    found = _registered_source_for_url(store, "public", url_for_match)
+    return (found, True) if found is not None else (synthetic, False)
 
 
-def _sources_for_current_project(sources: list[Any]) -> list[Any]:
-    """Filter public sources before routing or probing them."""
-    allowed = _sensitive_project_allowed_sources()
-    if allowed is None:
-        return list(sources)
-    return [source for source in sources if _source_allowed(source, allowed)]
+def _platform_source_for_route(config: Any, store: Any) -> tuple[Source | None, bool]:
+    """Resolve an unnamed platform route with only its own credential."""
+    from .source import Source
+    from .source_context import sent_credential
+
+    url = getattr(config, "gateway_url", None)
+    if not url:
+        return None, False
+    synthetic = Source("platform", "platform", url, api_key=sent_credential(config))
+    found = _registered_source_for_url(store, "platform", url)
+    return (found, True) if found is not None else (synthetic, False)
+
+
+def source_for_model_route(config: Any, route: ModelRoute) -> tuple[Source | None, bool]:
+    """Return the configured source for ``route`` and whether it is registered.
+
+    A named route keeps its registered row.  For an unnamed route, match the
+    configured endpoint against the same registry used by route resolution;
+    this preserves the row's provider and credential instead of mixing them
+    with the profile's endpoint settings.  An unmatched endpoint gets the
+    historical synthetic ``public``/``platform`` source.
+    """
+    from .source import get_source_store
+
+    store = get_source_store()
+    if route.source_name:
+        named = store.get(route.source_name)
+        if named is not None and named.kind == route.kind:
+            return named, True
+    if route.kind == "public":
+        return _public_source_for_route(config, store, route)
+    return _platform_source_for_route(config, store)
 
 
 def _raise_unknown_source(model: str, source: object) -> None:
@@ -206,6 +197,33 @@ def _raise_unknown_source(model: str, source: object) -> None:
         )
 
 
+def _legacy_public_route(config: Any, model: str) -> ModelRoute:
+    """Use a legacy default only when a source registry is available."""
+    from .source import get_source_store
+
+    try:
+        store = get_source_store()
+        store.list()
+        # SourceStore.list() returns [] for a missing file, so an empty
+        # result alone cannot distinguish an empty registry from no registry.
+        registry_path = getattr(store, "_path", None)
+        registry_available = registry_path is None
+        if registry_path is not None:
+            registry_available = registry_path.is_file() and isinstance(
+                json.loads(registry_path.read_text()), dict
+            )
+    except Exception:  # noqa: BLE001 - an unavailable registry must fail closed
+        registry_available = False
+    if not registry_available:
+        raise R4Error(
+            f"Model '{model}' has no declared source route and no source registry is available. "
+            f"Declare one with `r4 model route {model} <source>` or use `{model}@<source>`."
+        )
+    if has_public_endpoint(config):
+        return ModelRoute(kind="public", base_url=public_endpoint(config))
+    return _bare_model_default_route(config, model)
+
+
 def resolve_model_route(config, model: str) -> ModelRoute:
     """Resolve the endpoint route for a model.
 
@@ -216,10 +234,12 @@ def resolve_model_route(config, model: str) -> ModelRoute:
        (``"platform"``/``"public"``) or a registered source name. A stored
        source name that is no longer registered raises instead of falling
        through to another endpoint.
-    3. Legacy configured public endpoint.
-    4. Public-source auto-fallback for bare models (:func:`discover_public_source`;
-       platform sources are never auto-fallback targets), else the default
-       platform gateway.
+    3. With a source registry available, legacy configured public endpoint.
+    4. Public-source auto-fallback for bare models
+       (:func:`discover_public_source`; platform sources are never
+       auto-fallback targets), else the default platform gateway. A missing
+       source registry blocks the implicit defaults in steps 3 and 4;
+       explicit routes remain available without a registry.
     """
     ref = parse_model_ref(model)
 
@@ -253,11 +273,8 @@ def resolve_model_route(config, model: str) -> ModelRoute:
             return _route_for_source(src)
         _raise_unknown_source(ref.model, route_value)
 
-    # 3. Legacy fallback
-    if has_public_endpoint(config):
-        return ModelRoute(kind="public", base_url=public_endpoint(config))
-    # 4. Bare-model default: public-source auto-fallback, else platform gateway
-    return _bare_model_default_route(config, ref.model)
+    # 3/4. Implicit defaults require a source registry.
+    return _legacy_public_route(config, ref.model)
 
 
 def _bare_model_default_route(config, model: str) -> ModelRoute:
@@ -277,8 +294,37 @@ def _bare_model_default_route(config, model: str) -> ModelRoute:
 # Bare-model public-source fallback
 # ------------------------------------------------------------------
 
-_PUBLIC_FALLBACK_CACHE: dict[tuple[str, Optional[frozenset[str]]], tuple[float, Optional[str]]] = {}
+_PUBLIC_FALLBACK_CACHE: dict[
+    tuple[str, tuple[str, int, int, int, int] | None],
+    tuple[float, Optional[str]],
+] = {}
 _PUBLIC_FALLBACK_TTL_SEC = 5.0
+
+
+def _source_registry_revision() -> tuple[str, int, int, int, int] | None:
+    """Identify the registry file without opening it or reading credentials."""
+    from .source import _resolve_sources_path
+
+    try:
+        path = _resolve_sources_path()
+        stat = path.stat()
+    except Exception:  # noqa: BLE001 - discovery must retain its fallback behavior
+        return None
+    return (str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
+def clear_public_fallback_cache() -> None:
+    """Clear cached bare-model discovery after a source registry change."""
+    _PUBLIC_FALLBACK_CACHE.clear()
+
+
+def _evict_stale_public_fallback_entries(
+    registry_revision: tuple[str, int, int, int, int] | None,
+) -> None:
+    """Drop entries belonging to an earlier registry file or revision."""
+    stale_keys = [key for key in _PUBLIC_FALLBACK_CACHE if key[1] != registry_revision]
+    for key in stale_keys:
+        del _PUBLIC_FALLBACK_CACHE[key]
 
 
 def _public_sources() -> list:
@@ -308,23 +354,22 @@ def discover_public_source(model: str, *, timeout: float = 5) -> Optional[str]:
     loops do not re-probe on every iteration.
     """
     now = time.monotonic()
-    policy = _sensitive_project_allowed_sources()
-    cache_key = (model, policy)
+    registry_revision = _source_registry_revision()
+    _evict_stale_public_fallback_entries(registry_revision)
+    cache_key = (model, registry_revision)
     cached = _PUBLIC_FALLBACK_CACHE.get(cache_key)
     if cached is not None and now - cached[0] < _PUBLIC_FALLBACK_TTL_SEC:
         return cached[1]
-    found = _probe_public_sources(model, timeout=timeout, allowed=policy)
+    found = _probe_public_sources(model, timeout=timeout)
     _PUBLIC_FALLBACK_CACHE[cache_key] = (time.monotonic(), found)
     return found
 
 
-def _probe_public_sources(
-    model: str, *, timeout: float, allowed: Optional[frozenset[str]]
-) -> Optional[str]:
+def _probe_public_sources(model: str, *, timeout: float) -> Optional[str]:
     from concurrent.futures import ThreadPoolExecutor
     from functools import partial
 
-    sources = [source for source in _public_sources() if _source_allowed(source, allowed)]
+    sources = _public_sources()
     if not sources:
         return None
     probe = partial(_public_probe_hit, model=model, timeout=timeout)
@@ -464,6 +509,10 @@ def probe_source_models(source, *, timeout: float = 5) -> tuple[list[str], Optio
 
     try:
         cfg = _source_probe_config(source)
+        if source.kind == "public":
+            # Client's relay requires a named source; a bare model would
+            # re-enter public-source discovery instead of using this route.
+            cfg.model = f"{cfg.model}@{source.name}"
     except Exception as exc:  # noqa: BLE001 - report config failures as probe errors.
         return [], _probe_error_message(source, exc)
     try:
@@ -508,7 +557,7 @@ def discover_model_source(
     """
     from .source import get_source_store
 
-    sources = _sources_for_current_project(get_source_store().list())
+    sources = get_source_store().list()
     if not sources:
         return None
 
@@ -585,7 +634,7 @@ def probe_sources_detailed(*, timeout: float = 5) -> list[SourceProbe]:
     from .source import get_source_store
 
     try:
-        sources = _sources_for_current_project(get_source_store().list())
+        sources = get_source_store().list()
     except Exception:
         return []
     if not sources:
@@ -616,10 +665,7 @@ def list_models_across_sources(*, timeout: float = 5) -> list[SourceModel]:
     """
     results: list[SourceModel] = []
     seen: set[tuple[str, str]] = set()
-    allowed = _sensitive_project_allowed_sources()
     for probe in probe_sources_detailed(timeout=timeout):
-        if not _source_allowed(probe, allowed):
-            continue
         for m in probe.models:
             key = (m, probe.source_name)
             if key in seen:

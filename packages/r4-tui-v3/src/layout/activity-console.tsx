@@ -18,6 +18,8 @@ import {
   workflowNodesFromCalls,
 } from "../lib/session-plan";
 import { Panel } from "../ui/Panel";
+import { outputRows } from "../lib/activity-output";
+import { paneInnerCols } from "../lib/pane-cols";
 
 const tabs: { id: ActivityTab; label: string }[] = ACTIVITY_TABS.map((id) => ({
   id,
@@ -244,11 +246,29 @@ function LegacyTodoRows() {
   );
 }
 
+/** Columns and rows of the tray's body inside the pane: the Panel's
+ * border and padding take 4 columns; 12 rows less border, padding, the tab
+ * row and its margin leave 6. */
+const TRAY_CHROME_COLS = 4;
+const TRAY_BODY_ROWS = 6;
+
 function TerminalTab() {
+  const rows = createMemo(() =>
+    outputRows(workspace.terminalLines, paneInnerCols() - TRAY_CHROME_COLS, TRAY_BODY_ROWS),
+  );
   return (
-    <box flexDirection="column" gap={1}>
-      <For each={workspace.terminalLines.slice(0, 12)}>
-        {(line) => <text fg={palette.fgDim}>{line}</text>}
+    <box flexDirection="column" gap={0}>
+      {/* One box per row: a line longer than the pane wrapped into the row
+          below and the two were printed over each other ("—6endaof job
+          details"; UX review 2026-12-30, rubric-19). Long lines are wrapped
+          by lib/activity-output.ts, so the end of a line ("… failed: …")
+          can be read. */}
+      <For each={rows()}>
+        {(row) => (
+          <box height={1} width="100%" overflow="hidden" flexShrink={0}>
+            <text fg={palette.fgDim}>{row}</text>
+          </box>
+        )}
       </For>
       <Show when={workspace.terminalLines.length === 0}>
         <text fg={palette.fgDim}>Backend command output appears here.</text>
@@ -265,7 +285,6 @@ export function ActivityConsole() {
       width="100%"
       height={12}
       accent={palette.accent}
-      title="Activity"
       flexDirection="column"
       padding={1}
       overflow="hidden"

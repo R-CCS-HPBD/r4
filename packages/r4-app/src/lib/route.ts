@@ -1,6 +1,6 @@
 /**
  * Deep links: `<base>`, chat sessions/tasks, Model Services, Workflow
- * Workbench (including one execution), and the media Inputs pane. Pure: no
+ * Workbench (including one execution), and Media review (also for one run). Pure: no
  * `window`, no history.
  *
  * `base` is where the app is served: `/app/next/` on the gateway until the
@@ -70,7 +70,13 @@ function serviceRoute(parts: string[]): Route | undefined {
   if (parts.length === 2 && parts[0] === "workflows" && validId(parts[1])) {
     return { page: "workflow", executionId: parts[1] };
   }
-  return undefined;
+  return mediaRunRoute(parts);
+}
+
+/** `media/run/<id>`: the Media review page with one run's outputs loaded. */
+function mediaRunRoute(parts: string[]): Route | undefined {
+  if (parts.length !== 3 || parts[0] !== "media" || parts[1] !== "run" || !validId(parts[2])) return undefined;
+  return { page: "media", executionId: parts[2] };
 }
 
 function routeFromParts(parts: string[]): Route | undefined {
@@ -90,6 +96,7 @@ function routeFromParts(parts: string[]): Route | undefined {
  *     ["s", sid]             → session
  *     ["s", sid, "t", tid]   → task
  *     ["media"]              → media
+ *     ["media", "run", id]   → media with that run's outputs
  *     anything else          → missing (`path: pathname`)
  * - A part that does not decode (a lone `%`, `%E0%A4%A`) → missing.
  * - A decoded id that is empty after trim or holds a character below
@@ -109,7 +116,7 @@ export function parseRoute(pathname: string, base: string): Route {
  *   home      → base
  *   session   → `${base}s/${enc(sid)}`
  *   task      → `${base}s/${enc(sid)}/t/${enc(taskId)}`
- *   media     → `${base}media`
+ *   media     → `${base}media`, or `${base}media/run/${enc(executionId)}`
  *   missing   → base
  *
  * `enc` is `encodeURIComponent`. `parseRoute(routePath(r, base), base)`
@@ -122,10 +129,15 @@ export function routePath(route: Route, base: string): string {
     return `${base}s/${encodeURIComponent(route.sid)}/t/${encodeURIComponent(route.taskId)}`;
   }
   if (route.page === "models") return `${base}models`;
-  if (route.page === "media") return `${base}media`;
+  if (route.page === "media") return mediaPath(route.executionId, base);
   if (route.page === "workflows") return `${base}workflows`;
   if (route.page === "workflow") return `${base}workflows/${encodeURIComponent(route.executionId)}`;
   return base;
+}
+
+function mediaPath(executionId: string | undefined, base: string): string {
+  if (executionId === undefined) return `${base}media`;
+  return `${base}media/run/${encodeURIComponent(executionId)}`;
 }
 
 /** True when `a` and `b` name the same page (same `page` and the same ids;
@@ -135,6 +147,7 @@ function routeKey(route: Route): string {
   if (route.page === "session") return route.sid;
   if (route.page === "task") return `${route.sid}\u0000${route.taskId}`;
   if (route.page === "workflow") return route.executionId;
+  if (route.page === "media") return route.executionId ?? "";
   return "";
 }
 

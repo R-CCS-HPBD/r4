@@ -2,6 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import type { ExecutionOutputsManifest } from "./media";
 import { OutputsPane } from "../views/Media";
 import { ReviewContent } from "../views/MediaReview";
@@ -36,7 +37,9 @@ describe("media review execution context", () => {
       }],
     };
 
-    const markup = renderToStaticMarkup(createElement(OutputsPane, { manifest }));
+    const markup = renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(OutputsPane, { manifest })),
+    );
 
     expect(markup.match(/execution_id=/g)).toHaveLength(2);
     expect(markup).toContain("execution_id=run%2Fexecution%201%3F%23");
@@ -52,7 +55,7 @@ describe("media review execution context", () => {
       },
     }));
 
-    expect(markup).toContain("Execution ID");
+    expect(markup).toContain("Run id");
     expect(markup).toContain("run/execution 1?#");
   });
 
@@ -68,6 +71,6 @@ describe("media review execution context", () => {
     expect(markup).toContain("Requested source");
     expect(markup).toContain("project-output");
     expect(markup).toContain("runs/run-1/clip.mp4");
-    expect(markup).not.toContain("Execution ID");
+    expect(markup).not.toContain("Run id");
   });
 });

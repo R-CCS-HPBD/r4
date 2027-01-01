@@ -73,7 +73,9 @@ describe("fx-rich: the canonical turn", () => {
   test("one turn of the session, with its user line and its usage", () => {
     expect(turnsOf(view).map((t) => t.id)).toEqual(["t1"]);
     expect(turn).toMatchObject({ user: "fx rich", status: "done", startedAt: T0, endedAt: T0 + 1940 });
-    expect(turn?.usage).toEqual({ tokIn: 45150, tokOut: 0, cost: 0.0169, cited: 1 });
+    // 2026-12-24 (parity row G06): one entry per model round.
+    const rounds = [9510, 10580, 12040, 13020].map((tokIn) => ({ tokIn, tokOut: 0 }));
+    expect(turn?.usage).toEqual({ tokIn: 45150, tokOut: 0, cost: 0.0169, cited: 1, rounds });
     expect(view.session).toMatchObject({ id: SID, title: "fixture session", model: "fixture-model", mode: "chat", state: "idle", ctxPct: 10, detail: "full" });
   });
 
@@ -96,6 +98,8 @@ describe("fx-rich: the canonical turn", () => {
       "task ok check the fit residuals",
       "tool ok file_write fit_out/report.md",
       "text ok",
+      // 2026-12-24 (parity row G01): the file the turn edited, before its sources.
+      "artifact ok fit_out/report.md",
       "artifact ok ak135 travel-time tables",
     ]);
   });
@@ -193,10 +197,11 @@ describe("fx-rich: the canonical turn", () => {
   });
 
   test("artifacts: the written file and the cited passage", () => {
-    expect(view.artifacts.order).toEqual(["file:fit_out/report.md", "cite:fx-artifact-ak135"]);
+    expect(view.artifacts.order).toEqual(["file:fit_out/report.md", "diff:fit_out/report.md", "cite:fx-artifact-ak135"]);
+    expect(view.artifacts.byId["diff:fit_out/report.md"]).toMatchObject({ kind: "diff", title: "fit_out/report.md", ref: "fit_out/report.md", producedBy: { turnId: "t1" } });
     expect(view.artifacts.byId["file:fit_out/report.md"]).toMatchObject({ kind: "file", ref: "fit_out/report.md", producedBy: { turnId: "t1" } });
     expect(view.artifacts.byId["cite:fx-artifact-ak135"]).toMatchObject({ kind: "citation", title: "ak135 travel-time tables", ref: "S1" });
-    expect(blocks.find((block) => block.kind === "artifact")).toMatchObject({
+    expect(blocks.find((block) => block.ref?.artifactId === "cite:fx-artifact-ak135")).toMatchObject({
       id: "t1:cite8",
       turnId: "t1",
       state: "ok",
@@ -209,7 +214,10 @@ describe("fx-rich: the canonical turn", () => {
       op: "block.add",
       block: { id: "t1:cite8", kind: "artifact", state: "ok", ref: { artifactId: "cite:fx-artifact-ak135" } },
     });
-    expect(ops[registered + 2]?.op).toBe("turn.close");
+    // 2026-12-24 (parity row G23): the model that answered goes on the
+    // context block as the turn closes.
+    expect(ops[registered + 2]).toMatchObject({ op: "block.patch", blockId: "t1:b1", patch: { body: expect.stringContaining("model: fixture-model") } });
+    expect(ops[registered + 3]?.op).toBe("turn.close");
     expect(ops.filter((op) => op.op === "block.add" && op.block.id === "t1:cite8")).toHaveLength(1);
   });
 

@@ -18,6 +18,22 @@
 import { Show, splitProps, type JSX } from "solid-js";
 import type { BoxProps } from "@opentui/solid";
 import { palette } from "../themes";
+import { asciiMode } from "../lib/a11y-flags";
+
+/** The left bar in ASCII mode (`--ascii`): `|` in place of the heavy line. */
+const ASCII_BAR = {
+  topLeft: "+",
+  topRight: "+",
+  bottomLeft: "+",
+  bottomRight: "+",
+  horizontal: "-",
+  vertical: "|",
+  topT: "+",
+  bottomT: "+",
+  leftT: "+",
+  rightT: "+",
+  cross: "+",
+};
 
 export type PanelTone = "base" | "raised" | "user";
 
@@ -40,7 +56,14 @@ export function Panel(props: PanelProps) {
   const titleFg = () => local.titleColor ?? local.accent ?? palette.accent;
 
   return (
-    <box border={["left"]} borderStyle="heavy" borderColor={bar()} backgroundColor={bg()} {...rest}>
+    <box
+      border={["left"]}
+      borderStyle="heavy"
+      customBorderChars={asciiMode() ? ASCII_BAR : undefined}
+      borderColor={bar()}
+      backgroundColor={bg()}
+      {...rest}
+    >
       <Show when={local.title}>
         <box height={1} flexShrink={0} overflow="hidden">
           <text fg={titleFg()}>{local.title}</text>

@@ -6,7 +6,12 @@
  * filter: list.filter, cursor: list.cursor, ascii })`:
  *
  *   <div class="r4-tasks" role="tree" aria-label="Tasks" tabIndex={0} onKeyDown>
- *     <div class="r4-tasks-filter">{list.filter || "type to filter"}</div>
+ *     <div class="r4-tasks-filter">
+ *       <span class="r4-tasks-filter-text">{list.filter || "type to filter"}</span>
+ *       only with a filter:
+ *       <span class="r4-tasks-filter-hint">Esc clears</span>
+ *       <button type="button" class="r4-tasks-clear" aria-label="Clear filter">×</button>
+ *     </div>
  *     section item:  <div class="r4-task-section" role="presentation">{item.text}</div>
  *     row item:      <div class="r4-task-row[ r4-needs][ r4-focused]" role="treeitem"
  *                         aria-level={item.depth + 1} aria-selected={item.focused}
@@ -20,17 +25,20 @@
  * - keydown on the tree: `taskListKey(list, items, keyOf(event))`; when
  *   used, `event.preventDefault()`; when the state object changed,
  *   `onList(newState)`; an effect → `onEffect(effect)` (after `onList`).
- *   A key of an IME composition is ignored.
+ *   A key of an IME composition is ignored. Enter and Space on the clear
+ *   button are the button's own (they click it), not the tree's.
+ * - The clear button: `onList(clearedFilter())`, and the tree takes the
+ *   focus back (the button leaves the DOM with the filter).
  * - A cursor past the last row is drawn on the last row (as `taskListKey`
  *   clamps it), so the focused row is the one Enter acts on.
  * - A click on a row item: `onList({ ...list, cursor: <its row index> })`,
  *   then the effect Enter would give on that row (`ask` or `enter`), if any.
  */
 
-import type { KeyboardEvent, ReactElement } from "react";
+import { type KeyboardEvent, type ReactElement, useRef } from "react";
 
 import type { ViewState } from "../core";
-import { enterEffect, taskListItems, taskListKey } from "../model/tasks";
+import { clearedFilter, enterEffect, taskListItems, taskListKey } from "../model/tasks";
 import { type TaskListEffect, type TaskListItem, type TaskListState, isComposing, keyOf } from "../types";
 
 type RowItem = Extract<TaskListItem, { kind: "row" }>;
@@ -74,13 +82,36 @@ function clampedItems(props: TaskTreeProps): TaskListItem[] {
   return taskListItems(state, width, { ...options, cursor: last });
 }
 
+/** Enter or Space on a button inside the tree clicks that button. */
+function isButtonKey(event: KeyboardEvent<HTMLDivElement>): boolean {
+  if (event.target === event.currentTarget) return false;
+  return event.key === "Enter" || event.key === " ";
+}
+
+function FilterLine(props: { filter: string; onClear: () => void }): ReactElement {
+  return (
+    <div className="r4-tasks-filter">
+      <span className="r4-tasks-filter-text">{props.filter || "type to filter"}</span>
+      {props.filter === "" ? null : (
+        <>
+          <span className="r4-tasks-filter-hint">Esc clears</span>
+          <button type="button" className="r4-tasks-clear" aria-label="Clear filter" onClick={props.onClear}>
+            ×
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TaskTree(props: TaskTreeProps): ReactElement {
   const { list, onList, onEffect } = props;
   const items = clampedItems(props);
   const rows = rowItems(items);
+  const tree = useRef<HTMLDivElement>(null);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (isComposing(event.nativeEvent)) return;
+    if (isComposing(event.nativeEvent) || isButtonKey(event)) return;
     const result = taskListKey(list, items, keyOf(event));
     if (!result.used) return;
     event.preventDefault();
@@ -94,9 +125,14 @@ export function TaskTree(props: TaskTreeProps): ReactElement {
     if (effect) onEffect(effect);
   }
 
+  function onClear(): void {
+    onList(clearedFilter());
+    tree.current?.focus();
+  }
+
   return (
-    <div className="r4-tasks" role="tree" aria-label="Tasks" tabIndex={0} onKeyDown={onKeyDown}>
-      <div className="r4-tasks-filter">{list.filter || "type to filter"}</div>
+    <div className="r4-tasks" role="tree" aria-label="Tasks" tabIndex={0} onKeyDown={onKeyDown} ref={tree}>
+      <FilterLine filter={list.filter} onClear={onClear} />
       {items.length === 0 ? <div className="r4-task-empty">{emptyText(list.filter)}</div> : null}
       {items.map((item) =>
         item.kind === "section" ? (

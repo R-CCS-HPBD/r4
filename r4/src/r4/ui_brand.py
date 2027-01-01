@@ -33,10 +33,10 @@ _SURFACE_COPY: dict[str, tuple[str, str]] = {
     ),
     "companion": (
         "R4 Companion",
-        "Research with R4. Type /help for commands.",
+        "Research with the UMRS platform. Type /help for commands.",
     ),
     "tui": (
-        "R4 Platform",
+        "R4 Console",
         "Your AI research companion in the terminal.",
     ),
 }

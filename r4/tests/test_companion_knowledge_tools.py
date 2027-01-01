@@ -20,10 +20,12 @@ def _client():
         ],
         "edges": [{"from": "goal-1", "to": "paper-1", "label": "supports"}],
     }
-    knowledge.list_loops.return_value = [
-        {"loop_id": "loop-1", "status": "running"},
-        {"loop_id": "loop-2", "status": "completed"},
-    ]
+    knowledge.list_loops.return_value = {
+        "loops": [
+            {"loop_id": "loop-1", "project_id": "proj-1", "status": "running"},
+            {"loop_id": "loop-2", "project_id": "proj-1", "status": "completed"},
+        ]
+    }
     knowledge.ingest.return_value = {"docs_ingested": 2}
     knowledge.ingest_paths.return_value = {
         "job_id": "job-1",
@@ -50,6 +52,7 @@ def test_registry_shape():
         "knowledge_query",
         "kg_search",
         "kg_schema",
+        "kg_content",
         "kg_find",
         "kg_node",
         "kg_neighbors",
@@ -58,6 +61,7 @@ def test_registry_shape():
         "kg_path",
         "kg_lineage",
         "kg_runs",
+        "kg_proposals",
         "knowledge_graph_propose",
         "knowledge_graph_decide",
         "knowledge_build_from_context",
@@ -70,7 +74,25 @@ def test_status_reports_node_edge_and_loop_counts():
     assert payload["nodes_total"] == 3
     assert payload["edges_total"] == 1
     assert payload["active_loops"] == 1
+    assert payload["loop_total"] == 2
     assert payload["nodes_by_type"]["hypothesis"] == 1
+
+
+def test_knowledge_status_reads_loop_list_envelope():
+    client = _client()
+    client.knowledge.list_loops.return_value = {
+        "loops": [
+            {"loop_id": "loop-running", "project_id": "proj-1", "status": "running"},
+            {"loop_id": "loop-paused", "project_id": "proj-1", "status": "paused"},
+            {"loop_id": "loop-completed", "project_id": "proj-1", "status": "completed"},
+            {"loop_id": "loop-other", "project_id": "proj-2", "status": "running"},
+        ]
+    }
+
+    payload = json.loads(_tools(client)["knowledge_status"]["execute"]())
+
+    assert payload["active_loops"] == 2
+    assert payload["loop_total"] == 3
 
 
 def test_ingest_accepts_files_and_sources():

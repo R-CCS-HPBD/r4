@@ -117,6 +117,10 @@ def route(request: HttpRequest, hub: SessionHub) -> HttpResponse | SseStart:
     * ``GET SESSIONS_PREFIX/{sid}``: 200 the session's ``row()``.
     * ``DELETE SESSIONS_PREFIX/{sid}``: ``hub.close(sid)`` True -> 200
       ``{"session_id": sid, "closed": true}``; False -> 404 ``not_found``.
+    * ``POST SESSIONS_PREFIX/{sid}/archive``: waits for the bridge's
+      acknowledged ``session.archive`` result; 200 ``{"session_id": sid,
+      "archived": true}``. RPC errors and negative results are errors, never
+      an archived success.
     * ``GET SESSIONS_PREFIX/{sid}/events``: ``SseStart(sid,
       parse_last_event_id(headers, query, session.epoch), held)``; ``held``
       is True when the request names any last event id.
@@ -355,6 +359,13 @@ def _close_session(call: _Call) -> HttpResponse:
     return json_response(200, {"session_id": sid, "closed": True})
 
 
+def _archive_session(call: _Call) -> HttpResponse:
+    result = _require_session(call).archive()
+    if result.get("archived") is not True:
+        raise HubError(502, "archive_failed", "bridge did not archive the session")
+    return json_response(200, result)
+
+
 def _events(call: _Call) -> SseStart:
     headers, query = call.request.headers, call.request.query
     resume = parse_last_event_id(headers, query, _require_session(call).epoch)
@@ -422,6 +433,10 @@ def _venue_stop(call: _Call) -> HttpResponse:
     return json_response(200, {**payload, "cancelled": cancelled})
 
 
+def _venue_pause_resume(_call: _Call) -> HttpResponse:
+    return error_response(501, "not_implemented", "venue pause and resume are not served locally")
+
+
 def _task_verb(_call: _Call) -> HttpResponse:
     return error_response(501, "not_implemented", "task verbs are not served yet")
 
@@ -432,6 +447,7 @@ _ROUTES: tuple[_Route, ...] = (
     _Route(tuple(AUTH_LOGOUT_PATH.split("/")), {"POST": _auth_logout}),
     _Route(_SESSIONS_SHAPE, {"GET": _list_sessions, "POST": _create_session}),
     _Route(_SESSIONS_SHAPE + ("{sid}",), {"GET": _session_row, "DELETE": _close_session}),
+    _Route(_SESSIONS_SHAPE + ("{sid}", "archive"), {"POST": _archive_session}),
     _Route(_SESSIONS_SHAPE + ("{sid}", "events"), {"GET": _events}),
     _Route(_SESSIONS_SHAPE + ("{sid}", "queue"), {"POST": _queue}),
     _Route(
@@ -443,6 +459,8 @@ _ROUTES: tuple[_Route, ...] = (
         {"POST": _question_answer},
     ),
     _Route(_SESSIONS_SHAPE + ("{sid}", "venue", "start"), {"POST": _venue_start}),
+    _Route(_SESSIONS_SHAPE + ("{sid}", "venue", "pause"), {"POST": _venue_pause_resume}),
+    _Route(_SESSIONS_SHAPE + ("{sid}", "venue", "resume"), {"POST": _venue_pause_resume}),
     _Route(_SESSIONS_SHAPE + ("{sid}", "venue", "stop"), {"POST": _venue_stop}),
     _Route(_SESSIONS_SHAPE + ("{sid}", "tasks", "{tid}", "{verb}"), {"POST": _task_verb}),
 )

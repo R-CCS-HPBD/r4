@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from r4._cli.dashboard import _render_board
+import json
+from argparse import Namespace
+
+from r4._cli.dashboard import DashboardCommand, _render_board
 
 
 def _overview():
@@ -77,3 +80,24 @@ def test_board_unhealthy_glyph(capsys):
     ov["system_health"] = "unhealthy"
     _render_board(ov)
     assert "system ✗ unhealthy" in capsys.readouterr().out
+
+
+def test_dashboard_json_failure_is_machine_readable(monkeypatch, capsys):
+    class _FailingDashboard:
+        def overview(self):
+            raise RuntimeError("dashboard backend unavailable")
+
+    class _FailingClient:
+        dashboard = _FailingDashboard()
+
+    monkeypatch.setattr("r4._cli.dashboard._preflight_check", lambda **_: None)
+    monkeypatch.setattr("r4.client.Client", lambda: _FailingClient())
+
+    result = DashboardCommand().handle(Namespace(as_json=True, only=None))
+
+    captured = capsys.readouterr()
+    assert result == 1
+    assert captured.out == ""
+    assert json.loads(captured.err) == {"error": "dashboard backend unavailable"}
+    assert captured.err.count("\n") == 1
+    assert "Error: dashboard unreachable:" not in captured.err

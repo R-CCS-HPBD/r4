@@ -34,13 +34,15 @@ def _client_with(texts: list[str]) -> MagicMock:
 
 
 def _agent(client: MagicMock, **kwargs) -> ResearchCompanion:
-    return ResearchCompanion(
+    agent = ResearchCompanion(
         client,
         context_manager=ContextManager(client=client),
         skill_registry=SkillRegistry(),
         permission_manager=PermissionManager(mode=PermissionMode.TRUST),
         **kwargs,
     )
+    agent._cancelable_sleep = lambda _seconds: None  # type: ignore[method-assign]
+    return agent
 
 
 def test_model_override_reaches_the_child() -> None:

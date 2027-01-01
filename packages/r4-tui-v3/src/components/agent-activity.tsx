@@ -17,10 +17,12 @@
  * cadence + color so state is readable at a glance without leaning on text.
  */
 
+import { streamingReplyHasText, turnWord } from "../lib/turn-word";
 import { createSignal, onCleanup } from "solid-js";
 import spinners from "cli-spinners";
 import { workspace, activeTab } from "../stores";
-import { decorativeMotion } from "../lib/motion";
+import { decorativeInterval, decorativeMotion } from "../lib/motion";
+import { asciiMode, glyph } from "../lib/a11y-flags";
 import { palette } from "../themes";
 
 export type AgentPhase = "awaiting" | "running" | "thinking" | "idle";
@@ -45,19 +47,38 @@ const PHASE_STYLE: Record<Exclude<AgentPhase, "idle">, PhaseStyle> = {
   awaiting: { frames: ["◉", "◎"], intervalMs: 500, fg: palette.statusWarn },
 };
 
+/** ASCII frames (`--ascii`): a turning bar for work, `?` for a question. */
+const ASCII_FRAMES: Record<Exclude<AgentPhase, "idle">, string[]> = {
+  running: ["|", "/", "-", "\\"],
+  thinking: ["|", "/", "-", "\\"],
+  awaiting: ["?"],
+};
+/** The one mark shown under reduced motion: it must read as a state, not
+ * as a spinner caught in mid-turn. */
+const STATIC_MARK: Record<Exclude<AgentPhase, "idle">, [unicode: string, ascii: string]> = {
+  running: ["●", "*"],
+  thinking: ["●", "*"],
+  awaiting: ["◉", "?"],
+};
+
+/** The frames of one phase as this run draws them (lib/a11y-flags). */
+export function phaseFrames(phase: Exclude<AgentPhase, "idle">): string[] {
+  if (!decorativeMotion()) return [glyph(...STATIC_MARK[phase])];
+  return asciiMode() ? ASCII_FRAMES[phase] : PHASE_STYLE[phase].frames;
+}
+
 /** Colored animated glyph for one phase (own cadence timer; frozen under
  * R4_TUI_STILL=1 — P4 motion budget). Exported for the status bar's work
  * indicator. */
 export function PhaseGlyph(props: { phase: Exclude<AgentPhase, "idle"> }) {
   const style = () => PHASE_STYLE[props.phase];
+  const frames = () => phaseFrames(props.phase);
   const [frame, setFrame] = createSignal(0);
-  if (decorativeMotion()) {
-    const timer = setInterval(() => {
-      setFrame((f) => (f + 1) % style().frames.length);
-    }, style().intervalMs);
-    onCleanup(() => clearInterval(timer));
-  }
-  return <text fg={style().fg}>{style().frames[frame()]}</text>;
+  const timer = decorativeInterval(() => {
+    setFrame((f) => (f + 1) % frames().length);
+  }, style().intervalMs);
+  onCleanup(() => clearInterval(timer));
+  return <text fg={style().fg}>{frames()[frame() % frames().length]}</text>;
 }
 
 /** The running label without its own trailing ellipsis ("…" or "...") and
@@ -78,7 +99,7 @@ export function phaseStatusText(phase: AgentPhase): string {
     return `awaiting approval: ${activeTab().toolApproval?.tool ?? "tool"}`;
   }
   if (phase === "running") return `${runningLabel(activeTab().chatTurnStatus)}…${timer}`;
-  if (phase === "thinking") return `thinking…${timer}`;
+  if (phase === "thinking") return `${turnWord(streamingReplyHasText(activeTab().chatMessages))}${timer}`;
   return "";
 }
 

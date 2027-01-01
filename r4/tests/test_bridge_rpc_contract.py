@@ -97,6 +97,19 @@ def _workflow_export(h: Harness) -> dict[str, Any]:
     return {"workflow_name": "wf", "dest_dir": str(Path(h.store.db_path).parent)}
 
 
+def _workflow_delete(h: Harness) -> dict[str, Any]:
+    h.client.workflows.delete = lambda name, *, version=None: {
+        "status": "ok",
+        "workflow_name": name,
+        "version": version,
+        "removed": 1,
+        "versions": [version] if version else [],
+        "files_deferred": 0,
+        "message": f"Workflow '{name}' deleted",
+    }
+    return {"workflow_name": "wf", "version": "1.2.3"}
+
+
 def _umrs_answers(h: Harness) -> None:
     h.client.http.answers["rag/stats"] = {"documents": 3}
     h.client.http.answers["knowledge/corpus-attrition-report"] = {
@@ -360,6 +373,7 @@ CASES: list[Case] = [
     ("workflow.list", "list", plain({})),
     ("workflow.status", "status", plain({"execution_id": "ex-1"})),
     ("workflow.run", "run", plain({"workflow_name": "wf"})),
+    ("workflow.delete", "delete", _workflow_delete),
     ("workflow.cancel", "cancel", plain({"execution_id": "ex-1"})),
     ("workflow.results", "results", plain({"execution_id": "ex-1"})),
     ("workflow.detail", "detail", plain({"execution_id": "ex-1"})),
@@ -461,6 +475,18 @@ def test_get_resources_uses_umrs_job_listing(
     assert rpc_schema.validate_result("get_resources", result) == []
 
 
+def test_get_resources_allows_unavailable_host_metrics(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monitor = harness.server._resource_monitor
+    monkeypatch.setattr(monitor, "_get_cpu_usage", lambda: None)
+    monkeypatch.setattr(monitor, "_get_memory_usage", lambda: None)
+    result = run_verb(harness, "get_resources", plain({}))
+    assert result["resources"]["cpu"] is None
+    assert result["resources"]["memory"] is None
+    assert rpc_schema.validate_result("get_resources", result) == []
+
+
 def test_get_context_preserves_request_composition_and_detaches_files(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -493,6 +519,7 @@ def test_get_context_preserves_request_composition_and_detaches_files(
     context.context_window_basis = "current-endpoint"
     context.max_context_tokens = 16_000
     context.last_request = request
+    harness.session.usage_records = [SimpleNamespace(prompt_tokens=7_000)]
     harness.session.usage_summary.prompt_tokens = 12_000
     harness.session.usage_summary.completion_tokens = 3_000
     harness.session.usage_summary.total_tokens = 15_000
@@ -514,6 +541,7 @@ def test_get_context_preserves_request_composition_and_detaches_files(
         16_000,
     )
     assert status["last_request"] == request
+    assert status["current"] == {"used_tokens": 7_000, "limit_tokens": 16_000}
     assert {
         "turns": status["turns"],
         "messages": status["messages"],

@@ -89,6 +89,11 @@ admin-granted only. Writes (metadata, archive, ingest) stay on the tier
 ladder (owner / project / admin), and an *unset* list means the historical
 behavior exactly.
 
+On a graph of the same project, a `circle:` entry admits only people who are in
+that project. Since 2026-12-25 this also holds for personal graphs: a person who
+left the project no longer reads your graph through one of its circles. To share
+with such a person, name them with `user:ID`.
+
 ### What the project knows (`r4 knowledge ls`)
 
 Added 2026-10-24 (knowledge plan K1.3). One list of the project's knowledge,
@@ -243,6 +248,11 @@ artifact row still references (same content hash) are kept (`kept_shared`).
 A failed object delete is shown as `failed` with its reason; the rows stay
 deleted.
 
+If other people added the same artifact, `r4` removes only your own
+contribution and says so; the artifact stays for them (`"deleted": false` with
+`--json`). The project owner and administrators delete it for everyone. If you
+never added it, the server refuses (403).
+
 The delete acts on your project only. An id of another project, an unknown
 id, or an id already deleted answers 404 and deletes nothing. It is a user
 verb: agents and Companion tools cannot delete.
@@ -258,6 +268,16 @@ relations a model extracts from **your own** uploads (decision K-1, ADR-084
 D-2): the document and its structure land established, the model's reading
 of it lands proposed. Expect most inbox rows to come from that.
 
+**Jobs that an agent starts (2026-12-25).** When an agent starts a job or a
+workflow, what that job adds to the graph waits for your review too: the
+documents, their text chunks and the records of the run. In a hosted session
+every call counts as the agent's. On your own machine, r4 marks the agent's
+calls and the platform relies on that mark. An agent never changes a row that a
+person has established: if it reads an established document differently, the job
+leaves the document as it was and says so in its result. Each text chunk is a
+row of its own, so expect a longer inbox. `establish --run` takes all rows of
+such a document in one step.
+
 The review inbox lists, for the project's graphs and your personal graphs,
 the pending graph-extension proposals (with who made them) and the proposed
 nodes and edges, one line per run with its row count and origin (`agent`,
@@ -266,11 +286,19 @@ nodes and edges, one line per run with its row count and origin (`agent`,
 ```bash
 r4 knowledge review [-p PROJECT] [--graph G] [--json]   # the inbox, by run
 r4 knowledge review --rows                              # every row, with its id
+r4 knowledge review show node-9012                      # open one proposed node
 r4 knowledge review approve gp-1234                     # approve a proposal
 r4 knowledge review reject gp-1234                      # decline it
 r4 knowledge review establish art-5678                  # promote one row
 r4 knowledge review establish --run loop-42             # every row of one run
 ```
+
+A loop or a teamup writes its proposals under its own work level. Until you
+establish such a row, other levels, and your own searches, do not show it. The
+inbox does: it lists the proposals of every level, with `scope=` naming the
+level. `show` opens one of them by its node id, with its text, evidence and
+links, and says when a part is cut or missing. It needs the right to write the graph, and it is for you only: the
+assistant cannot use it.
 
 The inbox shows the newest rows of each graph and says when a graph has
 more. `establish --run` and `establish <row-id>` reach a row however old it
@@ -286,6 +314,36 @@ origin and run; `r4 knowledge ls` shows who added each item (K1.3).
 
 From the SDK: `Client().knowledge.graph_proposed(graph_id, run_id=...)` and
 `Client().knowledge.establish(graph_id, row_id, kind="node"|"edge")`.
+
+### Knowledge of loops, team runs and worktrees
+
+Added 2026-12-25. A research loop, a team run or a worktree is a work level.
+What a level proposes shows only inside that level and those beneath it, until
+a person moves it on or archives it. For a worktree, `r4 worktree merge` and
+`r4 worktree remove --discard` do this together with the branch. For any other
+level, or to repeat the step later:
+
+```bash
+r4 knowledge ls --long                                  # shows each item's level
+r4 knowledge merge s-1/loop-42                          # move its proposals one level up
+r4 knowledge merge s-1/loop-42 --include-beneath        # and those of the levels beneath it
+r4 knowledge discard s-1/loop-42 --reason "dead end"    # archive them, and those beneath
+```
+
+- **Merged is not established.** From the top level, the items wait in
+  `r4 knowledge review` like any other proposal.
+- **Discarded is not deleted.** The items are archived with your reason and
+  show in no answer.
+- **Levels beneath.** A merge is refused while levels beneath hold proposals of
+  their own. r4 names them; decide about each, or add `--include-beneath`.
+- **Jobs that still run.** r4 says how many may still add something. Repeat the
+  command in about a minute; it is safe to repeat.
+- **When the server does not answer**, a finished git merge or the removal of a
+  worktree stands. r4 says what was left and prints the command to repeat, which
+  also works after the worktree is gone.
+
+Only a person can do this. In the assistant's shell these commands refuse, and
+`r4 worktree merge` does too.
 
 ### Ontologies (LinkML)
 
@@ -463,6 +521,22 @@ What to expect:
   list` names the job): each attempt prints its `Note:` lines, for example
   `extract_window_unparsed:<n>` when the model's answers had no usable graph
   (2026-11-14).
+
+**Scanned PDFs (2026-12-25).** A PDF that consists of page images has no text to
+extract. If the platform has a model that reads images for your project, it
+reads the pages in a job of its own and stores the text as a second document,
+`<name>.ocr.md`.
+
+- The text is a model's reading, so all its rows wait for your review. Each
+  text chunk names the pages it comes from.
+- One document gets at most 50 pages and 5 minutes. Split a longer PDF.
+- `r4 job describe <understand-job-id>` names the OCR job, or says why the PDF
+  was not read. The note of the OCR job names the pages that were not read:
+  pages after the limit, damaged pages and pages without text.
+- A PDF with text on any page is not sent to OCR. Its scanned pages stay unread.
+- A sensitive project uses only a model inside the site.
+- If there was no model when you uploaded the PDF, upload it again once there
+  is one.
 
 **Check what the platform uses.** `r4 doctor` (or `r4 health full`) prints a
 `knowledge_models` line:

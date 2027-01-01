@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/circles.retire.schema.json",
+  "title": "circles.retire",
+  "description": "circles.retire: the tombstoned circle row returned by the client.",
+  "x-bridge-protocol": 1,
+  "$ref": "#/$defs/CirclesRetireResult",
+  "$defs": {
+    "CircleRow": {
+      "type": "object",
+      "description": "One circle listing row (``api/circles.py`` ``_row_response``).",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "circle_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "retired_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project_id",
+        "circle_id",
+        "name",
+        "owner_id",
+        "status",
+        "retired_at",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": true
+    },
+    "CirclesRetireResult": {
+      "type": "object",
+      "description": "circles.retire: the tombstoned circle row returned by the client.",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "circle": {
+          "$ref": "#/$defs/CircleRow"
+        }
+      },
+      "required": [
+        "status",
+        "circle"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

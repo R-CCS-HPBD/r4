@@ -26,13 +26,17 @@ List what waits for review and decide it.
 
   r4 knowledge review                       what waits, grouped by run
   r4 knowledge review --rows                every proposed row
+  r4 knowledge review proposal <proposal>   read one proposal's evidence and changes
+  r4 knowledge review show <node-id>        open one proposed node
   r4 knowledge review approve <proposal>    approve an agent's graph proposal
   r4 knowledge review reject <proposal>     decline it
   r4 knowledge review establish <row-id>    promote one proposed node or edge
   r4 knowledge review establish --run <run> promote every proposed row of a run
 
 Rows come from agents, research loops, and the entities a model extracted
-from your uploads (origin: agent, loop, extracted).
+from your uploads (origin: agent, loop, extracted). `scope` names the work
+level (a loop, a teamup) that wrote a row; other levels do not see it until
+you establish it.
 """
 
 _PROJECT_HELP = "Project ID (default: current project)"
@@ -41,6 +45,10 @@ _TEXT_WIDTH = 80
 _PERSONAL_KINDS = ("personal", "user")
 #: Rows a run's establish reads per request (the server's maximum).
 _RUN_PAGE = 1000
+#: Where UMRS cuts a passage, a statement, and the summary of an inbox row.
+_PASSAGE_MAX = 4000
+_STATED_MAX = 20_000
+_SUMMARY_MAX = 200
 
 
 def _add_common(parser: argparse.ArgumentParser, *, nested: bool) -> None:
@@ -88,10 +96,18 @@ def register_review(sub: Any) -> None:
     listing.add_argument(
         "--rows", action="store_true", dest="show_rows", default=argparse.SUPPRESS, help=_ROWS_HELP
     )
+    proposal = actions.add_parser(
+        "proposal", help="Read one graph proposal: evidence and requested changes"
+    )
+    proposal.add_argument("proposal_id", help="Proposal id (from `r4 knowledge review`)")
+    _add_common(proposal, nested=True)
     for verb, text in (("approve", "Approve"), ("reject", "Decline")):
         p = actions.add_parser(verb, help=f"{text} a pending graph proposal")
         p.add_argument("proposal_id", help="Proposal id (from `r4 knowledge review`)")
         _add_common(p, nested=True)
+    show = actions.add_parser("show", help="Open one proposed node: text, evidence, links")
+    show.add_argument("row_id", help="Node id (from `r4 knowledge review --rows`)")
+    _add_common(show, nested=True)
     est = actions.add_parser("establish", help="Promote proposed rows to established")
     est.add_argument(
         "row_id", nargs="?", help="Node or edge id (from `r4 knowledge review --rows`)"
@@ -184,19 +200,32 @@ def _group_for(
 ) -> dict[str, Any]:
     key = (str(row.get("graph_id") or ""), str(row.get("run_id") or ""))
     if key not in groups:
-        groups[key] = {"graph_id": key[0], "run_id": key[1], "rows": 0, "origins": [], "sample": ""}
+        groups[key] = {
+            "graph_id": key[0],
+            "run_id": key[1],
+            "rows": 0,
+            "origins": [],
+            "scopes": [],
+            "sample": "",
+        }
     return groups[key]
 
 
+def _add_once(values: list[str], value: Any) -> None:
+    text = str(value or "")
+    if text and text not in values:
+        values.append(text)
+
+
 def run_groups(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One entry per (graph, run): row count, origins, a sample summary."""
+    """One entry per (graph, run): row count, origins, work levels, a
+    sample summary."""
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
         group = _group_for(groups, row)
         group["rows"] += 1
-        origin = str(row.get("origin") or "")
-        if origin and origin not in group["origins"]:
-            group["origins"].append(origin)
+        _add_once(group["origins"], row.get("origin"))
+        _add_once(group["scopes"], row.get("scope_path"))
         if not group["sample"] and row.get("kind") == "node":
             group["sample"] = str(row.get("summary") or "")
     return list(groups.values())
@@ -208,6 +237,12 @@ def run_groups(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _clip(text: Any, width: int = _TEXT_WIDTH) -> str:
     flat = " ".join(str(text or "").split())
     return flat if len(flat) <= width else flat[: width - 1] + "…"
+
+
+def _scope(*paths: Any) -> str:
+    """``scope=<work level>  `` for rows that name one, else nothing."""
+    named = ",".join(str(path) for path in paths if path)
+    return f"scope={named}  " if named else ""
 
 
 def _print_proposals(proposals: list[dict[str, Any]]) -> None:
@@ -225,7 +260,7 @@ def _print_rows(rows: list[dict[str, Any]]) -> None:
         print(
             f"  {r.get('kind')} {r.get('id')}  graph={r['graph_id']}  "
             f"origin={r.get('origin') or '-'}  run={r.get('run_id') or '-'}  "
-            f"{_clip(r.get('summary'))}"
+            f"{_scope(r.get('scope_path'))}{_clip(r.get('summary'))}"
         )
 
 
@@ -236,7 +271,7 @@ def _print_groups(rows: list[dict[str, Any]]) -> None:
         origins = ",".join(g["origins"]) or "-"
         print(
             f"  run {g['run_id'] or '-'}  {g['rows']} row(s)  origin={origins}  "
-            f"graph={g['graph_id']}  {_clip(g['sample'], 48)}"
+            f"graph={g['graph_id']}  {_scope(*g['scopes'])}{_clip(g['sample'], 48)}"
         )
 
 
@@ -277,6 +312,28 @@ def _decide(knowledge: Any, args: argparse.Namespace, *, approved: bool) -> int:
         return 0
     status = result.get("status") or ("approved" if approved else "declined")
     print(f"✓ proposal {args.proposal_id}: {status}")
+    return 0
+
+
+def _print_proposal(proposal: dict[str, Any]) -> None:
+    """Print the server's proposal without deciding or interpreting it."""
+    proposal_id = proposal.get("proposal_id") or proposal.get("id") or ""
+    graph_id = proposal.get("target_graph_id") or proposal.get("graph_id") or ""
+    print(f"proposal {proposal_id}  graph={graph_id}")
+    for key, value in proposal.items():
+        if key in {"proposal_id", "id", "target_graph_id", "graph_id"}:
+            continue
+        if value not in (None, "", [], {}):
+            print(f"{key}: {_text(value)}")
+
+
+def _proposal(knowledge: Any, args: argparse.Namespace) -> int:
+    """Read one visible proposal; UMRS remains the visibility boundary."""
+    proposal = knowledge.graph_proposal_info(args.proposal_id)
+    if args.as_json:
+        print(json.dumps(proposal, indent=2, default=str))
+    else:
+        _print_proposal(proposal)
     return 0
 
 
@@ -334,6 +391,100 @@ def _establish_by_id(
     return []
 
 
+def _open_node(knowledge: Any, args: argparse.Namespace) -> dict[str, Any] | None:
+    """The node, from the first graph to review that holds it."""
+    from ..client import denial_status
+
+    for graph in _review_graphs(knowledge, args.project, args.review_graph):
+        try:
+            page: dict[str, Any] = knowledge.review_node(
+                str(graph["graph_id"]), args.row_id, project_id=args.project
+            )
+            return page
+        except Exception as exc:  # noqa: BLE001 — a 404 means "not in this graph"
+            if denial_status(exc) != 404:
+                raise
+    return None
+
+
+def _show(knowledge: Any, args: argparse.Namespace) -> int:
+    page = _open_node(knowledge, args)
+    if page is None:
+        print(
+            f"✗ No node {args.row_id} you may review in project {args.project} "
+            "(an edge has no page: see `r4 knowledge review --rows`).",
+            file=sys.stderr,
+        )
+        return 1
+    if args.as_json:
+        print(json.dumps(page, indent=2, default=str))
+    else:
+        _print_node(page)
+    return 0
+
+
+def _text(value: Any) -> str:
+    """A server value for the terminal, control characters dropped."""
+    from ..workflow_serving import clean
+
+    if not isinstance(value, str):
+        value = json.dumps(value, indent=2, ensure_ascii=False)
+    return "\n".join(clean(line) for line in value.splitlines())
+
+
+def _heading(name: str, shown: int, total: Any) -> str:
+    """``name``, with how many are shown when the server left some out."""
+    more = isinstance(total, int) and total > shown
+    return f"{name} ({shown} of {total} shown)" if more else name
+
+
+def _statement(page: dict[str, Any]) -> tuple[str, Any]:
+    """The text of the node: its passage, else what its inbox row states."""
+    if page.get("passage"):
+        text, limit = page["passage"].get("text"), _PASSAGE_MAX
+    elif page.get("statement"):
+        text, limit = page["statement"], _STATED_MAX
+    else:
+        text, limit = (page.get("proposal") or {}).get("summary"), _SUMMARY_MAX
+    cut = len(text or "") >= limit
+    return (f"text (the first {limit} characters; there may be more)" if cut else "text"), text
+
+
+def _links(edges: dict[str, Any]) -> tuple[str, Any]:
+    groups = [group for group in edges.values() if isinstance(group, dict)]
+    ways = ("outgoing", "incoming")
+    shown = sum(len(group.get(way) or []) for group in groups for way in ways)
+    total = sum(int(group.get(f"{way}_total") or 0) for group in groups for way in ways)
+    return _heading("links", shown, total), edges
+
+
+def _node_fields(page: dict[str, Any]) -> list[tuple[str, Any]]:
+    node, evidence = page.get("node") or {}, page.get("evidence") or []
+    attrs, hidden = node.get("attrs") or {}, node.get("attrs_more") or 0
+    total = page.get("evidence_total") or 0
+    return [
+        ("label", node.get("label")),
+        ("status", node.get("tier")),
+        ("scope", node.get("scope_path")),
+        _statement(page),
+        (_heading("attributes", len(attrs), len(attrs) + hidden), attrs),
+        (_heading("evidence", len(evidence), total), evidence or ("none" if total else "")),
+        _links(page.get("edges") or {}),
+    ]
+
+
+def _print_node(page: dict[str, Any]) -> None:
+    node = page.get("node") or {}
+    print(f"{node.get('node_type') or 'node'} {node.get('id')}  graph={page.get('graph_id')}")
+    for name, value in _node_fields(page):
+        if value:
+            print(f"{name}: {_text(value)}")
+    if not _statement(page)[1] and node.get("tier") == "proposed":
+        print("Note: no text of this node was found; what it states may be missing here.")
+    if page.get("truncated"):
+        print("Note: this page is not complete. The server left out attributes, evidence or links.")
+
+
 def _establish_targets(knowledge: Any, args: argparse.Namespace) -> list[dict[str, Any]]:
     graphs = _review_graphs(knowledge, args.project, args.review_graph)
     if not args.run_id:
@@ -371,12 +522,12 @@ def _print_outcomes(outcomes: list[dict[str, Any]]) -> None:
 
 #: Actions that read or write a project's graphs (approve/reject are keyed by
 #: the proposal id alone and need no project).
-_PROJECT_ACTIONS = frozenset({"list", "establish"})
+_PROJECT_ACTIONS = frozenset({"list", "show", "establish"})
 
 
 def _refused_in_companion_shell(action: str) -> bool:
     """Humans establish: a Companion tool's shell may list, never decide."""
-    from ..knowledge import companion_shell
+    from ..actor import companion_shell
 
     if action == "list" or not companion_shell():
         return False
@@ -401,6 +552,8 @@ def handle_review(args: argparse.Namespace) -> int:
     knowledge = Client().knowledge
     handlers = {
         "list": lambda: _list(knowledge, args),
+        "proposal": lambda: _proposal(knowledge, args),
+        "show": lambda: _show(knowledge, args),
         "approve": lambda: _decide(knowledge, args, approved=True),
         "reject": lambda: _decide(knowledge, args, approved=False),
         "establish": lambda: _establish(knowledge, args),

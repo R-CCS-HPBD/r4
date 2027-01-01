@@ -1,6 +1,8 @@
 /**
  * The dock cap (plan section 2.2: "capped so the Thread keeps at least 12
- * rows at 80x24; a taller card scrolls inside itself"). Pure.
+ * rows at 80x24; a taller card scrolls inside itself"; since 2026-12-30 a
+ * card that asks about more than that shows takes rows from the Thread).
+ * Pure.
  */
 
 import { type Row, CARD_MIN_ROWS } from "../../../../r4-console-core/src/render/index";
@@ -18,11 +20,28 @@ import { type Row, CARD_MIN_ROWS } from "../../../../r4-console-core/src/render/
  *
  * Examples: (24, 4) → 8; (24, 3) → 9; (40, 4) → 16; (10, 4) → 3;
  * (5, 4) → 1; (4, 4) → 0; (3, 4) → 0.
+ *
+ * `need` (UX review 2026-12-30, finding rubric-03: at 80x24 a card showed
+ * the header of a diff and hid its changed lines and the policy warning
+ * while 14 rows of older Thread stayed): the rows the focused card needs
+ * to show all of what it asks about. The dock may then take the Thread
+ * down to `THREAD_MIN_ROWS` rows, and no more than the card needs:
+ *
+ *   max(<the number above>, min(left - THREAD_MIN_ROWS, need))
+ *
+ * Examples: (24, 4, 13) → 13; (24, 4, 40) → 17; (24, 4, 5) → 8;
+ * (10, 4, 40) → 3.
  */
-export function dockCap(height: number, fixed: number): number {
+export function dockCap(height: number, fixed: number, need?: number): number {
   const left = Math.max(0, height - fixed);
-  return Math.min(left, Math.max(CARD_MIN_ROWS, left - Math.floor(height / 2)));
+  const half = Math.min(left, Math.max(CARD_MIN_ROWS, left - Math.floor(height / 2)));
+  if (need === undefined) return half;
+  return Math.max(half, Math.min(left - THREAD_MIN_ROWS, need));
 }
+
+/** What the Thread keeps under a card that needs the rows: the end of the
+ * answer the card belongs to stays in view. */
+export const THREAD_MIN_ROWS = 3;
 
 /**
  * The Thread in exactly `room` rows: the LAST `room` rows of `whole` when

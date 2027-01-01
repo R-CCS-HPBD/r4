@@ -53,7 +53,7 @@ describe("approval card shows the whole command", () => {
     const lines = Array.from({ length: 30 }, (_, i) => `echo line-${i}`).join("\n");
     const frame = await renderCard(lines);
     expect(frame).toContain("echo line-0");
-    expect(frame).toContain("30 rows, 12 visible — scroll here");
+    expect(frame).toContain("rows 1–12 of 30 · 18 not shown yet");
     expect(frame).not.toContain("echo line-12");
   });
 

@@ -12,6 +12,7 @@ import { getCompanionBridge } from "../bridge";
 import { isOfflineBackend } from "../lib/console-mode";
 import type { ErrorCard } from "../types";
 import { Panel } from "../ui/Panel";
+import { ACTIVITY_LOG_NAME } from "../lib/activity-tabs";
 
 export function ErrorCardView(props: { msgId: string; card: ErrorCard }) {
   const actionLabel = () =>
@@ -85,8 +86,10 @@ export function ErrorCardView(props: { msgId: string; card: ErrorCard }) {
   );
 }
 
-/** The card's key line: its own verb (click / ↵ on an empty draft) or retry. */
-function verbLine(card: ErrorCard): string {
-  if (!card.retryable) return "↵ open /logs";
-  return `${card.verb ?? "↵ retry"} · l open /logs`;
+/** The card's key line: its own verb (click / ↵ on an empty draft) or retry.
+ * The tray it opens has one name, the pane's own title (UX review
+ * 2026-12-30, rubric-19: the card said "/logs", the pane "Activity log"). */
+export function verbLine(card: ErrorCard): string {
+  if (!card.retryable) return `↵ open the ${ACTIVITY_LOG_NAME}`;
+  return `${card.verb ?? "↵ retry"} · l open the ${ACTIVITY_LOG_NAME}`;
 }

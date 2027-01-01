@@ -92,7 +92,7 @@ export function ContextPopupOverlay() {
       overflow="hidden"
     >
       <box height={1} width="100%" overflow="hidden">
-        <text fg={palette.accent}>{truncate("Context window · turn-initial snapshot", width())}</text>
+        <text fg={palette.accent}>{truncate("Context window · latest round + request composition", width())}</text>
       </box>
       <scrollbox
         ref={(element: ScrollBoxRenderable) => {

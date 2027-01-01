@@ -183,13 +183,14 @@ class TestModelClient:
         assert status.status == DownloadJobStatus.RUNNING
         assert status.progress == pytest.approx(0.55)
 
-    def test_list_models_via_zmq_normalizes_compact_model_records(self):
+    def test_list_models_via_https_normalizes_compact_model_records(self):
         from r4.config import Config, DeployMode, TransportMode
         from r4.models import ModelClient, ModelStatus, ModelType
 
         transport = MagicMock()
         transport.is_connected = True
-        transport.request_model_list.return_value = {
+        http = MagicMock()
+        http.get.return_value = {
             "status": "ok",
             "models": [
                 {
@@ -211,6 +212,8 @@ class TestModelClient:
             )
         )
         client._umrs_transport = transport
+        client._http_core = http
+        client._is_umrs_direct = True
 
         models = client.list_models(limit=5)
 
@@ -220,4 +223,9 @@ class TestModelClient:
         assert models[0].storage_path == "/models/qwen3-8b"
         assert models[0].model_type == ModelType.LLM
         assert models[0].status == ModelStatus.AVAILABLE
-        transport.request_model_list.assert_called_once_with("user1", {"limit": 5, "offset": 0})
+        http.get.assert_called_once_with(
+            "http://localhost:8080/umrs/models",
+            params={"limit": 5, "offset": 0},
+            timeout=30,
+        )
+        transport.request_model_list.assert_not_called()

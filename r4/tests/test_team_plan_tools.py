@@ -262,6 +262,62 @@ def test_a_run_returns_the_structured_result_with_outputs_intact(wire) -> None:
     assert answer["budget"]["spent_tokens"] == 300
 
 
+def test_run_forwards_start_time_scope_grants(wire, monkeypatch) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    seen: dict[str, Any] = {}
+
+    def _capture(self, spec, **kwargs):
+        seen["spec"] = spec
+        seen["kwargs"] = kwargs
+        raise RuntimeError("stop before launch")
+
+    monkeypatch.setattr(team_service.TeamService, "submit", _capture)
+    answer = _call(
+        tools["team_plan_run"],
+        plan=_plan(),
+        args={"topic": "x"},
+        scope_grants=["ingest", "workflow:demo"],
+        wait_sec=30,
+    )
+
+    assert answer["ok"] is False
+    assert seen["spec"].context["scope_grants"] == ("ingest", "workflow:demo")
+    assert seen["kwargs"] == {"run_id": answer["run_id"], "durable": None}
+
+
+def test_run_refuses_an_unknown_scope_grant_before_launch(wire, monkeypatch) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    monkeypatch.setattr(
+        team_service.TeamService,
+        "submit",
+        lambda *_args, **_kwargs: pytest.fail("an agent run was submitted"),
+    )
+
+    answer = _call(
+        tools["team_plan_run"],
+        plan=_plan(),
+        args={"topic": "x"},
+        scope_grants=["delete-everything"],
+    )
+
+    assert answer["ok"] is False
+    assert "unknown grant 'delete-everything'" in answer["problems"][0]
+
+
+def test_run_without_scope_grants_leaves_the_context_undeclared(wire, monkeypatch) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    seen: dict[str, Any] = {}
+
+    def _capture(self, spec, **kwargs):
+        seen["spec"] = spec
+        raise RuntimeError("stop before launch")
+
+    monkeypatch.setattr(team_service.TeamService, "submit", _capture)
+    _call(tools["team_plan_run"], plan=_plan(), args={"topic": "x"}, wait_sec=30)
+
+    assert "scope_grants" not in seen["spec"].context
+
+
 def test_a_run_writes_under_the_run_root_with_the_leads_model_and_project(wire) -> None:
     broker = MemoryAgentBroker(_script(["a"]))
     tools, _manager, run_root = wire(broker)
@@ -501,6 +557,64 @@ def test_the_card_validates_with_the_executor_it_describes(wire) -> None:
     assert "\n" not in cards[0]
     assert not _missing(cards[0], "invalid", "url_model")
     assert not run_root.exists() or not any(run_root.iterdir())
+
+
+def test_resume_keeps_its_recorded_scope_grants(wire) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    run_id = _call(
+        tools["team_plan_run"],
+        plan=_plan(),
+        args={"topic": "x"},
+        scope_grants=["ingest"],
+        wait_sec=30,
+    )["run_id"]
+
+    answer = _call(tools["team_plan_run"], resume=run_id, scope_grants=["upload"], wait_sec=30)
+
+    assert answer["status"] == "success"
+    manifest = json.loads((Path(answer["result_path"]).parent / "resolution.json").read_text())
+    assert manifest["scope_grants"] == ["ingest"]
+
+
+def test_resume_keeps_an_explicitly_empty_scope_grant_list(wire) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    first = _call(
+        tools["team_plan_run"],
+        plan=_plan(),
+        args={"topic": "x"},
+        scope_grants=[],
+        wait_sec=30,
+    )
+    run_id = first["run_id"]
+    first_manifest = json.loads((Path(first["result_path"]).parent / "resolution.json").read_text())
+    assert first_manifest["scope_grants"] == []
+
+    answer = _call(tools["team_plan_run"], resume=run_id, scope_grants=["upload"], wait_sec=30)
+
+    assert answer["status"] == "success"
+    manifest = json.loads((Path(answer["result_path"]).parent / "resolution.json").read_text())
+    assert manifest["scope_grants"] == []
+
+
+def test_resume_refuses_an_unknown_scope_grant_before_launch(wire, monkeypatch) -> None:
+    tools, _manager, _root = wire(MemoryAgentBroker(_script(FACTS)))
+    run_id = _call(tools["team_plan_run"], plan=_plan(), args={"topic": "x"}, wait_sec=30)["run_id"]
+    executor = tools["team_plan_run"].__self__
+    monkeypatch.setattr(
+        executor,
+        "_start_resume",
+        lambda *_args, **_kwargs: pytest.fail("a resumed agent run was started"),
+    )
+
+    answer = _call(
+        tools["team_plan_run"],
+        resume=run_id,
+        scope_grants=["delete-everything"],
+        wait_sec=30,
+    )
+
+    assert answer["ok"] is False
+    assert "unknown grant 'delete-everything'" in answer["problems"][0]
 
 
 def test_the_resume_card_shows_the_recorded_plan(wire) -> None:

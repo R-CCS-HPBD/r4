@@ -309,7 +309,7 @@ describe("session-name cleaning (wire-context leak)", () => {
     "Local project-store files (F4 / r4 project verify): a.py, b.md. " +
     "Answer questions about THIS project. " +
     "If lab_catalog_search returns no hits, do not retry the same query — that tool is the governed Gateway catalog, a different store. Use knowledge_show or r4 project verify for local RC1 artifacts. " +
-    "Do not describe the AI4S platform unless the user asks.";
+    "Do not describe the UMRS platform unless the user asks.";
 
   it("strips the full [Project context] block, keeps the real prompt", () => {
     expect(cleanSessionTitle(`${contextPrefix} rank models on swe-bench`)).toBe(

@@ -1,7 +1,7 @@
 """``r4 workflow`` command handler (Phase 2k, 2026-04-25).
 
 Thin CLI wrapper around :class:`r4.workflows.WorkflowClient`, exposing
-``r4 workflow list|trigger|upload|status|cancel`` against the Gateway
+``r4 workflow list|plan|commit|trigger|upload|status|cancel`` against the Gateway
 endpoints implemented in ``gateway/gateway/routes/workflows.py``.
 
 ADR-113 (2026-11-08): every subcommand that names a workflow takes
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import shutil
 import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
@@ -23,8 +24,12 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from r4_contracts.workflows import resolve_workflow_ref, workflow_ref_label
 
+from .. import plan_approval
 from ..errors import APIError, R4Error
+from . import _workflow_chunks as batch
 from . import workflow_setup
+from ._default_venue import default_venue, naming_the_site
+from ._input_check import start_when_checked
 from ._serve_window import ENDPOINT_OVERRIDES_KEY, endpoint_overrides, parse_duration_sec
 from .base import CommandHandler
 from .commons_guard import (
@@ -35,6 +40,7 @@ from .commons_guard import (
 from .registry import command
 
 if TYPE_CHECKING:
+    from ..config import Config
     from ..workflows import WorkflowClient
 
 
@@ -55,6 +61,8 @@ class WorkflowCommand(CommandHandler):
                 "  r4 workflow list\n"
                 "  r4 workflow versions my-workflow\n"
                 "  r4 workflow upload ./workflow.zip\n"
+                "  r4 workflow plan my-workflow@1.2.0 --param foo=bar -o plan.json\n"
+                "  r4 workflow commit my-workflow@1.2.0 --plan plan.json\n"
                 "  r4 workflow trigger my-workflow@1.2.0 --param foo=bar\n"
                 "  r4 workflow export my-workflow -o ./exports/ --extract ./my-workflow-src\n"
                 "  r4 workflow trigger my-workflow --param foo=bar\n"
@@ -138,19 +146,25 @@ class WorkflowCommand(CommandHandler):
             action="append",
             default=[],
             metavar="S3_URI",
-            help="Selected object ref (repeatable); the workflow declaration chooses refs or stems",
+            help="Selected object ref (repeatable); the server derives stems",
+        )
+        selection.add_argument(
+            "--select-from",
+            metavar="FILE",
+            help="Read selected object refs and an optional selection digest from a JSON file",
         )
         selection.add_argument(
             "--input-batch",
             metavar="ID",
-            help="Durable input batch id for the workflow's declared selection parameter",
+            help="Input batch id (`r4 intake push --batch`): its verified objects of yours",
         )
         sub_trigger.add_argument(
             "--selection-digest",
             metavar="sha256:DIGEST",
-            help="Frozen selection digest (requires --select)",
+            help="The plan's input_manifest_digest (requires --select or --select-from)",
         )
         sub_trigger.add_argument("--project", dest="project_id")
+        _add_graph_arg(sub_trigger)
         sub_trigger.add_argument("--wait", action="store_true", help="Block until run finishes")
         sub_trigger.add_argument(
             "--mcp-tool",
@@ -163,6 +177,75 @@ class WorkflowCommand(CommandHandler):
         _add_endpoint_override_flags(sub_trigger)
         workflow_setup.add_setup_flags(sub_trigger)
         _register_gated_trigger(sub_trigger)
+
+        sub_plan = sub.add_parser(
+            "plan", help="Preview a run as a complete server-signed JSON plan; nothing runs"
+        )
+        sub_plan.add_argument("workflow_name", help="Workflow NAME or NAME@VERSION")
+        _add_version_arg(sub_plan)
+        sub_plan.add_argument("--param", "-p", action="append", default=[], metavar="KEY=VALUE")
+        sub_plan.add_argument("--params-json", metavar="JSON")
+        sub_plan.add_argument("--params-file", metavar="FILE")
+        sub_plan.add_argument(
+            "--input-file",
+            "-i",
+            action="append",
+            default=[],
+            metavar="KEY",
+            help="Input file key (repeatable)",
+        )
+        sub_plan.add_argument(
+            "--select",
+            action="append",
+            default=[],
+            metavar="REF",
+            help=(
+                "Selected s3://bucket/key object ref (repeatable); the server derives stems "
+                "and the workflow declaration chooses the parameter"
+            ),
+        )
+        sub_plan.add_argument(
+            "--select-from",
+            metavar="FILE",
+            help="Read selected object refs and an optional selection digest from a JSON file",
+        )
+        sub_plan.add_argument(
+            "--input-batch",
+            metavar="ID",
+            help=(
+                "Input batch id (`r4 intake push --batch`): its verified objects of yours; "
+                "mutually exclusive with --select/--select-from"
+            ),
+        )
+        sub_plan.add_argument(
+            "--selection-digest",
+            metavar="sha256:DIGEST",
+            help="The plan's input_manifest_digest (requires --select or --select-from)",
+        )
+        sub_plan.add_argument("--project", dest="project_id")
+        _add_graph_arg(sub_plan)
+        sub_plan.add_argument(
+            "--output",
+            "-o",
+            metavar="FILE",
+            help="Write the complete JSON plan to FILE instead of stdout",
+        )
+
+        sub_commit = sub.add_parser(
+            "commit", help="Run the exact server-signed plan saved by `workflow plan`"
+        )
+        sub_commit.add_argument("workflow_name", help="Workflow NAME or NAME@VERSION")
+        _add_version_arg(sub_commit)
+        sub_commit.add_argument(
+            "--plan", required=True, metavar="FILE", help="Complete JSON plan from `workflow plan`"
+        )
+        sub_commit.add_argument(
+            "--yes",
+            "-y",
+            action="store_true",
+            help="Approve a plan the assistant made without the question",
+        )
+        sub_commit.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         sub_run = sub.add_parser(
             "run",
@@ -200,14 +283,27 @@ class WorkflowCommand(CommandHandler):
             default=[],
             metavar="S3REF",
             help=(
-                "Selected s3://bucket/key object (repeatable); the workflow's selection "
-                "declaration chooses refs or stems and the parameter"
+                "Selected s3://bucket/key object ref (repeatable); the server derives stems "
+                "and the workflow declaration chooses the parameter"
             ),
+        )
+        sub_run.add_argument(
+            "--select-from",
+            metavar="FILE",
+            help="Read selected object refs and an optional selection digest from a JSON file",
         )
         sub_run.add_argument(
             "--input-batch",
             metavar="ID",
-            help="Server-side input batch id; mutually exclusive with --select",
+            help=(
+                "Input batch id (`r4 intake push --batch`): its verified objects of yours; "
+                "mutually exclusive with --select/--select-from"
+            ),
+        )
+        sub_run.add_argument(
+            "--selection-digest",
+            metavar="sha256:DIGEST",
+            help="The plan's input_manifest_digest (requires --select or --select-from)",
         )
         sub_run.add_argument("--project", dest="project_id")
         sub_run.add_argument("--wait", action="store_true", help="Block until run finishes")
@@ -230,6 +326,29 @@ class WorkflowCommand(CommandHandler):
             ),
         )
         sub_upload.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        sub_vendor = sub.add_parser(
+            "vendor",
+            help="Install wheel-only Python packages into a workflow's source directory",
+        )
+        sub_vendor.add_argument("directory", metavar="DIR", help="Workflow directory")
+        sub_vendor.add_argument(
+            "packages", nargs="*", metavar="PACKAGE", help="Package requirement, e.g. httpx==0.28"
+        )
+        sub_vendor.add_argument(
+            "--arch",
+            choices=("aarch64", "x86_64"),
+            default="aarch64",
+            help="Compute-node architecture (default: aarch64)",
+        )
+        sub_vendor.add_argument(
+            "--remove",
+            action="append",
+            default=[],
+            metavar="PACKAGE",
+            help="Remove a recorded package (repeatable); installs nothing",
+        )
+        sub_vendor.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         sub_delete = sub.add_parser(
             "delete",
@@ -317,15 +436,18 @@ class WorkflowCommand(CommandHandler):
         sub_cancel.add_argument(
             "--site", metavar="SITE", help="Cancel the execution at this registered site"
         )
+        sub_cancel.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         sub_approve = sub.add_parser("approve", help="Approve a waiting manual-gate step (W5)")
         sub_approve.add_argument("execution_id")
+        _add_site_arg(sub_approve)
         sub_approve.add_argument("step_name")
         sub_approve.add_argument("--approver", help="Approver identity for the audit trail")
         sub_approve.add_argument("--comment", help="Decision comment for the audit trail")
 
         sub_reject = sub.add_parser("reject", help="Reject a waiting manual-gate step (W5)")
         sub_reject.add_argument("execution_id")
+        _add_site_arg(sub_reject)
         sub_reject.add_argument("step_name")
         sub_reject.add_argument("--comment", help="Rejection reason for the audit trail")
 
@@ -403,6 +525,7 @@ class WorkflowCommand(CommandHandler):
             "watch", help="Live re-render an execution's step DAG until terminal"
         )
         sub_watch.add_argument("execution_id")
+        _add_site_arg(sub_watch)
         sub_watch.add_argument(
             "--interval",
             type=float,
@@ -422,6 +545,7 @@ class WorkflowCommand(CommandHandler):
             help="Show what an execution recorded per step: status, timing, the error tail",
         )
         sub_logs.add_argument("execution_id")
+        _add_site_arg(sub_logs)
         sub_logs.add_argument("--step", metavar="NAME", help="Only this step")
         sub_logs.add_argument(
             "--tail",
@@ -431,6 +555,59 @@ class WorkflowCommand(CommandHandler):
             help=f"Last N lines of each error (default {_LOG_TAIL_LINES}; 0 = all)",
         )
         sub_logs.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        sub_errors = sub.add_parser(
+            "errors",
+            help="Show an execution's workflow, failed-step, and error-log details",
+        )
+        sub_errors.add_argument("execution_id")
+        _add_site_arg(sub_errors)
+        sub_errors.add_argument(
+            "--tail",
+            type=int,
+            default=50,
+            metavar="N",
+            help="Maximum number of native error records (default 50)",
+        )
+        sub_errors.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        sub_executions = sub.add_parser(
+            "executions",
+            help="List one bounded page of workflow executions",
+            description=(
+                "List one bounded page of workflow executions. Pass next_cursor back as "
+                "--cursor for another page; no additional pages are fetched implicitly."
+            ),
+        )
+        _add_site_arg(sub_executions)
+        sub_executions.add_argument(
+            "--status",
+            choices=["submitted", "running", "succeeded", "failed", "cancelled"],
+            help="Filter by execution status",
+        )
+        sub_executions.add_argument(
+            "--limit",
+            type=_execution_limit,
+            default=50,
+            metavar="N",
+            help="Maximum rows to return (1-500, default 50)",
+        )
+        sub_executions.add_argument(
+            "--cursor",
+            metavar="CURSOR",
+            help="Opaque next_cursor returned by the previous page",
+        )
+        sub_executions.add_argument(
+            "--fields",
+            metavar="NAMES",
+            help="Comma-separated execution fields to return (execution_id is always kept)",
+        )
+        sub_executions.add_argument(
+            "--summary",
+            action="store_true",
+            help="Return counts by status and workflow instead of execution rows",
+        )
+        sub_executions.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         sub_lint = sub.add_parser(
             "lint",
@@ -494,8 +671,8 @@ class WorkflowCommand(CommandHandler):
         if not sub:
             print(
                 "Usage: r4 workflow "
-                "<list|versions|show|triggers|access|export|trigger|run|upload|adopt|delete|"
-                "definition|status|watch|logs|approve|reject|cancel|lint>",
+                "<list|versions|show|triggers|access|export|plan|commit|trigger|run|upload|vendor|adopt|delete|"
+                "definition|status|watch|logs|errors|approve|reject|cancel|lint>",
                 file=sys.stderr,
             )
             return 1
@@ -503,40 +680,43 @@ class WorkflowCommand(CommandHandler):
             # Client-side lint is offline: no credentials, no client (only
             # --server builds one, inside _cmd_lint). Tutorial 2026-11-23.
             return _cmd_lint(args)
+        if sub == "vendor":
+            # Vendoring is local too: it needs an installer, never a venue or login.
+            return _cmd_vendor(args)
 
         from ._helpers import _preflight_check
 
-        _preflight_check(action="workflow")
+        with default_venue(args) as venue:
+            _preflight_check(action="workflow")
 
-        handler = _subcommands().get(sub)
-        if handler is None:
-            print(f"Unknown workflow subcommand: {sub}", file=sys.stderr)
-            return 1
-        if sub in {"status", "results", "manifest", "outputs", "cancel"}:
-            client = _workflow_client(args)
-        else:
-            from ..client import Client
-
-            client = Client()
-        return handler(client.workflows, args)
+            handler = _subcommands().get(sub)
+            if handler is None:
+                print(f"Unknown workflow subcommand: {sub}", file=sys.stderr)
+                return 1
+            client = _workflow_client(args, venue)
+            with naming_the_site(args):
+                return handler(client.workflows, args)
 
 
-def _workflow_client(args: Namespace) -> Any:
-    """The default client, or one isolated client for ``--site``.
+def _workflow_client(args: Namespace, venue: Config | None) -> Any:
+    """The client of the default venue, of a requested site, or the default one.
 
     Execution IDs stay untouched here: companion ``id@site`` handles are
-    already split before they reach this client boundary.
+    already split before they reach this client boundary. ``trigger --site``
+    asks for a signed run and builds that site's client itself.
     """
     from ..client import Client
+    from ..config import get_config
 
-    site = getattr(args, "site", None)
+    if venue is not None:
+        return Client(config=venue)
+    site = None if args.workflow_command == "trigger" else getattr(args, "site", None)
     if not site:
         return Client()
-    from ..config import get_config
+    base = get_config()
     from ..sites import site_sources
     from ..source_context import config_for_source
 
-    base = get_config()
     source = next((source for source, _home in site_sources(base) if source.name == site), None)
     if source is None:
         print(f"Error: unknown site '{site}': choose a registered platform source", file=sys.stderr)
@@ -564,12 +744,33 @@ def _subcommands() -> dict:
         "triggers": _cmd_triggers,
         "access": _cmd_access,
         "export": _cmd_export,
+        "plan": _cmd_plan,
+        "commit": _cmd_commit,
         "show": _cmd_show,
         "watch": _cmd_watch,
         "logs": _cmd_logs,
+        "errors": _cmd_errors,
+        "executions": _cmd_executions,
         "lint": lambda _wf, args: _cmd_lint(args),
         "definition": _cmd_definition,
     }
+
+
+def _add_site_arg(parser: ArgumentParser) -> None:
+    parser.add_argument(
+        "--site", metavar="SITE", help="The registered site that runs the execution"
+    )
+
+
+def _execution_limit(value: str) -> int:
+    """Keep execution pages within the bounds of the UMRS list route."""
+    try:
+        limit = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("limit must be an integer from 1 to 500") from exc
+    if not 1 <= limit <= 500:
+        raise argparse.ArgumentTypeError("limit must be an integer from 1 to 500")
+    return limit
 
 
 def _add_version_arg(parser: ArgumentParser, help_text: str | None = None) -> None:
@@ -652,8 +853,16 @@ def _print_result_pin(result: object) -> None:
         print(line)
 
 
-#: What to do next for the ADR-113 error codes (``x-platform-error-code``).
+#: What to do next for a typed error code (``x-platform-error-code``): the
+#: ADR-113 version codes, the graph codes, and a project that requires a plan.
 _VERSION_ERROR_HINTS = {
+    # UMRS names its REST routes; these are the commands that call them.
+    "workflows.plan_required": (
+        "nothing was started. This project starts a workflow only from a plan: "
+        "`r4 workflow plan NAME ... --output plan.json`, read the plan, then "
+        "`r4 workflow commit NAME --plan plan.json`. A run definition has no plan of its "
+        "own: plan its workflow with its parameters (`r4 workflow definition show NAME`)"
+    ),
     "workflows.invalid_version": (
         "workflow.json needs `version` as MAJOR.MINOR.PATCH[-prerelease], e.g. 1.0.0"
     ),
@@ -667,14 +876,27 @@ _VERSION_ERROR_HINTS = {
     "workflows.source_mismatch": (
         "the pinned version's code changed since it was saved or planned; save or plan again"
     ),
+    "workflows.unknown_graph": (
+        "nothing was started. `r4 knowledge graphs` lists graphs; name one of this project, "
+        "or a personal one, that you may write"
+    ),
+    "workflows.graph_not_active": (
+        "nothing was started. An archived graph takes no results; name an active one"
+    ),
+    "workflows.graph_unavailable": "nothing was started. Try again in a moment",
 }
 
 
 def _print_error(exc: BaseException) -> None:
     """``Error: ...``, the typed error code when the server sent one, and the
-    next step for a workflow-version code (the dry run of 2026-11-23 saw a
-    bare 409 with no ``workflows.version_exists``)."""
+    next step for a code that has one (the dry run of 2026-11-23 saw a bare
+    409 with no ``workflows.version_exists``)."""
     print(f"Error: {exc}", file=sys.stderr)
+    _print_code_and_hint(exc)
+
+
+def _print_code_and_hint(exc: BaseException) -> None:
+    """The typed code and its next step, for a caller with its own first line."""
     details = getattr(exc, "details", None)
     code = details.get("code") if isinstance(details, dict) else None
     if code:
@@ -861,15 +1083,28 @@ def _cmd_reject(wf, args: Namespace) -> int:
 
 
 def _submit_gate_decision(wf, args: Namespace, *, approved: bool) -> int:
-    """Submit an approve/reject decision for a waiting gate step (W5)."""
+    """Submit an approve/reject decision for a waiting gate step (W5).
+
+    The decision is the person's (ADR-139 D-1): like ``r4 workflow commit``,
+    the command sends nothing in the assistant's shell, where nobody answers.
+    """
+    from ..hpc_signing import person_refusal
+
+    action = "approve" if approved else "reject"
+    refusal = person_refusal(action, needs_tty=False, command="r4 workflow")
+    if refusal:
+        tool = "The assistant uses its workflow_approve_gate tool, which asks you."
+        print(f"Error: {refusal} {tool}", file=sys.stderr)
+        return 1
     try:
-        status_obj = wf.approve_gate(
-            args.execution_id,
-            args.step_name,
-            approved=approved,
-            approver=getattr(args, "approver", None),
-            comment=getattr(args, "comment", None),
-        )
+        with naming_the_site(args):
+            status_obj = wf.approve_gate(
+                args.execution_id,
+                args.step_name,
+                approved=approved,
+                approver=getattr(args, "approver", None),
+                comment=getattr(args, "comment", None),
+            )
     except Exception as exc:  # noqa: BLE001
         _print_error(exc)
         return 1
@@ -1180,7 +1415,17 @@ def _parse_parameters(args: Namespace) -> tuple[dict, str | None]:
         params.update(_parse_kv_pairs(getattr(args, "param", []) or []))
     except ValueError as exc:
         return {}, str(exc)
+    _drop_reserved_parameter(params)
     return params, None
+
+
+def _drop_reserved_parameter(params: dict) -> None:
+    if "_input_manifest" in params:
+        params.pop("_input_manifest")
+        print(
+            "_input_manifest was dropped from the run parameters; the server writes it.",
+            file=sys.stderr,
+        )
 
 
 def _read_params_file(fpath) -> tuple[str | None, str | None]:
@@ -1348,6 +1593,7 @@ def _gated_request(
         site=site,
         yes=bool(args.yes),
         show_inputs=bool(args.show_inputs),
+        graph_id=getattr(args, "graph_id", None),
     )
 
 
@@ -1409,6 +1655,21 @@ def _confirm_at_terminal(args: Namespace) -> Namespace:
     return Namespace(**{**vars(args), "yes": False})
 
 
+def _add_graph_arg(parser: ArgumentParser) -> None:
+    parser.add_argument(
+        "--graph",
+        dest="graph_id",
+        metavar="GRAPH",
+        help="Knowledge graph (id or name) the results are added to "
+        "(default: the project's own graph)",
+    )
+
+
+def _graph_kwargs(args: Namespace) -> dict[str, str]:
+    graph_id = getattr(args, "graph_id", None)
+    return {"graph_id": graph_id} if graph_id else {}
+
+
 def _add_endpoint_override_flags(parser: ArgumentParser) -> None:
     """ADR-123 D-7: trigger-time overrides for the endpoints the run starts."""
     parser.add_argument(
@@ -1434,6 +1695,193 @@ def _apply_endpoint_overrides(args: Namespace, params: dict[str, Any]) -> None:
     )
     if overrides is not None:
         params[ENDPOINT_OVERRIDES_KEY] = overrides
+
+
+def _plan_project_id(wf: WorkflowClient, args: Namespace) -> str | None:
+    configured = getattr(getattr(wf, "_config", None), "project_id", None)
+    return args.project_id or (configured if isinstance(configured, str) else None)
+
+
+def _write_plan(plan: dict[str, Any], path: str | None) -> int:
+    rendered = json.dumps(plan, indent=2) + "\n"
+    if not path:
+        print(rendered, end="")
+        return 0
+    output = Path(path).expanduser()
+    try:
+        output.write_text(rendered, encoding="utf-8")
+    except OSError as exc:
+        print(f"Error: could not write plan {output}: {exc}", file=sys.stderr)
+        return 1
+    print(f"plan written: {output}")
+    return 0
+
+
+def _plan_lost_graph(plan: dict[str, Any], graph_id: str | None) -> bool:
+    """Whether a server that does not know ``--graph`` left it out of the plan."""
+    if not graph_id or (plan.get("signed") or {}).get("graph_id"):
+        return False
+    print("Error: this server cannot plan a run with --graph; no plan was kept", file=sys.stderr)
+    return True
+
+
+def _cmd_plan(wf: WorkflowClient, args: Namespace) -> int:
+    """Resolve and print a signed plan without setting up or triggering a run."""
+    params, err = _parse_parameters(args)
+    if err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 2
+    ref = _ref_or_error(args)
+    if ref is None:
+        return 2
+    name, version = ref
+    if not _apply_selection(wf, args, params, name, version):
+        return 2
+    project_id = _plan_project_id(wf, args)
+    if project_id:
+        params.setdefault("project_id", project_id)
+    try:
+        plan = wf.plan(
+            name,
+            version=version,
+            parameters=params,
+            input_files=args.input_file or None,
+            **_graph_kwargs(args),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _print_error(exc)
+        return 1
+    return _keep_plan(plan, args)
+
+
+def _keep_plan(plan: dict[str, Any], args: Namespace) -> int:
+    """Write the plan, then the number of runs a chunked one makes."""
+    if _plan_lost_graph(plan, args.graph_id):
+        return 1
+    code = _write_plan(plan, args.output)
+    line = batch.plan_line(plan)
+    if line:
+        # Without --output, stdout is the plan's JSON.
+        print(line, file=sys.stdout if args.output else sys.stderr)
+    _print_signature_note(plan)
+    return code
+
+
+def _print_signature_note(plan: dict[str, Any]) -> None:
+    """Say, on stderr, when UMRS answered that a commit cannot start this run.
+
+    A run under the person's own HPC account starts from their signature, or
+    under one standing grant of theirs (``grant_id``). Without this line they
+    learn it only when the commit is refused. Both fields are unsigned advice:
+    they choose this message and nothing else.
+    """
+    if plan.get("requires_intent") is not True or plan.get("grant_id"):
+        return
+    name = workflow_ref_label(
+        _clean(plan.get("workflow_name") or "NAME"), _clean(plan.get("version") or "")
+    )
+    # An empty grant_id also means several grants, or grants UMRS could not
+    # read, and it is a snapshot: the note says only what was known then.
+    print(
+        "note : `r4 workflow commit` cannot start this plan. The run is under your own HPC "
+        "account, and when the plan was made UMRS found no single standing grant of yours "
+        f"that covers it, so it needs your signature: run `r4 workflow trigger {name}` with "
+        "the same parameters and input files in your own terminal, and sign there. If a "
+        "standing grant of yours covers the run now, plan again.",
+        file=sys.stderr,
+    )
+
+
+def _read_signed_plan(path: str) -> tuple[dict[str, Any], str] | None:
+    """Read the signed object and digest without altering either value."""
+    try:
+        plan = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        print(f"Error: could not read --plan {path}: {exc}", file=sys.stderr)
+        return None
+    if not isinstance(plan, dict):
+        print("Error: --plan must contain a complete JSON plan object", file=sys.stderr)
+        return None
+    signed, digest = plan.get("signed"), plan.get("digest")
+    if not isinstance(signed, dict) or not isinstance(digest, str) or not digest:
+        print("Error: --plan must contain a signed object and a digest string", file=sys.stderr)
+        return None
+    return signed, digest
+
+
+def _print_commit_result(result: dict[str, Any], signed: dict[str, Any], as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(result, indent=2))
+        return 0
+    execution = result.get("execution") or {}
+    if not isinstance(execution, dict):
+        execution = {}
+    execution_id = execution.get("execution_id") or result.get("execution_id") or "-"
+    plan_id = result.get("plan_id") or execution.get("plan_id") or signed.get("plan_id") or "-"
+    print(f"execution_id : {execution_id}")
+    print(f"plan_id      : {plan_id}")
+    _print_lines(_graph_lines(signed) + batch.chunk_lines(batch.chunks_of(result)))
+    return 0
+
+
+def _graph_lines(signed: dict[str, Any]) -> list[str]:
+    graph_id = _clean(signed.get("graph_id") or "")
+    return [f"graph        : {graph_id}"] if graph_id else []
+
+
+def _print_lines(lines: list[str]) -> None:
+    for line in lines:
+        print(line)
+
+
+def _signed_value(value: Any) -> str:
+    shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    # A line break or a text-direction mark in a parameter could fake a line.
+    return shown if shown.isprintable() else json.dumps(value)
+
+
+def _agent_plan_approved(signed: dict[str, Any], digest: str, yes: bool) -> bool:
+    """Whether a person approved this plan of the assistant's, here and now.
+
+    Committing it sends the person's approval (ADR-139 D-4), so, like
+    ``r4 job commit``, the command refuses in the assistant's shell, shows
+    every value UMRS signed, and asks unless ``--yes`` was passed. A person's
+    own plan never comes here: its commit carries no approval.
+    """
+    from ..hpc_signing import person_refusal
+    from ._plan_confirm import plan_approved
+
+    refusal = person_refusal("commit", needs_tty=False, command="r4 workflow")
+    if refusal:
+        print(f"Error: {refusal} The assistant uses its job_commit tool.", file=sys.stderr)
+        return False
+    lines = [
+        f"Plan {digest[:12]}, made by the assistant. UMRS signed:",
+        *(f"  {key}: {_signed_value(signed[key])}" for key in sorted(signed)),
+    ]
+    return plan_approved(lines, yes, "Start this run?", sys.stdin, sys.stderr)
+
+
+def _cmd_commit(wf: WorkflowClient, args: Namespace) -> int:
+    """Commit exactly the signed object and digest returned by ``workflow plan``."""
+    ref = _ref_or_error(args)
+    if ref is None:
+        return 2
+    name, _version = ref  # The signed object, not a new client-side field, pins the version.
+    saved = _read_signed_plan(args.plan)
+    if saved is None:
+        return 2
+    signed, digest = saved
+    if plan_approval.is_agent_plan(signed) and not _agent_plan_approved(signed, digest, args.yes):
+        return 1
+    try:
+        # The person's own commit of a plan the assistant made is their approval.
+        approval = plan_approval.person_approval(signed, digest)
+        result = wf.commit(name, signed=signed, digest=digest, **approval)
+    except Exception as exc:  # noqa: BLE001
+        _print_error(exc)
+        return 1
+    return _print_commit_result(result, signed, args.as_json)
 
 
 def _cmd_trigger(wf, args: Namespace) -> int:
@@ -1464,11 +1912,15 @@ def _apply_selection(
     wf: Any, args: Namespace, params: dict, name: str, version: str | None
 ) -> bool:
     """Resolve the registered selection declaration only when its flags are used."""
-    if getattr(args, "selection_digest", None) is not None and not getattr(args, "select", None):
-        print("selection failed: --selection-digest requires --select", file=sys.stderr)
+    has_refs = bool(getattr(args, "select", None)) or getattr(args, "select_from", None) is not None
+    if getattr(args, "selection_digest", None) is not None and not has_refs:
+        print(
+            "selection failed: --selection-digest requires --select or --select-from",
+            file=sys.stderr,
+        )
         return False
     if (
-        not getattr(args, "select", None)
+        not has_refs
         and getattr(args, "input_batch", None) is None
         and getattr(args, "selection_digest", None) is None
     ):
@@ -1483,18 +1935,28 @@ def _apply_selection(
     return True
 
 
-def _trigger_registered(
-    wf: Any, args: Namespace, params: dict, name: str, version: str | None
-) -> int:
-    try:
-        result = wf.trigger(
+def _start_run(
+    wf: Any, args: Namespace, params: dict[str, Any], name: str, version: str | None
+) -> Any:
+    """Trigger the run once the server has checked the selected files."""
+    return start_when_checked(
+        lambda: wf.trigger(
             workflow_id=name,
             version=version,
             parameters=params,
             input_files=args.input_file or None,
             project_id=getattr(args, "project_id", None),
             wait=_waits(args),
+            **_graph_kwargs(args),
         )
+    )
+
+
+def _trigger_registered(
+    wf: Any, args: Namespace, params: dict, name: str, version: str | None
+) -> int:
+    try:
+        result = _start_run(wf, args, params, name, version)
     except Exception as exc:  # noqa: BLE001
         if _needs_signature(exc):
             print("This site runs your work under your own account: sign it.", file=sys.stderr)
@@ -1533,7 +1995,8 @@ def _waits(args: Namespace) -> bool:
 
 def _apply_run_selection(wf: Any, args: Namespace, params: dict[str, Any], manifest: Any) -> bool:
     """Apply a declared selection from the local bundle before uploading it."""
-    if not (getattr(args, "select", None) or getattr(args, "input_batch", None) is not None):
+    has_refs = getattr(args, "select", None) or getattr(args, "select_from", None) is not None
+    if not (has_refs or getattr(args, "input_batch", None) is not None):
         return True
     try:
         files = getattr(getattr(wf, "_parent", None), "files", None)
@@ -1558,7 +2021,20 @@ def _finish_trigger(
     code = _print_trigger_summary(result, args, name, version)
     if code or not getattr(args, "download", None):
         return code
+    chunks = batch.chunks_of(getattr(result, "outputs", None))
+    if chunks:
+        return _download_chunks(args, params, chunks)
     return workflow_setup.download_outputs(args, params, _str_attr(result, "execution_id"))
+
+
+def _download_chunks(args: Namespace, params: dict[str, Any], chunks: list[dict[str, Any]]) -> int:
+    """Each chunk's outputs into its own folder: two chunks may write one name."""
+    codes = []
+    for index, chunk in enumerate(chunks):
+        own = Namespace(**{**vars(args), "download": str(Path(args.download) / f"chunk-{index}")})
+        run_id = str(chunk.get("execution_id") or "")
+        codes.append(workflow_setup.download_outputs(own, params, run_id))
+    return max(codes)
 
 
 def _cmd_run(wf, args: Namespace) -> int:
@@ -1587,16 +2063,11 @@ def _cmd_run(wf, args: Namespace) -> int:
     print(f"upload accepted: {workflow_ref_label(workflow_id, version or '')}")
 
     try:
-        result = wf.trigger(
-            workflow_id=workflow_id,
-            version=version,
-            parameters=params,
-            input_files=args.input_file or None,
-            project_id=getattr(args, "project_id", None),
-            wait=_waits(args),
-        )
+        result = _start_run(wf, args, params, workflow_id, version)
     except Exception as exc:  # noqa: BLE001
         print(f"Error (trigger): {exc}", file=sys.stderr)
+        # The upload went through; a typed refusal still needs its next step.
+        _print_code_and_hint(exc)
         return 1
 
     return _finish_trigger(result, args, params, workflow_id, version)
@@ -1642,18 +2113,33 @@ def _print_trigger_summary(
 ) -> int:
     """Shared plain/JSON summary for trigger-family command results; the
     ``workflow : name@version`` line names what runs (ADR-113 D-3)."""
+    chunks = batch.chunks_of(getattr(result, "outputs", None))
+    code = batch.exit_code(chunks, getattr(result, "status", None))
     if args.as_json:
-        print(json.dumps(_status_to_dict(result), indent=2, default=str))
-        return 0
+        shown = {**_status_to_dict(result), **_chunks_json(chunks)}
+        print(json.dumps(shown, indent=2, default=str))
+        return code
 
     print(f"execution_id : {getattr(result, 'execution_id', '-')}")
     print(f"status       : {getattr(result, 'status', '-')}")
     pinned = _str_attr(result, "workflow_version") or version or ""
     _print_pin(name or _str_attr(result, "workflow_name"), pinned, "")
+    _print_lines(_batch_lines(chunks, getattr(result, "durable_job_id", None), args))
     if getattr(result, "error", None):
         print(f"error        : {result.error}")
         return 1
-    return 0
+    return code
+
+
+def _chunks_json(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """``{"chunks": …}`` as the server sent them; {} for one run."""
+    return {"chunks": chunks} if chunks else {}
+
+
+def _batch_lines(chunks: list[dict[str, Any]], job_id: object, args: Namespace) -> list[str]:
+    """The chunks of a parent and, when some failed, how to run those again."""
+    retry = batch.retry_lines(chunks, job_id, getattr(args, "site", None))
+    return [*batch.chunk_lines(chunks), *retry]
 
 
 def _print_upload_summary(result: object, scope: str) -> None:
@@ -1708,7 +2194,8 @@ def _cmd_watch(wf, args: Namespace) -> int:
     steps: list[Any] | None = None
     try:
         while True:
-            detail = wf.get_execution_detail(args.execution_id)
+            with naming_the_site(args):
+                detail = wf.get_execution_detail(args.execution_id)
             if steps is None:
                 steps = _watch_step_defs(wf, detail, args)
             _emit_watch(steps, detail, args)
@@ -1739,8 +2226,11 @@ def _emit_watch(steps: list[Any], detail: dict[str, Any], args: Namespace) -> No
         sys.stdout.write(json.dumps(_watch_json(steps, detail), default=str) + "\n")
     else:
         no_graph = bool(getattr(args, "no_graph", False))
-        frame = _watch_frame(None, detail, args.execution_id, steps=steps, no_graph=no_graph)
-        if sys.stdout.isatty():
+        height = shutil.get_terminal_size().lines if sys.stdout.isatty() else None
+        frame = _batch_frame(detail, args.execution_id, height) or _watch_frame(
+            None, detail, args.execution_id, steps=steps, no_graph=no_graph
+        )
+        if height is not None:
             print("\033[2J\033[H", end="")
         sys.stdout.write(frame + "\n")
     sys.stdout.flush()
@@ -1762,7 +2252,23 @@ def _watch_json(steps: list[Any], detail: Mapping[str, Any]) -> dict[str, Any]:
         **{key: _text_field(detail, key) for key in _PIN_KEYS},
         "steps": _status_json_steps(steps, detail),
         "serving": detail.get("serving"),
+        **_chunks_json(batch.chunks_of(detail)),
     }
+
+
+def _batch_frame(detail: Mapping[str, Any], execution_id: str, height: int | None = None) -> str:
+    """The watch frame of a chunked selection's parent, which runs no step
+    and serves nothing itself, cut to *height* lines; "" for one run."""
+    chunks = batch.chunks_of(detail)
+    if not chunks:
+        return ""
+    run = _clean(execution_id)
+    head = [f"watch {run}", _watch_head(detail, ""), *_progress_lines(detail)]
+    lines = batch.chunk_lines(chunks)
+    if height is not None:
+        # The last line of the terminal is for the cursor.
+        lines = batch.cut_lines(chunks, height - len(head) - 1, run)
+    return "\n".join(head + lines)
 
 
 def _watch_frame(
@@ -1859,7 +2365,7 @@ def _execution_step_defs(wf: Any, detail: Mapping[str, Any]) -> list[Any]:
     (ADR-113 D-4; best effort). A run from before ADR-113 has no
     ``workflow_version``: the describe then takes the default version."""
     name = detail.get("workflow_name")
-    if not name:
+    if not name or batch.chunks_of(detail):  # a chunked parent runs no step
         return []
     try:
         desc = wf.describe(name, version=detail.get("workflow_version") or None)
@@ -2088,6 +2594,126 @@ def _cmd_logs(wf: Any, args: Namespace) -> int:
     return 0
 
 
+def _cmd_errors(wf: Any, args: Namespace) -> int:
+    """Read the native bounded error records for one execution."""
+    data = wf.get_errors(args.execution_id, tail=args.tail)
+    if args.as_json:
+        print(json.dumps(data, indent=2, default=str))
+    else:
+        _print_workflow_errors(data, args.execution_id)
+    return 0
+
+
+def _execution_query(args: Namespace) -> dict[str, Any]:
+    """Only the execution-list inputs this command exposes, with no nulls."""
+    params: dict[str, Any] = {"limit": args.limit}
+    for name in ("status", "cursor", "fields"):
+        value = getattr(args, name, None)
+        if value is not None:
+            params[name] = value
+    if getattr(args, "summary", False):
+        params["summary"] = True
+    return params
+
+
+def _cmd_executions(wf: Any, args: Namespace) -> int:
+    """Read and render exactly one page from the existing execution-list route."""
+    data = wf.list_executions(_execution_query(args))
+    if args.as_json:
+        print(json.dumps(data, indent=2, default=str))
+        return 0
+    if isinstance(data, Mapping) and isinstance(data.get("summary"), Mapping):
+        _print_execution_summary(data["summary"])
+        return 0
+    _print_execution_page(data)
+    return 0
+
+
+def _print_execution_page(data: Any) -> None:
+    """Render the server's rows without changing their values or fetching more."""
+    rows = data.get("executions", []) if isinstance(data, Mapping) else []
+    if not isinstance(rows, list) or not rows:
+        print("No executions found.")
+        return
+    print(f"{'EXECUTION ID':<36} {'WORKFLOW':<28} {'STATUS':<12} TIMING")
+    for row in rows:
+        if isinstance(row, Mapping):
+            _print_execution_row(row)
+    next_cursor = data.get("next_cursor") if isinstance(data, Mapping) else None
+    if next_cursor:
+        print(f"next_cursor: {next_cursor}")
+
+
+def _print_execution_row(row: Mapping[str, Any]) -> None:
+    """Print identity, status, and whichever timing fields the page contains."""
+    execution_id = _clean(row.get("execution_id") or "-")
+    workflow = _clean(row.get("workflow_name") or "-")
+    status = _clean(row.get("status") or "-")
+    print(f"{execution_id:<36} {workflow:<28} {status:<12}")
+    for field in ("submitted_at", "started_at", "finished_at"):
+        if field in row and row[field] is not None:
+            print(f"  {field}: {_clean(row[field])}")
+
+
+def _print_execution_summary(summary: Mapping[str, Any]) -> None:
+    """Render the aggregate response, whose execution list is intentionally empty."""
+    print(f"total: {_clean(summary.get('total', 0))}")
+    for field in ("by_status", "by_type"):
+        counts = summary.get(field)
+        if isinstance(counts, Mapping):
+            for name, count in counts.items():
+                print(f"{field}.{name}: {_clean(count)}")
+    for field in ("oldest", "newest"):
+        if summary.get(field) is not None:
+            print(f"{field}: {_clean(summary[field])}")
+
+
+def _print_workflow_errors(data: Mapping[str, Any], execution_id: str) -> None:
+    """Render the execution, its steps, and the server's error records."""
+    execution = data.get("execution")
+    if not isinstance(execution, Mapping):
+        execution = {}
+    print(f"execution_id : {_clean(execution.get('execution_id') or execution_id)}")
+    workflow = execution.get("workflow_name") or execution.get("workflow_id") or "-"
+    print(f"workflow     : {_clean(workflow)}")
+    print(f"status       : {_clean(execution.get('status') or 'unknown')}")
+    if execution.get("error"):
+        print(f"workflow error: {_clean(execution['error'])}")
+    _print_error_steps(execution.get("steps"))
+    _print_error_logs(data.get("error_logs"))
+
+
+def _print_error_steps(steps: Any) -> None:
+    if isinstance(steps, Mapping):
+        steps = list(steps.values())
+    if not isinstance(steps, list):
+        return
+    for step in steps:
+        if not isinstance(step, Mapping):
+            continue
+        print(f"step         : {_clean(step.get('name') or '-')}")
+        print(f"  status     : {_clean(step.get('status') or 'unknown')}")
+        if step.get("error"):
+            print(f"  error      : {_clean(step['error'])}")
+
+
+def _print_error_logs(logs: Any) -> None:
+    if not isinstance(logs, list):
+        logs = []
+    print(f"error logs   : {len(logs)}")
+    if not logs:
+        print("  none")
+        return
+    for entry in logs:
+        if not isinstance(entry, Mapping):
+            continue
+        timestamp = _clean(entry.get("timestamp") or "-")
+        level = _clean(entry.get("level") or "ERROR")
+        source = _clean(entry.get("source") or "-")
+        print(f"  [{timestamp}] {level} {source}")
+        print(f"    {_clean(entry.get('message') or '')}")
+
+
 def _print_run_error(detail: dict[str, Any], steps: list[dict[str, Any]], tail: int) -> None:
     """The run's own error when no listed step carries it (a refusal before
     any step ran, a deadline, a cancel)."""
@@ -2112,6 +2738,9 @@ def _cmd_status(wf, args: Namespace) -> int:
     from ..workflow_serving import serving_view
 
     result, detail = wf.status_with_detail(args.execution_id)
+    chunks = batch.chunks_of(detail)
+    if chunks:
+        return _print_batch_status(result, detail, chunks, args)
     no_graph = bool(getattr(args, "no_graph", False)) and not args.as_json
     steps = [] if no_graph else _execution_step_defs(wf, detail)
     if args.as_json:
@@ -2124,6 +2753,19 @@ def _cmd_status(wf, args: Namespace) -> int:
     lines += _serving_lines(view, dag_drawn=bool(graph))
     print("\n".join(lines))
     return 0
+
+
+def _print_batch_status(
+    result: object, detail: Mapping[str, Any], chunks: list[dict[str, Any]], args: Namespace
+) -> int:
+    """The status of a chunked selection's parent; the exit code is its own."""
+    if args.as_json:
+        shown = {**_status_json(result, [], detail), **_chunks_json(chunks)}
+        print(json.dumps(shown, indent=2, default=str))
+    else:
+        _print_lines(_status_header_lines(result))
+        _print_lines(_batch_lines(chunks, detail.get("durable_job_id"), args))
+    return batch.exit_code(chunks, detail.get("status"))
 
 
 def _status_json(result: object, steps: list[Any], detail: Mapping[str, Any]) -> dict[str, Any]:
@@ -2151,12 +2793,23 @@ def _status_header_lines(result: object) -> list[str]:
 
 
 def _cmd_cancel(wf, args: Namespace) -> int:
-    ok = wf.cancel(args.execution_id)
-    if ok:
-        print(f"Cancelled {args.execution_id}")
+    """Say how far the cancel got (ADR-139 D-5), not that the run ended."""
+    from ..cancel_state import cancel_sentence, cancel_state_of
+
+    answer = wf.cancel(args.execution_id)
+    if not answer:
+        print(f"Failed to cancel {args.execution_id}", file=sys.stderr)
+        return 1
+    state = cancel_state_of(answer)
+    run_status = getattr(answer, "status", None)
+    if getattr(args, "as_json", False):
+        shown = {"execution_id": args.execution_id, "status": run_status, "cancel_state": state}
+        print(json.dumps(shown, indent=2, default=str))
         return 0
-    print(f"Failed to cancel {args.execution_id}", file=sys.stderr)
-    return 1
+    print(f"{args.execution_id}: {cancel_sentence(state)}")
+    if isinstance(run_status, str):
+        print(f"  Status: {run_status}")
+    return 0
 
 
 def _cmd_lint(args: Namespace) -> int:
@@ -2199,6 +2852,27 @@ def _cmd_lint(args: Namespace) -> int:
 
     print(output)
     return 1 if any(d.severity == "error" for d in merged) else 0
+
+
+def _cmd_vendor(args: Namespace) -> int:
+    """Vendor packages locally, or remove files owned by the local manifest."""
+    from ..workflow_vendor import VendorError, format_result, remove_packages, vendor_packages
+
+    try:
+        if args.remove:
+            if args.packages:
+                raise VendorError("Use either PACKAGE requirements or --remove, not both")
+            result = remove_packages(args.directory, args.remove)
+        else:
+            result = vendor_packages(args.directory, args.packages, arch=args.arch)
+    except (VendorError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        print(json.dumps(result.as_dict(), indent=2, sort_keys=True))
+    else:
+        print(format_result(result))
+    return 0
 
 
 def _workflow_to_dict(w) -> dict:
@@ -2317,7 +2991,7 @@ def _print_manifest_identity_and_inputs(manifest: Mapping[str, Any]) -> None:
 
 def _cmd_manifest(wf, args: Namespace) -> int:
     """Native-file result manifest (GET /gw/workflows/executions/<id>/manifest)."""
-    manifest = wf.get_result_manifest(args.execution_id)
+    manifest = _whole_manifest(wf, args.execution_id)
     if getattr(args, "download", None):
         if _manifest_outputs_error(manifest):
             return 1
@@ -2377,19 +3051,38 @@ def _is_absent_result_manifest_error(exc: R4Error) -> bool:
     return str(exc).startswith("Unknown gateway route:")
 
 
+def _whole_manifest(wf: WorkflowClient, execution_id: str) -> dict[str, Any]:
+    """The native manifest with the outputs of every page."""
+    manifest = wf.get_result_manifest(execution_id)
+    if not manifest.get("next_cursor"):
+        return manifest
+    return wf.complete_result_manifest(execution_id, manifest)
+
+
 def _optional_result_manifest(wf: WorkflowClient, execution_id: str) -> dict[str, Any] | None:
     """Return the native manifest, or None when an older UMRS has no route."""
     try:
-        return wf.get_result_manifest(execution_id)
+        manifest = wf.get_result_manifest(execution_id)
     except R4Error as exc:
         if not _is_absent_result_manifest_error(exc):
             raise
         return None
+    if not manifest.get("next_cursor"):
+        return manifest
+    return wf.complete_result_manifest(execution_id, manifest)
 
 
 def _cmd_results(wf, args: Namespace) -> int:
     """Per-step outputs of an execution (GET /gw/workflows/executions/<id>/results)."""
     result = wf.get_results(args.execution_id)
+    chunks = batch.chunks_of(getattr(result, "outputs", None))
+    if chunks:
+        return _batch_results(wf, args, result, chunks)
+    return _run_results(wf, args, result)
+
+
+def _run_results(wf: Any, args: Namespace, result: Any) -> int:
+    """The per-step outputs of one run."""
     execution_id, steps, artifacts = _results_view(result, args.execution_id)
     if args.as_json:
         result_manifest = _optional_result_manifest(wf, args.execution_id)
@@ -2430,6 +3123,31 @@ def _cmd_results(wf, args: Namespace) -> int:
         return _download_results(wf, args, execution_id, result_manifest)
     _print_download_hint(execution_id, artifacts)
     return 0
+
+
+def _batch_results(wf: Any, args: Namespace, result: object, chunks: list[dict[str, Any]]) -> int:
+    """The chunks of a chunked selection's parent, which has no output of its
+    own; ``--download`` fetches what every chunk produced."""
+    downloaded: list[str] = []
+    if getattr(args, "download", None):
+        for chunk in chunks:
+            paths = wf.download_result_outputs(str(chunk["execution_id"]), Path(args.download))
+            downloaded += [str(path) for path in paths]
+    if args.as_json:
+        shown = {**_status_to_dict(result), **_chunks_json(chunks)}
+        if getattr(args, "download", None):
+            shown["downloaded_files"] = downloaded
+        print(json.dumps(shown, indent=2, default=str))
+        return batch.exit_code(chunks, getattr(result, "status", None))
+    print(f"execution_id : {getattr(result, 'execution_id', None) or args.execution_id}")
+    print(f"status       : {getattr(result, 'status', '-')}")
+    _print_result_pin(result)
+    _print_lines(_batch_lines(chunks, getattr(result, "durable_job_id", None), args))
+    if getattr(args, "download", None):
+        print(f"download     : {len(downloaded)} file(s) in {args.download}")
+    else:
+        print("outputs of one chunk: r4 workflow results RUN")
+    return batch.exit_code(chunks, getattr(result, "status", None))
 
 
 def _download_results(

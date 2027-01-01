@@ -394,7 +394,7 @@ def test_cli_killed_multipart_push_resumes_only_missing_parts_against_umrs_route
         stream.write(b"x")
 
     killed = _RouterFilesClient(router, store, kill_after=1)
-    argv = ("push", str(root), "--bucket", "alice-data", "--json")
+    argv = ("push", str(root), "--bucket", "alice-data", "--json", "--transfer", "relay")
     with patch.object(intake, "FilesClient", return_value=killed):
         assert intake.IntakeCommand().handle(_intake_args(*argv)) == 1
     captured = capsys.readouterr()

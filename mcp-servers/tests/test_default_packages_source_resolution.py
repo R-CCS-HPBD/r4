@@ -89,3 +89,28 @@ def test_active_source_without_key_does_not_fall_back(name, tmp_path):
         },
     )
     assert _load(name)._gateway_from_sources() == ("", "")
+
+
+@pytest.mark.parametrize("name", _NAMES)
+@pytest.mark.parametrize(
+    ("url", "token"),
+    [
+        ("https://second.example", "k2"),
+        ("https://first.example", ""),
+        ("https://other.example", ""),
+    ],
+)
+def test_a_sources_key_goes_only_to_its_own_url(name, url, token, tmp_path, monkeypatch):
+    """``R4_GATEWAY_URL`` without a token: the key was sent to any URL (ADR-137)."""
+    _write(tmp_path, {**_TWO, "active": "second"})
+    monkeypatch.setenv("R4_GATEWAY_URL", url)
+    assert _load(name)._resolve_gateway() == (url, token)
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_the_environments_pair_is_used_as_given(name, tmp_path, monkeypatch):
+    """So r4's word for "no credential" (hatchling.py) keeps the key out."""
+    _write(tmp_path, {**_TWO, "active": "second"})
+    monkeypatch.setenv("R4_GATEWAY_URL", "https://other.example")
+    monkeypatch.setenv("R4_GATEWAY_TOKEN", "given")
+    assert _load(name)._resolve_gateway() == ("https://other.example", "given")

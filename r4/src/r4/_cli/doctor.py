@@ -365,10 +365,6 @@ def _check_toolchain() -> dict[str, object]:
         "apptainer",
         "docker",
         "podman",
-        "sbatch",
-        "squeue",
-        "scancel",
-        "srun",
     ):
         path = shutil.which(name)
         tools[name] = {"found": path is not None}

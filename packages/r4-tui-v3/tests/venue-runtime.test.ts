@@ -6,6 +6,7 @@
 import { describe, expect, test, beforeEach } from "bun:test";
 import {
   eligibleRemoteSources,
+  evaluateRemoteSync,
   formatLeaseRemaining,
   formatVenueChip,
   leaseRemainingFromIso,
@@ -103,6 +104,18 @@ describe("remote-turn watcher rules", () => {
     expect(remoteTurnDone({ baseTotal: 2, total: 4, phase: "idle", adopted: false })).toBe(false);
     expect(remoteTurnDone({ baseTotal: 2, total: 3, phase: "error", adopted: false })).toBe(true);
   });
+
+  test("host_lost ends a running remote sync step as an error", () => {
+    const step = evaluateRemoteSync(
+      { venue_state: "host_lost", runtime: { phase: "running", detail: "host h1 stopped reporting" } },
+      0,
+      "",
+    );
+    expect(step.done).toBe(true);
+    expect(step.phase).toBe("error");
+    expect(step.errorDetail).toContain("host_lost");
+    expect(step.errorDetail).toContain("host h1 stopped reporting");
+  });
 });
 
 describe("snapshot mapping + store sweep", () => {
@@ -168,5 +181,11 @@ describe("startTransition", () => {
     expect(failed.kind).toBe("failed");
     expect(failed.text).toContain("egress: boom");
     expect(startTransition({ ...base, state: "stopped" }).kind).toBe("stopped");
+  });
+
+  test("host_lost fails the start and surfaces the host reason", () => {
+    const transition = startTransition({ ...base, state: "host_lost", reason: "host h1 stopped reporting" });
+    expect(transition.kind).toBe("failed");
+    expect(transition.text).toContain("host h1 stopped reporting");
   });
 });

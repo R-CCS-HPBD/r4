@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 
 const gatewayFetchMock = mock(async (_path: string, _init?: RequestInit) => jsonResponse({}));
 
-mock.module("./gateway", () => ({ gatewayFetch: gatewayFetchMock }));
+// The view imported below reaches the title bar, which imports accountFetch.
+mock.module("./gateway", () => ({ gatewayFetch: gatewayFetchMock, accountFetch: gatewayFetchMock }));
 
 const {
   buildMediaReviewUrl,
@@ -101,6 +102,36 @@ describe("fetchMediaPlayable", () => {
     );
   });
 
+  it.each([false, null, undefined, "true"])(
+    "uses the derivative when original server_attested is %s",
+    async (serverAttested: unknown) => {
+      const payload = {
+        playable: true as const,
+        original: {
+          bucket: "project-output",
+          key: "runs/run-1/source.hevc.mp4",
+          content_type: "video/mp4",
+          etag: "original-etag",
+          verification: { server_attested: serverAttested },
+        },
+        derivative: {
+          bucket: "project-output",
+          key: "runs/run-1/source.h264.mp4",
+          content_type: "video/mp4",
+          etag: "derivative-etag",
+        },
+      };
+      gatewayFetchMock.mockResolvedValue(jsonResponse(payload));
+
+      const result = await fetchMediaPlayable("project-output", "runs/run-1/source.hevc.mp4");
+      const selection = selectMediaPlayback(result, () => "probably");
+
+      expect(selection?.kind).toBe("derivative");
+      expect(selection?.candidate).toEqual(payload.derivative);
+      expect(selection?.url).toBe(buildMediaReviewUrl(payload.derivative));
+    },
+  );
+
   it("aborts original playback when its ETag changes", async () => {
     const payload = {
       status: "playable" as const,
@@ -109,6 +140,7 @@ describe("fetchMediaPlayable", () => {
         key: "runs/run-1/source.hevc.mp4",
         content_type: "video/mp4",
         etag: "original-etag",
+        verification: { server_attested: true },
       },
       derivative: {
         bucket: "project-output",

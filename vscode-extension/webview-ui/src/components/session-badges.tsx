@@ -35,12 +35,12 @@ export function ServerSessionFilters() {
   };
   return (
     <div className="r4-sessions-filter" aria-label="Session filters">
-      <select className="r4-select r4-session-filter" value={filter.state} title="State" onChange={(e) => apply({ state: e.target.value })}>
+      <select className="r4-select r4-session-filter" value={filter.state} title="State" aria-label="Filter by state" onChange={(e) => apply({ state: e.target.value })}>
         {STATES.map((s) => (
           <option key={s} value={s}>{s || 'all states'}</option>
         ))}
       </select>
-      <select className="r4-select r4-session-filter" value={filter.venue} title="Venue" onChange={(e) => apply({ venue: e.target.value })}>
+      <select className="r4-select r4-session-filter" value={filter.venue} title="Venue" aria-label="Filter by venue" onChange={(e) => apply({ venue: e.target.value })}>
         {VENUES.map((v) => (
           <option key={v} value={v}>{v || 'all venues'}</option>
         ))}

@@ -192,3 +192,41 @@ def test_an_entry_is_one_line() -> None:
 
     assert handoff is not None
     assert handoff["done"] == ["a issues none"]
+
+
+def test_a_turn_waits_for_a_helper_until_its_closing_answer_is_due(clock: Clock) -> None:
+    control = _control(clock, 5400)
+    assert control.may_wait() is True
+
+    clock.now += 0.95 * 5400
+
+    assert (control.may_wait(), control.wait_over()) == (False, True)
+
+
+def test_a_message_ends_the_wait_for_a_helper(clock: Clock) -> None:
+    control = _control(clock, 60)
+    control.feed([_item("tell", "use x.py")])
+
+    assert (control.may_wait(), control.wait_over(), control.closed) == (False, True, False)
+
+
+def test_a_stop_that_was_heard_ends_the_wait_for_a_helper(clock: Clock) -> None:
+    """The answer to it is the last one, also once its closing answer is due."""
+    control = _control(clock, 5400)
+    control.feed([_item("stop", "")])
+    assert (control.may_wait(), control.wait_over()) == (False, True)
+
+    control.notes()
+
+    assert (control.time_to_wait(), control.may_wait(), control.wait_over()) == (False,) * 3
+    clock.now += 200
+    assert control.wait_over() is False
+
+
+def test_a_short_turn_stops_waiting_before_it_is_cut_off(clock: Clock) -> None:
+    """It has no closing answer: it ends out of time with the one it has."""
+    control = _control(clock, 60)
+    clock.now += 58
+
+    assert (control.may_wait(), control.wait_over()) == (False, False)
+    assert (control.closed, control.expired()) == (True, False)

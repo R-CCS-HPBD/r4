@@ -11,7 +11,10 @@ import {
   OTHER_SESSION,
   askReply,
   blurSide,
+  enterSide,
   enterView,
+  hasDetail,
+  selectTask,
   focusSide,
   initialSide,
   leaveChild,
@@ -60,7 +63,8 @@ describe("sideFrame", () => {
     const drawer = frameOf(open, 120);
     expect(drawer.placement).toEqual({ mode: "drawer", sideWidth: 40, threadWidth: 80 });
     expect(drawer.panel).toHaveLength(20);
-    expect(rowText(drawer.panel[0]!)).toMatch(/^│ Tasks\s+type to filter$/u);
+    expect(rowText(drawer.panel[0]!)).toBe("│ Tasks");
+    expect(rowText(drawer.panel[1]!)).toBe("│ › type to filter");
   });
 
   test("a dock from 160 with tasks: auto, drawn without a focus bar while the composer has the keys", () => {
@@ -105,8 +109,35 @@ describe("sideKey", () => {
     expect(result.action).toEqual({ kind: "answer", sid: "s1", askId: "a1", optionId: "y" });
   });
 
-  test("Enter on a child enters its Thread and closes the list; Esc in it goes back up", () => {
-    const entered = press(openSide(initialSide()), "down", "down", "enter").side;
+  // 2026-12-30 (UX review, decision D1): `always` is never one digit away.
+  test("the digit of `always` opens the Ask's card instead of answering; once and no still answer", () => {
+    const options = ["once", "always", "reject"].map((id) => ({ id, label: id }));
+    const ask = { id: "approval:7", kind: "approval", prompt: "run this?", options, allowNote: false };
+    const state = fold(new Log("s1", "x").push("ask.open", NOW - 1000, { ask }));
+    const open = openSide(initialSide());
+    const key = (chord: string) => sideKey(open, chord, ctxOf(open, state));
+    expect(key("1").action).toEqual({ kind: "answer", sid: "s1", askId: "approval:7", optionId: "once" });
+    expect(key("3").action).toEqual({ kind: "answer", sid: "s1", askId: "approval:7", optionId: "reject" });
+    const always = key("2");
+    expect(always.action).toBeUndefined();
+    // The card opens on the grant's own question, not on the choices with
+    // `once` preselected and no word of why nothing was sent.
+    expect(always.side).toMatchObject({ open: false, answering: "approval:7", granting: "always" });
+    expect(key("1").side.granting).toBeUndefined();
+  });
+
+  // 2026-12-24 (audit TEAM-1): Enter on a role entered a child Thread, and a
+  // role has no turns: an empty page. It asks for the role's detail viewer.
+  test("Enter on a role asks for its detail viewer; the list and the Thread stay as they are", () => {
+    const side = openSide(initialSide());
+    const result = press(side, "down", "down", "enter");
+    expect(result.action).toEqual({ kind: "detail", taskId: "role:experiment" });
+    expect(result.side.path.taskIds).toEqual([]);
+    expect(result.side.open).toBe(true);
+  });
+
+  test("a child Thread closes the list; Esc in it goes back up (the mount's path when a Task has no viewer)", () => {
+    const entered = enterSide(openSide(initialSide()), { state: STATE, sid: "s1" }, "s1", "role:experiment").side;
     expect(entered.open).toBe(false);
     expect(entered.path.taskIds).toEqual([TEAM, "role:experiment"]);
     const up = leaveChild(entered);
@@ -126,11 +157,14 @@ describe("sideKey", () => {
     expect(result.side.path.taskIds).toEqual([]);
   });
 
-  test("`.` opens the verb menu of the focused Task; a letter runs its command", () => {
+  test("`.` opens the verb menu of the focused Task; a letter runs its command, a stop once it is confirmed", () => {
     const menu = press(openSide(initialSide()), "down", "down", "down", ".");
     expect(menu.side.menu?.title).toBe("468124");
     expect(sideHasKeys({ ...menu.side, open: false })).toBe(true);
-    const run = sideKey(menu.side, "s", ctxOf(menu.side));
+    const ask = sideKey(menu.side, "s", ctxOf(menu.side));
+    expect(ask.action).toBeUndefined();
+    expect(ask.side.menu?.title).toBe("stop this job?");
+    const run = sideKey(ask.side, "s", ctxOf(ask.side));
     expect(run.side.menu).toBeNull();
     expect(run.side.menuTask).toBeNull();
     expect(run.action).toEqual({ kind: "run", command: { kind: "adapter", action: "cancelJob", id: "468124", done: "stopping job 468124" } });
@@ -144,11 +178,11 @@ describe("sideKey", () => {
     expect(closed.action).toBeUndefined();
   });
 
-  test("`.` on the plan row does nothing; on a Task the view no longer has: a toast", () => {
+  test("`.` on the plan row says so; on a Task the view no longer has: a toast", () => {
     const side = openSide(initialSide());
     const plan = press(side, "end", "up", ".");
     expect(plan.side.menu).toBeNull();
-    expect(plan.action).toBeUndefined();
+    expect(plan.action).toEqual({ kind: "toast", text: NO_VERBS });
     const gone = sideKey(side, ".", { ...ctxOf(side), state: fold(new Log("s1")) });
     expect(gone.side.menu).toBeNull();
     expect(gone.action).toEqual({ kind: "toast", text: NO_VERBS });
@@ -275,8 +309,19 @@ describe("Enter on a run, a step or a job opens its viewer (plan P7)", () => {
     expect(enterView({ kind: "teamup" })).toBeUndefined();
   });
 
-  test("a team-up still enters its child Thread", () => {
-    const entered = press(openSide(initialSide()), "down", "down", "enter").side;
-    expect(entered.path.taskIds.length).toBeGreaterThan(0);
+  // 2026-12-24 (audit TEAM-11): a typed `/teamup status <id>` opened Tasks
+  // with nothing selected.
+  test("selectTask opens the list on that Task, clears the filter and unfolds what is above it", () => {
+    const folded = { ...initialSide(), list: { cursor: null, filter: "zzz", folds: { [`task:s1:${TEAM}`]: true } } };
+    const next = selectTask(folded, { state: STATE, sid: "s1" }, "role:experiment");
+    expect(next).toMatchObject({ open: true, focused: true, list: { cursor: "task:s1:role:experiment", filter: "", folds: { [`task:s1:${TEAM}`]: false } } });
+    expect(selectTask(initialSide(), { state: STATE, sid: "s1" }, "teamup:nobody")).toBeUndefined();
+    expect(selectTask(initialSide(), { state: STATE, sid: "s9" }, TEAM)).toBeUndefined();
+  });
+
+  test("hasDetail: a team-up, a role, a loop, an iteration and a plan run's agent; not a sub-agent, a run or a job", () => {
+    for (const kind of ["teamup", "role", "loop", "iteration"]) expect(hasDetail({ kind, id: `${kind}:x` })).toBe(true);
+    expect(hasDetail({ kind: "agent", id: "planagent:r1:fit#1" })).toBe(true);
+    for (const kind of ["agent", "workflow", "step", "job", "plan"]) expect(hasDetail({ kind, id: `${kind}:x` })).toBe(false);
   });
 });

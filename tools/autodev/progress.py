@@ -204,7 +204,12 @@ def summary(found: list[Row], before: dict[str, str], since: str, activity: Acti
 
 
 def render(
-    found: list[Row], before: dict[str, str], since: str, activity: Activity, base: str
+    found: list[Row],
+    before: dict[str, str],
+    since: str,
+    activity: Activity,
+    base: str,
+    course: str = "",
 ) -> str:
     """The issue body: the overall bar, one bar per section, the summary."""
     lines = [
@@ -216,6 +221,7 @@ def render(
         "",
         summary(found, before, since, activity),
         "",
+        *([course, ""] if course else []),
         _waiting(activity),
         *_open_rows(found),
         "",

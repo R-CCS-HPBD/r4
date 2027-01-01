@@ -73,8 +73,12 @@ export interface HarnessState {
   mode: ComposerMode;
   queued: string[];
   readOnly: string | null;
+  /** A local `!command` runs. */
+  shellRunning: boolean;
   /** The clock the Esc and Ctrl+C chords read (ms). */
   now: number;
+  /** When the last turn ended by itself (`finishTurn`); null: none did. */
+  turnEndedAt: number | null;
 }
 
 export interface ComposerHarnessOptions {
@@ -122,7 +126,7 @@ export interface ComposerHarness {
 const NO_EDITOR: ExternalEditResult = { ok: false, error: "no editor" };
 
 function harnessState(overrides: Partial<HarnessState> = {}): HarnessState {
-  return { busy: false, mode: "chat", queued: [], readOnly: null, now: 1_000_000, ...overrides };
+  return { busy: false, mode: "chat", queued: [], readOnly: null, shellRunning: false, now: 1_000_000, turnEndedAt: null, ...overrides };
 }
 
 function harnessPorts(options: ComposerHarnessOptions, state: HarnessState): ComposerPorts {
@@ -180,7 +184,16 @@ function harnessEvents(state: HarnessState, rec: Recorder, onMode: (mode: Compos
       note(`toast:${text}`);
     },
     onEscape: () => void note("escape"),
-    onFocusThread: () => note("focus-thread"),
+    onFocusThread: (direct) => note(direct ? "focus-thread:direct" : "focus-thread"),
+    onStopShell() {
+      state.shellRunning = false;
+      note("stop-shell");
+    },
+    onSendQueuedNow() {
+      note(`send-now:${state.queued.join("|")}`);
+      state.queued.length = 0;
+    },
+    onBackground: () => note("background"),
     onHelp: () => note("help"),
     onQuit: () => note("quit"),
     onGlobalKey: (chord) => note(`global:${chord}`),
@@ -197,6 +210,8 @@ export function createComposerHarness(options: ComposerHarnessOptions = {}): Com
     queued: () => state.queued,
     mode: () => state.mode,
     readOnly: () => state.readOnly,
+    shellRunning: () => state.shellRunning,
+    turnEndedAt: () => state.turnEndedAt,
   };
   const events: ComposerEvents = {
     ...harnessEvents(state, rec, (next) => {
@@ -244,6 +259,7 @@ export function createComposerHarness(options: ComposerHarnessOptions = {}): Com
     finishTurn() {
       const next = state.queued.shift();
       state.busy = next !== undefined;
+      if (next === undefined) state.turnEndedAt = state.now;
       if (next !== undefined) events.onSend(next);
     },
   };

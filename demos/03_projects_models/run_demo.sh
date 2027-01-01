@@ -8,6 +8,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEMOS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# shellcheck disable=SC1091
 source "$DEMOS_DIR/lib/r4_demo.sh"
 
 demo_init "$@"
@@ -49,7 +50,12 @@ demo_try_cmd r4 job list --limit 10
 # Knowledge build-up: import sample artifacts, extract knowledge, verify
 # ---------------------------------------------------------------------------
 demo_step "Import sample artifacts into the project knowledge store"
-demo_try_cmd r4 project import "$DEMOS_DIR/sample_data"
+# The folders by name: images/ and texts/ hold broken links into umrs/, and one
+# broken link stops the whole import.
+demo_run_and_wait job r4 project import "$DEMO_PROJECT_ID" \
+    "$DEMOS_DIR/sample_data/papers" \
+    "$DEMOS_DIR/sample_data/code" \
+    "$DEMOS_DIR/sample_data/datasets"
 
 demo_step "Extract structured knowledge and build the knowledge graph"
 demo_try_cmd r4 project init

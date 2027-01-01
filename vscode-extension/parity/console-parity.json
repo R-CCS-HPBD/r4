@@ -1,6 +1,6 @@
 {
   "_comment": "ADR-103 D-4. Hand-classified VS Code status per console function; slash and pane rows are generated (scripts/parity-matrix.mjs --write). missing_max only goes down, except by the number of console rows a commit adds.",
-  "missing_max": 30,
+  "missing_max": 29,
   "rows": [
     {
       "id": "pane:catalog",
@@ -40,8 +40,10 @@
       "id": "pane:logs",
       "kind": "pane",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "wave": "VP-5",
+      "evidence": "vscode-extension/webview-ui/src/components/SystemTab.tsx",
+      "note": "Session logs card in SystemTab with refresh, explicit empty state and non-destructive errors; vscode-extension/src/agent-view.ts reads the existing companion get_event_log with limit 200 and preserves oldest-first events without an agent turn; test/logs-pane.test.mjs covers success, empty and failed refreshes"
     },
     {
       "id": "pane:loop",
@@ -123,8 +125,10 @@
       "id": "slash:/admin",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-6",
+      "note": "native bare /admin reuses get_governance_overview and governanceOverviewLines for a read-only governance overview; native /admin rag-stats [project-id] and /admin corpus-attrition <project-id> relay admin.rag_stats and admin.corpus_attrition; vscode-extension/test/chat-admin-verb.test.mjs covers the local claim, native reads, usage fail-closed behavior and RPC errors; admin mutations (including security label) remain unimplemented"
     },
     {
       "id": "slash:/agent",
@@ -204,8 +208,10 @@
       "id": "slash:/circles",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-6",
+      "note": "native /circles reads and enter, create, add, remove and retire membership writes use circles.list/circles.members/circles.create/circles.member_add/circles.member_remove/circles.retire with bounded rows and explicit malformed-reply, empty and bridge-error output; vscode-extension/test/chat-circles-verb.test.mjs, chat-circles-write-verbs.test.mjs and chat-circles-retire.test.mjs cover the host claim and /help"
     },
     {
       "id": "slash:/clear",
@@ -229,8 +235,9 @@
       "id": "slash:/codeview",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-7"
+      "status": "native",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "ChatVerbs.codeview and the /codereview and /git aliases open VS Code Source Control (workbench.view.scm) through host-hooks.ts without bridge startup or RPC; vscode-extension/test/chat-editor-verbs.test.mjs covers the native command and unavailable-hook paths"
     },
     {
       "id": "slash:/compact",
@@ -260,8 +267,10 @@
       "id": "slash:/connect",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
+      "wave": "VP-6",
+      "note": "editor-owned /connect invokes r4.addSource through the host hook with no bridge RPC or agent turn; the console's full connection wizard remains outside this bridge path"
     },
     {
       "id": "slash:/context",
@@ -304,6 +313,14 @@
       "status": "done",
       "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
       "note": "rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge"
+    },
+    {
+      "id": "slash:/effort",
+      "kind": "slash",
+      "source": "bridge",
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
+      "note": "rides dispatch_slash_command: /effort [LEVEL|default|unset] sets the session's effort and the reply is an output card; the console's picker of levels is not there; with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/endpoint",
@@ -368,8 +385,8 @@
       "source": "both",
       "status": "partial",
       "wave": "VP-6",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet"
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "native read-only chat overview for bare /governance through get_governance_overview, with ownership, quotas and recent audit sections (test/governance-overview.test.mjs, test/chat-governance-verbs.test.mjs); full pane parity remains open"
     },
     {
       "id": "slash:/grants",
@@ -425,8 +442,9 @@
       "id": "slash:/keybindings",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-7"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "opens VS Code's Keyboard Shortcuts editor through the host hook (workbench.action.openGlobalKeybindings); no bridge command is dispatched; test/chat-source-use.test.mjs"
     },
     {
       "id": "slash:/knowledge",
@@ -457,8 +475,10 @@
       "id": "slash:/login",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
+      "wave": "VP-6",
+      "note": "bare /login invokes r4.login through the host hook with no bridge RPC or agent turn; /login <JWT-or-onboarding-token> stays on the delegated bridge path and is redacted from transcript/history"
     },
     {
       "id": "slash:/logs",
@@ -491,8 +511,8 @@
       "source": "both",
       "status": "partial",
       "wave": "VP-6",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet"
+      "evidence": "vscode-extension/src/bridge/ops-verbs.ts",
+      "note": "native bare list, health/tools reads, and user-config enable/disable controls; enable/disable make one set_mcp_server_enabled request and render the console mcpToggledText result, with usage and RPC-error cards covered by vscode-extension/test/mcp-toggle-slash.test.mjs; richer console MCP surfaces remain, and unrelated argument forms ride dispatch_slash_command with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/memory",
@@ -516,7 +536,7 @@
       "source": "both",
       "status": "done",
       "evidence": "vscode-extension/src/bridge/model-mode.ts",
-      "note": "bare /models (list, ls, /model) is a picker over list_models: the current model marked, failed sources named; /models default <name> goes to the bridge; with r4.agent.backend=bridge"
+      "note": "bare /models (list, ls, /model) is a picker over list_models: the current model marked, failed sources named; native /models default <name> calls set_model once with persist_default=true, renders the saved profile default or an RPC error without dispatch_slash_command, covered by vscode-extension/test/model-default-native.test.mjs; native read-only /models registry calls list_up_models once and renders source, status, running state and the session model, with explicit empty and RPC-error states covered by vscode-extension/test/model-registry.test.mjs; with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/new",
@@ -524,7 +544,7 @@
       "source": "bridge",
       "status": "done",
       "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge"
+      "note": "native bare /new invokes BridgeAgentHost.newSession exactly once with no agent turn or dispatch_slash_command; argument-bearing forms retain bridge dispatch; vscode-extension/test/chat-native-session-controls.test.mjs covers the native and delegated paths"
     },
     {
       "id": "slash:/outcome",
@@ -646,8 +666,8 @@
       "source": "both",
       "status": "partial",
       "wave": "VP-5",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet"
+      "evidence": "vscode-extension/src/bridge/ops-verbs.ts",
+      "note": "native list/ls, status/show and publication reads plus start and stop/pause/resume loop controls without an agent turn; native start sends research_loop.start with the console's goal/project/iteration/session arguments and renders the returned loop id and runtime; live research cards and native workflow execution/start surfaces remain gaps; regressions: vscode-extension/test/research-start-verb.test.mjs, vscode-extension/test/research-start-host.test.mjs and vscode-extension/test/research-publication-verb.test.mjs"
     },
     {
       "id": "slash:/retry",
@@ -726,8 +746,9 @@
       "id": "slash:/settings",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/settings-rules.ts",
+      "note": "native rules support lists and mutates companion permission rules through permission_rules.list/remove (rules rm and descending removable-only clear), with usage and RPC error handling; bare and unrelated /settings arguments retain the existing native Settings editor path (workbench.action.openSettings '@ext:mnagaso.r4-platform') without bridge startup or RPC; focused test/chat-settings-rules-verb.test.mjs plus test/chat-settings-verb.test.mjs"
     },
     {
       "id": "slash:/share",
@@ -753,14 +774,16 @@
       "status": "partial",
       "wave": "VP-6",
       "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
-      "note": "read-only source.list_remote inventory: rows, provider, sanitized URL, key presence, sealed-remote badges and remote availability; empty and failed reads are chat lines. Open: source add, login/API-key entry, source switching and sealed-remote push/unpush mutations remain in the authenticated source UI."
+      "note": "bare /source keeps the read-only source.list_remote inventory; /source use NAME invokes r4.switchSource for the established switch, reconnect and view-refresh flow without an agent turn; add/remove and push/unpush mutations remain in the authenticated source UI."
     },
     {
       "id": "slash:/statusline",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "native",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-6",
+      "note": "ChatVerbs.statusline reads, sets and clears the native r4.statusline.command setting through host-hooks.ts without bridge startup or RPC; StatuslineCommand executes it in the first workspace folder (or the extension host's cwd), with bounded single-flight refreshes, and renders only the first stdout line clipped to 60 characters in a separate non-account status-bar item; empty output, nonzero exit, timeout and execution errors hide only that item; vscode-extension/test/chat-statusline-verb.test.mjs covers native configuration and vscode-extension/test/statusline-command.test.mjs covers execution and rendering"
     },
     {
       "id": "slash:/sweep",
@@ -831,8 +854,10 @@
       "id": "slash:/term",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-7"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-7",
+      "note": "bare ChatVerbs.term and /terminal open the R4 Console editor terminal (r4.openConsole) through host-hooks.ts without bridge startup or RPC; vscode-extension/test/chat-editor-verbs.test.mjs covers both aliases and unavailable-hook paths; argument-bearing /term forms remain delegated to the bridge"
     },
     {
       "id": "slash:/theme",
@@ -854,8 +879,10 @@
       "id": "slash:/tour",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-7"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-7",
+      "note": "native read-only /tour and /tour map show the shared bounded chapter map with console-wizard guidance and no bridge RPC or agent turn; chapter/step navigation and the full function index remain in the interactive console"
     },
     {
       "id": "slash:/trace",
@@ -933,8 +960,8 @@
       "id": "slash:/work",
       "kind": "slash",
       "source": "console",
-      "status": "done",
-      "note": "the Work pane as one card: workflows, plan runs, teams, loops, jobs, endpoints (each its own read); show|run <workflow> (the console's definition card and trigger line); with r4.agent.backend=bridge",
+      "status": "partial",
+      "note": "the Work pane as one card: workflows, plan runs, teams, loops, jobs, endpoints (each its own read); show|run <workflow> (the console's definition card and trigger line); executions reads one bounded page through workflow.executions.list with status/limit/cursor and next_cursor, rendering the server rows (test/workflow-executions.test.mjs); logs, status and cancellation through workflow.logs/status/cancel with server state, progress and errors; results through workflow.results with native=true and shared wfResultsRows (test/work-results.test.mjs); detail and watch coverage remain separate; with r4.agent.backend=bridge",
       "evidence": "vscode-extension/src/bridge/work-verbs.ts"
     },
     {
@@ -942,8 +969,8 @@
       "kind": "slash",
       "source": "bridge",
       "status": "partial",
-      "evidence": "vscode-extension/src/bridge/mgmt-cards.ts",
-      "note": "list, show, status, results as cards; run, cancel, approve through the bridge's dispatcher; no graph, export, versions, logs (the console answers those itself); with r4.agent.backend=bridge",
+      "evidence": "vscode-extension/src/bridge/work-verbs.ts",
+      "note": "list, show, status, results as cards; /work results EXEC_ID uses workflow.results with native=true and shared wfResultsRows (test/work-results.test.mjs); /work delete NAME[@VERSION] confirms through the host hook and uses workflow.delete (test/work-delete.test.mjs); /work versions and /workflow versions NAME are read-only, default-first history from one workflow.list with shared version labels/digests and optional creation/run metadata (test/workflow-versions-chat.test.mjs); run, cancel, approve and all other /workflow forms remain on the bridge's dispatcher; no execution or DAG parity, graph, export or logs here; with r4.agent.backend=bridge",
       "wave": "VP-4"
     },
     {
@@ -976,7 +1003,7 @@
       "source": "console",
       "status": "done",
       "evidence": "vscode-extension/webview-ui/src/components/AskCards.tsx",
-      "note": "inline card, y/Enter a n keys (ADR-104 amendment 1: no p), with r4.agent.backend=bridge (VP-2; default flips in VP-3)"
+      "note": "inline card: y/Enter allow once, n/Esc reject, a then Enter always this session (never one key); ADR-104 amendment 1: no p, with r4.agent.backend=bridge (VP-2; default flips in VP-3)"
     },
     {
       "id": "interaction:approval-diff",
@@ -1032,7 +1059,7 @@
       "source": "console",
       "status": "done",
       "evidence": "vscode-extension/src/bridge/chat-panels.ts",
-      "note": "each chat tab is a WebviewPanel with its own bridge and host (cap 8, as the console's); R4: New Chat Tab, ⧉ on a Sessions row; with r4.agent.backend=bridge"
+      "note": "each chat tab is a WebviewPanel with its own bridge and host (cap 8, as the console's); R4: New Chat in Editor Tab, ⧉ on a Sessions row; with r4.agent.backend=bridge"
     },
     {
       "id": "interaction:citation-preview",
@@ -1070,8 +1097,10 @@
       "id": "interaction:completion-bell",
       "kind": "interaction",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "done",
+      "wave": "VP-6",
+      "evidence": "vscode-extension/src/bridge/completion-attention.ts",
+      "note": "successful bridge turns of at least 20 seconds use the console threshold and r4.completionBell (default true) for a non-modal VS Code information notification; failures and shorter turns stay silent; vscode-extension/test/completion-attention.test.mjs covers the boundary, opt-out, error path, fake clock and notification failure"
     },
     {
       "id": "interaction:cost-chip",
@@ -1094,8 +1123,8 @@
       "kind": "interaction",
       "source": "console",
       "status": "done",
-      "evidence": "vscode-extension/webview-ui/src/lib/esc-ladder.ts",
-      "note": "popups close first; Esc stops a streaming reply; Esc Esc (600 ms) on an empty composer opens /rewind; with r4.agent.backend=bridge"
+      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
+      "note": "popups close first; Esc stops a streaming reply; native bare /stop invokes BridgeAgentHost.cancel exactly once and bypasses the busy-slash guard without dispatch_slash_command; Esc Esc (600 ms) on an empty composer asks whether to rewind, and only Enter there sends /rewind; with r4.agent.backend=bridge"
     },
     {
       "id": "interaction:execution-dag",
@@ -1108,8 +1137,9 @@
       "id": "interaction:external-editor",
       "kind": "interaction",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-7"
+      "status": "native",
+      "evidence": "vscode-extension/src/bridge/editor-hooks.ts",
+      "note": "Ctrl+E opens the full draft in an untitled editor via openComposerDraftEditor; save returns saved text, close returns cancelled, failures return error; request-id, session and draft-revision checks reject stale results without submitting (composer: vscode-extension/webview-ui/src/lib/external-editor.ts; tests: vscode-extension/test/f16-composer-editor.test.mjs)"
     },
     {
       "id": "interaction:help-overlay",
@@ -1205,7 +1235,7 @@
       "source": "console",
       "status": "done",
       "evidence": "vscode-extension/webview-ui/src/components/AskCards.tsx",
-      "note": "plan card a/m/n → confirm_plan, with r4.agent.backend=bridge (VP-2; default flips in VP-3)"
+      "note": "plan card with the plan's text: m/Enter run asking for each tool, n/Esc keep planning, a then Enter auto-approve → confirm_plan, with r4.agent.backend=bridge (VP-2; default flips in VP-3)"
     },
     {
       "id": "interaction:prompt-history",
@@ -1279,6 +1309,14 @@
       "note": "todos panel from get_session_plan after each turn; with r4.agent.backend=bridge"
     },
     {
+      "id": "interaction:session-turn-navigation",
+      "kind": "interaction",
+      "source": "console",
+      "status": "done",
+      "evidence": "vscode-extension/webview-ui/src/lib/turn-navigation.ts",
+      "note": "bounded previous/next user-turn anchors in vscode-extension/webview-ui/src/components/Transcript.tsx; disabled at both ends and for empty or untagged transcripts; regression: vscode-extension/test/f16-turn-navigation.test.mjs"
+    },
+    {
       "id": "interaction:slash-popup",
       "kind": "interaction",
       "source": "console",
@@ -1290,10 +1328,10 @@
       "id": "interaction:source-stale-warning",
       "kind": "interaction",
       "source": "console",
-      "status": "partial",
+      "status": "done",
       "wave": "VP-2",
       "evidence": "vscode-extension/src/agent-view.ts",
-      "note": "warns for the ACP child; bridge source digest not read yet"
+      "note": "ACP and companion-bridge warnings are forwarded as sourceStale to the persistent StatusBar badge; regression coverage: vscode-extension/test/bridge-source-stale.test.mjs and vscode-extension/test/statusbar-source-stale.test.mjs"
     },
     {
       "id": "interaction:status-backend-chips",
@@ -1310,8 +1348,8 @@
       "source": "console",
       "status": "partial",
       "wave": "VP-2",
-      "evidence": "vscode-extension/webview-ui/src/components/StatusBar.tsx",
-      "note": "model and mode shown; no perm badge or project-rule count"
+      "evidence": "vscode-extension/test/f16-permission-mode.test.mjs",
+      "note": "StatusBar shows model, interaction mode and the session permission mode (unknown when unavailable); no project-rule count"
     },
     {
       "id": "interaction:streaming-reply",
@@ -1344,7 +1382,7 @@
       "source": "console",
       "status": "partial",
       "wave": "VP-4",
-      "note": "plan events as one keyed row per run (agent results with counts and tokens, the finish) and the gate row; the Work pane's plan rows and result drill-in come with the Work view",
+      "note": "plan events as one keyed row per run (agent results with counts and tokens, the finish) and the gate row; native /teamup result <run-id> reads team.plan_result once and renders stored status, agent counts, tokens and output or a pending/empty state, covered by vscode-extension/test/teamup-plan-result.test.mjs; the Work pane's plan rows come with the Work view",
       "evidence": "vscode-extension/src/bridge/teamup-verbs.ts"
     },
     {
@@ -1406,8 +1444,10 @@
       "id": "interaction:workflow-badge",
       "kind": "interaction",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-4"
+      "status": "done",
+      "wave": "VP-4",
+      "evidence": "vscode-extension/webview-ui/src/components/WorkflowBadge.tsx",
+      "note": "live execution count and latest-run completed/total steps from studioState; activation opens Studio's Executions panel and focuses the latest live execution; hidden when none are live"
     },
     {
       "id": "interaction:workflow-definition-card",
@@ -1415,8 +1455,8 @@
       "source": "console",
       "status": "partial",
       "wave": "VP-4",
-      "evidence": "vscode-extension/src/agent-view.ts",
-      "note": "workflows/describe on the ACP rail; no parameters, graph, run line"
+      "evidence": "vscode-extension/webview-ui/src/components/MgmtCardRow.tsx",
+      "note": "workflow_describe on the existing bridge; wf-show renders parameter types, required/default state and descriptions plus declared step dependencies and an honest empty graph state (test/workflow-definition-card.test.mjs); the shared /workflow trigger run line and required-value guidance are shown (test/workflow-run-line.test.mjs); no workflow execution parity — the card is read-only"
     }
   ]
 }

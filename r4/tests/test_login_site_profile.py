@@ -50,7 +50,7 @@ def _login_profile(monkeypatch, claims: dict, *options: str, auth: bool = False)
         "_finish_login",
     ):
         monkeypatch.setattr(login, name, lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda _profile: None)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda *_args: None)
     monkeypatch.setattr(login, "_report_login_outcome", lambda *_args: True)
     monkeypatch.setattr("r4._cli._helpers._configure_profile_auth", lambda *_args, **_kwargs: True)
 
@@ -69,7 +69,7 @@ def _run_login(
     """Run login with only its identity and server-site calls replaced."""
     monkeypatch.setenv("R4_CONFIG_HOME", str(tmp_path / "r4"))
     monkeypatch.setattr("r4._cli._helpers._configure_profile_auth", lambda *a, **kw: True)
-    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda _profile: verdict)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda *_args: verdict)
     monkeypatch.setattr(login, "_finish_login", lambda _args: None)
     monkeypatch.setattr(login, "_select_login_platform", lambda _profile: None)
     monkeypatch.setattr(login, "_display_jwt_info", lambda *_args, **_kwargs: None)

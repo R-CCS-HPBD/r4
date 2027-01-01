@@ -18,8 +18,10 @@ export const FREE_ANSWER_HINT = "  type the answer and enter, or /reject";
  *
  * 1. `"<glyph> <prompt>"`: glyph = `stateGlyph("needsYou", { ascii: glyphs.ascii })`
  *    (`?` in both sets), prompt = `safeText(ask.prompt)`.
- * 2. When `ask.preview` is a non-empty string: one line `"  <line>"` for
- *    each line of `safeText(ask.preview, true).split("\n")`.
+ * 2. When `ask.preview` is a non-empty string that is not the prompt over
+ *    again: one line `"  <line>"` for each line of
+ *    `safeText(ask.preview, true).split("\n")`. (2026-12-30, rubric-18: an
+ *    approval whose preview is its prompt printed its title twice.)
  * 3. When `ask.reason` is a non-empty string:
  *    `"  asked because: <safeText(ask.reason)>"`.
  * 4. For each option at index i: `"  <i + 1> <safeText(option.label)>"`.
@@ -34,13 +36,18 @@ export const FREE_ANSWER_HINT = "  type the answer and enter, or /reject";
  */
 export function askLines(ask: Pick<Ask, "prompt" | "options" | "preview" | "reason">, glyphs: PlainGlyphs = {}): string[] {
   const lines = [`${stateGlyph("needsYou", { ascii: glyphs.ascii })} ${safeText(ask.prompt)}`];
-  if (ask.preview) {
-    for (const line of safeText(ask.preview, true).split("\n")) lines.push(`  ${line}`);
-  }
+  for (const line of previewLines(ask)) lines.push(`  ${line}`);
   if (ask.reason) lines.push(`  asked because: ${safeText(ask.reason)}`);
   ask.options.forEach((option, index) => lines.push(`  ${index + 1} ${safeText(option.label)}`));
   lines.push(answerHint(ask.options.length));
   return lines;
+}
+
+/** The preview's lines; none when it only repeats the prompt. */
+function previewLines(ask: Pick<Ask, "prompt" | "preview">): string[] {
+  if (!ask.preview) return [];
+  const preview = safeText(ask.preview, true);
+  return preview.trim() === safeText(ask.prompt).trim() ? [] : preview.split("\n");
 }
 
 /** The answer hint for an Ask with `count` options. */

@@ -16,10 +16,12 @@ import {
   type CompanionBridgeClient,
 } from "../bridge";
 import { bridgeErrorHint } from "../bridge/jsonl-client";
+import { BridgeRequestError } from "../bridge/wire";
+import { nextStepLine } from "../lib/turn-outcome";
 import { sessionErrorOf } from "../bridge/session-recovery";
 import { rpc, type RpcResult } from "../bridge/rpc";
 import { TurnReplyFold, type ReplyEvent, type ReplyPiece } from "../lib/turn-reply";
-import { handleTurnComplete } from "../bridge/companion-runtime-bridge";
+import { handleTurnComplete, handleTurnFailed } from "../bridge/companion-runtime-bridge";
 import { isTabClosed, isTabInBackground, waitForTabTurn } from "../tabs/registry";
 import { isOfflineBackend } from "../lib/console-mode";
 import { companionUnavailableReply, generateLocalReply, isClientReadTimeout } from "../lib/chat-reply";
@@ -96,7 +98,7 @@ function sendFailureReply(err: unknown): string {
   // A read timeout is the r4 client's own wait on a silent model endpoint,
   // not a server-side timeout (chat#12): companionUnavailableReply says so.
   if (isClientReadTimeout(msg)) return companionUnavailableReply(msg);
-  const hint = bridgeErrorHint(err);
+  const hint = nextStepLine(err instanceof BridgeRequestError ? err.errorType : undefined, bridgeErrorHint(err));
   if (hint) return `[Chat unavailable] ${msg}\n→ ${hint}`;
   return companionUnavailableReply(msg);
 }
@@ -118,7 +120,7 @@ const DONE: ChatStreamChunk = { done: true };
  * `lib/turn-reply.ts` (ADR-103 D-3, 2026-10-31); this sink queues them and
  * stamps time-to-first-token on the first streamed delta.
  */
-class TurnEventSink {
+export class TurnEventSink {
   readonly queue: ChatStreamChunk[] = [];
   private readonly reply = new TurnReplyFold();
   private wake: (() => void) | null = null;
@@ -132,9 +134,15 @@ class TurnEventSink {
   readonly onEvent = (raw: Record<string, unknown>): void => {
     const pieces = this.reply.fold(raw as ReplyEvent);
     if (pieces.length === 0) return;
-    for (const piece of pieces) this.queue.push(this.toChunk(piece));
+    for (const piece of pieces) this.push(this.toChunk(piece));
     this.notify();
   };
+
+  private push(chunk: ChatStreamChunk): void {
+    const previous = this.queue.at(-1);
+    if (chunk.delta !== undefined && previous?.delta !== undefined) previous.delta += chunk.delta;
+    else this.queue.push(chunk);
+  }
 
   // Client-side TTFT: request dispatch → first content delta. The
   // server-side rivault_llm_first_token_seconds metric is the durable
@@ -261,6 +269,10 @@ function* failedTurn(sink: TurnEventSink, error: unknown): Generator<ChatStreamC
 
 async function* turnOutcome(turn: BridgeTurn, sink: TurnEventSink, send: TurnSend): AsyncGenerator<ChatStreamChunk> {
   if (send.error) {
+    // The agent row belongs to the turn's tab: close it once that tab is
+    // active (as a completed turn does), else the status bar keeps its
+    // "last: <tool>" line.
+    if (await waitForTabTurn(turn.tabId)) handleTurnFailed();
     yield* failedTurn(sink, send.error);
     return;
   }
@@ -563,8 +575,10 @@ function remoteTurnEnded(w: RemoteWatch, sync: VenueSyncResult): boolean {
 }
 
 async function* pollRemoteTurn(w: RemoteWatch): AsyncGenerator<ChatStreamChunk, RemoteWatchEnd> {
+  let firstPoll = true;
   while (!isAborted(w.signal)) {
-    await new Promise<void>((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
+    if (!firstPoll) await new Promise<void>((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
+    firstPoll = false;
     await watchInBackground(w);
     if (await ownerLeft(w)) return leftReason(w);
     let sync: VenueSyncResult;

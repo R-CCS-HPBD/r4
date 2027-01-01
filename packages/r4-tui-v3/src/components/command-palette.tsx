@@ -4,13 +4,23 @@
  * OpenTUI: one `<text>` per row — sibling texts overpaint.
  */
 
-import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import fuzzysort from "fuzzysort";
-import { actions, workspace } from "../stores";
+import { actions, activeTab, workspace } from "../stores";
 import { palette } from "../themes";
 import { getCommands, runCommand } from "../commands";
 import { loadSlashCatalog, localSlashCommands } from "../commands/slash";
-import { buildSlashPaletteCommands, paletteEnterAction, paletteQueryMode, paletteTypedLine } from "../lib/slash-palette";
+import {
+  buildSlashPaletteCommands,
+  exactRowFirst,
+  paletteCompletion,
+  paletteEnterAction,
+  paletteExactRowId,
+  paletteFooter,
+  paletteHighlightOff,
+  paletteQueryMode,
+  paletteTypedLine,
+} from "../lib/slash-palette";
 import { adjustListWindow } from "../lib/list-window";
 import { truncate } from "../lib/text";
 import { termWidth } from "../lib/term-width";
@@ -18,10 +28,17 @@ import type { KeyEvent } from "@opentui/core";
 import { Floating } from "../ui/Floating";
 import { useTerminalDimensions } from "@opentui/solid";
 
-export function formatPaletteLine(shortcut: string | undefined, title: string, namespace: string): string {
+/** One palette row. The highlighted row starts with ▸: the highlight is
+ * not carried by colour alone, and the footer's "the ▸ row" names it. */
+export function formatPaletteLine(shortcut: string | undefined, title: string, namespace: string, selected = false): string {
   const sc = shortcut ? `[${shortcut}]` : "   ";
+  const mark = selected ? "▸" : " ";
+  // A slash row's group (`slash/ui`) is the catalog's own word and no
+  // screen says what it is (UX review 2026-12-30, tui-next-rubric-08):
+  // the row ends with its title.
+  const tag = namespace.startsWith("slash/") ? "" : namespace;
   // Overlay is 50% of the terminal — the cap tracks it (was fixed 56).
-  return truncate(`${sc} ${title}  ${namespace}`, Math.max(56, Math.floor(termWidth() * 0.5) - 8));
+  return truncate(`${mark} ${sc} ${title}  ${tag}`.trimEnd(), Math.max(56, Math.floor(termWidth() * 0.5) - 8));
 }
 
 // HEIGHT BUDGET (keep in sync with the outer box below): Yoga sizes boxes
@@ -87,11 +104,21 @@ export function CommandPaletteOverlay() {
     void loadSlashCatalog().then((entries) => setSlashEntries(entries));
   });
   const [selected, setSelected] = createSignal(0);
+  // D2: a palette opened by typing "/" (a seed, even an empty one) holds a
+  // command being typed; Ctrl+P (no seed) is a search over the rows.
+  const [slashMode, setSlashMode] = createSignal(false);
+  // The highlight was moved by a navigation key since the last edit: that
+  // row is then what Enter runs, whatever the text says.
+  const [moved, setMoved] = createSignal(false);
+  // Enter was refused (no such command): the footer turns into the notice
+  // and Esc hands the typed text back to the composer.
+  const [refused, setRefused] = createSignal(false);
   createEffect(() => {
     const seed = workspace.commandPaletteSeed;
     if (seed !== null) {
       setQuery(seed);
       setSelected(0);
+      setSlashMode(true);
     }
   });
 
@@ -100,14 +127,17 @@ export function CommandPaletteOverlay() {
     const mode = paletteQueryMode(query());
     const slash = buildSlashPaletteCommands(
       slashEntries(),
-      { dispatch: (line) => actions.dispatchSlashFromChat(line), insertDraft: (text) => actions.setPendingChatDraft(text) },
+      { dispatch: (line) => actions.dispatchSlashFromChat(line), insertDraft: (text) => void actions.promptSlashArgs(text) },
       { includeHidden: mode.includeHidden },
     );
     const commands = [...getCommands(), ...slash];
     if (!mode.search) return commands;
-    return fuzzysort
+    const hits = fuzzysort
       .go(mode.search, commands, { keys: ["title", (c) => c.id.replace(":", " ")] })
       .map((r) => r.obj);
+    // An exact command name runs its own row: show that row first, so the
+    // highlight and what Enter runs are one row.
+    return exactRowFirst(hits, paletteExactRowId(query(), slashEntries()));
   });
 
   const safeSelected = createMemo(() => {
@@ -132,6 +162,7 @@ export function CommandPaletteOverlay() {
   const moveSelection = (idx: number) => {
     const next = Math.min(Math.max(idx, 0), Math.max(0, results().length - 1));
     setSelected(next);
+    setMoved(true);
     setOffset(adjustListWindow(results().length, next, offset(), rowCap()).offset);
   };
 
@@ -140,6 +171,47 @@ export function CommandPaletteOverlay() {
     setQuery("");
     setSelected(0);
     setOffset(0);
+    setMoved(false);
+    setRefused(false);
+    setSlashMode(false);
+  };
+
+  /** A new text: the highlight returns to the first row and is the list's. */
+  const editQuery = (value: string) => {
+    setQuery(value);
+    setSelected(0);
+    setOffset(0);
+    setMoved(false);
+    setRefused(false);
+  };
+
+  // Esc (the keymap's modal layer closes the palette, so this is the
+  // unmount): after a refused Enter the typed command goes back to the
+  // composer (decision D2/D3). It is the user's text, to correct or drop.
+  // Only a command typed from the composer goes back: the words of a Ctrl+P
+  // search are not a command, and a draft waiting in the composer is never
+  // replaced (decision D3).
+  onCleanup(() => {
+    const typed = paletteQueryMode(query()).search.replace(/^[/]/, "").trim();
+    const composerFree = !(activeTab().chatDraft ?? "").trim();
+    // The trailing blank keeps it a composer draft: a bare "/name" there
+    // opens this palette again.
+    if (refused() && slashMode() && composerFree && typed) actions.setPendingChatDraft(`/${typed} `);
+  });
+
+  /** What Enter does now (also what the footer says). */
+  const enterAction = createMemo(() => {
+    const rows = results();
+    return paletteEnterAction(query(), slashEntries(), rows.map((c) => c.id), rows[safeSelected()]?.id, {
+      slash: slashMode(),
+      moved: moved(),
+    });
+  });
+
+  /** Tab: the highlighted command's name becomes the text (never runs). */
+  const completeSelection = () => {
+    const name = paletteCompletion(results()[safeSelected()]?.id, enterAction());
+    if (name) editQuery(name);
   };
 
   const runSelection = async (id: string) => {
@@ -150,7 +222,7 @@ export function CommandPaletteOverlay() {
       // the selected row's no-arg run() would silently drop the args.
       const typed = cmd ? paletteTypedLine(query(), cmd.id.slice(6)) : null;
       if (typed) {
-        void actions.dispatchSlashFromChat(typed);
+        void actions.dispatchSlashFromChat(typed, { typed: true });
       } else if (cmd) {
         void cmd.run();
       }
@@ -164,26 +236,51 @@ export function CommandPaletteOverlay() {
     close();
   };
 
-  /** Enter: the typed command as typed, else the selected row (paletteEnterAction). */
+  /** Enter: the typed command as typed, the highlighted row, or (no such
+   * command) nothing but the notice (paletteEnterAction). */
   const runEnter = () => {
-    const rows = results();
-    const action = paletteEnterAction(query(), slashEntries(), rows.map((c) => c.id), rows[safeSelected()]?.id);
-    if (action && "line" in action) {
-      void actions.dispatchSlashFromChat(action.line);
+    const action = enterAction();
+    if (!action) return;
+    if ("suggest" in action) {
+      setRefused(true);
+    } else if ("line" in action) {
+      void actions.dispatchSlashFromChat(action.line, { typed: true });
       close();
-    } else if (action) {
+    } else {
       void runSelection(action.id);
     }
+  };
+
+  const footer = createMemo(() => {
+    const total = results().length;
+    return paletteFooter({
+      action: enterAction(),
+      range: total > 0 ? `${win().start + 1}–${win().end} of ${total}` : "",
+      // 50% card, border 2 + padding 2.
+      width: Math.max(20, Math.floor((dims().width || 120) * 0.5) - 4),
+      refused: refused(),
+    });
+  });
+  const highlightOff = () => paletteHighlightOff(enterAction());
+  /** Warning colours only for the "no such command" notice. */
+  const footerColour = () => {
+    const action = enterAction();
+    if (!(action && "suggest" in action)) return palette.fgDim;
+    return refused() ? palette.statusErr : palette.statusWarn;
   };
 
   const handleKey = (event: KeyEvent) => {
     const step = navStepFor(event);
     if (step) {
       event.preventDefault();
-      moveSelection(step(safeSelected(), rowCap(), results().length - 1));
+      // With no row highlighted the first arrow lands on the first row.
+      moveSelection(step(highlightOff() ? -1 : safeSelected(), rowCap(), results().length - 1));
     } else if (event.name === "return" || event.name === "enter") {
       event.preventDefault();
       runEnter();
+    } else if (event.name === "tab") {
+      event.preventDefault();
+      completeSelection();
     } else if (event.name === "escape") {
       event.preventDefault();
       close();
@@ -209,11 +306,7 @@ export function CommandPaletteOverlay() {
           value={query()}
           width="100%"
           focused={true}
-          onInput={(value: string) => {
-            setQuery(value);
-            setSelected(0);
-            setOffset(0);
-          }}
+          onInput={editQuery}
           onKeyDown={handleKey}
           backgroundColor={palette.msgUserBg}
           textColor={palette.fgBright}
@@ -223,7 +316,7 @@ export function CommandPaletteOverlay() {
       <box flexDirection="column" overflow="hidden" flexGrow={1}>
         <For each={shown()}>
           {(cmd, idx) => {
-            const isSel = () => win().start + idx() === safeSelected();
+            const isSel = () => !highlightOff() && win().start + idx() === safeSelected();
             return (
               <box
                 width="100%"
@@ -233,7 +326,7 @@ export function CommandPaletteOverlay() {
                 onMouseDown={() => void runSelection(cmd.id)}
               >
                 <text fg={isSel() ? palette.fgBright : palette.fg}>
-                  {formatPaletteLine(cmd.shortcut, cmd.title, cmd.namespace)}
+                  {formatPaletteLine(cmd.shortcut, cmd.title, cmd.namespace, isSel())}
                 </text>
               </box>
             );
@@ -245,11 +338,12 @@ export function CommandPaletteOverlay() {
           </box>
         </Show>
       </box>
-      {/* Window range + scroll grammar (slash-picker parity). */}
-      <Show when={results().length > 0}>
+      {/* Window range, keys, and what Enter does with this text and
+          highlight; the "no such command" notice when it would do nothing. */}
+      <Show when={footer()}>
         <box height={1} overflow="hidden">
-          <text fg={palette.fgDim}>
-            {`${win().start + 1}–${win().end} of ${results().length} · ↑↓ scroll · PgUp/PgDn · Home/End · Enter run · Esc close`}
+          <text fg={footerColour()}>
+            {footer()}
           </text>
         </box>
       </Show>

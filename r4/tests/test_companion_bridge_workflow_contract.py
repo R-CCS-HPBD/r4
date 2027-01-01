@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -118,7 +120,7 @@ def _bridge_with_workflows() -> CompanionBridgeServer:
     session = _fake_session()
     workflow_client = MagicMock()
     workflow_client.list_workflows.return_value = _workflow_records()
-    workflow_client.status.return_value = SimpleNamespace(
+    status = SimpleNamespace(
         execution_id="exec-42",
         workflow_name="alpha",
         workflow_id="wf-alpha",
@@ -126,6 +128,8 @@ def _bridge_with_workflows() -> CompanionBridgeServer:
         progress="50%",
         error=None,
     )
+    workflow_client.status.return_value = status
+    workflow_client.status_with_detail.return_value = (status, {})
     workflow_client.trigger.return_value = SimpleNamespace(
         execution_id="exec-99",
         workflow_name="alpha",
@@ -167,6 +171,7 @@ def _bridge_with_workflows() -> CompanionBridgeServer:
         outputs={"score": 0.9},
         error=None,
     )
+    workflow_client.complete_result_manifest.side_effect = lambda _execution_id, manifest: manifest
     session.client.workflows = workflow_client
     bridge = CompanionBridgeServer(client=session.client, store=FakeStore(session))
     bridge.initialize({})
@@ -257,6 +262,121 @@ def test_workflow_status_rpc_matches_slash() -> None:
     slash_text = "\n".join(line["text"] for line in slash_result["output"])
     assert "exec-42" in slash_text
     assert "running" in slash_text
+
+
+def test_workflow_status_preserves_chunk_rows() -> None:
+    """The RPC keeps the child rows returned with a chunked parent."""
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    chunks = [
+        {
+            "index": 0,
+            "execution_id": "exec-42-0",
+            "durable_job_id": "job-42-0",
+            "status": "succeeded",
+            "items": 2,
+            "input_manifest_digest": "sha256:" + "0" * 64,
+        },
+        {
+            "index": 1,
+            "execution_id": "exec-42-1",
+            "durable_job_id": "job-42-1",
+            "status": "running",
+            "items": 1,
+            "input_manifest_digest": None,
+        },
+    ]
+    workflow_client.status_with_detail.return_value = (
+        workflow_client.status.return_value,
+        {"chunks": chunks},
+    )
+
+    response = bridge.handle_request(
+        {"id": 11, "method": "workflow.status", "params": {"execution_id": "exec-42"}}
+    )
+
+    assert response["ok"] is True
+    assert response["result"]["chunks"] == chunks
+    workflow_client.status_with_detail.assert_called_once_with("exec-42")
+    workflow_client.status.assert_not_called()
+    workflow_client.get_execution_detail.assert_not_called()
+
+
+def _assert_detail_chunk_schema(repo: Path) -> None:
+    contract_dir = repo / "contracts" / "bridge" / "v1"
+    detail_schema = json.loads((contract_dir / "workflow.detail.schema.json").read_text())
+    status_schema = json.loads((contract_dir / "workflow.status.schema.json").read_text())
+    detail_record = detail_schema["$defs"]["WorkflowExecutionRecord"]
+    status_result = status_schema["$defs"]["WorkflowStatusResult"]
+    assert detail_record["properties"]["chunks"] == status_result["properties"]["chunks"]
+    assert detail_schema["$defs"]["WorkflowChunk"] == status_schema["$defs"]["WorkflowChunk"]
+    assert "chunks" not in detail_record["required"]
+
+    generated = (repo / "packages/r4-tui-v3/src/bridge/rpc-types.gen.ts").read_text()
+    generated_record = generated.split("export type WorkflowExecutionRecord = {", 1)[1]
+    generated_record = generated_record.split("\n};", 1)[0]
+    assert "chunks?: WorkflowChunk[];" in generated_record
+
+
+def _assert_console_chunk_wiring(repo: Path) -> None:
+    store = (repo / "packages/r4-tui-v3/src/stores/umrs-workflow.ts").read_text()
+    assert all(
+        fragment in store
+        for fragment in (
+            'import type { WorkflowChunk } from "../bridge/rpc-types.gen";',
+            "chunks?: WorkflowChunk[];",
+            "const previous = umrsWorkflowStore.activeExecutions[execution.execution_id];",
+            "{ ...execution, _stale: undefined }",
+        )
+    )
+
+    overlay = (repo / "packages/r4-tui-v3/src/components/workflow-exec-overlay.tsx").read_text()
+    assert all(
+        fragment in overlay
+        for fragment in (
+            "execution()?.chunks ?? []",
+            "slice(0, MAX_CHUNK_ROWS)",
+            "<Show when={chunks().length > 0}>",
+            "chunks (child runs)",
+        )
+    )
+    assert all(
+        field in overlay
+        for field in ("chunk.index", "chunk.execution_id", "chunk.status", "chunk.items")
+    )
+
+
+def test_workflow_detail_chunks_reach_execution_overlay_contract() -> None:
+    """Detail chunks keep their wire shape through the generated Console path."""
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    chunks = [
+        {
+            "index": 3,
+            "execution_id": "exec-42-child-3",
+            "durable_job_id": "job-42-child-3",
+            "status": "running",
+            "items": 7,
+            "input_manifest_digest": None,
+        }
+    ]
+    workflow_client.get_execution_detail.return_value = {
+        "execution_id": "exec-42",
+        "status": "running",
+        "chunks": chunks,
+    }
+
+    response = bridge.handle_request(
+        {"id": 12, "method": "workflow.detail", "params": {"execution_id": "exec-42"}}
+    )
+
+    assert response["ok"] is True
+    assert response["result"]["execution"]["chunks"] == chunks
+    workflow_client.get_execution_detail.assert_called_once_with("exec-42")
+
+    repo = Path(__file__).resolve().parents[2]
+    _assert_detail_chunk_schema(repo)
+    _assert_console_chunk_wiring(repo)
 
 
 def test_workflow_run_rpc_triggers_workflow() -> None:
@@ -415,6 +535,54 @@ def test_workflow_results_native_downloads_to_destination(tmp_path) -> None:
     workflow_client.get_results.assert_not_called()
 
 
+def test_workflow_results_native_reads_every_manifest_page(tmp_path) -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [{"bucket": "project-output", "key": "native/first.csv"}],
+        "next_cursor": "page-2",
+    }
+    complete_manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [
+            {"bucket": "project-output", "key": "native/first.csv"},
+            {"bucket": "project-output", "key": "native/second.csv"},
+        ],
+        "next_cursor": None,
+    }
+    workflow_client.get_result_manifest.return_value = first_page
+    workflow_client.complete_result_manifest.side_effect = None
+    workflow_client.complete_result_manifest.return_value = complete_manifest
+    destination = tmp_path / "downloads"
+    downloaded = [destination / "native/first.csv", destination / "native/second.csv"]
+    workflow_client.download_result_outputs.return_value = downloaded
+
+    response = bridge.handle_request(
+        {
+            "id": 11,
+            "method": "workflow.results",
+            "params": {
+                "execution_id": "exec-42",
+                "native": True,
+                "destination": str(destination),
+            },
+        },
+    )
+
+    assert response["ok"] is True
+    assert response["result"]["outputs"] == complete_manifest["outputs"]
+    assert response["result"]["next_cursor"] is None
+    assert response["result"]["downloaded_files"] == [str(path) for path in downloaded]
+    workflow_client.complete_result_manifest.assert_called_once_with("exec-42", first_page)
+    workflow_client.download_result_outputs.assert_called_once_with(
+        "exec-42", destination, manifest=complete_manifest
+    )
+    workflow_client.get_results.assert_not_called()
+
+
 def test_workflow_results_native_falls_back_when_manifest_route_is_absent() -> None:
     bridge = _bridge_with_workflows()
     workflow_client = bridge.session.client.workflows
@@ -496,3 +664,65 @@ def test_workflow_results_native_preserves_non_404_manifest_errors() -> None:
     assert response["error"]["type"] == "APIError"
     workflow_client.get_result_manifest.assert_called_once_with("exec-42")
     workflow_client.get_results.assert_not_called()
+
+
+def _cancel_result(cancel_state: Any = "absent") -> dict[str, Any]:
+    bridge = _bridge_with_workflows()
+    if cancel_state != "absent":
+        bridge.session.client.workflows.cancel.return_value.cancel_state = cancel_state
+    request = {"id": 4, "method": "workflow.cancel", "params": {"execution_id": "exec-42"}}
+    return bridge.handle_request(request)["result"]
+
+
+def test_workflow_cancel_rpc_passes_the_cancel_state_through() -> None:
+    """ADR-139 D-5: the console gets the state as the server sent it, so it
+    need not show a request as the end."""
+    states = ["cancel_requested", "cancel_acknowledged", "cancelled"]
+    assert [_cancel_result(s).get("cancel_state") for s in states] == states
+
+
+def test_workflow_cancel_rpc_names_no_state_the_server_did_not_send() -> None:
+    """An older server (no field) and an ended run (null) add no key."""
+    results = [_cancel_result(), _cancel_result(None)]
+    assert [("cancel_state" in r, r["status"], r["ok"]) for r in results] == [
+        (False, "cancelled", True),
+        (False, "cancelled", True),
+    ]
+
+
+def _refused_run(error: Exception) -> dict[str, Any]:
+    bridge = _bridge_with_workflows()
+    bridge.session.client.workflows.trigger.side_effect = error
+    request = {"id": 3, "method": "workflow.run", "params": {"workflow_name": "alpha"}}
+    return bridge.handle_request(request)["error"]
+
+
+def test_workflow_run_rpc_refused_for_want_of_a_plan_keeps_the_code_and_next_step() -> None:
+    """ADR-139: the console branches on the typed code and shows the plan
+    commands, not a bare failure."""
+    from r4._cli.workflow import _VERSION_ERROR_HINTS
+
+    text = "This project starts a workflow only from a plan."
+    error = _refused_run(R4Error(text, {"code": "workflows.plan_required"}))
+    assert (error["message"], error.get("data"), error.get("hint")) == (
+        text,
+        {"code": "workflows.plan_required"},
+        _VERSION_ERROR_HINTS["workflows.plan_required"],
+    )
+
+
+def test_workflow_run_rpc_failing_another_way_is_reported_as_before() -> None:
+    error = _refused_run(R4Error("boom", {"code": "workflows.version_not_found"}))
+    assert error == {"type": "R4Error", "message": "boom"}
+
+
+def test_workflow_cancel_schema_types_the_cancel_state_as_optional() -> None:
+    from r4.companion.ui import rpc_schema
+
+    ack = rpc_schema.result_schema("workflow.cancel")["$defs"]["WorkflowCancelAck"]
+    gate = rpc_schema.result_schema("workflow.approve_gate")["$defs"]["WorkflowStatusAck"]
+    assert (
+        ack["properties"].get("cancel_state"),
+        "cancel_state" in ack["required"],
+        "cancel_state" in gate["properties"],
+    ) == ({"type": "string"}, False, False)

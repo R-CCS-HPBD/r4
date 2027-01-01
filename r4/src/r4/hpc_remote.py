@@ -194,6 +194,20 @@ def ssh_argv(host: str, program: list[str], script: str) -> list[str]:
     return ["ssh", check_host(host), *program, shlex.quote(script)]
 
 
+def _ssh_failure(host: str, code: int) -> str:
+    """Why ssh failed and what to do. Exit 255 is ssh's own: it never reached the
+    site (2026-12-28: the default destination is the site name, which was no
+    ssh alias; aliases are case-sensitive)."""
+    text = f"ssh {host} failed (exit {code}); nothing was verified."
+    if code != 255:
+        return text
+    return (
+        f"{text} ssh could not connect to {host!r}. Test it on its own (`ssh {host} true`); if "
+        "the site name is not one of your ssh aliases, pass your destination with "
+        "--ssh <alias or user@host> (alias names are case-sensitive)."
+    )
+
+
 def _ssh(host: str, program: list[str], script: str, stdin: bytes, timeout: int = 300) -> bytes:
     """Run a fixed program as the person; stderr (and prompts) stay theirs."""
     argv = ssh_argv(host, program, script)
@@ -202,7 +216,7 @@ def _ssh(host: str, program: list[str], script: str, stdin: bytes, timeout: int 
     except (OSError, subprocess.SubprocessError) as exc:
         raise HpcSigningError(f"ssh {host} did not run: {exc}") from exc
     if proc.returncode != 0:
-        raise HpcSigningError(f"ssh {host} failed (exit {proc.returncode}); nothing was verified.")
+        raise HpcSigningError(_ssh_failure(host, proc.returncode))
     return bytes(proc.stdout or b"")
 
 

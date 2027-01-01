@@ -56,6 +56,7 @@ from r4_teamengine_spi.errors import SpecNotExpressible, ValidationIssue
 from r4_teamengine_spi.version import SPI_VERSION
 
 from .run import DEFAULT_CONCURRENCY, ENGINE_NAME, ENGINE_VERSION, PlanRun
+from .workspace import LEAD_EFFORT_KEY
 
 PROFILE_ROLE = "plan-profile"
 # The plan budget fields spec_from_plan lowers into spec.budgets, which the
@@ -81,6 +82,8 @@ class PlanProgram(CompiledPlan):
         self._hash = canonical_hash(self.program)
         self.agent_bound = static_agent_bound(self.program)
         self.default_model: str | None = (spec.context or {}).get("default_model") or None
+        # ADR-129 D-4: what the lead session was asked for; agents inherit it.
+        self.lead_effort: str | None = (spec.context or {}).get(LEAD_EFFORT_KEY) or None
         self.warnings = model_warnings(self.program, ctx, self.default_model) + [
             ValidationIssue(field="agents", message=text, severity="warning")
             for text in independence_warnings(self.program, self.default_model)

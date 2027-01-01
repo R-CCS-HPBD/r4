@@ -97,4 +97,7 @@ def load_policy(project_id: str | None = None, agent_id: str | None = None) -> d
     raw = _resolve_raw_policy()
     if raw is None:
         return _mutation_fail_closed_operations()
-    return _apply_named_overrides(dict(raw.get("defaults", {})), raw, project_id, agent_id)
+    defaults = raw.get("defaults")
+    if not isinstance(defaults, dict):
+        return _mutation_fail_closed_operations()
+    return _apply_named_overrides(dict(defaults), raw, project_id, agent_id)

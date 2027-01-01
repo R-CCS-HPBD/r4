@@ -49,15 +49,16 @@ describe("side keys stay in the session on screen", () => {
     expect(result.action).toEqual({ kind: "toast", text: OTHER_SESSION });
   });
 
-  test("the logs verb on a Task of this session enters its Thread", () => {
+  // 2026-12-24 (audit D1): `logs` on a role entered its Thread, which has no
+  // turns. It runs the view command; the mount opens the role's viewer.
+  test("the logs verb on a role of this session runs its view, and enters no Thread", () => {
     const state = twoAsks();
     const menu = keyIn(state, at(state, (key) => key === "task:s1:role:experiment"), ".").side;
     const logs = menu.menu?.items.find((item) => item.id === "logs");
     expect(logs).toBeDefined();
     const result = keyIn(state, menu, logs!.key);
-    expect(result.side.path.taskIds).toEqual(["teamup:paper-review", "role:experiment"]);
-    expect(result.side.open).toBe(false);
-    expect(result.action).toBeUndefined();
+    expect(result.side.path.taskIds).toEqual([]);
+    expect(result.action).toEqual({ kind: "run", command: { kind: "view", view: "logs", taskId: "role:experiment" } });
   });
 });
 

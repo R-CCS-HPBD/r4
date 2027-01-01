@@ -9,12 +9,63 @@
  */
 
 import { BRAND_TAGLINE } from "../../../../r4-console-core/src/render/index";
+import { OFFLINE_NEXT } from "../state/status-words";
 import type { PlainAsk, PlainFrame, PlainPartRef, PlainTurn, PrintStep, PrinterState } from "./types";
 
 /** The one line plain mode starts with: the brand, never the logo art (a
  * screen reader would spell out its box characters). */
 export function plainStartLine(version: string): string {
   return `R4 · ${BRAND_TAGLINE} v${version}`;
+}
+
+/** How plain mode is used, printed once at the start and by `/help` (UX
+ * review 2026-12-30, rubric-18: the mode started with the brand line alone
+ * and refused `/help`). Only what plain mode reads (`input.ts`). No
+ * numbered example: which number takes a note depends on the card (a
+ * standing grant takes none). Each line fits 78 columns with its indent. */
+export const PLAIN_HELP: readonly string[] = [
+  "type a message and press Enter to send it",
+  "a number and Enter answers a question; /reject refuses it",
+  "words typed after the number go with that answer as a note",
+  "/stop stops the running turn (Ctrl+C too); /quit ends; /help: these lines",
+  "the other /commands, pages and keys are in the full console: r4 console",
+];
+
+/** The same with no backend: nothing can be sent, so only what still works
+ * is named, and the next step (review of 2026-12-31: `nothing can be sent`
+ * stood directly above `type a message and press Enter to send it`). */
+export const PLAIN_HELP_OFFLINE: readonly string[] = [
+  `to chat, ${OFFLINE_NEXT}`,
+  "/quit ends this console; /help prints these lines",
+];
+
+/** The one line under the brand that says where the console stands: the
+ * model, the mode and the sign-in, or that it is offline. Parts not known
+ * are left out. */
+export function plainStatusLine(parts: { model: string; mode: string; signIn: string }): string {
+  return [parts.model, parts.mode, parts.signIn].filter((part) => part !== "").join(" · ");
+}
+
+/** A turn whose user lines are on the terminal already (a typed line, which
+ * the terminal echoed): the same turn without them. */
+export function withoutUserLines(turn: PlainTurn): PlainTurn {
+  return { ...turn, lines: turn.lines.slice(turn.userCount), userCount: 0 };
+}
+
+/** The state after the agent was started again: what is remembered of
+ * turns that are no longer in the session is forgotten. A new session
+ * numbers its turns from the start, and a turn with the id of one printed
+ * before the restart was taken for printed: nothing of it came out
+ * (2026-12-31, found on the running console after Ctrl+C in a reply). */
+export function forgetGone(state: PrinterState, live: readonly string[]): PrinterState {
+  const here = (id: string): boolean => live.includes(id);
+  return {
+    ...state,
+    users: state.users.filter(here),
+    turns: state.turns.filter(here),
+    ...(state.printedParts ? { printedParts: state.printedParts.filter((part) => here(part.turn)) } : {}),
+    userTail: here(state.userTail) ? state.userTail : "",
+  };
 }
 
 /** Nothing printed: every list empty, `started: false`, `userTail: ""`. */

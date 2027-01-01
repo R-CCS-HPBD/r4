@@ -27,12 +27,14 @@ export const REASON_LOCAL = "A local session has no projects.";
 export const REASON_ONE = "You belong to one project.";
 export const REASON_NONE = "No authorized project memberships are available.";
 
+/* What the bar says in the user's words (UX review 2026-12-30,
+ * web-next-persona-15); the title keeps the exact rule. */
 const LIVE_NOTICE = {
-  label: "live membership · token fallback",
+  label: "Projects: your memberships and your sign-in",
   title: "Live mode permits listed memberships, but a revoked token's own project can remain. It is not a cross-user isolation guarantee.",
 } as const;
 const ENFORCE_NOTICE = {
-  label: "membership enforced",
+  label: "Access is checked for each project",
   title: "Enforce mode checks server-owned membership and access rules on each request. Selecting a project changes neither your user nor your admin rights.",
 } as const;
 
@@ -112,22 +114,24 @@ export function parseAuthSession(json: unknown): AuthSession | null {
 }
 
 /**
- * The expiry as a short label for the account bar, at clock `now` (ms):
+ * The expiry as a short label for the account bar, at clock `now` (ms).
+ * It says what ends: the sign-in (web-next-persona-15).
  *
  * - `expiresAt` null → "".
- * - `expiresAt <= now` → "expired".
- * - Less than 60 minutes left → `expires in <m> min`, m = ceil(left / 60 000).
- * - Less than 48 hours left → `expires in <h> h`, h = floor(left / 3 600 000).
- * - Else → `expires <YYYY-MM-DD>` (the UTC date of `expiresAt`).
+ * - `expiresAt <= now` → "expired" (never shown as such: the bar says
+ *   "sign-in ended").
+ * - Less than 60 minutes left → `Signed in · <m> min left`, m = ceil(left / 60 000).
+ * - Less than 48 hours left → `Signed in · <h> h left`, h = floor(left / 3 600 000).
+ * - Else → `Signed in until <YYYY-MM-DD>` (the UTC date of `expiresAt`).
  */
 export function expiryLabel(session: Pick<AuthSession, "expiresAt">, now: number): string {
   const expiresAt = session.expiresAt;
   if (expiresAt === null) return "";
   if (now >= expiresAt) return "expired";
   const left = expiresAt - now;
-  if (60 * 60_000 > left) return `expires in ${Math.ceil(left / 60_000)} min`;
-  if (48 * 3_600_000 > left) return `expires in ${Math.floor(left / 3_600_000)} h`;
-  return `expires ${new Date(expiresAt).toISOString().slice(0, 10)}`;
+  if (60 * 60_000 > left) return `Signed in · ${Math.ceil(left / 60_000)} min left`;
+  if (48 * 3_600_000 > left) return `Signed in · ${Math.floor(left / 3_600_000)} h left`;
+  return `Signed in until ${new Date(expiresAt).toISOString().slice(0, 10)}`;
 }
 
 /**

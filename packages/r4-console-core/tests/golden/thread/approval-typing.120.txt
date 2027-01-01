@@ -3,7 +3,7 @@
    ✓ read_file data/picks.csv · 40 lines · 0.9s
    The file has 40 P picks. Now I run the fit.
    ? shell_exec python fit.py --input data/picks.csv
- ? waiting for you · 12s
+ ? waiting for you · shell_exec · 12s
  ? approval waiting — ^G to answer
  › also plot the hist
  glm-5.3 · chat · ctx 11%                                                                                         ? help

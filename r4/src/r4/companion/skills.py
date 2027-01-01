@@ -613,7 +613,7 @@ class SkillRegistry:
                 tools_by_server.setdefault(server_name, []).append(tool_name)
         return tools_by_server
 
-    def load_mcp_skills(self, client: Any) -> int:
+    def load_mcp_skills(self, client: Any, tools: list[Any] | None = None) -> int:
         """Auto-register one Skill per registered MCP server.
 
         Closes the duplication between ``mcp-servers/`` capability
@@ -630,11 +630,12 @@ class SkillRegistry:
             logger.debug("load_mcp_skills: list_servers failed: %s", e)
             return 0
 
-        try:
-            tools = client.mcp.list_tools()
-        except Exception as e:
-            logger.debug("load_mcp_skills: list_tools failed: %s", e)
-            tools = []
+        if tools is None:
+            try:
+                tools = client.mcp.list_tools()
+            except Exception as e:
+                logger.debug("load_mcp_skills: list_tools failed: %s", e)
+                tools = []
 
         tools_by_server = self._group_mcp_tools_by_server(tools)
 

@@ -50,6 +50,12 @@ and the result comes back as structured data you act on.
 - A reviewer profile names what it reviews (`reviews: [...]`); the plan warns
   when the reviewer runs on the producer's model. Pass a different
   reviewer_model when the site has one.
+- `reasoning_effort` on a profile (ADR-129) is a level that profile's model
+  lists: more depth for a planner, less for its helpers. A level the model does
+  not take is refused before the run spends (on venue="server", a model that is
+  not `@site` is checked by the worker instead). Leave it out unless you have a
+  reason: agents then inherit the effort the user asked this session for, else
+  each model's own default; `default` sends none.
 - Budgets are hard. budget.max_tokens is required and is never raised to
   rescue a run: a run that hits a ceiling ends partial and says which.
 - A null is "unknown", never "passed". Read its null_reasons

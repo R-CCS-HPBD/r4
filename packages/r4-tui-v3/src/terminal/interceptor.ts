@@ -8,11 +8,12 @@
  * composer ever sees them (Ctrl+C must reach the shell as SIGINT, Esc must
  * reach vim, …).
  *
- * Focus contract (2026-10-03 revision — click-only focus):
- *   - every key goes to the PTY, including Esc / Tab / Ctrl+C / arrows;
- *     there is NO keyboard way out of the shell — focus moves by mouse
- *     click alone (click the chat column to release; documented in
- *     TUI_REFERENCE §2).
+ * Focus contract (2026-10-03; one key added 2026-12-31):
+ *   - every key goes to the PTY, including Esc / Tab / Ctrl+C / arrows,
+ *     except the pane-focus chord F8 (keymap `pane.focus.key`): it moves
+ *     the keys into the shell and back to chat, so a keyboard user is not
+ *     told to click (UX review 2026-12-30, tui-classic-persona-23). A
+ *     click still does both (click the chat column to release).
  *   - Ctrl+Q (quit chord), F12 / Ctrl+Shift+H (help) and Ctrl+Alt+M (mouse
  *     reporting toggle — otherwise a mouse-less user could never get one
  *     back) still pass through.
@@ -28,6 +29,7 @@ import { workspace, actions, activeTab } from "../stores";
 import { keyToBytes } from "./keys";
 import { termSession } from "./pty-session";
 import { contextPopupOpen } from "../lib/context-popup";
+import { PANE_FOCUS_KEY } from "../lib/pane-title";
 
 interface KeyEventLike {
   name: string;
@@ -89,12 +91,16 @@ export function terminalFocused(): boolean {
 }
 
 /** Keys that belong to the console even while the terminal is focused. */
+const CONSOLE_KEYS: ReadonlyArray<(key: KeyEventLike) => boolean> = [
+  (key) => key.name === "q" && key.ctrl && !key.meta && !key.shift, // quit chord
+  (key) => key.name === "f12" && !key.ctrl && !key.meta, // help
+  (key) => key.name === "h" && key.ctrl && key.shift, // help fallback
+  (key) => key.name === "m" && key.ctrl && key.meta, // mouse-reporting toggle
+  (key) => key.name === PANE_FOCUS_KEY && !key.ctrl && !key.meta, // keys back to chat
+];
+
 function isConsoleKey(key: KeyEventLike): boolean {
-  if (key.name === "q" && key.ctrl && !key.meta && !key.shift) return true; // quit chord
-  if (key.name === "f12" && !key.ctrl && !key.meta) return true; // help
-  if (key.name === "h" && key.ctrl && key.shift) return true; // help fallback
-  if (key.name === "m" && key.ctrl && key.meta) return true; // mouse-reporting toggle
-  return false;
+  return CONSOLE_KEYS.some((is) => is(key));
 }
 
 export function handleTerminalKey(key: KeyEventLike): void {

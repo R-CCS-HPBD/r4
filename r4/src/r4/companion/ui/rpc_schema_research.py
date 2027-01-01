@@ -327,6 +327,30 @@ class ResearchLoopListResult:
 
 
 @dataclass(frozen=True)
+class ResearchLoopStartedResult:
+    """research_loop.start: the existing tool's started-loop payload."""
+
+    type: Literal["research_loop_started"] = "research_loop_started"
+    project_id: str = ""
+    loop_id: Optional[str] = None
+    status: Optional[str] = None
+    phase: Optional[str] = None
+    research_goal: Optional[str] = None
+    current_iteration: Optional[int] = None
+    max_iterations: Optional[int] = None
+    tracks: Optional[List[Any]] = absent(None)
+    max_tracks: Optional[int] = absent(None)
+    runtime: str = ""
+    durable: bool = False
+    distributed: bool = False
+    backends: List[str] = field(default_factory=list)
+    model: str = ""
+    next: str = ""
+    iteration_plan: Optional[str] = absent(None)
+    mode: Optional[str] = absent(None)
+
+
+@dataclass(frozen=True)
 class ResearchLoopStatusFound:
     """research_loop.status, visible loop: serialized state + recent iterations."""
 
@@ -357,6 +381,30 @@ class ResearchLoopStatusNotFound:
     found: bool = False
     status: str = ""
     message: str = ""
+
+
+@dataclass(frozen=True)
+class ResearchLoopPublicationResult:
+    """research_loop.publication: the Publication stored on one iteration."""
+
+    type: Literal["research_loop_publication"] = "research_loop_publication"
+    project_id: str = ""
+    loop_id: str = ""
+    iteration: int = 0
+    title: str = ""
+    publication: Dict[str, Any] = field(default_factory=dict)
+    body_md: str = ""
+    content_uri: str = ""
+
+
+@dataclass(frozen=True)
+class ResearchLoopError:
+    """research_loop.publication error preserved from the research-loop tool."""
+
+    type: Literal["research_loop_error"] = "research_loop_error"
+    code: str = ""
+    message: str = ""
+    details: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -624,6 +672,14 @@ class CirclesCreateResult:
 
 
 @dataclass(frozen=True)
+class CirclesRetireResult:
+    """circles.retire: the tombstoned circle row returned by the client."""
+
+    status: str = ""
+    circle: CircleRow = field(default_factory=CircleRow)
+
+
+@dataclass(frozen=True)
 class CirclesMemberAddResult:
     """circles.member_add: the circle plus its roster after the add."""
 
@@ -797,7 +853,9 @@ RESEARCH_RESULT_TYPES: Dict[str, ResultSchemaRoot] = {
     "traces.job": TracesListResult,
     "traces.execution": TracesListResult,
     "research_loop.list": ResearchLoopListResult,
+    "research_loop.start": Union[ResearchLoopStartedResult, ResearchLoopError],
     "research_loop.status": Union[ResearchLoopStatusFound, ResearchLoopStatusNotFound],
+    "research_loop.publication": Union[ResearchLoopPublicationResult, ResearchLoopError],
     "research_session.view": ResearchSessionViewResult,
     "research_knowledge.status": ResearchKnowledgeStatusResult,
     "rag.query": RagQueryResult,
@@ -809,6 +867,7 @@ RESEARCH_RESULT_TYPES: Dict[str, ResultSchemaRoot] = {
     "circles.list": CirclesListResult,
     "circles.members": CirclesMembersResult,
     "circles.create": CirclesCreateResult,
+    "circles.retire": CirclesRetireResult,
     "circles.member_add": CirclesMemberAddResult,
     "circles.member_remove": CirclesMembersResult,
     "grants.mine": GrantsMineResult,

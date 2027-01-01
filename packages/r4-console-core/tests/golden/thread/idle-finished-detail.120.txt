@@ -1,6 +1,6 @@
  example · fit residuals                                                                                            idle
  › fit the residuals [picks.csv]
-   · context: 3 passages · skills code, residual-report · 31/125 tools
+   · context: 3 passages · skills code, residual-report
      │ passage 1: picks.md §2
      │ passage 2: ak135.md
      │ ttft 0.4s
@@ -20,7 +20,8 @@
      ✓ read_file fit_out/report.md · 15 lines · 0.7s
      No outliers above 3 sigma.
    Fit result
-   The linear fit gives rms = 0.213 s over 40 picks [S1]. See fit_out/report.md and the ak135 model.
+   The linear fit gives rms = 0.213 s over 40 picks [S1]. See fit_out/report.md and the ak135 model
+   (https://example.org/ak135).
 
    ┌───────────┬───────┐
    │ param     │ value │
@@ -37,7 +38,8 @@
    • residuals look gaussian
    • no station is more than 3 sigma away from the fit, so no pick was removed before the second pass
    ▤ fit_out/residuals.png · figure
-   └ ✓ 6.7s · 6 tools, 1 failed · 23.0k tok · $0.012 · cited 1
+   └ ✓ 6.7s · 6 tools, ✗ 1 failed · 23.0k tok · $0.012 · cited 1
        in 21.4k tok · out 1.6k tok
+       started 11:14:00
  › Message R4…
  glm-5.3 · chat · ctx 18%                                                                  ^O detail · ^T tasks · ? help

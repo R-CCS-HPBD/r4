@@ -659,6 +659,10 @@
         "note": {
           "type": "string"
         },
+        "dismissed": {
+          "type": "boolean",
+          "description": "True when the user closed the Ask without an answer (added 2027-01-01, UX review 2026-12-30). The state is `expired`, so a client that does not know the field still closes the Ask; one that does shows `dismissed` and keeps `expired` for an Ask that ran out."
+        },
         "openedAt": {
           "type": "integer",
           "description": "When the Ask opened, epoch milliseconds (added 2026-11-26). Optional on the wire: a reducer uses the `at` of the op that carried the Ask."
@@ -1535,6 +1539,10 @@
         },
         "note": {
           "type": "string"
+        },
+        "dismissed": {
+          "type": "boolean",
+          "description": "True when the user closed the Ask without an answer; sent with `state: expired` (added 2027-01-01)."
         }
       },
       "required": [

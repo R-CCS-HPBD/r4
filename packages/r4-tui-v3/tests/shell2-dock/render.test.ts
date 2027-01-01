@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { CARD_MIN_ROWS, askCard, dockRows, queuedRows } from "../../../r4-console-core/src/render/index";
+import { CARD_MIN_ROWS, askCard, asciiText, dockRows, queuedRows } from "../../../r4-console-core/src/render/index";
 import { dockFaceRows, dockFooterKeys } from "../../src/shell2/dock/render";
 import { CARET, CONFIRM_DISMISS, CONFIRM_KEYS, CONFIRM_REJECT, NOTE_KEYS } from "../../src/shell2/dock/types";
 import { approval, ask, ctxOf, face, freeQuestion, frozen, question, texts, viewWith } from "./helpers";
@@ -132,14 +132,28 @@ describe("dockFaceRows: the note stage", () => {
   const asked = approval();
   const ctx = ctxOf(viewWith({ asks: [asked] }));
 
-  it("a note for an option: the input, then what it is for and the keys", () => {
+  // Finding persona-04 (2026-12-30): `note › not now` + Enter approved a
+  // command. The input line and the line under it name the answer.
+  it("a note names the answer Enter sends: a refusal", () => {
     const rows = texts(dockFaceRows(face({ ask: asked, stage: "note", selected: 2, pending: "reject", note: "use the venv" }), ctx, 8));
-    expect(rows).toEqual([
-      " ┌ Run this command? ─────────────────────────────────────────────────────────┐",
-      ` │ note › use the venv${CARET}                                                       │`,
-      ` │ for "No" · ${NOTE_KEYS}                                          │`,
-      " └────────────────────────────────────────────────────────────────────────────┘",
-    ]);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toBe(" ┌ Run this command? ─────────────────────────────────────────────────────────┐");
+    expect(rows[1]).toContain(`│ reject, with note › use the venv${CARET} `);
+    expect(rows[2]).toContain("│ enter rejects and sends the note · esc back ");
+    expect(rows.join("\n")).not.toContain("approve");
+  });
+
+  it("a note names the answer Enter sends: an approval, once", () => {
+    const rows = texts(dockFaceRows(face({ ask: asked, stage: "note", pending: "once", note: "not now" }), ctx, 8));
+    expect(rows[1]).toContain(`│ approve once, with note › not now${CARET} `);
+    expect(rows[2]).toContain("│ enter approves once and sends the note · esc back ");
+  });
+
+  it("the note of a question's option keeps the option's label", () => {
+    const asks = question();
+    const rows = texts(dockFaceRows(face({ ask: asks, stage: "note", pending: "3-D local", note: "x" }), ctxOf(viewWith({ asks: [asks] })), 8));
+    expect(rows[1]).toContain(`│ note › x${CARET} `);
+    expect(rows[2]).toContain(`│ for "3-D local" · ${NOTE_KEYS} `);
   });
 
   it("a note taller than the card shows its tail: the caret stays in view (review of UX-S3)", () => {
@@ -148,21 +162,21 @@ describe("dockFaceRows: the note stage", () => {
       const rows = texts(dockFaceRows(face({ ask: asked, stage: "note", pending: "once", note: long }), ctx, room));
       expect(rows.length).toBeLessThanOrEqual(room);
       expect(rows.join("\n")).toContain(`日日${CARET}`);
-      expect(rows.join("\n")).toContain("note › …");
+      expect(rows.join("\n")).toContain("approve once, with note › …");
       expect(rows.join("\n")).not.toContain("more lines");
     }
   });
 
   it("a note that fits is drawn whole, with no ellipsis", () => {
     const rows = texts(dockFaceRows(face({ ask: asked, stage: "note", pending: "once", note: "x".repeat(100) }), ctx, 8));
-    expect(rows.join("\n")).toContain(`note › ${"x".repeat(60)}`);
+    expect(rows.join("\n")).toContain(`approve once, with note › ${"x".repeat(40)}`);
     expect(rows.join("\n")).not.toContain("…");
   });
 
   it("an empty note shows the caret alone", () => {
     const rows = texts(dockFaceRows(face({ ask: asked, stage: "note", pending: "once", note: "" }), ctx, 8));
-    expect(rows[1]).toContain(`│ note › ${CARET} `);
-    expect(rows[2]).toContain(`│ for "Yes, once" · ${NOTE_KEYS} `);
+    expect(rows[1]).toContain(`│ approve once, with note › ${CARET} `);
+    expect(rows[2]).toContain("│ enter approves once and sends the note · esc back ");
   });
 
   it("a free answer: its own lead, and the keys alone", () => {
@@ -300,9 +314,16 @@ describe("dockFooterKeys", () => {
 
   it("the card names the keys of its stage", () => {
     expect(dockFooterKeys(face({ ask: asked }))).toEqual(["1-3 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
-    expect(dockFooterKeys(face({ ask: question() }))).toEqual(["1-2 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
+    // UX review 2026-12-30 (rubric-21): a question is dismissed, not rejected.
+    expect(dockFooterKeys(face({ ask: question() }))).toEqual(["1-2 or ↑↓ enter", "Pg↑↓ card", "esc dismiss"]);
     expect(dockFooterKeys(face({ ask: asked, stage: "note" }))).toEqual(["enter send", "esc back"]);
     expect(dockFooterKeys(face({ ask: asked, stage: "confirm" }))).toEqual(["enter confirm", "esc back"]);
+  });
+
+  it("the note of an approval names its answer in the footer too", () => {
+    expect(dockFooterKeys(face({ ask: asked, stage: "note", pending: "once" }))).toEqual(["enter approve once", "esc back"]);
+    expect(dockFooterKeys(face({ ask: asked, stage: "note", pending: "reject" }))).toEqual(["enter reject", "esc back"]);
+    expect(dockFooterKeys(face({ ask: question(), stage: "note", pending: "3-D local" }))).toEqual(["enter send", "esc back"]);
   });
 
   it("names revision for a plan without changing approval or question wording", () => {
@@ -310,14 +331,45 @@ describe("dockFooterKeys", () => {
     expect(dockFooterKeys(face({ ask: gate }))).toEqual(["1 or enter", "Pg↑↓ card", "esc revise"]);
     expect(dockFooterKeys(face({ ask: gate, stage: "confirm" }))).toEqual(["enter confirm", "esc back"]);
     expect(dockFooterKeys(face({ ask: asked }))).toContain("esc reject");
-    expect(dockFooterKeys(face({ ask: question() }))).toContain("esc reject");
+    expect(dockFooterKeys(face({ ask: question() }))).toContain("esc dismiss");
+    expect(dockFooterKeys(face({ ask: question() }))).not.toContain("esc reject");
   });
 
   it("names only the digits that answer: 1 to 9 (review of UX-S3)", () => {
     const many = Array.from({ length: 12 }, (_unused, index) => ({ id: `m${index}`, label: `model ${index}` }));
     // "1-12" would invite typing 1 then 2: the 1 alone answers option 1.
-    expect(dockFooterKeys(face({ ask: question({ options: many }) }))).toEqual(["1-9 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
-    expect(dockFooterKeys(face({ ask: question({ options: [{ id: "ok", label: "ok" }] }) }))).toEqual(["1 or enter", "Pg↑↓ card", "esc reject"]);
+    expect(dockFooterKeys(face({ ask: question({ options: many }) }))).toEqual(["1-9 or ↑↓ enter", "Pg↑↓ card", "esc dismiss"]);
+    expect(dockFooterKeys(face({ ask: question({ options: [{ id: "ok", label: "ok" }] }) }))).toEqual(["1 or enter", "Pg↑↓ card", "esc dismiss"]);
+  });
+
+  // UX review 2026-12-30 (decision D1, review of slice 1): at 50 and 40
+  // columns the footer kept the model name and lost every key of the card.
+  it("a row too narrow gets fewer words, never fewer answer keys", () => {
+    const upTo = (columns: number) => (keys: readonly string[]) => keys.join(" · ").length <= columns;
+    const choose = face({ ask: asked });
+    expect(dockFooterKeys(choose, upTo(40))).toEqual(["1-3 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
+    // The page key outlives the words: a narrow card is the one that is cut.
+    expect(dockFooterKeys(choose, upTo(34))).toEqual(["1-3 ↑↓ ↵", "Pg↑↓ card", "esc reject"]);
+    expect(dockFooterKeys(choose, upTo(30))).toEqual(["1-3 ↑↓ ↵", "Pg↑↓", "esc reject"]);
+    expect(dockFooterKeys(choose, upTo(22))).toEqual(["1-3 ↑↓ ↵", "esc reject"]);
+    // Nothing fits: the fewest words, still every key.
+    expect(dockFooterKeys(choose, () => false)).toEqual(["1-3 ↑↓ ↵", "esc reject"]);
+    const note = face({ ask: asked, stage: "note", pending: "once" });
+    expect(dockFooterKeys(note, upTo(25))).toEqual(["↵ approve once", "esc back"]);
+    expect(dockFooterKeys(note, upTo(20))).toEqual(["↵ once", "esc back"]);
+    expect(dockFooterKeys(face({ ask: asked, stage: "confirm" }), upTo(20))).toEqual(["↵ confirm", "esc back"]);
+    // The ASCII set has no mark for ↵: every tier is ASCII once drawn.
+    const drawn = (keys: string[] | undefined) => asciiText((keys ?? []).join(" - "));
+    for (const columns of [40, 34, 30, 22, 0]) {
+      for (const one of [choose, note, face({ ask: asked, stage: "confirm" })]) {
+        expect(drawn(dockFooterKeys(one, upTo(columns), true))).toMatch(/^[\x20-\x7e]+$/u);
+      }
+    }
+    expect(dockFooterKeys(choose, upTo(22), true)).toEqual(["1-3 ↑↓ enter", "esc reject"]);
+    expect(dockFooterKeys(note, () => false, true)).toEqual(["enter once", "esc back"]);
+    expect(dockFooterKeys(face({ ask: asked, stage: "confirm" }), () => false, true)).toEqual(["enter confirm", "esc back"]);
+    // The row is one key; it is not reworded.
+    expect(dockFooterKeys(face({ mode: "row", ask: asked }), () => false)).toEqual(["^G answer"]);
   });
 
   it("returns a new array each time", () => {

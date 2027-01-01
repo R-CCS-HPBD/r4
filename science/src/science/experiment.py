@@ -43,6 +43,7 @@ class ExperimentResults:
         error: Error message if the experiment failed.
         result_manifest: Complete native workflow result manifest, including
                          output versions, checksums and verification metadata.
+        execution_id: Native UMRS workflow execution identifier.
     """
 
     metrics: dict[str, float] = field(default_factory=dict)
@@ -51,6 +52,7 @@ class ExperimentResults:
     duration_seconds: float = 0.0
     error: str | None = None
     result_manifest: dict[str, Any] = field(default_factory=dict)
+    execution_id: str | None = None
 
     @property
     def succeeded(self) -> bool:
@@ -67,7 +69,21 @@ class ExperimentResults:
             "error": self.error,
             "succeeded": self.succeeded,
             "result_manifest": self.result_manifest,
+            "execution_id": self.execution_id,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ExperimentResults:
+        """Restore results from their serialised representation."""
+        return cls(
+            metrics=data.get("metrics", {}),
+            artifacts=data.get("artifacts", []),
+            logs=data.get("logs", ""),
+            duration_seconds=data.get("duration_seconds", 0.0),
+            error=data.get("error"),
+            result_manifest=data.get("result_manifest", {}),
+            execution_id=data.get("execution_id"),
+        )
 
 
 @dataclass
@@ -236,17 +252,20 @@ class Experiment:
                 artifacts = _extract_artifacts(record)
                 logs = _extract_logs(record)
                 result_manifest = _extract_result_manifest(record)
+                execution_id = getattr(record, "execution_id", None)
                 self.results = ExperimentResults(
                     metrics=metrics,
                     artifacts=artifacts,
                     logs=logs,
                     duration_seconds=time.time() - start_time,
                     result_manifest=result_manifest,
+                    execution_id=execution_id,
                 )
-                if getattr(record, "status", None) == "failed":
-                    self.status = ExperimentStatus.FAILED
+                terminal_status = getattr(record, "status", None)
+                if terminal_status in ("failed", "cancelled"):
+                    self.status = ExperimentStatus(terminal_status)
                     self.results.error = (
-                        getattr(record, "error", None) or "Workflow execution failed"
+                        getattr(record, "error", None) or f"Workflow execution {terminal_status}"
                     )
             else:
                 # No workflow runner: return empty results
@@ -255,7 +274,7 @@ class Experiment:
                     duration_seconds=time.time() - start_time,
                 )
 
-            if self.status != ExperimentStatus.FAILED:
+            if self.status not in (ExperimentStatus.FAILED, ExperimentStatus.CANCELLED):
                 self.status = ExperimentStatus.COMPLETED
             self.completed_at = time.time()
             return self.results

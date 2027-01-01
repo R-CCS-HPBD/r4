@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from typing import TYPE_CHECKING, Any
 
 from .knowledge_tools import _project_id_for  # R6.5: single precedence chain
@@ -603,7 +604,9 @@ def _build_research_session_create(client: "Client") -> dict[str, Any]:
 
 
 def _list_payload(runtime: "ResearchRuntime", target: str) -> dict[str, Any]:
-    payload = [_serialize_loop(state) for state in runtime.list_loops()]
+    states = runtime.list_loops(target)
+    states = [state for state in states if state.project_id == target]
+    payload = [_serialize_loop(state) for state in states]
     active = [item for item in payload if item.get("status") in {"running", "paused", "pending"}]
     return {
         "type": "research_loop_list",
@@ -696,6 +699,99 @@ def _build_research_loop_status(client: "Client") -> dict[str, Any]:
             "required": ["loop_id"],
         },
         _status,
+    )
+
+
+def _build_research_loop_publication(client: "Client") -> dict[str, Any]:
+    """Read the Publication already stored on one loop iteration (D-45)."""
+
+    def _body(publication: dict[str, Any]) -> str:
+        body = publication.get("body_md")
+        if isinstance(body, str):
+            return body
+        # Older plan-run records keep the Markdown as an artifact and store
+        # only the Publication record; render that record without fetching
+        # or changing the artifact, exactly as the CLI reader does.
+        from r4.research_loop.round_publication import render_round_publication_markdown
+
+        return render_round_publication_markdown(publication)
+
+    def _publication(loop_id: str, iteration: int, project_id: str | None = None) -> str:
+        target = _project_id_for(client, project_id)
+        if not target:
+            return _structured_error(
+                "project_missing",
+                "No project selected — pass project_id or set one in the client config.",
+            )
+        try:
+            runtime = _runtime_for(client, target)
+            iterations = runtime.list_iterations(loop_id, limit=sys.maxsize)
+            selected = next(
+                (
+                    state
+                    for state in iterations
+                    if int(getattr(state, "iteration_number", 0) or 0) == iteration
+                ),
+                None,
+            )
+            if selected is None:
+                return _structured_error(
+                    "iteration_not_found",
+                    f"Iteration {iteration} was not found in loop {loop_id!r}.",
+                    loop_id=loop_id,
+                    iteration=iteration,
+                )
+            summary = selected.summary if isinstance(selected.summary, dict) else {}
+            publication = summary.get("publication")
+            if not isinstance(publication, dict):
+                return _structured_error(
+                    "publication_unpublished",
+                    f"Iteration {iteration} of loop {loop_id!r} has no stored publication.",
+                    loop_id=loop_id,
+                    iteration=iteration,
+                )
+            return json.dumps(
+                {
+                    "type": "research_loop_publication",
+                    "project_id": target,
+                    "loop_id": loop_id,
+                    "iteration": iteration,
+                    "publication": publication,
+                    "body_md": _body(publication),
+                    "content_uri": publication.get("content_uri", ""),
+                },
+                indent=2,
+                default=str,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _structured_error(
+                "research_loop_publication_failed",
+                str(exc),
+                loop_id=loop_id,
+                iteration=iteration,
+            )
+
+    return _tool(
+        "research_loop_publication",
+        "Read the Publication already stored on one research-loop iteration, "
+        "including its Markdown body and content URI. Read-only: never exports, "
+        "publishes or uploads anything.",
+        {
+            "type": "object",
+            "properties": {
+                "loop_id": {"type": "string", "description": "Research loop id"},
+                "iteration": {
+                    "type": "integer",
+                    "description": "Iteration number whose stored publication to read",
+                },
+                "project_id": {
+                    "type": "string",
+                    "description": "Project owning the loop (default: current)",
+                },
+            },
+            "required": ["loop_id", "iteration"],
+        },
+        _publication,
     )
 
 
@@ -894,6 +990,7 @@ def build_research_loop_tools(
         _build_research_loop_start(client, web_access, reader),
         _build_research_loop_list(client),
         _build_research_loop_status(client),
+        _build_research_loop_publication(client),
         _build_research_loop_stop(client),
         _build_research_loop_approvals(client),
         _build_research_loop_decide(client),

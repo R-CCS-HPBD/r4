@@ -70,7 +70,7 @@ def test_download_quotes_the_object_key(tmp_path, key, expected_path):
     ):
         ctx = client_ctx.return_value.__enter__.return_value
         ctx.stream.return_value.__enter__.return_value = response
-        result = client.download_file(key, dest=destination, bucket=OUT)
+        result = client.download_file(key, dest=destination, bucket=OUT, transfer="relay")
 
     assert result is None
     assert destination.read_bytes() == b"raw bytes"
@@ -101,6 +101,40 @@ def test_list_level_asks_for_one_level_and_follows_every_page():
         {"bucket": OUT, "prefix": "runs/", "delimiter": "/"},
     )
     assert calls[1][2]["token"] == "t1"
+
+
+def test_list_level_rejects_repeated_pagination_token():
+    from r4.errors import R4Error
+
+    client, calls = _json_client(
+        [
+            {"prefixes": ["runs/a/"], "objects": [], "next_token": "t1"},
+            {"prefixes": [], "objects": [{"key": "runs/x.csv"}], "next_token": "t1"},
+        ]
+    )
+
+    with pytest.raises(R4Error, match="repeated pagination token"):
+        client.list_level(OUT, "runs/")
+
+    assert [call[2].get("token") for call in calls] == [None, "t1"]
+
+
+def test_tree_level_rejects_multi_page_token_cycle():
+    from r4.errors import R4Error
+
+    client, calls = _json_client(
+        [
+            {"prefixes": ["runs/a/"], "objects": [], "next_token": "t1"},
+            {"prefixes": ["runs/b/"], "objects": [], "next_token": "t2"},
+            {"prefixes": ["runs/c/"], "objects": [], "next_token": "t3"},
+            {"prefixes": ["runs/d/"], "objects": [], "next_token": "t1"},
+        ]
+    )
+
+    with pytest.raises(R4Error, match="repeated pagination token"):
+        client.list_level(OUT, "runs/")
+
+    assert [call[2].get("token") for call in calls] == [None, "t1", "t2", "t3"]
 
 
 def test_list_level_with_provenance_asks_for_the_field():
@@ -176,7 +210,7 @@ def test_download_quotes_object_key_before_building_url(key, expected_path):
     ):
         http = client_ctx.return_value.__enter__.return_value
         http.get.return_value = response
-        result = client.download_file(key, bucket=OUT)
+        result = client.download_file(key, bucket=OUT, transfer="relay")
 
     assert result == b"downloaded bytes"
     http.get.assert_called_once()

@@ -13,16 +13,22 @@
  */
 
 import type { Row } from "../../../../r4-console-core/src/render/index";
-import { type TaskRowRef, type TaskSections, sectionRows, taskSections, taskVerbs } from "../../../../r4-console-core/src/tasks/index";
+import { PLAN_AGENT_PREFIX, PLAN_KIND, PLAN_STEP_PREFIX, type TaskRowRef, type TaskSections, sectionRows, taskSections, taskVerbs } from "../../../../r4-console-core/src/tasks/index";
 import { type Task, type ViewState, sessionView } from "../../../../r4-console-core/src/view/index";
 import { tableGet } from "../../../../r4-console-core/src/view/state";
 import { idTail, verbCommand } from "../menu/actions";
+import { KEEP_ID, answeredVerb, commandQuestion, confirmMenu } from "../menu/confirm";
 import { menuKey, openMenu } from "../menu/model";
 import type { MenuState, VerbCommand } from "../menu/types";
 import { applyFolds } from "./folds";
-import { cursorIndex, initialList, listKey } from "./list-state";
-import { panelRows } from "./panel";
+import { NO_VERBS, PLAN_RECORD_HINT, cursorIndex, initialList, listKey } from "./list-state";
+
+export { PLAN_RECORD_HINT };
+import { detailLines, detailRoom } from "./detail";
+import { detailRows, headRows, panelRows } from "./panel";
+import { type SideMenuPlace, withSideMenu } from "./side-menu";
 import { sidePlacement } from "./placement";
+import { ALL_WORD, type ScopeNote, type TaskScope, applyScope, foreignRoot, lineage, splitScope } from "./scope";
 import { enterTask, gotoAsk, leaveTask, sessionPath } from "./thread-nav";
 import type { ListEffect, Placement, SideMode, TasksListState, TasksSetting, ThreadPath } from "./types";
 import { PAGE_BELOW } from "./types";
@@ -45,6 +51,9 @@ export interface SideState {
   path: ThreadPath;
   /** The Ask whose card is open (`ThreadUi.answering`). */
   answering?: string;
+  /** With `answering`: the standing grant whose digit was pressed in the
+   * list. The card opens on that grant's own question (2026-12-30). */
+  granting?: string;
 }
 
 export function initialSide(setting: TasksSetting = "auto"): SideState {
@@ -92,6 +101,9 @@ export interface SideInput {
   reducedMotion?: boolean;
   /** Minutes east of UTC for `sleeping until hh:mm`; absent: UTC. */
   utcOffsetMin?: number;
+  /** The session's project and what is known of each Task's (`scope.ts`,
+   * 2026-12-25); absent: every row is listed and no scope is named. */
+  scope?: TaskScope;
 }
 
 /** Rows of the region in a terminal `height` rows tall: a page leaves the
@@ -110,25 +122,38 @@ export interface SideFrame {
   start: number;
   /** Exactly `input.height` rows; none when the region is not shown. */
   panel: Row[];
+  /** The scope the list names; absent: the session has no project. */
+  scope?: ScopeNote;
 }
 
-function sectionsOf(side: SideState, input: SideInput): TaskSections {
-  const raw = taskSections(input.state, { now: input.now, focusSid: input.sid, filter: side.list.filter });
-  return applyFolds(raw, side.list.folds);
+function sectionsOf(side: SideState, input: SideInput): { sections: TaskSections; scope?: ScopeNote } {
+  const { all, words } = splitScope(side.list.filter);
+  const raw = taskSections(input.state, { now: input.now, focusSid: input.sid, filter: words });
+  const folded = (sections: TaskSections): TaskSections => applyFolds(sections, side.list.folds);
+  if (input.scope === undefined || input.scope.project === "") return { sections: folded(raw) };
+  if (all) return { sections: folded(raw), scope: { all, hidden: 0 } };
+  const { sections, hidden } = applyScope(raw, input.scope, input.state);
+  return { sections: folded(sections), scope: { all, hidden } };
 }
 
 /** The region for one frame. */
 export function sideFrame(side: SideState, input: SideInput): SideFrame {
   const placement = sidePlacement(input.width, side.setting, sideShown(side, input.width));
-  const sections = sectionsOf(side, input);
+  const { sections, scope } = sectionsOf(side, input);
   const rows = sectionRows(sections);
-  if (placement.mode === "none") return { placement, sections, rows, start: side.start, panel: [] };
+  if (placement.mode === "none") return { placement, sections, rows, start: side.start, panel: [], scope };
   const cursor = sideHasKeys(side) ? cursorIndex(side.list, rows) : -1;
-  const room = placement.mode === "page" ? input.height : input.height - 1;
+  // The focused row's detail takes the region's last rows (2026-12-24).
+  const listWide = placement.mode === "page" ? placement.sideWidth : placement.sideWidth - 1;
+  const detail = detailRoom(input.height) === 0 ? [] : detailLines(rows[cursor], listWide, input.utcOffsetMin, input.now);
+  const room = input.height - headRows({ mode: placement.mode, scope }) - detailRows({ detail }, input.height);
   const start = windowStart(side.start, rowLine(sections, cursor), listLineCount(sections), room);
   const panel = panelRows({
     sections,
+    scope,
+    detail,
     cursor,
+    focused: sideHasKeys(side),
     filter: side.list.filter,
     mode: placement.mode,
     width: placement.sideWidth,
@@ -140,7 +165,33 @@ export function sideFrame(side: SideState, input: SideInput): SideFrame {
     reducedMotion: input.reducedMotion,
     utcOffsetMin: input.utcOffsetMin,
   });
-  return { placement, sections, rows, start, panel };
+  return { placement, sections, rows, start, panel: menuInColumn(side, panel, { mode: placement.mode, width: placement.sideWidth, row: rowLine(sections, cursor) - start, head: headRows({ mode: placement.mode, scope }), ascii: input.ascii }), scope };
+}
+
+/** A drawer's or a dock's panel with the open verb menu under the selected
+ * row (2026-12-30, rubric-28; `side-menu.ts`). A page draws the menu over
+ * its prompt row (`side-screen.ts`). */
+function menuInColumn(side: SideState, panel: Row[], at: SideMenuPlace & { mode: SideMode }): Row[] {
+  if (side.menu === null || at.mode === "page") return panel;
+  return withSideMenu(panel, side.menu, { ...at, row: at.row < 0 ? -1 : at.row + at.head });
+}
+
+/**
+ * The Tasks whose details matter most to who looks at the list, most first
+ * (2026-12-25, audit WJ-22): the selected row, then the rows on screen, each
+ * with the Tasks above it (a step's detail is its run's). `[]` while the
+ * list is not drawn.
+ */
+export function pollFocus(side: SideState, frame: SideFrame, state: ViewState): string[] {
+  if (frame.placement.mode === "none") return [];
+  const last = frame.start + frame.panel.length;
+  const onScreen = frame.rows.filter((_ref, index) => {
+    const line = rowLine(frame.sections, index);
+    return line >= frame.start && line < last;
+  });
+  const cursor = frame.rows[cursorIndex(side.list, frame.rows)];
+  const rows = cursor === undefined ? onScreen : [cursor, ...onScreen];
+  return [...new Set(rows.flatMap((ref) => (ref.node ? lineage(state, ref.sid, ref.node.task.id) : [])))];
 }
 
 // ── keys ────────────────────────────────────────────────────────────────────
@@ -149,7 +200,10 @@ export function sideFrame(side: SideState, input: SideInput): SideFrame {
 export type SideAction =
   | { kind: "toast"; text: string }
   | { kind: "answer"; sid: string; askId: string; optionId: string }
-  | { kind: "run"; command: VerbCommand };
+  | { kind: "run"; command: VerbCommand }
+  /** Enter on a Task that has a detail viewer (2026-12-24): the mount opens
+   * it, or the Task's Thread when it has no viewers. */
+  | { kind: "detail"; taskId: string };
 
 export interface SideResult {
   side: SideState;
@@ -166,8 +220,10 @@ export interface SideContext {
   page: number;
 }
 
-export const OTHER_SESSION = "that task is in another session (sessions are lane UX-S5)";
-export const NO_VERBS = "nothing to do on this task";
+// 2026-12-24: the toast named a development lane; it says what to do.
+export const OTHER_SESSION = "that task is in another session: switch to that session to open it";
+
+export { NO_VERBS };
 
 function toast(side: SideState, text: string): SideResult {
   return { side, action: { kind: "toast", text } };
@@ -195,6 +251,10 @@ function focusAsk(side: SideState, ctx: SideContext, sid: string, askId: string)
   return { side: { ...side, open: false, focused: false, answering: askId } };
 }
 
+function grantAsk(side: SideState, askId: string, optionId: string): SideResult {
+  return { side: { ...side, open: false, focused: false, answering: askId, granting: optionId } };
+}
+
 /** The viewer Enter opens for a Task (plan P7): a workflow run, or a step
  * of one, its DAG; a job its log. Undefined: the Task's child Thread. */
 export function enterView(task: Pick<Task, "kind" | "external" | "parentId">): "dag" | "logs" | undefined {
@@ -203,11 +263,30 @@ export function enterView(task: Pick<Task, "kind" | "external" | "parentId">): "
   return task.kind === "job" ? "logs" : undefined;
 }
 
+const DETAIL_KINDS: ReadonlySet<string> = new Set(["teamup", "role", "loop", "iteration"]);
+
+/** A Task whose Enter is a detail viewer, not a child Thread (2026-12-24,
+ * audit TEAM-1, LOOP-1, PRUN-3): a team-up, a role, a loop, an iteration, a
+ * plan run and its agents have no turns, so their Thread was an empty page.
+ * A real sub-agent (it has turns) keeps its Thread. */
+export function hasDetail(task: Pick<Task, "kind" | "id">): boolean {
+  return DETAIL_KINDS.has(task.kind) || task.id.startsWith(PLAN_AGENT_PREFIX);
+}
+
+/** The plan of record's node or one of its steps (a Task, not the plan
+ * gate of the Thread, which has an Ask and is answered there). */
+export function isPlanRecord(task: Pick<Task, "kind" | "id">): boolean {
+  return task.kind === PLAN_KIND || task.id.startsWith(PLAN_STEP_PREFIX);
+}
+
 /** Enter on a Running or Done row: a run, a step or a job opens its viewer
- * through the verb of the same name (`dag`, `logs`); any other Task, or a
+ * through the verb of the same name (`dag`, `logs`); a team-up, a role, a
+ * loop, an iteration or a plan run its detail viewer; any other Task, or a
  * row of Needs you (it has an Ask), its child Thread. */
 function enterRow(side: SideState, ctx: SideContext, effect: Extract<ListEffect, { kind: "enter" }>): SideResult {
   const task = effect.askId === undefined && effect.sid === ctx.sid ? taskOf(ctx, effect.sid, effect.taskId) : undefined;
+  if (task && hasDetail(task)) return { side, action: { kind: "detail", taskId: effect.taskId } };
+  if (task && isPlanRecord(task)) return toast(side, PLAN_RECORD_HINT);
   const view = task ? enterView(task) : undefined;
   if (view === undefined) return enterSide(side, ctx, effect.sid, effect.taskId, effect.askId);
   return { side, action: { kind: "run", command: { kind: "view", view, taskId: effect.taskId } } };
@@ -237,7 +316,12 @@ const EFFECTS: Readonly<Record<ListEffect["kind"], EffectRunner>> = {
   answer: (side, ctx, effect) => {
     const answer = effect as Extract<ListEffect, { kind: "answer" }>;
     // The answer goes out on this session's bridge: another session's Ask is not its to answer.
-    return answer.sid === ctx.sid ? { side, action: answer } : toast(side, OTHER_SESSION);
+    if (answer.sid !== ctx.sid) return toast(side, OTHER_SESSION);
+    // 2026-12-30 (UX review, decision D1): a standing grant is never one
+    // digit away. Its card opens instead, on the question that asks for it
+    // once more (`granting`): Enter confirms there, Esc shows the choices.
+    if (isStandingAnswer(answer.askId, answer.optionId)) return grantAsk(side, answer.askId, answer.optionId);
+    return { side, action: answer };
   },
   menu: (side, ctx, effect) => {
     const { sid, taskId } = effect as Extract<ListEffect, { kind: "menu" }>;
@@ -249,21 +333,39 @@ const EFFECTS: Readonly<Record<ListEffect["kind"], EffectRunner>> = {
 function menuChord(side: SideState, menu: MenuState, chord: string, ctx: SideContext): SideResult {
   const result = menuKey(menu, chord);
   const closed: SideState = { ...side, menu: result.menu, menuTask: result.menu ? side.menuTask : null };
-  if (result.run === undefined || !side.menuTask) return { side: closed };
+  if (result.run === undefined || result.run === KEEP_ID || !side.menuTask) return { side: closed };
   const task = taskOf(ctx, side.menuTask.sid, side.menuTask.taskId);
   if (!task) return toast(closed, "that task is no longer listed");
-  const command = verbCommand(task, result.run);
-  // `logs` shows the Task's Thread: entered here, with the Task's own session.
-  // A job's log of this session is a viewer's (lane UX-S6b): it runs.
-  const entered = command.kind === "view" && command.view === "logs" && !(side.menuTask.sid === ctx.sid && hasJobLog(task));
-  if (entered) return enterSide(closed, ctx, side.menuTask.sid, task.id);
+  const verb = answeredVerb(result.run);
+  const command = verbCommand(task, verb.id);
+  // 2026-12-25: a verb that cannot be taken back is asked about first, as
+  // in the Task's viewer (`menu/confirm.ts`).
+  const question = verb.confirmed ? undefined : commandQuestion(command);
+  if (question !== undefined) return { side: { ...side, menu: confirmMenu(question, labelled(menu, verb.id)) } };
+  if (entersThread(command, task, side.menuTask.sid === ctx.sid)) return enterSide(closed, ctx, side.menuTask.sid, task.id);
   return { side: closed, action: { kind: "run", command } };
 }
 
-/** A job, or a step that carries one: its `logs` is the job's log (lane
+/** The item `id` of the menu it was chosen in. */
+function labelled(menu: MenuState, id: string): { id: string; label: string } {
+  return { id, label: menu.items.find((item) => item.id === id)?.label ?? id };
+}
+
+/** `logs` shows the Task's Thread: entered here, with the Task's own session.
+ * A job's log of this session is a viewer's (lane UX-S6b): it runs. So does
+ * the log of a Task with a detail viewer (2026-12-24, audit D1): its Thread
+ * has no turns. */
+function entersThread(command: ReturnType<typeof verbCommand>, task: Task, sameSession: boolean): boolean {
+  if (command.kind !== "view" || command.view !== "logs") return false;
+  return !(sameSession && (hasJobLog(task) || hasDetail(task)));
+}
+
+/** A job, a workflow run, or a step of either (2026-12-25: the run's own log,
+ * `runlog`): its `logs` is the job's log (lane
  * UX-S6b's log viewer), not a Thread. */
-export function hasJobLog(task: Pick<Task, "kind" | "external">): boolean {
-  return task.kind === "job" || (task.kind === "step" && typeof task.external?.jobId === "string");
+export function hasJobLog(task: Pick<Task, "kind" | "external" | "parentId">): boolean {
+  if (task.kind === "job" || task.kind === "workflow") return true;
+  return task.kind === "step" && (typeof task.external?.jobId === "string" || task.parentId?.startsWith("workflow:") === true);
 }
 
 /** Ctrl+G from the list: a card that opens is seen in the Thread, so the
@@ -297,6 +399,25 @@ export function openSide(side: SideState): SideState {
   return side.open && side.focused ? side : { ...side, open: true, focused: true };
 }
 
+/**
+ * The list open with the cursor on Task `taskId` of the session on screen
+ * (2026-12-24, audit TEAM-11, D10: `/teamup status <id>` and its kin opened
+ * Tasks with nothing selected). The filter is cleared and the folds above
+ * the Task are opened, so its row is on the list; a Task of another
+ * project puts `all:` in the filter (2026-12-25). Undefined when the
+ * session has no such Task: the caller says so.
+ */
+export function selectTask(side: SideState, ctx: Pick<SideContext, "state" | "sid"> & { scope?: TaskScope }, taskId: string): SideState | undefined {
+  const view = sessionView(ctx.state, ctx.sid);
+  if (!view || !tableGet(view.tasks, taskId)) return undefined;
+  const folds = { ...side.list.folds };
+  for (let up = tableGet(view.tasks, taskId)?.parentId, n = 0; up !== undefined && n < 32; up = tableGet(view.tasks, up)?.parentId, n += 1) {
+    folds[`task:${ctx.sid}:${up}`] = false;
+  }
+  const foreign = ctx.scope !== undefined && foreignRoot(ctx.scope, ctx.state, ctx.sid, taskId) !== undefined;
+  return { ...openSide(side), list: { cursor: `task:${ctx.sid}:${taskId}`, filter: foreign ? ALL_WORD : "", folds } };
+}
+
 /** Esc in a child Thread: up one level. Undefined when the session's own
  * Thread is on screen (the Esc is not ours). */
 export function leaveChild(side: SideState): SideState | undefined {
@@ -310,6 +431,11 @@ export function nextAskSide(side: SideState, state: ViewState, sid: string): Sid
   const target = gotoAsk(state, side.answering, sid);
   if (target.kind !== "here") return toast(side, target.toast);
   return { side: { ...side, answering: target.askId } };
+}
+
+/** `always` of an approval answers the later Asks of that tool too. */
+export function isStandingAnswer(askId: string, optionId: string): boolean {
+  return askId.startsWith("approval:") && optionId === "always";
 }
 
 /** How an answer reaches the bridge: an approval's option id is the

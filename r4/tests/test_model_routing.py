@@ -17,6 +17,7 @@ from r4.model_routing import (
     clear_model_route,
     parse_model_ref,
     resolve_model_route,
+    source_for_model_route,
     update_model_route_map,
 )
 
@@ -83,6 +84,14 @@ def _patch_source_store(sources_dir, monkeypatch):
     )
 
 
+@pytest.fixture()
+def _missing_source_store(tmp_path, monkeypatch):
+    """Use the production source store with no registry file on disk."""
+    sources_file = tmp_path / "sources.json"
+    monkeypatch.setattr("r4.source._resolve_sources_path", lambda: sources_file)
+    return sources_file
+
+
 def test_deleted_source_route_does_not_fall_through_to_public_endpoint(_patch_source_store):
     cfg = _FakeConfig(
         endpoint_url="https://public.example.invalid/v1",
@@ -99,6 +108,55 @@ def test_deleted_source_route_does_not_fall_through_to_public_endpoint(_patch_so
     assert "r4 model route qwen --clear" in message
     assert "r4 model route qwen <source>" in message
     assert cfg.model_routes == {"qwen": "deleted-source"}
+
+
+def test_source_for_model_route_uses_registered_public_source(_patch_source_store):
+    from r4.source import Source, get_source_store
+
+    get_source_store().add(
+        Source(
+            name="registered-public",
+            kind="public",
+            url="https://public.example.test/v1/",
+            provider="openai",
+            api_key="registered-key",
+        )
+    )
+    cfg = _FakeConfig(
+        model_routes={"gpt": "public"},
+        endpoint_url="https://public.example.test",
+        endpoint_provider="different-provider",
+        endpoint_api_key="profile-key",
+    )
+    route = resolve_model_route(cfg, "gpt")
+
+    source, registered = source_for_model_route(cfg, route)
+
+    assert registered is True
+    assert source is not None
+    assert (source.name, source.provider, source.api_key) == (
+        "registered-public",
+        "openai",
+        "registered-key",
+    )
+
+
+def test_source_for_model_route_does_not_give_a_platform_route_public_credentials(
+    _patch_source_store,
+):
+    cfg = _FakeConfig(
+        model_routes={"gpt": "platform"},
+        endpoint_url="https://public.example.test/v1",
+        endpoint_provider="openai",
+        endpoint_api_key="public-key",
+    )
+    route = resolve_model_route(cfg, "gpt")
+
+    source, registered = source_for_model_route(cfg, route)
+
+    assert registered is False
+    assert source is not None
+    assert (source.kind, source.provider, source.api_key) == ("platform", None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +199,7 @@ class TestParseModelRef:
 
 
 # ---------------------------------------------------------------------------
-# resolve_model_route — legacy behavior (no source store needed)
+# resolve_model_route — legacy defaults and explicit routes
 # ---------------------------------------------------------------------------
 
 
@@ -155,19 +213,62 @@ def test_resolve_model_route_trims_inline_source_whitespace(_patch_source_store)
     assert route.source_name == "ai4s"
 
 
-class TestResolveModelRouteLegacy:
-    def test_default_to_platform(self):
-        cfg = _FakeConfig()
-        route = resolve_model_route(cfg, "some-model")
-        assert route.kind == "platform"
-        assert route.base_url == "http://gw:8000/gw/llm"
-        assert route.source_name is None
+def test_unrouted_model_without_source_store_requires_declared_route(_missing_source_store):
+    assert not _missing_source_store.exists()
+    cfg = _FakeConfig(endpoint_url="https://api.openai.com")
 
-    def test_public_endpoint_default(self):
+    with pytest.raises(R4Error) as exc_info:
+        resolve_model_route(cfg, "some-model")
+
+    message = str(exc_info.value)
+    assert "r4 model route some-model <source>" in message
+    assert "some-model@<source>" in message
+
+
+def test_unrouted_model_without_source_store_or_public_endpoint_requires_declared_route(
+    _missing_source_store,
+):
+    cfg = _FakeConfig()
+
+    with pytest.raises(R4Error) as exc_info:
+        resolve_model_route(cfg, "some-model")
+
+    assert "r4 model route some-model <source>" in str(exc_info.value)
+
+
+def test_unrouted_model_with_malformed_source_store_requires_declared_route(
+    _missing_source_store,
+):
+    _missing_source_store.write_text("{not valid json", encoding="utf-8")
+    cfg = _FakeConfig(endpoint_url="https://api.openai.com")
+
+    with pytest.raises(R4Error) as exc_info:
+        resolve_model_route(cfg, "some-model")
+
+    assert "r4 model route some-model <source>" in str(exc_info.value)
+
+
+class TestResolveModelRouteLegacy:
+    def test_default_to_platform(self, _missing_source_store):
+        cfg = _FakeConfig()
+        with pytest.raises(R4Error) as exc_info:
+            resolve_model_route(cfg, "some-model")
+        assert "r4 model route some-model <source>" in str(exc_info.value)
+
+    def test_public_endpoint_default(self, _missing_source_store):
         cfg = _FakeConfig(endpoint_url="https://api.openai.com")
-        route = resolve_model_route(cfg, "gpt-4")
-        assert route.kind == "public"
-        assert route.base_url == "https://api.openai.com"
+        with pytest.raises(R4Error) as exc_info:
+            resolve_model_route(cfg, "gpt-4")
+        assert "r4 model route gpt-4 <source>" in str(exc_info.value)
+
+    def test_public_endpoint_custom(self, _missing_source_store):
+        cfg = _FakeConfig(
+            endpoint_url="https://public.example.invalid/v1",
+            endpoint_provider="openai",
+        )
+        with pytest.raises(R4Error) as exc_info:
+            resolve_model_route(cfg, "gpt-4")
+        assert "r4 model route gpt-4 <source>" in str(exc_info.value)
 
     def test_explicit_platform_route(self):
         cfg = _FakeConfig(
@@ -252,7 +353,7 @@ def _read_route_json(capsys, name: str, cfg: _FakeConfig) -> dict:
 
 
 class TestModelRouteJson:
-    def test_default_platform_route(self, capsys):
+    def test_default_platform_route(self, capsys, _patch_source_store):
         payload = _read_route_json(capsys, "qwen", _FakeConfig())
         assert payload == {
             "model": "qwen",

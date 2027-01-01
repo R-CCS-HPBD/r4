@@ -45,7 +45,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .companion.session_models import SessionMessage
+from .companion.session_models import SessionConflictError, SessionMessage
 from .errors import R4Error
 from .venue_rail import SITE_SOURCE, VenueRailClient, VenueRailError, claim_unsupported
 
@@ -75,8 +75,9 @@ RAIL_BACKOFF_SEC = 5.0
 # The cap is deliberately client-side and needs no wire/API change.
 QUEUE_TURN_ATTEMPT_CAP = 4
 QUEUE_DEAD_LETTER_REPLY = (
-    "Dead letter: this queued turn reached its delivery-attempt limit and was not run. "
-    "It will not be run again."
+    "Dead letter: this queued turn reached its delivery-attempt limit and will not be run "
+    "again. An earlier attempt may have run, tools included, without its reply being saved: "
+    "check for work it already started before you send the turn again."
 )
 
 
@@ -172,6 +173,10 @@ def isolation_selftest(
     return None
 
 
+class _TurnNotRun(Exception):
+    """The turn never reached the model: it waits, unanswered, for a later tick."""
+
+
 class VenueWorker:
     """One session's sandbox loop; every collaborator is injectable."""
 
@@ -211,6 +216,11 @@ class VenueWorker:
         # turn) and whether the server lacks claim/ack (legacy pop).
         self._queue_id = ""
         self._legacy_pop = False
+        # A session message (or a legacy pop) that did not run: nothing offers
+        # it again, so the worker keeps it for a later tick.
+        self._held: dict[str, Any] | None = None
+        # The journal refused a save as stale and its row is not restored yet.
+        self._restore_due = False
         self.exit_code = EXIT_OK
 
     # ── bootstrap ─────────────────────────────────────────────────────
@@ -292,7 +302,7 @@ class VenueWorker:
         self._attach_subagent_remote(agent)
         # Mirror the user row as soon as a turn starts so the TUI adopts it
         # (F7 hook — same durability window the local bridge covers).
-        session._on_turn_started_hook = self._on_turn_started
+        session._on_turn_started_hook = self._start_turn_on_current_base
         self._sync_settings()
 
     def _attach_subagent_remote(self, agent: Any) -> None:
@@ -423,6 +433,14 @@ class VenueWorker:
             self._heartbeat("running", detail="turn started")
         except Exception:  # noqa: BLE001 — never blocks a turn
             logger.debug("turn-start mirror skipped", exc_info=True)
+
+    def _start_turn_on_current_base(self, turn_id: str) -> None:
+        """Turn-start hook: end the turn before the model runs when the journal
+        refused the turn-start save as stale (``_send`` restores and resends)."""
+        self._on_turn_started(turn_id)
+        if self._journal_is_newer():
+            self._restore_due = True
+            raise SessionConflictError(self.env.session_id, stage="before_turn")
 
     # ── live tool-activity (TUI visibility, 2026-09-27) ─────────────────
 
@@ -673,9 +691,35 @@ class VenueWorker:
 
     def run_once(self) -> bool:
         """One tick: heartbeat when due, pop one turn, run it. True = progressed."""
+        if not self._ready():
+            return False
+        item = self._next_item()
+        if item is None:
+            return False
+        queue_id = _claimed_queue_id(item)
+        try:
+            journaled = self._run_item(item, queue_id)
+        except _TurnNotRun:
+            self._held = None if queue_id else item
+            return False
+        if not journaled:
+            self._restore_newer_journal()
+        if not journaled and queue_id:
+            # The reply is not in the journal: the turn stays queued and the
+            # redelivery mirrors it first; back off instead of spinning.
+            logger.warning("queued turn %s not journaled; ack deferred", queue_id)
+            return False
+        self._ack(item, queue_id)
+        return True
+
+    def _ready(self) -> bool:
+        """Heartbeat, restore and settings before a claim. False = claim nothing."""
         if self._clock() - self._last_heartbeat >= self.env.heartbeat_sec:
             self._heartbeat("idle")
-        if self._stop:
+        if self._stop or self._paused:
+            return False
+        # An earlier restore failed: a claim now would only use up an attempt.
+        if self._restore_due and not self._restore_newer_journal():
             return False
         # A settings change between turns applies from the next turn (ADR-099
         # D-8). Read BEFORE the pop: a refused lease (401) then exits with the
@@ -683,23 +727,15 @@ class VenueWorker:
         self._sync_settings()
         if self._remote_bus is not None:
             self._remote_bus.heartbeat()
-        item = self._next_item()
-        if item is None:
-            return False
-        queue_id = _claimed_queue_id(item)
-        journaled = self._run_item(item, queue_id)
-        if not journaled and queue_id:
-            # The reply is not in the journal: the turn stays queued and the
-            # redelivery mirrors it first; back off instead of spinning.
-            logger.warning("queued turn %s not mirrored; ack deferred", queue_id)
-            return False
-        self._ack(item, queue_id)
         return True
 
     # ── exactly-once queued turns (ADR-057 D-8) ─────────────────────────
 
     def _next_item(self) -> dict[str, Any] | None:
-        """Claim the next turn; the legacy pop where the server has no claim."""
+        """The held item, else claim the next turn (or the legacy pop)."""
+        if self._held is not None:
+            item, self._held = self._held, None
+            return item
         if self._legacy_pop or not callable(getattr(self.rail, "claim_queue", None)):
             return self.rail.pop_queue()
         try:
@@ -718,6 +754,32 @@ class VenueWorker:
         if self._settle_redelivery(queue_id):
             return self._journal_holds_session() or self._post_turn_save()
         return self._run_turn(self._turn_content(item), queue_id=queue_id)
+
+    def _journal_is_newer(self) -> bool:
+        """True when the journal refused the last save as stale."""
+        status = getattr(self.store, "sync_status", None)
+        return callable(status) and bool((status() or {}).get("journal_newer"))
+
+    def _restore_newer_journal(self) -> bool:
+        """After a save the journal refused as stale, restart from its row.
+
+        Every later save on the old base would be refused too, so the turn
+        could never be acked. The store kept the refused reply as a copy; the
+        redelivered turn runs again on the restored session. True = restored.
+        """
+        if not (self._restore_due or self._journal_is_newer()):
+            return False
+        self._restore_due = True  # until the whole bootstrap succeeded
+        self._settings_rev = -1  # the restored session has no settings applied yet
+        try:
+            self.bootstrap()
+        except VenueRailError:
+            raise  # the loop exits on a refused lease and backs off otherwise
+        except Exception:  # noqa: BLE001 — the next delivery tries again
+            logger.exception("venue worker: could not restore the newer journal row")
+            return False
+        self._restore_due = False
+        return True
 
     def _dead_letter(self, item: dict[str, Any], queue_id: str) -> bool:
         """Journal one terminal reply for a turn that reached the attempt cap."""
@@ -763,6 +825,7 @@ class VenueWorker:
 
         An unanswered user row with this ``queue_id`` is what a dead attempt
         left behind: it is dropped so the rerun leaves one turn, one reply.
+        Rows a client saved after it stay.
         """
         messages = getattr(self.session, "messages", None)
         if not queue_id or not isinstance(messages, list):
@@ -773,7 +836,10 @@ class VenueWorker:
         if _answered(messages[index + 1 :], queue_id):
             logger.info("venue worker: queued turn %s already answered; skipped", queue_id)
             return True
-        del messages[index:]
+        turn_id = _message_metadata(messages[index]).get("turn_id")
+        messages[index:] = [
+            row for row in messages[index:] if not _row_of_turn(row, queue_id, turn_id)
+        ]
         return False
 
     def _ack(self, item: dict[str, Any], queue_id: str) -> None:
@@ -797,16 +863,51 @@ class VenueWorker:
             raise R4Error("venue worker: queued message recipient does not match this session")
         return SESSION_MESSAGE_WAKE
 
+    def _send(self, content: str, queue_id: str) -> bool:
+        """Send one turn. When a client saved since the last turn, restore that
+        save first, so the model runs once and on the current conversation.
+        False = the turn did not run and is not answered."""
+        for _attempt in range(2):
+            try:
+                self.session.send(content, stream=True)
+            except SessionConflictError:
+                if not self._restore_due:
+                    raise
+                if not self._restored_for_resend():
+                    return False
+                if self._settle_redelivery(queue_id):
+                    return True
+            else:
+                _stamp_queue_id(self.session, queue_id, role="assistant")
+                return True
+        return False
+
+    def _restored_for_resend(self) -> bool:
+        """Restore the newer row before the model ran. False = do not send now:
+        the restore failed, or the owner paused or stopped the session."""
+        try:
+            restored = self._restore_newer_journal()
+        except VenueRailError as exc:
+            logger.warning("restore refused (%s); the turn waits", exc.reason)
+            return False
+        return restored and not (self._paused or self._stop)
+
     def _run_turn(self, content: str, *, queue_id: str = "") -> bool:
-        """Run one turn; True when its post-turn copy reached the journal."""
+        """Run one turn; True when its post-turn copy reached the journal.
+
+        Raises :class:`_TurnNotRun` when the turn did not run: nothing is saved
+        then, because a saved copy without the turn must not count as its answer.
+        """
         self._partial = ""
-        self._queue_id = queue_id
         self._heartbeat("running", detail="turn accepted")
+        if self._paused:  # the owner paused since the last heartbeat
+            raise _TurnNotRun
+        self._queue_id = queue_id
         error = ""
         journaled = False
+        sent = True
         try:
-            self.session.send(content, stream=True)
-            _stamp_queue_id(self.session, queue_id, role="assistant")
+            sent = self._send(content, queue_id)
         except Exception as exc:  # noqa: BLE001 — the loop reports, never dies
             error = f"{type(exc).__name__}: {str(exc)[:200]}"
             logger.exception("remote turn failed")
@@ -814,7 +915,11 @@ class VenueWorker:
             self._queue_id = ""
             # A failed or cancelled turn never reached _finish_turn: the
             # post-turn copy still outranks the turn-start one.
-            journaled = self._post_turn_save()
+            if sent:
+                journaled = self._post_turn_save()
+        if not sent:
+            self._quiet_heartbeat("idle", detail="turn waiting; it did not run yet")
+            raise _TurnNotRun
         if error:
             self._heartbeat("error", detail=error, partial="")
         else:
@@ -879,7 +984,8 @@ class VenueWorker:
 
     def _wait_while_paused(self) -> None:
         """D-09 pause: wait between turns until resumed; keep the lease warm
-        (heartbeats renew it) and honor stop at any moment."""
+        (heartbeats renew it) and honor stop at any moment. A refused lease
+        (401) propagates: the loop exits on it."""
         first = True
         while self._paused and not self._stop:
             if first:
@@ -888,15 +994,17 @@ class VenueWorker:
             self._sleep(self.env.poll_sec)
             try:
                 self._heartbeat("paused", detail="waiting for resume")
-            except VenueRailError:
+            except VenueRailError as exc:
+                if exc.status == 401:
+                    raise
                 logger.debug("paused heartbeat refused", exc_info=True)
 
     def _loop(self) -> int:
         while not self._stop:
-            self._wait_while_paused()
-            if self._stop:
-                break
             try:
+                self._wait_while_paused()
+                if self._stop:
+                    break
                 progressed = self.run_once()
             except VenueRailError as exc:
                 if exc.status == 401:
@@ -976,6 +1084,14 @@ def _answered(messages: list[Any], queue_id: str) -> bool:
         and _message_metadata(message).get("queue_id") == queue_id
         for message in messages
     )
+
+
+def _row_of_turn(message: Any, queue_id: str, turn_id: Any) -> bool:
+    """Whether a row belongs to the turn with this ``queue_id`` or ``turn_id``."""
+    metadata = _message_metadata(message)
+    if metadata.get("queue_id") == queue_id:
+        return True
+    return bool(turn_id) and metadata.get("turn_id") == turn_id
 
 
 def _stamp_queue_id(session: Any, queue_id: str, *, role: str) -> None:

@@ -152,6 +152,71 @@ def test_a_signature_in_the_standard_alphabet_is_refused(
     assert _reason(f"{signed}.{respelt}", settings) == "bad_signature"
 
 
+def _resigned(token: str, index: int, respell: Callable[[str], str]) -> str:
+    """``token`` with one part respelt, signed over that spelling."""
+    parts = token.split(".")[:2]
+    parts[index] = respell(parts[index])
+    signed = ".".join(parts)
+    return f"{signed}.{vectors._b64(vectors.SITE_A.sign(signed.encode()))}"
+
+
+@pytest.mark.parametrize("index", [0, 1], ids=["header", "claims"])
+@pytest.mark.parametrize(
+    "respell",
+    [
+        _next_letter,
+        lambda text: f"{text}=",
+        lambda text: f"{text}\n\n\n\n",
+        lambda text: f"{text}!!!!",
+    ],
+    ids=["unused-bits", "padding", "line-breaks", "extra-characters"],
+)
+def test_a_signed_part_has_one_spelling(
+    index: int, respell: Callable[[str], str], settings: site_tokens.SiteTokenSettings
+) -> None:
+    """The signature is right for the odd spelling, and still refused."""
+    # Both parts are one byte short of a full group: two unused bits, one "=".
+    token = vectors.make_token({"jti": "j-1234"}, {"cty": "xy"})
+    assert [len(part) % 4 for part in token.split(".")[:2]] == [3, 3]
+    assert _reason(_resigned(token, index, str), settings) is None
+    assert _reason(_resigned(token, index, respell), settings) == "bad_signature"
+
+
+def test_the_spelling_is_judged_after_the_key_and_before_the_claims(
+    settings: site_tokens.SiteTokenSettings,
+) -> None:
+    unknown = vectors.make_token(header={"kid": "other"})
+    assert _reason(_resigned(unknown, 1, lambda text: f"{text}!"), settings) == "unknown_key"
+    foreign = vectors.make_token({"iss": "https://other.example"})
+    assert _reason(foreign, settings) == "wrong_issuer"
+    assert _reason(_resigned(foreign, 1, lambda text: f"{text}!"), settings) == "bad_signature"
+
+
+@pytest.mark.parametrize("index", [1, 2], ids=["claims", "signature"])
+@pytest.mark.parametrize("text", ["\ud800", "\udc80", "\u00e9", "\0"])
+def test_text_that_is_not_base64url_is_an_ordinary_refusal(
+    index: int, text: str, settings: site_tokens.SiteTokenSettings
+) -> None:
+    parts = vectors.make_token().split(".")
+    parts[index] += text
+    assert _reason(".".join(parts), settings) == "bad_signature"
+
+
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["header", "claims", "signature"])
+@pytest.mark.parametrize("site", [True, False], ids=["site", "hs256"])
+def test_a_lone_surrogate_is_a_401_from_the_sidecar(
+    site: bool,
+    index: int,
+    settings: site_tokens.SiteTokenSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sidecar, "SITE_TOKEN_SETTINGS", settings)
+    monkeypatch.setattr(sidecar, "JWT_SECRET", SECRET)
+    parts = (_live_token() if site else _hs256_token()).split(".")
+    parts[index] += "\ud800"
+    assert _refusal(".".join(parts))[0] == 401
+
+
 # --- settings and key file ---------------------------------------------------
 
 
@@ -209,10 +274,18 @@ def test_a_missing_key_file_stops_the_start(tmp_path: Path) -> None:
         site_tokens.SiteTokenSettings.from_env(env)
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "31d", "+5", "1_000", "\uff15"])
+@pytest.mark.parametrize(
+    "value", ["0", "-1", "31d", "+5", "1_000", "\uff15", "0" * 10, "1" * 11, "00000000060"]
+)
 def test_an_unusable_lifetime_stops_the_start(value: str) -> None:
     with pytest.raises(ValueError, match="JWT_SITE_MAX_TTL_SEC"):
         site_tokens.SiteTokenSettings.from_env({"JWT_SITE_MAX_TTL_SEC": value})
+
+
+@pytest.mark.parametrize(("value", "seconds"), [(" 0000000060 ", 60), ("9" * 10, 9999999999)])
+def test_a_lifetime_has_at_most_ten_digits(value: str, seconds: int) -> None:
+    found = site_tokens.SiteTokenSettings.from_env({"JWT_SITE_MAX_TTL_SEC": value})
+    assert found.max_ttl_sec == seconds
 
 
 def test_a_deeply_nested_key_file_is_refused_and_keeps_the_loaded_keys(

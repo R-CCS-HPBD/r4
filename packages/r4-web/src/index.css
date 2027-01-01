@@ -31,3 +31,892 @@ a:hover {
 button {
   font-family: inherit;
 }
+
+/* Controls inside a page never fall back to the browser's light look: a
+   button without a class is a secondary action, a field is dark with light
+   text. :where() keeps these weaker than any class or inline style. Heights
+   are whole pixels, so what is scrolled to the top of the window lands on it. */
+:where(.r4-content button),
+.r4-content input[type="file"]::file-selector-button {
+  padding: 0.375rem 0.75rem;
+  background-color: #1e293b;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  color: #e0f2fe;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.r4-content input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  font-family: inherit;
+}
+
+:where(.r4-content textarea),
+:where(.r4-content select),
+:where(.r4-content input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])) {
+  padding: 0.5rem;
+  background-color: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font: inherit;
+}
+
+:where(.r4-content input[type="file"]) {
+  color: #cbd5e1;
+}
+
+:where(.r4-content) :where(button, input, textarea, select, a, summary):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* The main action of a form or a result. */
+.r4-btn {
+  padding: 0.5rem 0.875rem;
+  background-color: #0369a1;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  color: #f8fafc;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.r4-btn:hover {
+  background-color: #0284c7;
+}
+
+/* A disabled action looks disabled. Buttons here carry an inline
+   cursor:pointer, hence the !important. */
+button:disabled,
+[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+}
+
+/* Focus handed over when a failed load is replaced by its answer. */
+main[tabindex="-1"]:focus,
+[data-focus-after-load]:focus {
+  outline: none;
+}
+
+/* What the page scrolls to (a result that takes the focus, a note beside a
+   control) keeps a little room from the window's edge: it is whole in view
+   whatever fraction of a pixel the layout above it adds up to. */
+.r4-content [tabindex="-1"],
+.r4-content [role="alert"],
+.r4-content [role="status"] {
+  scroll-margin-block: 0.5rem;
+}
+
+/* Tables: cells have room, and a table wider than the page scrolls inside
+   its own box instead of squeezing its columns. */
+.r4-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  /* Lets what is opened inside a wide table take the width of this box. */
+  container-type: inline-size;
+}
+
+.r4-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.r4-table th,
+.r4-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.r4-table th {
+  color: #94a3b8;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.r4-table tbody tr {
+  border-top: 1px solid #334155;
+}
+
+.r4-table td.r4-file {
+  min-width: 14rem;
+  overflow-wrap: anywhere;
+}
+
+/* Actions of a row or a result: links and buttons look alike. */
+.r4-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.r4-action {
+  display: inline-block;
+  padding: 0.375rem 0.75rem;
+  background-color: #1e293b;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  color: #e0f2fe;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.r4-action:hover {
+  background-color: #0369a1;
+  color: #f8fafc;
+}
+
+.r4-action:focus-visible,
+[tabindex="-1"]:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Tabs: the selected one carries a bar, bold text and a lighter fill. */
+.r4-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid #334155;
+}
+
+.r4-tab {
+  padding: 0.5rem 0.875rem;
+  background-color: #1e293b;
+  border: 1px solid #475569;
+  border-bottom: 3px solid transparent;
+  border-radius: 4px 4px 0 0;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.r4-tab[aria-selected="true"] {
+  background-color: #334155;
+  border-bottom-color: #38bdf8;
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.r4-tab:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.r4-muted {
+  color: #94a3b8;
+}
+
+.r4-details {
+  margin-top: 0.5rem;
+}
+
+.r4-details > summary {
+  cursor: pointer;
+  color: #94a3b8;
+}
+
+.r4-json {
+  margin: 0.5rem 0 0;
+  padding: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+}
+
+.r4-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0.5rem 0;
+}
+
+.r4-facts dt {
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.r4-steps {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.5rem;
+}
+
+.r4-table td.r4-size {
+  white-space: nowrap;
+}
+
+/* A result that appears after an action: set off from what is above it. */
+.r4-result {
+  margin-top: 1.25rem;
+}
+
+.r4-result h4 {
+  margin-top: 0.75rem;
+}
+
+.r4-result > p,
+.r4-result > .r4-actions {
+  margin-top: 0.35rem;
+}
+
+/* Why a control did nothing, said next to the control. */
+.r4-field-error {
+  margin: 0.5rem 0 0;
+  color: #fca5a5;
+}
+
+/* List pages: cells that hold an identifier or an address break where
+   they must, but never into slivers; dates and row actions stay whole. */
+.r4-table td {
+  min-width: 5rem;
+}
+
+.r4-table td.r4-id {
+  min-width: 11rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-table td.r4-wrap {
+  min-width: 12rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-table td.r4-nowrap,
+.r4-nowrap {
+  white-space: nowrap;
+}
+
+/* The control of a row stays in sight while the other columns scroll. */
+.r4-table th.r4-row-action,
+.r4-table td.r4-row-action {
+  position: sticky;
+  right: 0;
+  white-space: nowrap;
+  background-color: #0f172a;
+  box-shadow: -8px 0 8px -8px rgb(0 0 0 / 60%);
+}
+
+.r4-table-wrap + p {
+  margin-top: 1rem;
+}
+
+.r4-table tr.r4-detail-row > td {
+  padding: 0.75rem 0.75rem 1.25rem 2rem;
+  background-color: #111c2e;
+}
+
+/* One sentence under the title: what the page lists. */
+.r4-purpose {
+  margin: 0 0 1rem;
+  max-width: 70rem;
+  color: #94a3b8;
+}
+
+/* A stage, in one word with a mark beside it (not colour alone). */
+.r4-status {
+  white-space: nowrap;
+  color: #e2e8f0;
+}
+
+.r4-status-mark {
+  display: inline-block;
+  width: 1.1em;
+  margin-right: 0.25rem;
+  text-align: center;
+}
+
+.r4-status-queued { color: #fbbf24; }
+.r4-status-starting { color: #7dd3fc; }
+.r4-status-running { color: #38bdf8; }
+.r4-status-finished,
+.r4-status-ready { color: #34d399; }
+.r4-status-degraded { color: #fb923c; }
+.r4-status-failed { color: #fca5a5; }
+.r4-status-stopped { color: #cbd5e1; }
+
+.r4-link {
+  color: #7dd3fc;
+  text-decoration: underline;
+}
+
+/* A row that opens: the identifier is the control. */
+.r4-row-toggle {
+  padding: 0.1rem 0.25rem;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: #7dd3fc;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.r4-row-toggle:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* An opened job is read in the box the table scrolls in, not across the
+   table's full width: its facts wrap and it stays put while the table is
+   scrolled sideways. 2.75rem is the detail cell's own padding. */
+.r4-job-detail {
+  position: sticky;
+  left: 2rem;
+  width: calc(100vw - 6rem);
+  width: calc(100cqw - 2.75rem);
+  max-width: 100%;
+}
+
+.r4-job-detail h3 {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+/* A load that failed: the sentence, the next step, the raw answer folded. */
+.r4-load-error {
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem 1rem;
+  max-width: 60rem;
+  border: 1px solid #f87171;
+  border-radius: 6px;
+  background-color: #2a1215;
+  color: #fecaca;
+}
+
+.r4-load-error > p {
+  margin: 0 0 0.5rem;
+}
+
+.r4-load-error-detail {
+  margin: 0.35rem 0 0;
+  color: #cbd5e1;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+/* A question before an action that cannot be taken back. */
+.r4-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: rgb(0 0 0 / 60%);
+}
+
+.r4-confirm {
+  width: min(32rem, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 1.25rem;
+  background-color: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  color: #e2e8f0;
+}
+
+.r4-confirm h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-confirm .r4-actions {
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.r4-action-danger {
+  background-color: #451a1a;
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.r4-action-danger:hover {
+  background-color: #7f1d1d;
+}
+
+/* ── The frame: pages at the left, the page beside them ───────────────── */
+
+.r4-layout {
+  display: flex;
+  min-height: 100vh;
+  background-color: #0f172a;
+}
+
+.r4-sidebar {
+  width: 220px;
+  background-color: #1e293b;
+  border-right: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  overflow-y: auto;
+  z-index: 30;
+}
+
+/* min-width: a wide table scrolls in its own box, it does not widen the page. */
+.r4-content {
+  flex: 1;
+  min-width: 0;
+  margin-left: 220px;
+}
+
+/* Focus handed to the page (the skip link, a page chosen from the pages):
+   the next Tab is the page's first control. The page is not a control. */
+.r4-content:focus {
+  outline: none;
+}
+
+/* Out of sight until Tab reaches it; then on top of everything. */
+.r4-skip {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 50;
+  padding: 0.5rem 0.875rem;
+  background-color: #38bdf8;
+  border-radius: 4px;
+  color: #0f172a;
+  font-weight: 600;
+  transform: translateY(-300%);
+}
+
+.r4-skip:focus {
+  transform: none;
+  outline: 2px solid #f8fafc;
+  outline-offset: 2px;
+  color: #0f172a;
+}
+
+.r4-topbar,
+.r4-backdrop {
+  display: none;
+}
+
+.r4-brand {
+  padding: 1.25rem 1rem;
+  border-bottom: 1px solid #334155;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.r4-brand-icon {
+  color: #38bdf8;
+  font-size: 1.25rem;
+}
+
+.r4-brand-text {
+  color: #f1f5f9;
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+
+.r4-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.75rem 0;
+  flex: 1;
+}
+
+.r4-nav-item {
+  display: block;
+  padding: 0.5rem 1rem;
+  border-left: 2px solid transparent;
+  color: #94a3b8;
+  font-size: 0.875rem;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+/* The page you are on: a bar and a lighter row, not colour alone. */
+.r4-nav-item[aria-current="page"] {
+  color: #f1f5f9;
+  font-weight: 600;
+  background-color: #334155;
+  border-left-color: #38bdf8;
+}
+
+.r4-nav-item:focus-visible,
+.r4-menu-button:focus-visible,
+.r4-signout:focus-visible,
+.r4-primary:focus-visible,
+.r4-start-link:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+}
+
+.r4-sidebar-footer {
+  padding: 1rem;
+  border-top: 1px solid #334155;
+}
+
+.r4-user {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.r4-user-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background-color: #22c55e;
+}
+
+.r4-user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r4-signout-error {
+  font-size: 0.75rem;
+}
+
+.r4-signout,
+.r4-menu-button {
+  padding: 0.375rem 0.75rem;
+  background-color: #334155;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.r4-signout {
+  width: 100%;
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.r4-shell {
+  min-height: 100vh;
+}
+
+.r4-shell-header {
+  padding: 1rem 2rem;
+}
+
+.r4-shell-main {
+  padding: 2rem;
+}
+
+/* The project of the page, at the right of its title. */
+.r4-project {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.r4-project-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.r4-project-input {
+  width: 16rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.375rem 0.5rem;
+  background-color: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font: inherit;
+}
+
+.r4-project-note {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+/* The line that says a change stays in the page while empty, so that what
+   appears in it is announced; it takes no room until then. */
+.r4-project-note:not(:empty) {
+  margin-top: 0.25rem;
+}
+
+.r4-project-note.r4-field-error {
+  color: #fca5a5;
+}
+
+/* ── Graph: the frame follows the page width; the legend goes under it on
+   a narrow screen ─────────────────────────────────────────────────────── */
+
+.r4-graph-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.r4-graph-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.r4-graph-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 1rem;
+  align-items: start;
+}
+
+.r4-graph-frame,
+.r4-graph-side {
+  min-width: 0;
+}
+
+.r4-graph-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.r4-graph-canvas {
+  display: block;
+  box-sizing: content-box;
+  max-width: calc(100% - 2px);
+  height: auto;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  cursor: grab;
+}
+
+.r4-graph-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 1rem;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  text-align: center;
+  cursor: default;
+}
+
+@media (max-width: 860px) {
+  .r4-graph-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── What the frame says about the login, and pages without content ───── */
+
+.r4-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 2rem;
+  background-color: #451a03;
+  border-bottom: 1px solid #b45309;
+  color: #fde68a;
+}
+
+.r4-notice-demo {
+  background-color: #1e1b4b;
+  border-bottom-color: #6366f1;
+  color: #e0e7ff;
+}
+
+/* Good news above a kept page: not the amber of a warning. */
+.r4-notice-back {
+  margin: 0;
+  background-color: #052e16;
+  border-bottom-color: #15803d;
+  color: #bbf7d0;
+}
+
+.r4-notice-back:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+}
+
+.r4-signedout {
+  max-width: 34rem;
+  padding: 4rem 2rem;
+  color: #e2e8f0;
+}
+
+.r4-signedout h1 {
+  font-size: 1.5rem;
+}
+
+.r4-signedout p {
+  margin: 0.75rem 0 1.5rem;
+  color: #cbd5e1;
+}
+
+.r4-primary {
+  display: inline-block;
+  padding: 0.6rem 1.4rem;
+  background-color: #38bdf8;
+  border-radius: 4px;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.r4-primary:hover {
+  background-color: #7dd3fc;
+  color: #0f172a;
+}
+
+.r4-message {
+  max-width: 40rem;
+}
+
+.r4-message p {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-start {
+  list-style: none;
+  margin-top: 1rem;
+  max-width: 44rem;
+}
+
+.r4-start li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid #334155;
+}
+
+.r4-start-link {
+  flex: 0 0 9rem;
+  color: #7dd3fc;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.r4-start .r4-muted {
+  flex: 1 1 14rem;
+}
+
+/* ── Narrow screens: the pages become a drawer behind a Menu button ───── */
+
+@media (max-width: 860px) {
+  .r4-layout {
+    flex-direction: column;
+  }
+
+  .r4-topbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 0.5rem 1rem;
+    background-color: #1e293b;
+    border-bottom: 1px solid #334155;
+  }
+
+  /* Hidden, not only moved away: its links leave the tab order. */
+  .r4-sidebar {
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 0.15s, visibility 0s 0.15s;
+  }
+
+  /* Visible at once, so focus can move to its first page. */
+  .r4-sidebar[data-open="true"] {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.15s;
+  }
+
+  .r4-backdrop[data-open="true"] {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background-color: rgb(0 0 0 / 55%);
+  }
+
+  .r4-content {
+    margin-left: 0;
+  }
+
+  /* The top bar takes its own height: a page is as tall as what is left. */
+  .r4-content .r4-shell {
+    min-height: 0;
+  }
+
+  .r4-shell-header {
+    flex-wrap: wrap;
+    padding: 0.75rem 1rem;
+  }
+
+  .r4-shell-main,
+  .r4-notice {
+    padding: 1rem;
+  }
+
+  .r4-signedout {
+    padding: 2rem 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r4-sidebar {
+    transition: none;
+  }
+}
+
+/* Two cards side by side where each has 20rem, else one under the other
+   (Overview and Report of the demo build; verified 2027-01-01: at 375 px the
+   fixed two columns ran 152 px and 85 px off the right). Words stay whole;
+   only one longer than its card breaks. */
+.r4-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.r4-two-col > * {
+  min-width: 0;
+  overflow-wrap: break-word;
+}

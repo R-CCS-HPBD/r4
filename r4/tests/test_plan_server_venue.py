@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from r4_teamengine_spi.testing import MemoryAgentBroker
 from test_plan_durable_records import SCRIPT, FakeUmrs, _plan
@@ -467,6 +468,93 @@ def test_the_worker_holds_only_its_session_token(monkeypatch):
     assert (config.api_key, config.endpoint_api_key) == ("tok-123", "tok-123")
     assert config.gateway_url == ("http://egress:8081/umrs/companion/sessions/planrun-x/rail/gw")
     assert config.endpoint_url == "http://egress:8080"
+
+
+def test_venue_site_model_metadata_uses_the_gated_rail_route(monkeypatch):
+    from r4.venue_rail import build_rail_platform_client
+
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"data": [{"id": "qwen3-8b", "context_window": 32_768}]},
+        )
+
+    client = build_rail_platform_client(
+        rail_url="http://egress:8081",
+        session_id="planrun-x",
+        token="tok-123",
+        endpoint_url="http://egress:8080",
+        model="qwen3-8b@site",
+    )
+    monkeypatch.setattr(
+        "r4.source.get_source_store",
+        lambda: pytest.fail("venue site metadata consulted the global source store"),
+    )
+    monkeypatch.setattr(
+        client.http,
+        "_client",
+        lambda timeout=None: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    try:
+        assert client.model_entries() == [{"id": "qwen3-8b", "context_window": 32_768}]
+        assert client.list_public_models() == ["qwen3-8b"]
+    finally:
+        client.close()
+
+    assert [str(request.url) for request in requests] == [
+        "http://egress:8080/site/v1/models",
+        "http://egress:8080/site/v1/models",
+    ]
+    assert [request.headers["authorization"] for request in requests] == [
+        "Bearer tok-123",
+        "Bearer tok-123",
+    ]
+
+
+def test_venue_site_model_listing_uses_the_gated_rail_route(monkeypatch):
+    from r4.venue_rail import build_rail_platform_client
+
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"id": "qwen3-8b"}]})
+
+    client = build_rail_platform_client(
+        rail_url="http://egress:8081",
+        session_id="planrun-x",
+        token="tok-123",
+        endpoint_url="http://egress:8080",
+        model="qwen3-8b@site",
+    )
+    monkeypatch.setattr(
+        "r4.source.get_source_store",
+        lambda: pytest.fail("venue site model listing consulted the global source store"),
+    )
+    monkeypatch.setattr(
+        client.http,
+        "_client",
+        lambda timeout=None: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    try:
+        assert client.list_models() == ["qwen3-8b"]
+        assert client.list_public_models() == ["qwen3-8b"]
+    finally:
+        client.close()
+
+    assert [str(request.url) for request in requests] == [
+        "http://egress:8080/site/v1/models",
+        "http://egress:8080/site/v1/models",
+    ]
+    assert [request.headers["authorization"] for request in requests] == [
+        "Bearer tok-123",
+        "Bearer tok-123",
+    ]
 
 
 # ── the client: --venue server ─────────────────────────────────────────────

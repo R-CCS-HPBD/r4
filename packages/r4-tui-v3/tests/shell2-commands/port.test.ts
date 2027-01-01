@@ -34,7 +34,8 @@ function fakeBackend(reply: (line: string, print: (text: string) => void) => Sla
     filter: (catalog, query) => catalog.filter((entry) => entry.name.startsWith(query.replace(/^\//u, ""))),
     exact: (catalog, name) => catalog.find((entry) => entry.name === name),
     needsArgs: () => false,
-    manifestKnows: () => false,
+    // Commands the manifest owns without a row of this small catalog.
+    manifestKnows: (name) => ["skills", "models", "knowledge", "login", "endpoint"].includes(name),
     dispatch: async (line) => {
       dispatched.push(line);
       return reply(line, print);
@@ -98,14 +99,133 @@ describe("navigation verbs", () => {
   });
 });
 
+describe("a name that is no command (UX review 2026-12-30, rubric-10)", () => {
+  /** The catalog loads on the first command that is forwarded. */
+  async function loaded(reply?: Parameters<typeof setup>[0]) {
+    const s = setup(reply);
+    await s.port.dispatch("/skills list");
+    s.fake.dispatched.length = 0;
+    s.routes.length = 0;
+    s.shown.length = 0;
+    return s;
+  }
+
+  test("it is not forwarded: the line goes back into the composer and a toast names the nearest command", async () => {
+    const s = await loaded();
+    // Synchronous: the composer puts the line back before another key.
+    expect(s.port.dispatch("/tsaks")).toEqual({ kind: "insert", text: "/tsaks" });
+    expect(s.fake.dispatched).toEqual([]);
+    expect(s.routes).toEqual([{ kind: "toast", text: "✗ no command /tsaks · did you mean /tasks?" }]);
+    expect(s.shown).toEqual([]);
+  });
+
+  test("with arguments too; a navigation verb is a near name (`/hlep x` → `/help`)", async () => {
+    const s = await loaded();
+    expect(s.port.dispatch("/hlep teamup")).toEqual({ kind: "insert", text: "/hlep teamup" });
+    expect(s.routes).toEqual([{ kind: "toast", text: "✗ no command /hlep · did you mean /help?" }]);
+  });
+
+  test("`/auth` is `/login` under another word; a far word is told where the list is", async () => {
+    const s = setup();
+    CATALOG.push({ name: "login", help: "sign in", takesArgs: true });
+    try {
+      await s.port.dispatch("/skills list");
+      s.routes.length = 0;
+      expect(s.port.dispatch("/auth")).toEqual({ kind: "insert", text: "/auth" });
+      expect(s.port.dispatch("/xyzzy")).toEqual({ kind: "insert", text: "/xyzzy" });
+      expect(s.routes.map((route) => (route.kind === "toast" ? route.text : ""))).toEqual([
+        "✗ no command /auth · did you mean /login?",
+        "✗ no command /xyzzy · / lists the commands, /help explains them",
+      ]);
+    } finally {
+      CATALOG.pop();
+    }
+  });
+
+  test("before the catalog has loaded the port waits for it, then refuses the same way (2026-12-31)", async () => {
+    // Until 2026-12-31 the first command of a console was forwarded as
+    // typed: `Unknown slash command`, and the line was gone.
+    const s = setup();
+    expect(await s.port.dispatch("/tsaks")).toEqual({ kind: "insert", text: "/tsaks" });
+    expect(s.fake.dispatched).toEqual([]);
+    expect(s.routes).toEqual([{ kind: "toast", text: "✗ no command /tsaks · did you mean /tasks?" }]);
+    expect(s.fake.loads()).toBe(1);
+  });
+
+  test("before the catalog has loaded a command is forwarded once it has", async () => {
+    const s = setup();
+    expect(await s.port.dispatch("/skills list")).toEqual({ kind: "handled" });
+    expect(s.fake.dispatched).toEqual(["/skills list"]);
+    expect(s.routes).toEqual([]);
+  });
+
+  test("a catalog that fails to load: the line is forwarded and the failure is said, not `no command`", async () => {
+    const shown: Shown[] = [];
+    const routes: Route[] = [];
+    const port = createCommandPort({
+      host: { route: (route) => (routes.push(route), true), prose: () => true },
+      output: new OutputCollector((one) => shown.push(one)),
+      load: async () => {
+        throw new Error("backend unavailable");
+      },
+    });
+    expect(await port.dispatch("/tsaks")).toEqual({ kind: "handled" });
+    expect(routes).toEqual([]);
+    expect(JSON.stringify(shown)).toContain("backend unavailable");
+  });
+
+  test("a line with arguments: the name that starts with the typed word, before spelling (`/sess list` → `/sessions`)", async () => {
+    const s = setup();
+    CATALOG.push({ name: "sessions", help: "sessions", takesArgs: false }, { name: "keys", help: "keys", takesArgs: false, aliases: ["h"] });
+    try {
+      await s.port.dispatch("/skills list");
+      s.routes.length = 0;
+      // `sess` is two edits from `keys`: until 2026-12-31 that was the answer.
+      expect(s.port.dispatch("/sess list")).toEqual({ kind: "insert", text: "/sess list" });
+      // A one-letter alias is never the suggestion.
+      expect(s.port.dispatch("/x now")).toEqual({ kind: "insert", text: "/x now" });
+      expect(s.routes.map((route) => (route.kind === "toast" ? route.text : ""))).toEqual([
+        "✗ no command /sess · did you mean /sessions?",
+        "✗ no command /x · / lists the commands, /help explains them",
+      ]);
+    } finally {
+      CATALOG.splice(-2);
+    }
+  });
+
+  test("a command and an alias are still forwarded once the catalog has loaded", async () => {
+    const s = await loaded();
+    await s.port.dispatch("/teamup run review the draft");
+    await s.port.dispatch("/kb status");
+    expect(s.fake.dispatched).toEqual(["/teamup run review the draft", "/knowledge status"]);
+    expect(s.routes).toEqual([]);
+  });
+
+  test("`Command not handled: <line>` is said in words, with a next step", async () => {
+    const raw = "Command not handled: /endpoint stop fx-ep-1";
+    // The classic chat entry prints the error and returns it.
+    const printed = setup((_line, print) => {
+      print(raw);
+      return { kind: "error", message: raw };
+    });
+    expect(await printed.port.dispatch("/endpoint stop fx-ep-1")).toEqual({ kind: "handled" });
+    const said = "✗ /endpoint stop fx-ep-1 was not run: the backend did not accept it · /help endpoint shows its forms";
+    expect(JSON.stringify(printed.shown)).toContain(said);
+    expect(JSON.stringify(printed.shown)).not.toContain("Command not handled");
+    // Returned and not printed: the composer toasts the same words.
+    const returned = setup(() => ({ kind: "error", message: raw }));
+    expect(await returned.port.dispatch("/endpoint stop fx-ep-1")).toEqual({ kind: "error", message: said });
+  });
+});
+
 describe("commands", () => {
   test("a command goes to the dispatcher as typed; one short line is a toast", async () => {
     const s = setup((_line, print) => {
       print("no team-ups");
       return { kind: "handled" };
     });
-    await s.port.dispatch("/teamup list");
-    expect(s.fake.dispatched).toEqual(["/teamup list"]);
+    await s.port.dispatch("/skills list");
+    expect(s.fake.dispatched).toEqual(["/skills list"]);
     expect(s.shown).toEqual([{ kind: "toast", text: "no team-ups" }]);
     expect(s.prose).toEqual([]);
   });
@@ -116,17 +236,17 @@ describe("commands", () => {
       print("lit-scan      done");
       return { kind: "handled" };
     });
-    await s.port.dispatch("/teamup list");
-    expect(s.shown).toEqual([{ kind: "page", title: "/teamup list", lines: ["paper-review  running", "lit-scan      done"] }]);
+    await s.port.dispatch("/skills list");
+    expect(s.shown).toEqual([{ kind: "page", title: "/skills list", lines: ["paper-review  running", "lit-scan      done"] }]);
   });
 
   test("an error the dispatcher printed is not toasted twice", async () => {
     const s = setup((line, print) => {
-      print(`Unknown slash command: ${line}`);
-      return { kind: "error", message: `Unknown slash command: ${line}` };
+      print(`usage: ${line} <name>`);
+      return { kind: "error", message: `usage: ${line} <name>` };
     });
-    expect(await s.port.dispatch("/nope")).toEqual({ kind: "handled" });
-    expect(s.shown).toEqual([{ kind: "toast", text: "Unknown slash command: /nope" }]);
+    expect(await s.port.dispatch("/skills nope")).toEqual({ kind: "handled" });
+    expect(s.shown).toEqual([{ kind: "toast", text: "usage: /skills nope <name>" }]);
   });
 
   test("an error it did not print goes back to the composer; an insert too", async () => {
@@ -140,8 +260,8 @@ describe("commands", () => {
     const s = setup(() => {
       throw new Error("bridge exited");
     });
-    expect(await s.port.dispatch("/teamup list")).toEqual({ kind: "handled" });
-    expect(s.shown).toEqual([{ kind: "toast", text: "✗ /teamup list: bridge exited" }]);
+    expect(await s.port.dispatch("/skills list")).toEqual({ kind: "handled" });
+    expect(s.shown).toEqual([{ kind: "toast", text: "✗ /skills list: bridge exited" }]);
   });
 
   test("a path is prose: the message path, not the dispatcher", async () => {
@@ -174,8 +294,8 @@ describe("shell2 parity (lane L2, 2026-12-04)", () => {
     const s = setup();
     await s.port.dispatch("/model fixture-model");
     await s.port.dispatch("/kb status");
-    await s.port.dispatch("/teamup list");
-    expect(s.fake.dispatched).toEqual(["/models fixture-model", "/knowledge status", "/teamup list"]);
+    await s.port.dispatch("/skills list");
+    expect(s.fake.dispatched).toEqual(["/models fixture-model", "/knowledge status", "/skills list"]);
   });
 
   test("S4: a bare alias routes as its verb", async () => {

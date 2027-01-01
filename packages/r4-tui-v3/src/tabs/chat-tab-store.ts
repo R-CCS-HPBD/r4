@@ -46,6 +46,8 @@ export const CHAT_SCOPED_FIELDS = [
   "turnArtifacts",
   "sessionId",
   "currentModel",
+  // ADR-129: the effort its next request sends (/effort).
+  "reasoningEffort",
   "interactionMode",
   "permissionMode",
   "trustSource",

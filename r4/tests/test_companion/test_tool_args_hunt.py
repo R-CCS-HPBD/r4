@@ -244,7 +244,7 @@ def test_hpc_submit_never_hands_a_flag_named_script_to_sbatch(tmp_path: Path, mo
     script.write_text("#!/bin/sh\n")
     argv: list = []
     monkeypatch.setattr(t, "_off_cluster", lambda _tool: None)
-    monkeypatch.setattr(t, "_hpc_submit_via_umrs", lambda _path: None)
+    monkeypatch.setattr(t, "_hpc_submit_via_umrs", lambda _path, **_k: None)
     monkeypatch.setattr(t, "_WORKFLOW_ARMED", False)
     monkeypatch.setattr(t.subprocess, "run", lambda cmd, **_kw: argv.append(cmd))
     out = t._hpc_submit("--wrap=touch PWNED")

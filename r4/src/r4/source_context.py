@@ -281,6 +281,12 @@ def same_deployment(a: Any, b: Any) -> bool:
     return key_a is not None and key_a == _deployment_key(b)
 
 
+def same_origin(a: Any, b: Any) -> bool:
+    """Whether two URLs share scheme, host and port, whatever their paths are."""
+    key_a, key_b = _deployment_key(a), _deployment_key(b)
+    return key_a is not None and key_b is not None and key_a[:3] == key_b[:3]
+
+
 def within_deployment(url: Any, deployment_url: Any) -> bool:
     """Whether ``url`` is on ``deployment_url``'s deployment: same scheme,
     host and port, and a path under the deployment's path (its routes)."""
@@ -326,21 +332,83 @@ def _jwt_claim(token: Any, claim: str) -> Optional[str]:
     return str(value) if value else None
 
 
-def recorded_login_home(profile: dict[str, Any], key: Any = None) -> Optional[str]:
-    """The deployment a stored login records it was made for, else None.
+def proven_login_home(profile: dict[str, Any], key: Any = None) -> Optional[str]:
+    """The deployment a stored login itself says it was made for, else None: the
+    gateway ``r4 login`` recorded (``login_gateway_url``, since 2026-10-15),
+    else the ``gateway_url`` claim of its key."""
+    home = profile.get("login_gateway_url") or _jwt_claim(
+        key or profile.get("api_key"), "gateway_url"
+    )
+    return str(home) if home else None
 
-    The gateway ``r4 login`` recorded (``login_gateway_url``, since
-    2026-10-15), else the ``gateway_url`` claim of its key, else the
-    profile's ``gateway_url``.
+
+def stored_key_homes(profile: dict[str, Any], key: Any) -> tuple[str, ...]:
+    """The deployments the ``key`` of a profile in ``config.json`` may be sent to:
+    the one it records (:func:`proven_login_home`), and the ``gateway_url`` the
+    user keeps beside it there (``r4 init --gateway-url``: a tunnel, or another
+    name of the server). () = it records none, so nothing holds it back."""
+    proven = proven_login_home(profile, key)
+    beside = profile.get("gateway_url")
+    return tuple(str(home) for home in (proven, beside) if home) if proven else ()
+
+
+def recorded_login_home(profile: dict[str, Any], key: Any = None) -> Optional[str]:
+    """:func:`proven_login_home`, else the profile's ``gateway_url``. The latter is
+    no proof that a login was made elsewhere: before 2026-10-15 it was often a
+    stale prompt default."""
+    home = proven_login_home(profile, key) or profile.get("gateway_url")
+    return str(home) if home else None
+
+
+def login_may_go(home: Any, url: Any, *, named: bool) -> bool:
+    """Whether a stored credential made for ``home`` (a key: one URL or several,
+    :func:`stored_key_homes`) may be sent to the gateway ``url``.
+
+    The one rule for every request that carries an OIDC login or a stored key
+    (ADR-137): only to the deployment it was made for. When that is unknown
+    (``home`` None), a login a row names (``named``) goes nowhere; the
+    profile's own login, and a key, go where the config points, as before. So
+    does a key the caller or an environment variable gives: it has no ``home``
+    (:func:`held_key_fields`).
     """
-    for value in (
-        profile.get("login_gateway_url"),
-        _jwt_claim(key or profile.get("api_key"), "gateway_url"),
-        profile.get("gateway_url"),
-    ):
-        if value:
-            return str(value)
-    return None
+    homes = home if isinstance(home, tuple) else (home,)
+    return any(same_deployment(made_for, url) for made_for in homes) if home else not named
+
+
+def held_key_fields(name: str, key: Optional[str], home: Any) -> dict[str, Any]:
+    """The Config fields of a key read from r4's files, for login ``name``: the key,
+    and the deployment, or deployments, it was stored for (``home``, None or () =
+    it records none). A value that is an environment variable's records none: it is the caller's."""
+    env = (os.environ.get("R4_API_KEY"), os.environ.get(f"R4_API_KEY_{name.upper()}"))
+    recorded = key and home and key not in env
+    return {"api_key": key, "held_key": (key, home) if recorded else None}
+
+
+def source_key_fields(source: Any, key: Optional[str]) -> dict[str, Any]:
+    """:func:`held_key_fields` of :func:`credential_for` ``source``: its URL is
+    the deployment the key was stored for."""
+    name = str(getattr(source, "name", "") or "")
+    return held_key_fields(name, key, getattr(source, "url", None))
+
+
+def started_login_fields(profile: Any, *, named: bool) -> dict[str, Any]:
+    """The Config fields that hold ``profile``'s OIDC login as it is now: its
+    token and where that was made. A later login may overwrite both files."""
+    token = stored_token(profile) if profile else None
+    if token is None or not token.access_token:
+        return {"started_login": None, "started_login_home": None}
+    home = _stored_login_home(profile, token.access_token, named=named)
+    return {"started_login": token, "started_login_home": home}
+
+
+def _stored_login_home(profile: Any, token: str, *, named: bool) -> Optional[str]:
+    from .config import ProfileConfigStore
+
+    try:
+        stored = ProfileConfigStore().load(profile)
+    except Exception:  # noqa: BLE001 — an unreadable store records nothing
+        return None
+    return recorded_login_home(stored, token) if named else proven_login_home(stored, token)
 
 
 def _login_in_store(name: str, profile: dict[str, Any]) -> Optional[str]:
@@ -384,17 +452,291 @@ def stored_login(name: str, url: Any = None) -> Optional[str]:
     return key if home and same_deployment(home, url) else None
 
 
+def drop_login_made_elsewhere(profile: str, url: Any) -> None:
+    """Delete ``profile``'s OIDC token when it records another deployment than ``url``.
+    Called before a pasted key's gateway is recorded for the profile: that record
+    would also name the old token's home, and the token would be sent there."""
+    from .auth import TokenStore
+
+    token = stored_token(profile)
+    if token is None:
+        return
+    home = _stored_login_home(profile, token.access_token, named=False)
+    if not login_may_go(home, url, named=False):
+        TokenStore().delete(profile)
+
+
+def login_token(profile: Any, url: Any, *, named: bool = True) -> Optional[str]:
+    """The unexpired token stored for ``profile`` (``tokens.json``), read now, when
+    it may be sent to ``url`` (:func:`login_may_go`); else None. A site token
+    that ends soon is renewed first (:func:`r4.site_tokens.fresh`)."""
+    from .site_tokens import fresh
+
+    token = _login_for(profile, url, named=named)
+    return _unexpired(fresh(profile, token))
+
+
+def _login_for(profile: Any, url: Any, *, named: bool) -> Any:
+    """The token stored for ``profile`` when it may be sent to ``url``, else None."""
+    token = stored_token(profile)
+    if token is None:
+        return None
+    home = _stored_login_home(profile, token.access_token, named=named)
+    return token if login_may_go(home, url, named=named) else None
+
+
+def _unexpired(token: Any) -> Optional[str]:
+    return token.access_token or None if token is not None and not token.is_expired else None
+
+
+def row_credential(source: Any) -> tuple[Optional[str], Optional[str]]:
+    """``(credential, login profile)`` of the source's own row.
+
+    Its ``api_key``, else the token of the OIDC login its ``login_profile``
+    names (None when that login ended or was made for another deployment).
+    Nothing is renewed here: building a config sends nothing.
+    """
+    own = getattr(source, "api_key", None)
+    if own:
+        return str(own), None
+    login = getattr(source, "login_profile", None)
+    if not login:
+        return None, None
+    return _unexpired(_login_for(login, source.url, named=True)), login
+
+
+def stored_token(profile: Any) -> Any:
+    """The ``TokenInfo`` stored for ``profile``, an expired one included; None = none."""
+    try:
+        from .auth import TokenStore
+
+        return TokenStore().load(profile)
+    except Exception:  # noqa: BLE001 — an unreadable store holds no login
+        return None
+
+
+def _row_login_name(source: Any) -> Optional[str]:
+    """The OIDC login that serves ``source``'s row: the one it names, else the one
+    stored under the row's own name (:func:`stored_login`); None with a key."""
+    if getattr(source, "api_key", None):
+        return None
+    named = getattr(source, "login_profile", None)
+    name = str(getattr(source, "name", "") or "")
+    if named or not name or os.environ.get(f"R4_API_KEY_{name.upper()}"):
+        return named
+    return name if _login_for(name, getattr(source, "url", None), named=True) else None
+
+
+def row_login(source: Any) -> dict[str, Any]:
+    """The Config fields that follow the login of ``source``'s row (None = none)."""
+    login = _row_login_name(source)
+    return {"login_profile": login, **started_login_fields(login, named=True)}
+
+
+def row_user(source: Any, key: Optional[str]) -> Optional[str]:
+    """The user of ``source``'s own credential ``key``; without one, the user of
+    the site login its row names: that one gets its next token when it sends."""
+    from .site_tokens import login_user
+
+    return identity_of(key) or login_user(getattr(source, "login_profile", None))
+
+
+def row_login_fields(source: Any, profile: str) -> dict[str, Any]:
+    """The Config fields of the login ``source``'s row names; {} = use ``profile``'s own.
+
+    An ended login is never replaced by another identity: another profile's
+    binds the source, ``profile``'s own leaves only what ``profile`` itself
+    has stored for this deployment.
+    """
+    key, login = row_credential(source)
+    if not key and not login:
+        return {}
+    fields = {**source_key_fields(source, key), **row_login(source)}
+    if key:
+        return fields
+    if login != profile:
+        return {**fields, "bound_source": source.name}
+    own = stored_login(profile, source.url) or os.environ.get("R4_API_KEY")
+    return {**fields, **held_key_fields(profile, own, source.url), "fallback_key": own}
+
+
+def _same_user(started: Any, now: Any) -> bool:
+    """Whether two stored tokens provably belong to one user: they are the
+    same token, or both name the same user."""
+    if started.access_token == now.access_token:
+        return True
+    user = identity_of(started.access_token)
+    return user is not None and user == identity_of(now.access_token)
+
+
+def _login_name(config: Any) -> Any:
+    """The profile whose stored login ``config`` uses. A login that was renamed
+    since ``config`` was built (:meth:`r4.auth.TokenStore.renamed_to`) is
+    followed; :func:`kept_login` then checks its user as for any newer one."""
+    name = getattr(config, "login_profile", None) or getattr(config, "profile", None)
+    if name is None or getattr(config, "started_login", None) is None:
+        return name
+    try:
+        from .auth import TokenStore
+
+        return TokenStore().renamed_to(name) or name
+    except Exception:  # noqa: BLE001 — an unreadable store renames nothing
+        return name
+
+
+def kept_login(config: Any) -> Any:
+    """The token ``config`` was built with, when the one stored for its login
+    now is not provably the same user's; else None.
+
+    The config's project and ``X-User-ID`` are still those of the first user,
+    so the newer token must not be sent with them. A token that names no user
+    (an opaque one) proves nothing: the first token stays in use.
+    """
+    started = getattr(config, "started_login", None)
+    now = stored_token(_login_name(config)) if started else None
+    return None if now is None or _same_user(started, now) else started
+
+
+def _own_key(config: Any) -> Optional[str]:
+    """``config``'s ``api_key``, unless it is only the token its login
+    (``login_profile``) had when the config was built: that one is good only
+    while the login is (2026-12-23)."""
+    own = getattr(config, "api_key", None)
+    started = getattr(config, "started_login", None)
+    if getattr(config, "login_profile", None) and started and _is_copy_of(own, started):
+        return None
+    return own
+
+
+def _is_copy_of(key: Any, started: Any) -> bool:
+    """Whether ``key`` is the token ``started``, or another one of the same user
+    and site: a renewal can come between the two reads that build a config."""
+    from .auth import decode_jwt_claims
+    from .login_service import is_site_token
+
+    if key == started.access_token:
+        return True
+    if not key or not started.site or not is_site_token(key):
+        return False
+    a, b = (decode_jwt_claims(str(t)) or {} for t in (key, started.access_token))
+    return all(a.get(claim) == b.get(claim) for claim in ("iss", "aud", "sub"))
+
+
+def _sendable_key(config: Any) -> Optional[str]:
+    """:func:`_own_key`, where :func:`login_may_go` allows: one read from r4's
+    files goes only to a deployment it was stored for (``held_key``)."""
+    own = _own_key(config)
+    held = getattr(config, "held_key", None)
+    if not own or not isinstance(held, tuple) or held[0] != own:
+        return own
+    return own if login_may_go(held[1], getattr(config, "gateway_url", None), named=False) else None
+
+
+def uses_profile_login(config: Any) -> bool:
+    """Whether ``config`` sends the login its profile stores now
+    (:func:`profile_header`) when :func:`current_credential` has none: not when it
+    is bound to another source, names a login of its own, keeps its first
+    token, or holds a key (one held back is replaced by no other)."""
+    bound = getattr(config, "bound_source", None) or getattr(config, "login_profile", None)
+    return not (bound or kept_login(config) or _own_key(config))
+
+
+def current_credential(config: Any) -> Optional[str]:
+    """The credential to send for ``config`` now: a key the caller set on it, else
+    the newest valid token of the login it uses (``login_profile``), else the
+    key r4 put beside that login (``fallback_key``). A login that was logged
+    out or has expired is not sent. While :func:`kept_login` holds,
+    its own key or the token it was built with, until that expires. A login
+    and a stored key go only where :func:`login_may_go` allows."""
+    own = _sendable_key(config)
+    kept = kept_login(config)
+    if kept:
+        return own or _kept_token(config, kept)
+    if own and own != getattr(config, "fallback_key", None):
+        return own
+    login = getattr(config, "login_profile", None) and _login_name(config)
+    return (login_token(login, config.gateway_url) if login else None) or own
+
+
+def _kept_token(config: Any, kept: Any) -> Optional[str]:
+    """The token of :func:`kept_login`, while valid and at the gateway it was made
+    for: the one read when the config was built, not the newer login's."""
+    home = getattr(config, "started_login_home", None)
+    named = bool(getattr(config, "login_profile", None))
+    allowed = login_may_go(home, getattr(config, "gateway_url", None), named=named)
+    return kept.access_token if allowed and not kept.is_expired else None
+
+
+def profile_header(config: Any) -> dict[str, str]:
+    """The Authorization header of the login ``config``'s profile stores now, {} =
+    none: for a config that holds no credential of its own.
+
+    The OIDC login goes only where :func:`login_may_go` allows, and the first
+    one sent is the one ``config`` keeps from then on (:func:`kept_login`). A
+    key goes only where :func:`_late_key_may_go` allows.
+    """
+    from .auth import get_auth_manager
+    from .site_tokens import fresh
+
+    profile = getattr(config, "profile", "default")
+    login = _login_name(config)
+    token = stored_token(login)
+    if token is not None and token.site:
+        token = fresh(login, _login_for(login, getattr(config, "gateway_url", None), named=False))
+    if token is not None and not token.is_expired:
+        home = _stored_login_home(login, token.access_token, named=False)
+        if not login_may_go(home, getattr(config, "gateway_url", None), named=False):
+            return {}
+        if getattr(config, "started_login", None) is None:
+            config.started_login, config.started_login_home = token, home
+        return {"Authorization": f"{token.token_type} {token.access_token}"}
+    key = get_auth_manager(profile).api_key_manager.get_api_key(profile)
+    return {"Authorization": f"Bearer {key}"} if key and _late_key_may_go(config, key) else {}
+
+
+def _is_stored_key(name: str, key: Any) -> bool:
+    """Whether ``key`` is the one ``config.json`` keeps under ``name`` (not an
+    environment variable's)."""
+    from .config import ProfileConfigStore
+
+    return bool(key) and key == ProfileConfigStore().load(name).get("api_key")
+
+
+def late_key_homes(name: str, key: Any) -> tuple[str, ...]:
+    """:func:`stored_key_homes` of ``key``, found under the login name ``name``;
+    () when it is an environment variable's."""
+    from .config import ProfileConfigStore
+
+    if not _is_stored_key(name, key):
+        return ()
+    return stored_key_homes(ProfileConfigStore().load(name), key)
+
+
+def _late_key_may_go(config: Any, key: str) -> bool:
+    """Whether ``config``, which holds no key, may send its profile's ``key``.
+
+    A stored one was saved after ``config`` was built. It never takes the place
+    of the OIDC login ``config`` started with: the project and ``X-User-ID``
+    are still that login's.
+    """
+    profile = getattr(config, "profile", "default")
+    if getattr(config, "started_login", None) and _is_stored_key(profile, key):
+        return False
+    url = getattr(config, "gateway_url", None)
+    return login_may_go(late_key_homes(profile, key), url, named=False)
+
+
 def credential_for(source: Any) -> Optional[str]:
     """The credential that belongs to ``source``, or ``None``.
 
-    The source's own ``sources.json`` key, else :func:`stored_login` under
+    Its row's own credential (:func:`row_credential`), else :func:`stored_login` under
     the source's own name (when that login was made for the source's URL).
     Never the active deployment's key: a source with no credential of its
     own is sent none.
     """
-    own = getattr(source, "api_key", None)
-    if own:
-        return str(own)
+    key, login = row_credential(source)
+    if key or login:
+        return key
     return stored_login(str(getattr(source, "name", "") or ""), getattr(source, "url", None))
 
 
@@ -425,6 +767,25 @@ def _is_active_source(name: str) -> bool:
     return active is not None and active.name == name
 
 
+def _site_login_hint(source: Any) -> str:
+    """The next step for a source that one UMRS login serves (ADR-137), else ""."""
+    from .login_service import account_step
+    from .site_tokens import grant_of, login_command, why_no_token
+
+    name, login = getattr(source, "name", "?"), getattr(source, "login_profile", None)
+    why = account_step(getattr(source, "account_state", None)) or why_no_token(login)
+    if why:
+        return f"source '{name}': {why}"
+    if grant_of(login) is None:
+        if getattr(source, "account_state", None) is None or login or source.api_key:
+            return ""
+        return f"you are not logged in to site '{name}': r4 auth login --gateway-url {source.url}"
+    return (
+        f"site '{name}' refused the token of your login. If your account there was changed, "
+        f"log in again: {login_command(login)}"
+    )
+
+
 def login_hint(source: Any, *, home_unknown: bool = False) -> str:
     """How to give ``source`` a credential of its own without touching the active login.
 
@@ -437,6 +798,13 @@ def login_hint(source: Any, *, home_unknown: bool = False) -> str:
     url = getattr(source, "url", "")
     if getattr(source, "api_key", None):
         state = f"source '{name}' refused the credential stored for it"
+    elif _site_login_hint(source):
+        return _site_login_hint(source)
+    elif getattr(source, "login_profile", None):
+        return (
+            f"the login source '{name}' uses has ended or was refused. Log in again: "
+            f"r4 auth login --profile {source.login_profile} --gateway-url {url} --oidc"
+        )
     else:
         state = (
             f"source '{name}' has no credential of its own, so r4 sent none (another "
@@ -597,6 +965,20 @@ def _is_login_home(source: Any, base: Any) -> bool:
     return bool(home) and same_deployment(source.url, home)
 
 
+def _same_deployment_login(source: Any, base: Any) -> dict[str, Any]:
+    """The login fields for ``source`` on ``base``'s own deployment. ``base``
+    keeps its user and project there, so while it keeps its login's first
+    token (:func:`kept_login`) a row served by that login gets no newer one."""
+    login = getattr(source, "login_profile", None) or getattr(source, "name", None)
+    if not getattr(source, "api_key", None) and login == _login_name(base) and kept_login(base):
+        return {}
+    own = row_login_fields(source, base.profile)
+    if own or base.api_key:
+        return own
+    key = credential_for(source)
+    return {**source_key_fields(source, key), **row_login(source)} if key else {}
+
+
 def config_for_source(source: Any, base: Any) -> Any:
     """A new Config that sends to ``source`` and carries only what is its own.
 
@@ -620,11 +1002,10 @@ def config_for_source(source: Any, base: Any) -> Any:
     if getattr(source, "kind", None) != "platform":
         return _public_source_config(source, base)
     if same_deployment(source.url, base.gateway_url):
-        key = source.api_key or base.api_key or credential_for(source)
         return replace(
             base,
-            api_key=key,
             project_id=source_project(source, base.project_id),
+            **_same_deployment_login(source, base),
             **_platform_overrides(source, base),
         )
     if _is_login_home(source, base):
@@ -634,10 +1015,11 @@ def config_for_source(source: Any, base: Any) -> Any:
     key = credential_for(source)
     return replace(
         base,
-        api_key=key,
+        **source_key_fields(source, key),
+        **row_login(source),
         bound_source=source.name,
         project_id=getattr(source, "project", None),
-        umrs_username=identity_of(key),
+        umrs_username=row_user(source, key),
         **_platform_overrides(source, base),
         **zmq_fields(source),
     )
@@ -681,48 +1063,78 @@ def selected_project(config: Any = None, *, config_fallback: bool = True) -> Opt
 
 
 def _process_targets_elsewhere(config: Any) -> bool:
-    """Whether the process-wide config is bound to a deployment other than ``config``'s."""
+    """Whether the process-wide config, once loaded, targets a deployment other
+    than ``config``'s."""
     from . import config as config_module
 
     active = getattr(config_module, "_config", None)
-    if not getattr(active, "bound_source", None):
+    if active is None:
         return False
     return not same_deployment(active.gateway_url, getattr(config, "gateway_url", None))
 
 
-def _profile_bearer(config: Any) -> Optional[str]:
-    """The bearer token of the profile's own login (token store or key), else None."""
-    try:
-        from .auth import get_auth_manager
+def sent_credential(config: Any) -> Optional[str]:
+    """The bearer credential r4's HTTP requests carry for ``config`` now, else None."""
+    from ._http import auth_headers
 
-        header = get_auth_manager(config.profile).get_auth_header() or {}
-    except Exception:  # noqa: BLE001 — no stored login
-        return None
-    parts = str(header.get("Authorization", "")).split()
+    parts = str(auth_headers(config).get("Authorization", "")).split()
     return parts[1] if len(parts) == 2 and parts[0].lower() == "bearer" else None
 
 
-def _session_fields(gateway_url: Any, credential: Optional[str]) -> dict[str, Any]:
-    return {
-        "session_bound": True,
-        "session_gateway_url": gateway_url,
-        "session_credential": credential,
-    }
+def renewed_credential(config: Any, sent: Any) -> Optional[str]:
+    """The credential to repeat a request with after a site answered 401 to the
+    site token ``sent``; None = do not repeat it. A token renewed meanwhile, by
+    this process or another, is used without asking the login service."""
+    from .site_tokens import fresh, is_site_token
+
+    if not is_site_token(sent):
+        return None
+    login = _login_name(config)
+    fresh(login, stored_token(login), refused=str(sent))
+    now = sent_credential(config)
+    return now if now and now != sent else None
+
+
+def sent_until(config: Any) -> Optional[float]:
+    """When the site token that ``config`` sends now ends; None = it sends another
+    credential, or none. For a child process, which keeps what it started with."""
+    token = stored_token(_login_name(config))
+    is_site_token = token is not None and token.site
+    return token.expires_at if is_site_token and sent_credential(config) else None
+
+
+def source_credential(source: Any, base: Any = None) -> Optional[str]:
+    """The bearer credential of a request sent to platform ``source`` now, else None.
+
+    What the HTTP path sends for ``model@source``: :func:`sent_credential` of
+    :func:`config_for_source` for the row as it is stored now. A row that was
+    removed or moved to another deployment has none for ``source``'s URL.
+    """
+    from .config import get_config
+    from .source import get_source_store
+
+    row = get_source_store().get(source.name)
+    if row is None or not same_deployment(row.url, source.url):
+        return None
+    return sent_credential(config_for_source(row, base or get_config()))
+
+
+def session_is_bound(config: Any) -> bool:
+    """Whether ``config``'s CURVE session is kept apart from the active login's:
+    it targets a bound source, or keeps its first token (:func:`kept_login`)."""
+    return bool(getattr(config, "bound_source", None) or kept_login(config))
 
 
 def transport_session_fields(config: Any) -> dict[str, Any]:
     """ZMQ CURVE-session fields for a transport serving ``config``.
 
-    A bound config registers its session at its own gateway with its own
-    credential. The profile's own deployment, reached while the process is
-    bound to another source, registers there with the profile's login. Any
-    other config uses the active source's login as before.
+    The session is registered at ``config``'s gateway with the credential its
+    HTTP requests carry (:func:`sent_credential`), asked again for every
+    socket: the transport outlives this call. ``session_bound`` keeps the
+    session in a file of its own when ``config`` is not the active deployment's.
     """
-    if getattr(config, "bound_source", None):
-        return _session_fields(config.gateway_url, config.api_key)
-    if _process_targets_elsewhere(config):
-        return _session_fields(config.gateway_url, config.api_key or _profile_bearer(config))
-    return {"session_bound": False}
+    bound = bool(getattr(config, "bound_source", None)) or _process_targets_elsewhere(config)
+    return {"session_bound": bound, "session_config": config}
 
 
 __all__ = [
@@ -731,22 +1143,44 @@ __all__ = [
     "bound_login_hint",
     "config_for_source",
     "credential_for",
+    "current_credential",
     "dialed_host",
+    "drop_login_made_elsewhere",
     "identity_of",
     "is_loopback_host",
     "is_loopback_url",
+    "kept_login",
+    "held_key_fields",
     "login_hint",
+    "login_may_go",
+    "login_token",
     "normalize_host",
+    "profile_header",
+    "proven_login_home",
     "recorded_login_home",
+    "renewed_credential",
+    "row_credential",
+    "row_login_fields",
+    "row_user",
     "same_deployment",
+    "same_origin",
     "selected_project",
+    "sent_credential",
+    "sent_until",
+    "session_is_bound",
+    "source_credential",
     "source_model",
     "source_project",
+    "started_login_fields",
+    "source_key_fields",
+    "stored_key_homes",
     "stored_login",
+    "stored_token",
     "switched_project_for",
     "transport_session_fields",
     "url_host",
     "use_source",
+    "uses_profile_login",
     "within_deployment",
     "zmq_fields",
 ]

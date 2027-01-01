@@ -3,19 +3,24 @@
  */
 
 import { describe, expect, test, beforeEach } from "bun:test";
-import { planVerbToAction } from "../src/bridge/plan-bridge";
+import { planKeyAction } from "../src/lib/plan-card-model";
 import { setWorkspace, workspace } from "../src/stores";
 
-describe("planVerbToAction", () => {
-  test("keys map to server confirm actions", () => {
-    expect(planVerbToAction("a")).toBe("execute_auto");
-    expect(planVerbToAction("m")).toBe("execute_ask");
-    expect(planVerbToAction("n")).toBe("keep_planning");
+// UX review 2026-12-30 (D1): the card's single-letter verbs a / m / e / n
+// are gone (planVerbToAction): the composer stays live under the card, so a
+// letter is the start of a sentence. The card is a marked list.
+describe("plan card keys", () => {
+  const idle = { selected: "ask" as const, draftEmpty: true, guarded: false };
+  test("no letter answers the card", () => {
+    for (const key of ["a", "m", "e", "n", "y", "x"]) {
+      expect(planKeyAction(key, idle)).toEqual({ kind: "pass" });
+    }
   });
-  test("unrelated keys don't consume", () => {
-    expect(planVerbToAction("x")).toBeNull();
-    expect(planVerbToAction("escape")).toBeNull(); // Esc handled separately
-    expect(planVerbToAction("y")).toBeNull(); // y is the approval key, not a plan key
+  test("Enter confirms the marked row; the arrows mark; Esc keeps planning", () => {
+    expect(planKeyAction("return", idle)).toEqual({ kind: "confirm", row: "ask" });
+    expect(planKeyAction("down", idle)).toEqual({ kind: "select", row: "auto" });
+    expect(planKeyAction("return", { ...idle, selected: "auto" })).toEqual({ kind: "confirm", row: "auto" });
+    expect(planKeyAction("escape", idle)).toEqual({ kind: "confirm", row: "keep" });
   });
 });
 

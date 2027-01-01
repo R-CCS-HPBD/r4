@@ -14,6 +14,18 @@ from .rpc_schema_base import ResultSchemaRoot, absent
 
 
 @dataclass(frozen=True)
+class WorkflowChunk:
+    """One child run of a chunked workflow parent (UMRS ``WorkflowChunk``)."""
+
+    index: int = 0
+    execution_id: str = ""
+    durable_job_id: str = ""
+    status: str = ""
+    items: int = 0
+    input_manifest_digest: Optional[str] = absent(None)
+
+
+@dataclass(frozen=True)
 class WorkflowStepProgress:
     """One step row of an execution record (UMRS ``StepProgress.to_dict``)."""
 
@@ -116,6 +128,8 @@ class WorkflowExecutionRecord:
     results: Dict[str, Any] = absent(factory=dict)
     # Slice 5b: the status GET's serving block (absent: an older server).
     serving: Optional[WorkflowServing] = absent(None)
+    # ADR-115 S8: child runs of a chunked parent (absent: an older server).
+    chunks: List[WorkflowChunk] = absent(factory=list)
 
 
 @dataclass(frozen=True)

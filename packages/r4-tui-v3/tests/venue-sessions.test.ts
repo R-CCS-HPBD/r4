@@ -30,13 +30,13 @@ describe("venue picker — cluster option shape (P6 grammar hook)", () => {
     const cluster = options.find((o) => o.key === "c");
     expect(cluster).toBeDefined();
     expect(cluster!.disabled).toBe(true);
-    expect(cluster!.disabledReason).toContain("loop-jobs-only");
+    expect(cluster!.disabledReason).toBe("not available yet for chat sessions");
     expect(cluster!.choice.startsWith("cluster:")).toBe(true);
   });
 
   test("cluster row consequence text explains runtime gap honestly", () => {
     const cluster = venuePickerOptions(true, "").find((o) => o.key === "c")!;
-    expect(cluster.consequence).toContain("loop-runtime-only");
+    expect(cluster.consequence).toContain("today only research loops run there");
   });
 
   test("local and server rows unchanged (back-compat of picker shape)", () => {
@@ -211,7 +211,7 @@ describe("venue/state row presentation helpers", () => {
     expect(venueGlyph("cluster:rccs")).toBe("C");
     expect(venueGlyph("")).toBe("?");
     expect(venueWord("local")).toBe("local");
-    expect(venueWord("frontend")).toBe("frontend");
+    expect(venueWord("frontend")).toBe("server");
     expect(venueWord("cluster:rccs")).toBe("cluster:rccs");
     expect(venueWord("")).toBe("unknown");
   });

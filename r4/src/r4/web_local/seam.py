@@ -35,6 +35,7 @@ GET      ``/gw/companion/sessions``                                      list
 POST     ``/gw/companion/sessions``                                      create
 GET      ``/gw/companion/sessions/{sid}``                                row
 DELETE   ``/gw/companion/sessions/{sid}``                                close
+POST     ``/gw/companion/sessions/{sid}/archive``                        archive
 GET      ``/gw/companion/sessions/{sid}/events``                         SSE
 POST     ``/gw/companion/sessions/{sid}/queue``                          a turn
 POST     ``/gw/companion/sessions/{sid}/approvals/{aid}/decision``       Ask
@@ -113,6 +114,9 @@ MAX_TEXT_CHARS = 100_000
 
 CREATE_TIMEOUT_S = 60.0
 """How long session create waits for the bridge's ``initialize`` reply."""
+
+ARCHIVE_TIMEOUT_S = 10.0
+"""How long an archive request waits for the bridge's acknowledgement."""
 
 ERROR_CODE_HEADER = "x-platform-error-code"
 """The header that names an error's code (the hosted routes send it too)."""
@@ -350,6 +354,9 @@ class LocalSession(EventSource, Protocol):
 
     def cancel(self) -> bool:
         """Stop the running turn; False when none runs (``venue/stop``)."""
+
+    def archive(self, timeout: float = ARCHIVE_TIMEOUT_S) -> Rec:
+        """Archive this session after the bridge acknowledges the request."""
 
 
 class SessionHub(Protocol):

@@ -26,6 +26,7 @@ const CONTEXT: ContextStatus = {
   window_basis: "endpoint",
   budget: 8_000,
   compaction_threshold: 0.8,
+  current: { used_tokens: 5_000, limit_tokens: 8_000 },
   last_request: {
     system_tokens: 400,
     instruction_tokens: 600,
@@ -60,7 +61,11 @@ function fakeBridge(request: (method: string) => Promise<unknown>): void {
   registerCompanionBridgeProvider(() => bridge);
 }
 
+let savedBackendEnv: string | undefined;
+
 beforeEach(() => {
+  savedBackendEnv = process.env.R4_TUI_BACKEND;
+  delete process.env.R4_TUI_BACKEND;
   stopBackendPoller();
   stopKnowledgePoller();
   setDemoMode(false);
@@ -68,6 +73,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (savedBackendEnv !== undefined) process.env.R4_TUI_BACKEND = savedBackendEnv;
+  savedBackendEnv = undefined;
   closeContextPopup();
   registerCompanionBridgeProvider(null);
   setCompanionBridgeForTests(null);
@@ -75,14 +82,15 @@ afterEach(() => {
 });
 
 describe("context usage graphics", () => {
-  it("graphs the estimated turn-initial request against the model window", () => {
+  it("shares the latest measured usage and effective limit with the ctx chip", () => {
     expect(contextGauge(CONTEXT, 20)).toEqual({
-      bar: "████████░░░░░░░░░░░░",
-      percent: 40,
-      used: 4_000,
-      limit: 10_000,
+      bar: "█████████████░░░░░░░",
+      percent: 62.5,
+      used: 5_000,
+      limit: 8_000,
     });
-    expect(contextGauge({ ...CONTEXT, last_request: null }, 20)).toBeNull();
+    expect(contextGauge({ ...CONTEXT, current: null, last_request: null }, 20)).toBeNull();
+    expect(contextGauge({ ...CONTEXT, current: null }, 20)?.used).toBe(4_000);
     expect(contextPartBar(2_000, 4_000, 10)).toBe("█████░░░░░");
     expect(requestParts(CONTEXT.last_request!).map((part) => part.label)).toEqual([
       "system prompt",
@@ -140,6 +148,7 @@ describe("context usage graphics", () => {
       data: {
         ...CONTEXT,
         window: null,
+        current: null,
         last_request: { ...CONTEXT.last_request!, window: null },
       },
     });
@@ -162,8 +171,8 @@ describe("context usage graphics", () => {
     await setup.renderOnce();
     const frame = setup.captureCharFrame();
     expect(frame).toContain("Context window");
-    expect(frame).toContain("40.0%");
-    expect(frame).toContain("4,000 / 10,000");
+    expect(frame).toContain("62.5%");
+    expect(frame).toContain("5,000 / 8,000");
     expect(frame).toContain("history");
     expect(frame).toContain("Session totals");
     expect(frame).toContain("15,000");

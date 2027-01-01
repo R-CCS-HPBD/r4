@@ -125,3 +125,5 @@ the *transitional* topology, not the model.
 [ADR-135](135-one-login-sites-and-model-sources.md) gives the user one login and a site list from UMRS on top of today's
 per-cluster servers. The decision here is unchanged: H-2 to H-6 still merge the servers, and the user's commands stay
 the same when they do. The `venues:` map of H-3b is also the source of the site list; there is one such file, not two.
+
+*2026-12-25 (H-3b slice 1, umrs #408, pin `e4a3de98`; not deployed):* the `venues:` map exists as one versioned file, named by `UMRS_VENUES_FILE` (`umrs/src/umrs/config/venues.py`). Its keys are the venue names, equal to the `name` in each site's `site.yaml` and to the first segment of the gateway path. Without the file the map holds the server's own site, so a stand-alone server does not change. A wrong file stops the start. The login issuer still reads its own `sites` list, because its file also names private signing keys; both use the same name rule and the same `label` and `path` fields. The file only says which venues exist: one lane per venue is slice 2.

@@ -31,10 +31,13 @@ test("a request-op card shows the gate line and no raw JSON", async () => {
   const frame = await frameOf({
     v: 1,
     type: "request-op",
-    payload: { tool: "shell_exec", decision: "once", at: "2026-11-24T00:00:00.000Z" },
+    payload: { tool: "shell_exec", decision: "once", subject: "$ make test", at: "2026-11-24T00:00:00.000Z" },
   });
-  expect(frame).toContain("gate approved (once)");
-  expect(frame).toContain("shell_exec");
+  // UX review 2026-12-30 (rubric-29): the line keeps the command; "gate"
+  // is not a word the person uses.
+  expect(frame).toContain("✓ approved once");
+  expect(frame).toContain("shell_exec · $ make test");
+  expect(frame).not.toContain("gate");
   expect(frame).not.toContain('"decision"');
   expect(frame).not.toContain("{");
   expect(frame).not.toContain("☰ request-op");

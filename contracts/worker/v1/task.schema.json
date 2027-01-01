@@ -56,6 +56,14 @@
       ],
       "description": "The source as asked (--source); null when not given"
     },
+    "effort": {
+      "type": ["string", "null"],
+      "description": "The reasoning effort the turn starts with: --effort, else the continued task's, else the configured default. null: no key is sent. Optional (2026-12-24)."
+    },
+    "effort_from": {
+      "enum": ["asked", "default"],
+      "description": "asked: --effort, here or in a continued task; a sub-agent on any model inherits it. default: the configured default of the turn's model, for that model only. Optional (2026-12-24)."
+    },
     "base": {
       "type": "string",
       "description": "head, default, or a commit-ish"

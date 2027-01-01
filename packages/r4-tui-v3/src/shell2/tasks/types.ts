@@ -12,6 +12,7 @@
  * | `folds.ts` | `effectiveFolded`, `applyFolds` |
  * | `list-state.ts` | `initialList`, `cursorIndex`, `listKey` |
  * | `panel.ts` | `panelLines`, `panelRows`, `filterRow` |
+ * | `scope.ts` | `noteOrigins`, `applyScope`, `splitScope`, `scopeWords`, `scopeHint` (2026-12-25) |
  * | `thread-nav.ts` | `canEnter`, `enterTask`, `leaveTask`, `currentTaskId`, `reconcilePath`, `readOnlyLabel`, `gotoAsk` |
  * | `poll.ts` | `listRequests`, `detailRequests`, `foldReply`, `pollOps` |
  *
@@ -22,6 +23,7 @@
  * that character (`a`, `A`, `.`, `1`, `?`).
  */
 
+import type { ScopeNote } from "./scope";
 import type { Row } from "../../../../r4-console-core/src/render/index";
 import type { GlyphOptions, TaskRowRef, TaskSections } from "../../../../r4-console-core/src/tasks/index";
 
@@ -111,6 +113,10 @@ export interface PanelInput extends GlyphOptions {
   /** Index into `sectionRows(sections)` of the focused row; -1 for none
    * (the keyboard is elsewhere). */
   cursor: number;
+  /** The list has the keys. A list with rows marks the focused row; an
+   * empty one marks its one line (UX review 2026-12-30, rubric-28: nothing
+   * on screen said where the keys were). Absent: it has not. */
+  focused?: boolean;
   filter: string;
   mode: Exclude<SideMode, "none">;
   /** Columns of the region, the drawer's border included. */
@@ -123,6 +129,12 @@ export interface PanelInput extends GlyphOptions {
   now: number;
   /** Minutes east of UTC for `sleeping until hh:mm`. */
   utcOffsetMin?: number;
+  /** The focused row's detail (`detail.ts`, 2026-12-24): the region's last
+   * rows, under one blank row. Absent or empty: the list has every row. */
+  detail?: readonly { text: string; dim: boolean }[];
+  /** The project scope to name (`scope.ts`, 2026-12-25); absent: the
+   * session has no project, and nothing is left out. */
+  scope?: ScopeNote;
 }
 
 /** One line of the list before it is windowed. */

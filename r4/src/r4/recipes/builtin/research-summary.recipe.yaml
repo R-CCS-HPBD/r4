@@ -1,0 +1,38 @@
+version: "1.0.0"
+title: "Research Summary"
+description: "Summarize local research material with evidence and limitations."
+instructions: >-
+  Read only the relevant local material. Distinguish supported findings from
+  inference, cite the source file for each important claim, and do not invent
+  missing results or references.
+parameters:
+  - key: source_path
+    input_type: string
+    requirement: required
+    description: "File or directory containing the research material."
+  - key: focus
+    input_type: string
+    requirement: optional
+    default: "methods, findings, and limitations"
+    description: "Aspects of the material to emphasize."
+  - key: max_files
+    input_type: integer
+    requirement: optional
+    default: 10
+    description: "Maximum number of relevant files to inspect."
+  - key: include_references
+    input_type: boolean
+    requirement: optional
+    default: true
+    description: "Whether to include a short source-reference list."
+tools:
+  - file_read
+  - glob_search
+  - grep_search
+  - list_dir
+prompt: |
+  Inspect the research material at {{ source_path }}, reading no more than
+  {{ max_files }} relevant files. Summarize its {{ focus }} for a researcher.
+  Separate established findings from open questions and limitations. When
+  include_references is {{ include_references }}, finish with a concise list
+  of the source files used; otherwise omit that list.

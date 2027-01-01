@@ -35,11 +35,16 @@
 !r4/docker/requirements.lock.txt
 !packages/r4-teamengine-spi/
 !science/
-# ... and the stand-alone gateway's immutable native Workspace package.
+# ... and the stand-alone gateway's two static web apps (r4-app, r4-web).
 !packages/r4-app/
 !packages/r4-console-core/
 !packages/r4-console-ui/
 !packages/r4-design/
+!packages/r4-web/
+# ... of the terminal console, only what the r4-web type check reads.
+!packages/r4-tui-v3/tsconfig.json
+!packages/r4-tui-v3/src/types.ts
+!packages/r4-tui-v3/src/lib/tool-activity.ts
 !gateway/nginx/
 !deploy/standalone/Dockerfile.gateway-workspace
 !deploy/standalone/workspace.nginx.conf
@@ -51,4 +56,8 @@
 **/.pytest_cache
 **/*.egg-info
 **/node_modules
+# A stale one would make `tsc -b` skip the type check.
+**/*.tsbuildinfo
+# A developer's Vite env files must not reach a build.
+packages/*/.env*
 **/dist

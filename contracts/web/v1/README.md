@@ -27,6 +27,8 @@ Paths are relative to `base` (`/gw/companion`). The gateway rewrites
 | `approval.decision` | `POST /sessions/{sid}/approvals/{aid}/decision` `{decision: once\|always\|reject}` | served | served |
 | `question.answer` | `POST /sessions/{sid}/questions/{qid}/answer` `{answer}` | served | served (`null` dismisses) |
 | `venue.start` | `POST /sessions/{sid}/venue/start` `{}` | served (starts the worker) | served (the bridge already runs: 200) |
+| `venue.pause` | `POST /sessions/{sid}/venue/pause` `{}` | served | planned (501 `not_implemented`; no local worker venue to pause) |
+| `venue.resume` | `POST /sessions/{sid}/venue/resume` `{}` | served | planned (501 `not_implemented`; no local worker venue to resume) |
 | `venue.stop` | `POST /sessions/{sid}/venue/stop` `{}` | served (tears the worker down) | served (stops the running turn; the bridge stays) |
 | `task.verb` | `POST /sessions/{sid}/tasks/{tid}/{verb}` `{}` | planned | planned (501) |
 

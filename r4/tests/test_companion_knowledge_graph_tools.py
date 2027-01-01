@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
+import r4.companion.knowledge_graph_tools as knowledge_graph_tools
 from r4.companion.knowledge_graph_tools import (
+    KG_FIND_COLUMNS,
     _kgl_search_result,
     build_knowledge_graph_tools,
 )
@@ -17,6 +20,7 @@ from r4.companion.permissions import PermissionManager, PermissionMode
 from r4.companion.taint import TaintRegistry
 from r4.companion.tool_availability import is_platform_tool
 from r4.companion.tools import get_builtin_tools
+from r4.errors import APIError
 
 
 class _FakeKnowledge:
@@ -47,14 +51,60 @@ class _FakeKnowledge:
 class _NodeKnowledge:
     """Graph-content reader with a mutation surface that must stay untouched."""
 
-    def __init__(self, content: dict[str, Any]):
+    def __init__(self, content: dict[str, Any], node_answer: Any = None):
         self.content = content
+        self.node_answer = node_answer
+        self.neighbors_answer: Any = None
         self.calls: list[dict[str, Any]] = []
         self.mutation_calls: list[str] = []
 
     def graph_content(self, graph_id: str, **kwargs: Any) -> dict[str, Any]:
         self.calls.append({"graph_content": graph_id, **kwargs})
         return self.content
+
+    def graph_neighbors(self, graph_id: str, node_id: str, **kwargs: Any) -> Any:
+        self.calls.append({"graph_neighbors": graph_id, "node_id": node_id, **kwargs})
+        if self.neighbors_answer is not None:
+            if isinstance(self.neighbors_answer, Exception):
+                raise self.neighbors_answer
+            return self.neighbors_answer
+        nodes = {_node_id(node): node for node in self.content.get("nodes", [])}
+        edges = [
+            edge
+            for edge in self.content.get("edges", [])
+            if node_id
+            in (
+                edge.get("source"),
+                edge.get("target"),
+                edge.get("source_id"),
+                edge.get("target_id"),
+            )
+        ]
+        return {
+            "neighbors": [
+                {"edge": edge, "neighbor": nodes.get(_neighbor_id(edge, node_id))} for edge in edges
+            ]
+        }
+
+    def graph_path(self, graph_id: str, source: str, target: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"graph_path": graph_id, "source": source, "target": target, **kwargs})
+        return self.content
+
+    def graph_node(self, graph_id: str, node_id: str, *, rels: list[str] | None = None) -> Any:
+        self.calls.append({"graph_node": graph_id, "node_id": node_id, "rels": rels})
+        if isinstance(self.node_answer, Exception):
+            raise self.node_answer
+        if self.node_answer is None:
+            return _content_node(self.content, node_id)
+        if rels and isinstance(self.node_answer, dict):
+            answer = dict(self.node_answer)
+            answer["edges"] = {
+                relation: group
+                for relation, group in self.node_answer.get("edges", {}).items()
+                if relation in rels
+            }
+            return answer
+        return self.node_answer
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith(
@@ -70,6 +120,54 @@ class _NodeKnowledge:
 
 def _node_tools(content: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], _NodeKnowledge]:
     knowledge = _NodeKnowledge(content)
+    client = SimpleNamespace(knowledge=knowledge)
+    return {tool["name"]: tool for tool in build_knowledge_graph_tools(client)}, knowledge
+
+
+def _node_id(node: Mapping[str, Any]) -> str:
+    return str(node.get("id") or node.get("node_id") or "")
+
+
+def _content_node(content: dict[str, Any], node_id: str) -> dict[str, Any]:
+    node = next(
+        (
+            item
+            for item in content.get("nodes", [])
+            if isinstance(item, Mapping) and _node_id(item) == node_id
+        ),
+        None,
+    )
+    if node is None:
+        raise APIError("node not found", status_code=404)
+    return {"node": node}
+
+
+def _neighbor_id(edge: Mapping[str, Any], node_id: str) -> str:
+    source = edge.get("source") or edge.get("source_id")
+    target = edge.get("target") or edge.get("target_id")
+    return str(target if source == node_id else source)
+
+
+def _kg_node_tools(answer: Any) -> tuple[dict[str, dict[str, Any]], _NodeKnowledge]:
+    knowledge = _NodeKnowledge({}, answer)
+    client = SimpleNamespace(knowledge=knowledge)
+    return {tool["name"]: tool for tool in build_knowledge_graph_tools(client)}, knowledge
+
+
+class _FindKnowledge(_NodeKnowledge):
+    """Server-find fake; inherited graph_content records any forbidden fallback."""
+
+    def __init__(self, answer: Any):
+        super().__init__({})
+        self.answer = answer
+
+    def graph_find(self, graph_id: str, **kwargs: Any) -> Any:
+        self.calls.append({"graph_find": graph_id, **kwargs})
+        return self.answer
+
+
+def _find_tools(answer: Any) -> tuple[dict[str, dict[str, Any]], _FindKnowledge]:
+    knowledge = _FindKnowledge(answer)
     client = SimpleNamespace(knowledge=knowledge)
     return {tool["name"]: tool for tool in build_knowledge_graph_tools(client)}, knowledge
 
@@ -110,6 +208,56 @@ def _graph_content() -> dict[str, Any]:
                 "relation_type": "supports",
             },
         ],
+    }
+
+
+def _graph_node_answer() -> dict[str, Any]:
+    return {
+        "graph_id": "g-a",
+        "node": {
+            "id": "n-target",
+            "label": "Target",
+            "class": "claim",
+            "node_type": "claim",
+            "tier": "E",
+            "attrs": {"confidence": 0.9},
+            "attrs_more": 0,
+            "missing": [],
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        },
+        "edges": {
+            "supports": {
+                "outgoing": [
+                    {
+                        "id": "n-other",
+                        "label": "Other",
+                        "class": "entity",
+                        "tier": "E",
+                        "edge_id": "e-out",
+                        "edge_tier": "E",
+                    }
+                ],
+                "outgoing_total": 1,
+            },
+            "derived_from": {
+                "incoming": [
+                    {
+                        "id": "n-other",
+                        "label": "Other",
+                        "class": "entity",
+                        "tier": "E",
+                        "edge_id": "e-in",
+                        "edge_tier": "E",
+                    }
+                ],
+                "incoming_total": 1,
+            },
+        },
+        "evidence": ["one", "two", "three", "four"],
+        "evidence_total": 4,
+        "truncated": False,
+        "cap_bytes": 2500,
     }
 
 
@@ -224,7 +372,7 @@ class TestKgSchema:
 
 class TestKgNode:
     def test_registration(self):
-        tools, knowledge = _node_tools(_graph_content())
+        tools, knowledge = _kg_node_tools(_graph_node_answer())
         tool = tools["kg_node"]
         assert tool["parameters"]["required"] == ["graph_id", "node_id"]
         assert tool["parameters"]["properties"]["format"]["enum"] == ["kgl", "json"]
@@ -232,32 +380,46 @@ class TestKgNode:
         assert knowledge.calls == []
 
     def test_exact_node_read(self):
-        tools, knowledge = _node_tools(_graph_content())
+        tools, knowledge = _kg_node_tools(_graph_node_answer())
         tool = tools["kg_node"]
         raw = tool["execute"](graph_id="g-a", node_id="n-target", format="json")
         result = json.loads(raw)
-        assert result["node"]["id"] == "n-target"
-        assert result["node"]["class"] == "claim"
-        assert result["node"]["tier"] == "E"
-        assert result["node"]["attributes"]["confidence"] == 0.9
+        assert result["node"] == {
+            "id": "n-target",
+            "node_id": "n-target",
+            "class": "claim",
+            "tier": "E",
+            "label": "Target",
+            "attributes": {"confidence": 0.9},
+        }
         assert len(knowledge.calls) == 1
         assert knowledge.calls[0] == {
-            "graph_content": "g-a",
-            "node_limit": 1000,
-            "edge_limit": 2000,
+            "graph_node": "g-a",
+            "node_id": "n-target",
+            "rels": None,
         }
+        assert not any("graph_content" in call for call in knowledge.calls)
         assert knowledge.mutation_calls == []
         assert len(raw.encode("utf-8")) <= 2500
 
     def test_only_incident_edges_are_grouped_and_filtered(self):
-        tools, knowledge = _node_tools(_graph_content())
+        tools, knowledge = _kg_node_tools(_graph_node_answer())
         result = json.loads(
             tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
         )
         assert set(result["relations"]) == {"supports", "derived_from"}
-        assert result["relations"]["supports"]["outgoing"][0]["node_id"] == "n-other"
+        assert result["relations"]["supports"]["outgoing"] == [
+            {
+                "id": "e-out",
+                "edge_id": "e-out",
+                "node_id": "n-other",
+                "class": "entity",
+                "label": "Other",
+            }
+        ]
         assert result["relations"]["derived_from"]["incoming"][0]["node_id"] == "n-other"
         assert "e-other" not in json.dumps(result["relations"])
+        assert "outgoing_total" not in result["relations"]["supports"]
 
         filtered = json.loads(
             tools["kg_node"]["execute"](
@@ -265,19 +427,36 @@ class TestKgNode:
             )
         )
         assert set(filtered["relations"]) == {"supports"}
+        assert knowledge.calls[-1] == {
+            "graph_node": "g-a",
+            "node_id": "n-target",
+            "rels": ["supports"],
+        }
         assert len(knowledge.calls) == 2
 
+    def test_kg_node_kgl_relation_line(self):
+        tools, _ = _kg_node_tools(_graph_node_answer())
+        kgl = tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target")
+        assert '  > supports outgoing n-other entity "Other"' in kgl
+
     def test_kg_node_self_loop_is_not_duplicated(self):
-        content = _graph_content()
-        content["edges"].append(
-            {
-                "id": "e-self",
-                "source_id": "n-target",
-                "target_id": "n-target",
-                "relation_type": "self_loop",
+        answer = _graph_node_answer()
+        answer["edges"] = {
+            "self_loop": {
+                "outgoing": [
+                    {
+                        "id": "n-target",
+                        "label": "Target",
+                        "class": "claim",
+                        "tier": "E",
+                        "edge_id": "e-self",
+                        "edge_tier": "E",
+                    }
+                ],
+                "outgoing_total": 1,
             }
-        )
-        tools, knowledge = _node_tools(content)
+        }
+        tools, knowledge = _kg_node_tools(answer)
 
         result = json.loads(
             tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
@@ -301,10 +480,10 @@ class TestKgNode:
         assert len(knowledge.calls) == 2
 
     def test_evidence_is_capped_and_kgl_is_utf8_bounded(self):
-        content = _graph_content()
-        content["nodes"][0]["label"] = "é" * 2000
-        content["nodes"][0]["content"]["evidence"] = ["α" * 1000, "β" * 1000, "γ" * 1000, "δ"]
-        tools, _ = _node_tools(content)
+        answer = _graph_node_answer()
+        answer["node"]["label"] = "é" * 2000
+        answer["evidence"] = ["α" * 1000, "β" * 1000, "γ" * 1000, "δ"]
+        tools, _ = _kg_node_tools(answer)
         raw = tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
         result = json.loads(raw)
         assert len(result["evidence"]) == 3
@@ -316,7 +495,7 @@ class TestKgNode:
         kgl.encode("utf-8").decode("utf-8")
 
     def test_missing_node_is_a_bounded_structured_error(self):
-        tools, knowledge = _node_tools(_graph_content())
+        tools, knowledge = _kg_node_tools(APIError("Node not found in this graph", status_code=404))
         raw = tools["kg_node"]["execute"](graph_id="g-a", node_id="absent")
         missing = json.loads(raw)
         assert missing["type"] == "knowledge_error"
@@ -325,8 +504,30 @@ class TestKgNode:
         assert len(knowledge.calls) == 1
         assert len(raw.encode("utf-8")) <= 2500
 
+    def test_read_failure_preserves_the_server_message(self):
+        tools, knowledge = _kg_node_tools(APIError("service unavailable", status_code=503))
+        result = json.loads(
+            tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
+        )
+        assert result["code"] == "kg_node_read_failed"
+        assert result["message"] == "service unavailable"
+        assert len(knowledge.calls) == 1
+
+    def test_more_than_eight_relations_is_rejected_before_reading(self):
+        tools, knowledge = _kg_node_tools(_graph_node_answer())
+        result = json.loads(
+            tools["kg_node"]["execute"](
+                graph_id="g-a",
+                node_id="n-target",
+                rels=[f"r-{index}" for index in range(9)],
+                format="json",
+            )
+        )
+        assert result["code"] == "kg_node_relations_invalid"
+        assert knowledge.calls == []
+
     def test_bad_format_is_structured_and_does_not_read(self):
-        tools, knowledge = _node_tools(_graph_content())
+        tools, knowledge = _kg_node_tools(_graph_node_answer())
         for format_value in ("xml", []):
             raw = tools["kg_node"]["execute"](
                 graph_id="g-a", node_id="n-target", format=format_value
@@ -338,10 +539,10 @@ class TestKgNode:
         assert knowledge.mutation_calls == []
 
     def test_json_cap_remains_parseable_for_oversized_identity(self):
-        content = _graph_content()
-        content["nodes"][0]["id"] = "n-target"
-        content["nodes"][0]["label"] = "x" * 10000
-        tools, _ = _node_tools(content)
+        answer = _graph_node_answer()
+        answer["node"]["id"] = "n-target"
+        answer["node"]["label"] = "x" * 10000
+        tools, _ = _kg_node_tools(answer)
         result = json.loads(
             tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
         )
@@ -349,13 +550,160 @@ class TestKgNode:
         assert len(json.dumps(result, ensure_ascii=False).encode("utf-8")) <= 2500
 
     def test_json_cap_handles_oversized_ids(self):
-        content = _graph_content()
-        content["nodes"][0]["id"] = "é" * 2000
-        tools, _ = _node_tools(content)
+        answer = _graph_node_answer()
+        answer["node"]["id"] = "é" * 2000
+        tools, _ = _kg_node_tools(answer)
         raw = tools["kg_node"]["execute"](graph_id="β" * 2000, node_id="é" * 2000, format="json")
         result = json.loads(raw)
         assert result["type"] == "kg_node"
         assert len(raw.encode("utf-8")) <= 2500
+
+
+def test_no_whole_graph_node_read_fallback():
+    assert not hasattr(knowledge_graph_tools, "_kg_node_read")
+    assert not hasattr(knowledge_graph_tools, "_kg_path_read")
+
+    tools, knowledge = _kg_node_tools(_graph_node_answer())
+    knowledge.graph_node = MagicMock(return_value=_graph_node_answer())
+    knowledge.graph_path = MagicMock(return_value=_path_content())
+    knowledge.graph_content = MagicMock(side_effect=AssertionError("whole-graph fallback"))
+
+    assert {"kg_node", "kg_path", "kg_content"} <= tools.keys()
+    node = json.loads(
+        tools["kg_node"]["execute"](graph_id="g-a", node_id="n-target", format="json")
+    )
+    path = json.loads(
+        tools["kg_path"]["execute"](graph_id="g-a", source="a", target="e", format="json")
+    )
+
+    assert node["type"] == "kg_node"
+    assert path["type"] == "kg_path"
+    knowledge.graph_node.assert_called_once_with("g-a", "n-target", rels=None)
+    knowledge.graph_path.assert_called_once_with(
+        "g-a", "a", "e", rels=None, direction="outgoing", max_depth=4
+    )
+    knowledge.graph_content.assert_not_called()
+
+
+def _kg_content_tools(response: Any) -> tuple[dict[str, dict[str, Any]], MagicMock]:
+    knowledge = MagicMock()
+    if isinstance(response, Exception):
+        knowledge.graph_content.side_effect = response
+    else:
+        knowledge.graph_content.return_value = response
+    client = SimpleNamespace(knowledge=knowledge)
+    return {tool["name"]: tool for tool in build_knowledge_graph_tools(client)}, knowledge
+
+
+def test_kg_content_reads_bounded_graph_content():
+    response = {
+        "graph_id": "g-a",
+        "nodes": [{"id": "n-1", "label": "One"}],
+        "edges": [{"id": "e-1", "source": "n-1", "target": "n-2"}],
+        "truncated": True,
+    }
+    tools, knowledge = _kg_content_tools(response)
+
+    tool = tools["kg_content"]
+    result = json.loads(tool["execute"](graph_id=" g-a ", node_limit=25, edge_limit=50))
+
+    assert result == response
+    knowledge.graph_content.assert_called_once_with("g-a", node_limit=25, edge_limit=50)
+    assert tool["parameters"]["required"] == ["graph_id"]
+    assert tool["parameters"]["properties"]["node_limit"] == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "default": 200,
+        "description": "Maximum number of nodes to read",
+    }
+    assert tool["parameters"]["properties"]["edge_limit"]["maximum"] == 2000
+    assert tool["requires_platform"] is True
+    assert tool["concurrency_safe"] is True
+    assert PermissionManager(mode=PermissionMode.AUTO_SAFE).check("kg_content", {}) is True
+    assert {
+        "knowledge_query",
+        "kg_schema",
+        "kg_find",
+        "kg_node",
+        "kg_neighbors",
+        "kg_evidence",
+        "kg_claims",
+        "kg_path",
+        "kg_lineage",
+        "kg_runs",
+        "kg_proposals",
+        "knowledge_graph_list",
+        "knowledge_graph_propose",
+        "knowledge_graph_decide",
+    } <= set(tools)
+
+
+def test_kg_content_uses_bounded_defaults_and_supplies_identity():
+    tools, knowledge = _kg_content_tools({"nodes": [], "edges": []})
+
+    result = json.loads(tools["kg_content"]["execute"](graph_id="g-a"))
+
+    assert result == {"graph_id": "g-a", "nodes": [], "edges": []}
+    knowledge.graph_content.assert_called_once_with("g-a", node_limit=200, edge_limit=400)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {},
+        {"graph_id": ""},
+        {"graph_id": None},
+        {"graph_id": "g-a", "node_limit": "25"},
+        {"graph_id": "g-a", "node_limit": True},
+        {"graph_id": "g-a", "node_limit": 0},
+        {"graph_id": "g-a", "node_limit": 1001},
+        {"graph_id": "g-a", "edge_limit": 1.5},
+        {"graph_id": "g-a", "edge_limit": False},
+        {"graph_id": "g-a", "edge_limit": 0},
+        {"graph_id": "g-a", "edge_limit": 2001},
+    ],
+)
+def test_kg_content_rejects_invalid_input_without_reading(arguments):
+    tools, knowledge = _kg_content_tools({"nodes": [], "edges": []})
+
+    result = json.loads(tools["kg_content"]["execute"](**arguments))
+
+    assert result["type"] == "knowledge_error"
+    assert result["code"] == "kg_content_input_invalid"
+    knowledge.graph_content.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        [],
+        "not an object",
+        ValueError("malformed graph content response: payload must be an object"),
+    ],
+)
+def test_kg_content_malformed_response_is_a_structured_error(response):
+    tools, knowledge = _kg_content_tools(response)
+
+    result = json.loads(tools["kg_content"]["execute"](graph_id="g-a"))
+
+    assert result["type"] == "knowledge_error"
+    assert result["code"] == "kg_content_invalid_response"
+    knowledge.graph_content.assert_called_once_with("g-a", node_limit=200, edge_limit=400)
+
+
+def test_kg_content_read_failure_is_a_structured_error():
+    tools, _ = _kg_content_tools(APIError("read failed", status_code=500))
+
+    result = json.loads(tools["kg_content"]["execute"](graph_id="g-a"))
+
+    assert result == {
+        "type": "knowledge_error",
+        "code": "kg_content_read_failed",
+        "message": "read failed",
+        "details": {"graph_id": "g-a"},
+    }
 
 
 def _kg_neighbors_content() -> dict[str, Any]:
@@ -394,6 +742,252 @@ def test_kg_neighbors_returns_bounded_one_hop_rows():
     assert len(raw.encode("utf-8")) <= 2_500
 
 
+def test_kg_neighbors_uses_bounded_server_route_without_where():
+    client = MagicMock()
+    client.knowledge.graph_neighbors.return_value = {
+        "graph_id": "g-a",
+        "node_id": "n-target",
+        "neighbors": [
+            {
+                "edge": {
+                    "edge_id": "e-2",
+                    "source_id": "n-target",
+                    "target_id": "n-b",
+                    "relation_type": "supports",
+                },
+                "neighbor": {"id": "n-b", "label": "B", "node_type": "concept"},
+            },
+            {
+                "edge": {
+                    "edge_id": "e-1",
+                    "source_id": "n-a",
+                    "target_id": "n-target",
+                    "relation_type": "depends_on",
+                },
+                "neighbor": {"id": "n-a", "label": "A", "node_type": "concept"},
+            },
+        ],
+        "total": 99,
+        "more": True,
+        "next_cursor": "edge-cursor-must-not-leak",
+    }
+    tool = _tools(client)["kg_neighbors"]
+
+    result = json.loads(
+        tool["execute"](
+            graph_id="g-a",
+            node_id="n-target",
+            rel="   ",
+            node_type="concept",
+            format="json",
+        )
+    )
+
+    client.knowledge.graph_neighbors.assert_called_once_with(
+        "g-a",
+        "n-target",
+        rel=None,
+        direction="both",
+        node_type="concept",
+        collapse="edge",
+        offset=0,
+        limit=100,
+    )
+    client.knowledge.graph_content.assert_not_called()
+    client.knowledge.graph_node.assert_not_called()
+    assert result["total"] == 2
+    assert result["next_cursor"] is None
+    assert result["neighbors"] == [
+        {"node_id": "n-a", "relation": "depends_on", "direction": "incoming"},
+        {"node_id": "n-b", "relation": "supports", "direction": "outgoing"},
+    ]
+
+
+def test_kg_neighbors_continues_bounded_server_pages_without_where():
+    def entry(index: int) -> dict[str, Any]:
+        neighbor_id = f"n-{index:03d}"
+        return {
+            "edge": {
+                "edge_id": f"e-{index:03d}",
+                "source_id": "root",
+                "target_id": neighbor_id,
+                "relation_type": "supports",
+            },
+            "neighbor": {"id": neighbor_id, "label": neighbor_id, "node_type": "concept"},
+        }
+
+    client = MagicMock()
+    client.knowledge.graph_neighbors.side_effect = [
+        {"neighbors": [entry(index) for index in range(100)], "more": True},
+        {"neighbors": [entry(100)], "more": False},
+    ]
+
+    result = json.loads(
+        _tools(client)["kg_neighbors"]["execute"](
+            graph_id="g-a", node_id="root", where=[], format="json"
+        )
+    )
+
+    assert result["total"] == 101
+    assert result["next_cursor"] == "20"
+    assert client.knowledge.graph_neighbors.call_args_list == [
+        call(
+            "g-a",
+            "root",
+            rel=None,
+            direction="both",
+            node_type=None,
+            collapse="edge",
+            offset=0,
+            limit=100,
+        ),
+        call(
+            "g-a",
+            "root",
+            rel=None,
+            direction="both",
+            node_type=None,
+            collapse="edge",
+            offset=100,
+            limit=100,
+        ),
+    ]
+    client.knowledge.graph_content.assert_not_called()
+    client.knowledge.graph_node.assert_not_called()
+
+
+def test_kg_neighbors_stops_at_the_legacy_edge_cap():
+    client = MagicMock()
+
+    def full_page(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        page = kwargs["offset"] // 100
+        return {
+            "neighbors": [
+                {
+                    "edge": {
+                        "edge_id": f"e-{page}-{index}",
+                        "source_id": "root",
+                        "target_id": f"n-{page}-{index}",
+                        "relation": "supports",
+                    },
+                    "neighbor": {"id": f"n-{page}-{index}", "label": "Neighbor"},
+                }
+                for index in range(100)
+            ]
+        }
+
+    client.knowledge.graph_neighbors.side_effect = full_page
+
+    result = json.loads(
+        _tools(client)["kg_neighbors"]["execute"](graph_id="g-a", node_id="root", format="json")
+    )
+
+    assert result["total"] == 2000
+    assert client.knowledge.graph_neighbors.call_count == 20
+    assert [item.kwargs["offset"] for item in client.knowledge.graph_neighbors.call_args_list] == [
+        index * 100 for index in range(20)
+    ]
+    assert all(
+        item.kwargs["limit"] == 100 for item in client.knowledge.graph_neighbors.call_args_list
+    )
+    client.knowledge.graph_content.assert_not_called()
+    client.knowledge.graph_node.assert_not_called()
+
+
+def test_kg_neighbors_parallel_edges_keep_legacy_choice_with_server_edge_order():
+    content = _kg_neighbors_content()
+    for index, edge in enumerate(content["edges"]):
+        edge["edge_id"] = f"e-{index}"
+    tools, _ = _node_tools(content)
+
+    result = json.loads(
+        tools["kg_neighbors"]["execute"](graph_id="g-a", node_id="n-target", format="json")
+    )
+
+    assert result["neighbors"] == [
+        {"node_id": "n-a", "relation": "depends_on", "direction": "incoming"},
+        {"node_id": "n-b", "relation": "supports", "direction": "outgoing"},
+        {"node_id": "n-target", "relation": "self_loop", "direction": "outgoing"},
+    ]
+
+
+def test_kg_neighbors_empty_server_page_distinguishes_isolated_and_absent_nodes():
+    client = MagicMock()
+    client.knowledge.graph_neighbors.return_value = {"neighbors": []}
+    client.knowledge.graph_node.return_value = {"node": {"id": "isolated"}}
+    tool = _tools(client)["kg_neighbors"]
+
+    isolated = json.loads(tool["execute"](graph_id="g-a", node_id="isolated", format="json"))
+    assert isolated["total"] == 0
+    assert isolated["neighbors"] == []
+    client.knowledge.graph_node.assert_called_once_with("g-a", "isolated")
+    client.knowledge.graph_content.assert_not_called()
+
+    client.knowledge.graph_node.side_effect = APIError("missing", status_code=404)
+    absent = json.loads(tool["execute"](graph_id="g-a", node_id="absent", format="json"))
+    assert absent["code"] == "kg_neighbors_not_found"
+    client.knowledge.graph_content.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        [],
+        {},
+        {"neighbors": {}},
+        {"neighbors": [None]},
+        {"neighbors": [{"edge": {}, "neighbor": {}}]},
+        {"neighbors": [{"edge": {}, "neighbor": {"id": "n-a"}}]},
+        {
+            "neighbors": [
+                {
+                    "edge": {"source_id": "root", "target_id": "n-b"},
+                    "neighbor": {"id": "n-a"},
+                }
+            ]
+        },
+        {
+            "neighbors": [
+                {
+                    "edge": {"source_id": "other", "target_id": "n-a"},
+                    "neighbor": {"id": "n-a"},
+                }
+            ]
+        },
+        {
+            "neighbors": [
+                {
+                    "edge": {"source_id": "root", "target_id": "n-a"},
+                    "neighbor": {"id": "root"},
+                }
+            ]
+        },
+    ],
+)
+def test_kg_neighbors_malformed_server_page_is_a_bounded_typed_error(answer):
+    client = MagicMock()
+    client.knowledge.graph_neighbors.return_value = answer
+
+    raw = _tools(client)["kg_neighbors"]["execute"](graph_id="g-a", node_id="root")
+
+    assert json.loads(raw)["code"] == "kg_neighbors_invalid_response"
+    assert len(raw.encode("utf-8")) <= 2_500
+    client.knowledge.graph_content.assert_not_called()
+    client.knowledge.graph_node.assert_not_called()
+
+
+def test_kg_neighbors_string_server_response_is_a_bounded_typed_error():
+    client = MagicMock()
+    client.knowledge.graph_neighbors.return_value = "not-json" * 2_000
+
+    raw = _tools(client)["kg_neighbors"]["execute"](graph_id="g-a", node_id="root")
+
+    assert json.loads(raw)["code"] == "kg_neighbors_invalid_response"
+    assert len(raw.encode("utf-8")) <= 2_500
+    client.knowledge.graph_content.assert_not_called()
+    client.knowledge.graph_node.assert_not_called()
+
+
 def test_kg_neighbors_registration():
     tools, knowledge = _node_tools(_kg_neighbors_content())
     tool = tools["kg_neighbors"]
@@ -402,6 +996,8 @@ def test_kg_neighbors_registration():
         "graph_id",
         "node_id",
         "rel",
+        "node_type",
+        "where",
         "cursor",
         "format",
     }
@@ -429,8 +1025,26 @@ def test_kg_neighbors_kgl_is_deterministic():
     ]
     assert len(kgl.encode("utf-8")) <= 2_500
     assert knowledge.calls == [
-        {"graph_content": "g-a", "node_limit": 1000, "edge_limit": 2000},
-        {"graph_content": "g-a", "node_limit": 1000, "edge_limit": 2000},
+        {
+            "graph_neighbors": "g-a",
+            "node_id": "n-target",
+            "rel": None,
+            "direction": "both",
+            "node_type": None,
+            "collapse": "edge",
+            "offset": 0,
+            "limit": 100,
+        },
+        {
+            "graph_neighbors": "g-a",
+            "node_id": "n-target",
+            "rel": None,
+            "direction": "both",
+            "node_type": None,
+            "collapse": "edge",
+            "offset": 0,
+            "limit": 100,
+        },
     ]
 
 
@@ -503,7 +1117,7 @@ def test_kg_neighbors_input_not_found_and_transport_errors_are_distinct():
 
     missing = json.loads(tool["execute"](graph_id="g-a", node_id="absent"))
     assert missing["code"] == "kg_neighbors_not_found"
-    knowledge.graph_content = lambda *args, **kwargs: (_ for _ in ()).throw(
+    knowledge.graph_neighbors = lambda *args, **kwargs: (_ for _ in ()).throw(
         RuntimeError("transport unavailable")
     )
     failed = json.loads(tool["execute"](graph_id="g-a", node_id="n-target"))
@@ -527,7 +1141,7 @@ def test_kg_neighbors_oversized_values_and_errors_stay_bounded():
             assert json.loads(raw)["type"] == "kg_neighbors"
 
     client = MagicMock()
-    client.knowledge.graph_content.side_effect = RuntimeError("é" * 5_000)
+    client.knowledge.graph_neighbors.side_effect = RuntimeError("é" * 5_000)
     failed = _tools(client)["kg_neighbors"]["execute"](graph_id="g-a", node_id="root")
     assert len(failed.encode("utf-8")) <= 2_500
     assert json.loads(failed)["code"] == "kg_neighbors_read_failed"
@@ -535,45 +1149,358 @@ def test_kg_neighbors_oversized_values_and_errors_stay_bounded():
 
 def test_kg_neighbors_invalid_response_is_typed():
     client = MagicMock()
-    client.knowledge.graph_content.return_value = []
+    client.knowledge.graph_neighbors.return_value = []
     raw = _tools(client)["kg_neighbors"]["execute"](graph_id="g-a", node_id="root")
     assert json.loads(raw)["code"] == "kg_neighbors_invalid_response"
 
 
-def _kg_find_content() -> dict[str, Any]:
-    return {
-        "nodes": [
+def _typed_node_matches(
+    node: Mapping[str, Any], node_type: str, where: list[dict[str, Any]]
+) -> bool:
+    content = node.get("content", {})
+    actual_type = node.get("node_type") or node.get("class") or content.get("class")
+    attributes = node.get("attributes", content)
+    if actual_type != node_type:
+        return False
+    return all(attributes.get(item["attribute"]) == item["value"] for item in where)
+
+
+class _RelatedNeighborsKnowledge:
+    def __init__(self, content: dict[str, Any]):
+        self.content = content
+        self.calls: list[dict[str, Any]] = []
+        self.mutation_calls: list[dict[str, Any]] = []
+
+    def graph_find(self, graph_id: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"graph_find": graph_id, **kwargs})
+        related = kwargs["related"]
+        node_id = related["node"]
+        related_ids = {
+            edge["target"] if edge["source"] == node_id else edge["source"]
+            for edge in self.content["edges"]
+            if node_id in {edge["source"], edge["target"]}
+        }
+        rows = [
             {
-                "id": "n-b",
-                "label": "Alpha Needle",
-                "node_type": "concept",
-                "attributes": {"rank": 2},
-                "evidence": [{"text": "must not be rendered"}],
-            },
-            {
-                "id": "n-a",
-                "label": "needle result",
-                "node_type": "concept",
-                "attributes": {"rank": 1},
-            },
-            {
-                "id": "n-c",
-                "label": "NEEDLE other type",
-                "node_type": "entity",
-                "attributes": {"rank": 3},
-            },
-            {"id": "n-d", "label": "unrelated", "node_type": "concept"},
-        ]
-        + [
-            {
-                "id": f"z-{index:02d}",
-                "label": f"needle {index:02d}",
-                "node_type": "concept",
-                "attributes": {"index": index},
+                "id": node["id"],
+                "label": node["label"],
+                "node_type": node.get("node_type", node.get("content", {}).get("class")),
+                "attrs": node.get("attributes", node.get("content", {})),
             }
-            for index in range(4, 25)
+            for node in self.content["nodes"]
+            if node["id"] in related_ids
+            and _typed_node_matches(node, kwargs["node_type"], kwargs["where"])
+        ]
+        return {"rows": rows, "more": False, "next_cursor": None}
+
+    def graph_neighbors(self, graph_id: str, node_id: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"graph_neighbors": graph_id, "node_id": node_id, **kwargs})
+        by_id = {node["id"]: node for node in self.content["nodes"]}
+        entries = []
+        for edge in self.content["edges"]:
+            if node_id not in {edge["source"], edge["target"]}:
+                continue
+            other_id = edge["target"] if edge["source"] == node_id else edge["source"]
+            entries.append({"edge": edge, "neighbor": by_id[other_id]})
+        return {"neighbors": entries, "more": False}
+
+    def graph_content(self, graph_id: str, **kwargs: Any) -> Any:
+        self.calls.append({"graph_content": graph_id, **kwargs})
+        raise AssertionError("typed neighbors must not download graph content")
+
+
+def _kg_neighbors_typed_content() -> dict[str, Any]:
+    matching = [
+        {
+            "id": f"n-{index:02d}",
+            "label": f"Match {index:02d}",
+            "node_type": "concept",
+            "attributes": {"rank": 7, "active": True},
+        }
+        for index in range(24)
+    ]
+    nonmatching = [
+        {
+            "id": "n-wrong-type",
+            "node_type": "entity",
+            "attributes": {"rank": 7, "active": True},
+        },
+        {
+            "id": "n-string-rank",
+            "node_type": "concept",
+            "attributes": {"rank": "7", "active": True},
+        },
+        {
+            "id": "n-bool-rank",
+            "node_type": "concept",
+            "attributes": {"rank": True, "active": True},
+        },
+        {
+            "id": "n-wrong-active",
+            "node_type": "concept",
+            "attributes": {"rank": 7, "active": False},
+        },
+        {"id": "n-unrelated", "node_type": "concept", "attributes": {"rank": 7, "active": True}},
+    ]
+    return {
+        "nodes": [{"id": "root", "label": "Root"}, *matching, *nonmatching],
+        "edges": [
+            *[
+                {"source": "root", "target": node["id"], "relation": "supports"}
+                for node in [*matching, *nonmatching[:-1]]
+            ],
+            {"source": "root", "target": "n-00", "relation": "supports"},
         ],
-        "edges": [{"id": "e-1", "source": "n-a", "target": "n-b"}],
+    }
+
+
+def _kg_neighbors_typed_arguments() -> dict[str, Any]:
+    return {
+        "graph_id": "g-a",
+        "node_id": "root",
+        "node_type": "concept",
+        "where": [
+            {"attribute": "rank", "name": "eq", "value": 7},
+            {"attribute": "active", "name": "eq", "value": True},
+        ],
+    }
+
+
+def _assert_kg_neighbors_typed_kgl(kgl: str) -> None:
+    expected_first = [f"n-{index:02d}" for index in range(20)]
+    kgl_lines = kgl.splitlines()
+    assert kgl_lines[0] == "#kg_neighbors graph=g-a id=root → 20 of 24"
+    assert [line.split("\t")[1] for line in kgl_lines[2:-1]] == expected_first
+    assert kgl_lines[-1] == "#kg_neighbors [truncated] next_cursor=20"
+    nonmatching_ids = ("n-wrong-type", "n-string-rank", "n-bool-rank", "n-wrong-active")
+    assert [node_id for node_id in nonmatching_ids if node_id in kgl] == []
+
+
+def _assert_kg_neighbors_typed_first_page(kgl: str, payload: dict[str, Any]) -> None:
+    _assert_kg_neighbors_typed_kgl(kgl)
+    expected_first = [f"n-{index:02d}" for index in range(20)]
+    assert payload["total"] == 24
+    assert payload["next_cursor"] == "20"
+    assert [row["node_id"] for row in payload["neighbors"]] == expected_first
+
+
+def _assert_kg_neighbors_typed_second_page(kgl: str, payload: dict[str, Any]) -> None:
+    assert payload["total"] == 24
+    assert payload["next_cursor"] is None
+    assert [row["node_id"] for row in payload["neighbors"]] == [
+        "n-20",
+        "n-21",
+        "n-22",
+        "n-23",
+    ]
+    assert kgl.splitlines()[0] == "#kg_neighbors graph=g-a id=root → 4 of 24"
+    assert "next_cursor" not in kgl
+
+
+def test_kg_neighbors_filters_typed_attributes():
+    knowledge = _RelatedNeighborsKnowledge(_kg_neighbors_typed_content())
+    client = SimpleNamespace(knowledge=knowledge)
+    tools = {tool["name"]: tool for tool in build_knowledge_graph_tools(client)}
+    tool = tools["kg_neighbors"]
+    arguments = _kg_neighbors_typed_arguments()
+    first_kgl = tool["execute"](**arguments)
+    first = json.loads(tool["execute"](**arguments, format="json"))
+    _assert_kg_neighbors_typed_first_page(first_kgl, first)
+
+    second_arguments = {**arguments, "cursor": first["next_cursor"]}
+    second = json.loads(tool["execute"](**second_arguments, format="json"))
+    second_kgl = tool["execute"](**second_arguments)
+    _assert_kg_neighbors_typed_second_page(second_kgl, second)
+    assert knowledge.mutation_calls == []
+    assert knowledge.calls
+    assert all("graph_content" not in item for item in knowledge.calls)
+
+
+def test_kg_neighbors_where_uses_bounded_related_find():
+    client = MagicMock()
+    where = [{"attribute": "rank", "name": "eq", "value": 7}]
+    client.knowledge.graph_find.side_effect = [
+        {
+            "rows": [{"id": "n-b", "label": "B", "node_type": "concept", "attrs": {"rank": 7}}],
+            "more": True,
+            "next_cursor": "related-page-2",
+        },
+        {
+            "rows": [
+                {"id": "n-a", "label": "A", "node_type": "concept", "attrs": {"rank": 7}},
+                {
+                    "id": "n-wrong-type",
+                    "label": "Wrong type",
+                    "node_type": "concept",
+                    "attrs": {"rank": 7},
+                },
+            ],
+            "more": False,
+            "next_cursor": None,
+        },
+    ]
+    client.knowledge.graph_neighbors.return_value = {
+        "neighbors": [
+            {
+                "edge": {"source_id": "root", "target_id": "n-b", "relation_type": "supports"},
+                "neighbor": {"id": "n-b", "class": "concept", "rank": 7},
+            },
+            {
+                "edge": {"source_id": "n-a", "target_id": "root", "relation_type": "supports"},
+                "neighbor": {"id": "n-a", "class": "concept", "rank": 7},
+            },
+            {
+                "edge": {
+                    "source_id": "root",
+                    "target_id": "n-unrelated",
+                    "relation_type": "supports",
+                },
+                "neighbor": {"id": "n-unrelated", "class": "concept", "rank": 7},
+            },
+            {
+                "edge": {
+                    "source_id": "root",
+                    "target_id": "n-wrong-type",
+                    "relation_type": "supports",
+                },
+                "neighbor": {"id": "n-wrong-type", "class": "entity", "rank": 7},
+            },
+        ],
+        "more": False,
+    }
+
+    result = json.loads(
+        _tools(client)["kg_neighbors"]["execute"](
+            graph_id="g-a",
+            node_id="root",
+            rel="supports",
+            node_type="concept",
+            where=where,
+            format="json",
+        )
+    )
+
+    assert result["neighbors"] == [
+        {"node_id": "n-a", "relation": "supports", "direction": "incoming"},
+        {"node_id": "n-b", "relation": "supports", "direction": "outgoing"},
+    ]
+    assert result["next_cursor"] is None
+    related = {"node": "root", "direction": "both", "rel": "supports"}
+    assert client.knowledge.graph_find.call_args_list == [
+        call(
+            "g-a",
+            node_type="concept",
+            where=where,
+            related=related,
+            limit=50,
+            cursor=None,
+        ),
+        call(
+            "g-a",
+            node_type="concept",
+            where=where,
+            related=related,
+            limit=50,
+            cursor="related-page-2",
+        ),
+    ]
+    client.knowledge.graph_neighbors.assert_called_once_with(
+        "g-a",
+        "root",
+        rel="supports",
+        direction="both",
+        node_type="concept",
+        collapse="edge",
+        offset=0,
+        limit=100,
+    )
+    client.knowledge.graph_content.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {},
+        {"rows": {}},
+        {"rows": [None]},
+        {"rows": [{}]},
+        {"rows": [{"id": "n-a"}], "more": "yes"},
+        {"rows": [{"id": "n-a"}], "more": True, "next_cursor": 7},
+    ],
+)
+def test_kg_neighbors_malformed_related_find_is_a_bounded_typed_error(answer):
+    client = MagicMock()
+    client.knowledge.graph_find.return_value = answer
+
+    raw = _tools(client)["kg_neighbors"]["execute"](
+        graph_id="g-a",
+        node_id="root",
+        where=[{"attribute": "rank", "name": "eq", "value": 7}],
+    )
+
+    assert json.loads(raw)["code"] == "kg_neighbors_invalid_response"
+    assert len(raw.encode("utf-8")) <= 2_500
+    client.knowledge.graph_neighbors.assert_not_called()
+    client.knowledge.graph_content.assert_not_called()
+
+
+def _kg_find_content() -> dict[str, Any]:
+    """A server-shaped find answer, deliberately in server order."""
+    rows = [
+        {
+            "id": "n-b",
+            "label": "Alpha Needle",
+            "class": "r4:Concept",
+            "node_type": "concept",
+            "tier": "E",
+            "attrs": {"rank": 2},
+        },
+        {
+            "id": "n-a",
+            "label": "needle result",
+            "class": "r4:Concept",
+            "node_type": "concept",
+            "tier": "E",
+            "attrs": {"rank": 1},
+        },
+        {
+            "id": "n-c",
+            "label": "NEEDLE other type",
+            "class": "r4:Entity",
+            "node_type": "entity",
+            "tier": "E",
+            "attrs": {"rank": 3},
+        },
+        {
+            "id": "n-d",
+            "label": "unrelated",
+            "class": "r4:Concept",
+            "node_type": "concept",
+            "tier": "E",
+            "clipped": True,
+        },
+    ]
+    rows.extend(
+        {
+            "id": f"z-{index:02d}",
+            "label": f"needle {index:02d}",
+            "class": "r4:Concept",
+            "node_type": "concept",
+            "tier": "E",
+            "attrs": {"index": index},
+        }
+        for index in range(4, 25)
+    )
+    return {
+        "graph_id": "g-a",
+        "rows": rows,
+        "shown": len(rows),
+        "total": len(rows),
+        "total_capped": False,
+        "more": False,
+        "next_cursor": None,
+        "cap_bytes": 3000,
     }
 
 
@@ -590,29 +1517,23 @@ def _assert_kg_find_registration(tool: dict[str, Any], knowledge: _NodeKnowledge
 
 def _kg_evidence_client() -> MagicMock:
     client = MagicMock()
-    client.knowledge.graph_content.return_value = {
-        "nodes": [
-            {
-                "id": "n-target",
-                "label": "bounded evidence",
-                "evidence": [
-                    {
-                        "source": "paper-1",
-                        "span": {"start": 12, "end": 34},
-                        "confidence": 0.91,
-                        "provenance": {"extractor": "ingest-v1"},
-                    },
-                    {
-                        "source": "dataset-2",
-                        "span": [4, 9],
-                        "confidence": 0.72,
-                        "provenance": {"run_id": "run-2"},
-                    },
-                ],
-            }
-        ],
-        "edges": [],
-    }
+    answer = _graph_node_answer()
+    answer["evidence"] = [
+        {
+            "source": "paper-1",
+            "span": {"start": 12, "end": 34},
+            "confidence": 0.91,
+            "provenance": {"extractor": "ingest-v1"},
+        },
+        {
+            "source": "dataset-2",
+            "span": [4, 9],
+            "confidence": 0.72,
+            "provenance": {"run_id": "run-2"},
+        },
+    ]
+    answer["evidence_total"] = 2
+    client.knowledge.graph_node.return_value = answer
     return client
 
 
@@ -641,8 +1562,25 @@ def test_kg_evidence_returns_bounded_kgl():
     output = tool["execute"](graph_id="g-a", node_id="n-target")
 
     _assert_kg_evidence_kgl(output)
-    client.knowledge.graph_content.assert_called_once_with("g-a", node_limit=1000, edge_limit=2000)
+    client.knowledge.graph_node.assert_called_once_with("g-a", "n-target")
+    client.knowledge.graph_content.assert_not_called()
     _assert_kg_evidence_registration(tool)
+
+
+def test_kg_evidence_uses_bounded_node_read():
+    client = _kg_evidence_client()
+    tool = _tools(client)["kg_evidence"]
+
+    kgl = tool["execute"](graph_id="g-a", node_id="n-target")
+    payload = json.loads(tool["execute"](graph_id="g-a", node_id="n-target", format="json"))
+
+    _assert_kg_evidence_kgl(kgl)
+    _assert_kg_evidence_json(payload)
+    assert client.knowledge.graph_node.call_args_list == [
+        call("g-a", "n-target"),
+        call("g-a", "n-target"),
+    ]
+    client.knowledge.graph_content.assert_not_called()
 
 
 def _assert_kg_evidence_json(payload: dict[str, Any]) -> None:
@@ -665,21 +1603,29 @@ def test_kg_evidence_supports_bounded_json_and_structured_errors():
 
     _assert_kg_evidence_json(payload)
 
+    invalid = json.loads(tool["execute"](graph_id="", node_id="n-target"))
+    bad_format = json.loads(tool["execute"](graph_id="g-a", node_id="n-target", format="xml"))
+    assert invalid["code"] == "kg_evidence_input_invalid"
+    assert bad_format["code"] == "kg_evidence_format_invalid"
+    client.knowledge.graph_node.assert_called_once_with("g-a", "n-target")
+
+    client.knowledge.graph_node.side_effect = APIError("node not found", status_code=404)
     missing = json.loads(tool["execute"](graph_id="g-a", node_id="absent"))
     assert missing["type"] == "knowledge_error"
     assert missing["code"] == "kg_evidence_not_found"
 
-    client.knowledge.graph_content.side_effect = RuntimeError("read unavailable")
+    client.knowledge.graph_node.side_effect = RuntimeError("read unavailable")
     failed = json.loads(tool["execute"](graph_id="g-a", node_id="n-target"))
     assert failed["type"] == "knowledge_error"
     assert failed["code"] == "kg_evidence_read_failed"
     assert failed["message"] == "read unavailable"
+    client.knowledge.graph_content.assert_not_called()
 
 
 def test_kg_evidence_json_cap_handles_oversized_identity():
     client = _kg_evidence_client()
-    content = client.knowledge.graph_content.return_value
-    content["nodes"][0]["id"] = "n" * 3_000
+    answer = client.knowledge.graph_node.return_value
+    answer["node"]["id"] = "n" * 3_000
     tool = _tools(client)["kg_evidence"]
 
     raw = tool["execute"](graph_id="g" * 3_000, node_id="n" * 3_000, format="json")
@@ -689,51 +1635,53 @@ def test_kg_evidence_json_cap_handles_oversized_identity():
     assert len(raw.encode("utf-8")) <= 2_000
 
 
+def test_kg_find_text_rows_have_one_id():
+    tools, knowledge = _find_tools(_kg_find_content())
+
+    output = tools["kg_find"]["execute"](graph_id="g-a", label="needle", limit=2)
+
+    lines = output.splitlines()
+    columns = KG_FIND_COLUMNS.split("\t")
+    assert lines[0] == "#kg_find graph=g-a q=needle → 2 of 25"
+    assert lines[1].split("\t") == columns
+    rows = [line.split("\t") for line in lines[2:]]
+    assert all(len(row) == len(columns) for row in rows)
+    assert rows == [
+        ["n", "n-b", "Alpha Needle", "concept", '{"rank":2}'],
+        ["n", "n-a", "needle result", "concept", '{"rank":1}'],
+    ]
+    assert knowledge.calls == [
+        {"graph_find": "g-a", "q": "needle", "node_type": None, "where": None, "limit": 2}
+    ]
+
+
 class TestKgFind:
     def test_registration_rendering_permissions_and_concurrency(self):
         content = _kg_find_content()
-        tools, knowledge = _node_tools(content)
+        content["rows"] = content["rows"][:2]
+        content["shown"] = 2
+        content["total"] = 23
+        tools, knowledge = _find_tools(content)
         tool = tools["kg_find"]
         assert (tool["parameters"]["required"], set(tool["parameters"]["properties"])) == (
             ["graph_id", "label"],
-            {"graph_id", "label", "node_type"},
+            {"graph_id", "label", "node_type", "where", "limit"},
         )
-        output = tool["execute"](graph_id="g-a", label="nEeDlE", node_type="concept")
-        expected = """#kg_find graph=g-a q=nEeDlE type=concept → 20 of 23
-h	id	label	type	attributes
-n-a	n-a	needle result	concept	{"rank":1}
-n-b	n-b	Alpha Needle	concept	{"rank":2}
-z-04	z-04	needle 04	concept	{"index":4}
-z-05	z-05	needle 05	concept	{"index":5}
-z-06	z-06	needle 06	concept	{"index":6}
-z-07	z-07	needle 07	concept	{"index":7}
-z-08	z-08	needle 08	concept	{"index":8}
-z-09	z-09	needle 09	concept	{"index":9}
-z-10	z-10	needle 10	concept	{"index":10}
-z-11	z-11	needle 11	concept	{"index":11}
-z-12	z-12	needle 12	concept	{"index":12}
-z-13	z-13	needle 13	concept	{"index":13}
-z-14	z-14	needle 14	concept	{"index":14}
-z-15	z-15	needle 15	concept	{"index":15}
-z-16	z-16	needle 16	concept	{"index":16}
-z-17	z-17	needle 17	concept	{"index":17}
-z-18	z-18	needle 18	concept	{"index":18}
-z-19	z-19	needle 19	concept	{"index":19}
-z-20	z-20	needle 20	concept	{"index":20}
-z-21	z-21	needle 21	concept	{"index":21}"""
-        assert output == expected
+        where = [{"attribute": "rank", "name": "eq", "value": 2}]
+        output = tool["execute"](
+            graph_id="g-a", label="nEeDlE", node_type="concept", where=where, limit=2
+        )
+        assert output.splitlines() == [
+            "#kg_find graph=g-a q=nEeDlE type=concept → 2 of 23",
+            KG_FIND_COLUMNS,
+            'n\tn-b\tAlpha Needle\tconcept\t{"rank":2}',
+            'n\tn-a\tneedle result\tconcept\t{"rank":1}',
+        ]
         assert len(output.encode("utf-8")) <= 3_000
-        assert knowledge.calls == [{"graph_content": "g-a", "node_limit": 1000, "edge_limit": 2000}]
+        assert knowledge.calls == [
+            {"graph_find": "g-a", "q": "nEeDlE", "node_type": "concept", "where": where, "limit": 2}
+        ]
         assert knowledge.mutation_calls == []
-
-        # Reversing the snapshot cannot change the stable id ordering.
-        reversed_tools, _ = _node_tools({"nodes": list(reversed(content["nodes"]))})
-        assert (
-            reversed_tools["kg_find"]["execute"](
-                graph_id="g-a", label="nEeDlE", node_type="concept"
-            )
-            == output
-        )
 
         missing = json.loads(tool["execute"](graph_id="", label="needle"))
         oversized = json.loads(tool["execute"](graph_id="x" * 20_001, label="needle"))
@@ -741,23 +1689,167 @@ z-21	z-21	needle 21	concept	{"index":21}"""
         assert len(knowledge.calls) == 1
         _assert_kg_find_registration(tool, knowledge)
 
+    def test_clipped_rows_render_empty_attributes(self) -> None:
+        content = _kg_find_content()
+        content["rows"] = [content["rows"][3]]
+        content["total"] = 1
+        tools, knowledge = _find_tools(content)
+
+        output = tools["kg_find"]["execute"](graph_id="g-a", label="needle")
+
+        assert output.splitlines()[-1] == "n\tn-d\tunrelated\tconcept\t{}"
+        assert not any("graph_content" in call for call in knowledge.calls)
+
+    def test_attribute_predicates_are_forwarded_and_rows_rendered(self) -> None:
+        content = _kg_find_content()
+        content["rows"] = [
+            {
+                "id": "sample-24",
+                "label": "Needle 24",
+                "node_type": "sample",
+                "attrs": {"rank": 24, "kind": "selected"},
+            }
+        ]
+        content["total"] = 1
+        tools, knowledge = _find_tools(content)
+        tool = tools["kg_find"]
+        where = [
+            {"attribute": "rank", "name": "eq", "value": 24},
+            {"attribute": "kind", "name": "eq", "value": "selected"},
+        ]
+
+        filtered = tool["execute"](
+            graph_id="g-a", label="needle", node_type="sample", where=where, limit=1
+        )
+        assert filtered.splitlines() == [
+            "#kg_find graph=g-a q=needle type=sample → 1 of 1",
+            KG_FIND_COLUMNS,
+            'n\tsample-24\tNeedle 24\tsample\t{"kind":"selected","rank":24}',
+        ]
+        assert knowledge.calls[-1]["where"] == where
+
+        knowledge.answer = {"rows": [], "total": 0}
+        nonmatching = tool["execute"](
+            graph_id="g-a",
+            label="needle",
+            where=[{"attribute": "rank", "name": "eq", "value": "24"}],
+        )
+        assert nonmatching.splitlines()[0] == "#kg_find graph=g-a q=needle → 0 of 0"
+
+        invalid_calls = [
+            {"where": {"attribute": "rank", "name": "eq", "value": 24}},
+            {"where": [{"attribute": "rank", "name": "eq"}]},
+            {"where": [{"attribute": "rank", "name": "eq", "value": 24, "op": "eq"}]},
+            {"where": [{"attribute": "", "name": "eq", "value": 24}]},
+            {"where": [{"attribute": "rank", "name": "contains", "value": 24}]},
+            {"where": [{"attribute": "rank", "name": "eq", "value": 24}] * 21},
+            {"limit": 0},
+            {"limit": 51},
+            {"limit": True},
+            {"limit": 1.5},
+        ]
+        before = len(knowledge.calls)
+        for arguments in invalid_calls:
+            result = json.loads(tool["execute"](graph_id="g-a", label="needle", **arguments))
+            assert result["code"] == "kg_find_input_invalid"
+            assert len(knowledge.calls) == before
+        assert knowledge.mutation_calls == []
+
+    def test_server_errors_and_invalid_answers_are_structured(self) -> None:
+        tools, knowledge = _find_tools(_kg_find_content())
+
+        def fail(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("Graph not found")
+
+        knowledge.graph_find = fail
+        error = json.loads(tools["kg_find"]["execute"](graph_id="g-a", label="needle"))
+        assert error["code"] == "kg_find_failed"
+        assert error["message"] == "Graph not found"
+
+        for answer in ([], "not an object", {"rows": {}}, {"rows": None}):
+            invalid_tools, invalid_knowledge = _find_tools(answer)
+            invalid = json.loads(
+                invalid_tools["kg_find"]["execute"](graph_id="g-a", label="needle")
+            )
+            assert invalid["code"] == "kg_find_invalid_response"
+            assert not any("graph_content" in call for call in invalid_knowledge.calls)
+
+    def test_kgl_page_is_cut_at_whole_rows(self) -> None:
+        content = _kg_find_content()
+        content["rows"] = [
+            {
+                "id": f"large-{index}",
+                "label": "needle " + "é" * 500,
+                "node_type": "concept",
+                "attrs": {"text": "x" * 500},
+            }
+            for index in range(10)
+        ]
+        content["total"] = 10
+        tools, _ = _find_tools(content)
+
+        output = tools["kg_find"]["execute"](graph_id="g-a", label="needle", limit=10)
+
+        lines = output.splitlines()
+        assert len(output.encode("utf-8")) <= 3_000
+        assert len(lines) > 2
+        assert len(lines) - 2 < 10
+        assert lines[0].endswith(f"→ {len(lines) - 2} of 10")
+        assert all(len(line.split("\t")) == 5 for line in lines[2:])
+
 
 def _path_content(*, truncated: bool = False) -> dict[str, Any]:
-    return {
-        "nodes": [{"id": node_id} for node_id in ("a", "b", "c", "d", "e")],
-        "edges": [
-            {"source": "a", "target": "b", "relation": "supports"},
-            {"source": "b", "target": "d", "relation": "supports"},
-            {"source": "a", "target": "c", "relation": "depends_on"},
-            {"source": "c", "target": "d", "relation": "depends_on"},
-            {"source": "d", "target": "e", "relation": "supports"},
-            {"source": "b", "target": "a", "relation": "supports"},
+    return _path_response(
+        [
+            _server_path(
+                ["a", "b", "d", "e"],
+                [
+                    {"id": "ab", "relation": "supports", "direction": "outgoing"},
+                    {"id": "bd", "relation": "supports", "direction": "outgoing"},
+                    {"id": "de", "relation": "supports", "direction": "outgoing"},
+                ],
+            )
         ],
-        "truncated": truncated,
+        truncated=truncated,
+    )
+
+
+def _server_path(nodes: list[Any], edges: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "nodes": [{"id": node} if isinstance(node, str) else node for node in nodes],
+        "edges": edges,
     }
 
 
-class TestKgPath:
+def _path_response(
+    paths: list[dict[str, Any]],
+    *,
+    source: str = "a",
+    target: str = "e",
+    truncated: bool = False,
+    code: str | None = None,
+    depth_limit_reached: bool = False,
+) -> dict[str, Any]:
+    response = {
+        "graph_id": "g-a",
+        "a": source,
+        "b": target,
+        "found": bool(paths),
+        "depth": len(paths[0]["edges"]) if paths else None,
+        "paths": paths,
+        "shown": len(paths),
+        "omitted": 0,
+        "max_depth": 4,
+        "depth_limit_reached": depth_limit_reached,
+        "truncated": truncated,
+        "cap_bytes": 1500,
+    }
+    if code is not None:
+        response["code"] = code
+    return response
+
+
+class TestGraphPathTools:
     def test_registration(self):
         tools, knowledge = _node_tools(_path_content())
         tool = tools["kg_path"]
@@ -786,74 +1878,159 @@ class TestKgPath:
         assert (result["truncated"], result["complete"]) == (False, True)
         assert knowledge.mutation_calls == []
 
-    def test_shortest_path_uses_bounded_graph_content(self):
+    def test_path_uses_bounded_server_path_read(self):
         tools, knowledge = _node_tools(_path_content())
-        tool = tools["kg_path"]
-        result = json.loads(tool["execute"](graph_id="g-a", source="a", target="e", format="json"))
-        assert result["found"] is True
-        assert knowledge.calls == [{"graph_content": "g-a", "node_limit": 1000, "edge_limit": 2000}]
+        knowledge.graph_path = MagicMock(return_value=_path_content())
+        knowledge.graph_content = MagicMock(side_effect=AssertionError("whole-graph read used"))
 
-    def test_shortest_path_tie_break_is_stable(self):
-        content = _path_content()
-        content["edges"].reverse()
-        tools, _ = _node_tools(content)
         result = json.loads(
-            tools["kg_path"]["execute"](graph_id="g-a", source="a", target="d", format="json")
-        )
-        assert result["nodes"] == ["a", "b", "d"]
-
-    def test_relation_and_direction_filters_are_applied_during_traversal(self):
-        tools, _ = _node_tools(_path_content())
-        filtered = json.loads(
             tools["kg_path"]["execute"](
                 graph_id="g-a",
                 source="a",
-                target="d",
-                relations="depends_on",
+                target="e",
+                relations=["supports", "depends_on"],
+                direction="both",
+                max_depth=3,
                 format="json",
             )
         )
-        assert filtered["nodes"] == ["a", "c", "d"]
-        incoming = json.loads(
+
+        assert result["found"] is True
+        knowledge.graph_path.assert_called_once_with(
+            "g-a",
+            "a",
+            "e",
+            rels="depends_on,supports",
+            direction="both",
+            max_depth=3,
+        )
+        knowledge.graph_content.assert_not_called()
+        assert knowledge.mutation_calls == []
+
+    def test_json_and_kgl_preserve_node_and_edge_fields(self):
+        tools, knowledge = _node_tools(_path_content())
+        tool = tools["kg_path"]
+        result = json.loads(tool["execute"](graph_id="g-a", source="a", target="e", format="json"))
+
+        assert {key: result[key] for key in ("type", "found", "depth", "nodes")} == {
+            "type": "kg_path",
+            "found": True,
+            "depth": 3,
+            "nodes": ["a", "b", "d", "e"],
+        }
+        assert result["path"] == result["edges"]
+        assert result["edges"] == [
+            {"from": "a", "to": "b", "relation": "supports", "direction": "outgoing", "id": "ab"},
+            {"from": "b", "to": "d", "relation": "supports", "direction": "outgoing", "id": "bd"},
+            {"from": "d", "to": "e", "relation": "supports", "direction": "outgoing", "id": "de"},
+        ]
+        assert knowledge.mutation_calls == []
+
+        kgl = tool["execute"](graph_id="g-a", source="a", target="e")
+        assert kgl.splitlines() == [
+            "#kg_path graph=g-a source=a target=e found=true depth=3 truncated=false",
+            "path\tfrom\tto\trelation\tdirection\tedge",
+            "path\ta\tb\tsupports\toutgoing\tab",
+            "path\tb\td\tsupports\toutgoing\tbd",
+            "path\td\te\tsupports\toutgoing\tde",
+        ]
+
+    def test_shortest_path_tie_break_is_stable(self):
+        # The server owns traversal and tie-breaking; the client keeps its first path.
+        response = _path_response(
+            [
+                _server_path(
+                    ["a", "b", "d"],
+                    [
+                        {"id": "ab", "relation": "supports", "direction": "outgoing"},
+                        {"id": "bd", "relation": "supports", "direction": "outgoing"},
+                    ],
+                ),
+                _server_path(
+                    ["a", "c", "d"],
+                    [
+                        {"id": "ac", "relation": "depends_on", "direction": "outgoing"},
+                        {"id": "cd", "relation": "depends_on", "direction": "outgoing"},
+                    ],
+                ),
+            ],
+            target="d",
+        )
+        tools, _ = _node_tools(response)
+
+        result = json.loads(
+            tools["kg_path"]["execute"](graph_id="g-a", source="a", target="d", format="json")
+        )
+
+        assert result["nodes"] == ["a", "b", "d"]
+        assert result["edges"][0]["id"] == "ab"
+
+    def test_relation_and_direction_filters_are_forwarded(self):
+        response = _path_response(
+            [
+                _server_path(
+                    ["e", "d", "b", "a"],
+                    [
+                        {"id": "de", "relation": "supports", "direction": "incoming"},
+                        {"id": "bd", "relation": "supports", "direction": "incoming"},
+                        {"id": "ab", "relation": "supports", "direction": "incoming"},
+                    ],
+                )
+            ],
+            source="e",
+            target="a",
+        )
+        tools, knowledge = _node_tools(response)
+        filtered = json.loads(
             tools["kg_path"]["execute"](
                 graph_id="g-a",
                 source="e",
                 target="a",
+                relations="supports",
                 direction="incoming",
                 format="json",
             )
         )
-        assert incoming["nodes"] == ["e", "d", "b", "a"]
-        assert {step["direction"] for step in incoming["path"]} == {"incoming"}
+        assert filtered["nodes"] == ["e", "d", "b", "a"]
+        assert {step["direction"] for step in filtered["path"]} == {"incoming"}
+        assert knowledge.calls[0]["rels"] == "supports"
+        assert knowledge.calls[0]["direction"] == "incoming"
 
     def test_cycles_terminate_and_zero_depth_is_explicit(self):
-        tools, _ = _node_tools(_path_content())
+        tools, _ = _node_tools(_path_response([_server_path(["a"], [])], source="a", target="a"))
         same = json.loads(
             tools["kg_path"]["execute"](
                 graph_id="g-a", source="a", target="a", max_depth=0, format="json"
             )
         )
-        assert same["found"] is True
-        assert same["depth"] == 0
-        assert same["path"] == []
+        assert {key: same[key] for key in ("found", "depth", "nodes", "path")} == {
+            "found": True,
+            "depth": 0,
+            "nodes": ["a"],
+            "path": [],
+        }
+
+        tools, _ = _node_tools(_path_response([_server_path(["b"], [])], source="b", target="b"))
         cyclic = json.loads(
             tools["kg_path"]["execute"](
-                graph_id="g-a", source="b", target="b", max_depth=16, format="json"
+                graph_id="g-a", source="b", target="b", max_depth=4, format="json"
             )
         )
         assert cyclic["found"] is True
         assert cyclic["depth"] == 0
         assert cyclic["path"] == []
+
+        tools, _ = _node_tools(_path_response([], source="e", target="a"))
         missing = json.loads(
             tools["kg_path"]["execute"](
-                graph_id="g-a", source="e", target="a", max_depth=16, format="json"
+                graph_id="g-a", source="e", target="a", max_depth=4, format="json"
             )
         )
         assert missing["found"] is False
         assert missing["code"] == "kg_path_not_found"
 
-    def test_missing_and_depth_limited_paths_are_typed_results(self):
-        tools, _ = _node_tools(_path_content())
+    def test_missing_path_preserves_the_established_payload(self):
+        tools, _ = _node_tools(_path_response([]))
         missing = json.loads(
             tools["kg_path"]["execute"](graph_id="g-a", source="a", target="absent", format="json")
         )
@@ -861,6 +2038,16 @@ class TestKgPath:
         assert missing["found"] is False
         assert missing["code"] == "kg_path_not_found"
         assert missing["complete"] is True
+        assert missing["nodes"] == ["a"]
+        assert missing["depth"] == 0
+        kgl = tools["kg_path"]["execute"](graph_id="g-a", source="a", target="absent")
+        assert kgl.splitlines() == [
+            "#kg_path graph=g-a source=a target=absent found=false depth=0 truncated=false",
+            "# kg_path_not_found",
+        ]
+
+    def test_depth_limited_path_is_a_typed_result(self):
+        tools, _ = _node_tools(_path_response([], depth_limit_reached=True))
         limited = json.loads(
             tools["kg_path"]["execute"](
                 graph_id="g-a", source="a", target="e", max_depth=2, format="json"
@@ -869,9 +2056,17 @@ class TestKgPath:
         assert limited["found"] is False
         assert limited["code"] == "kg_path_depth_exceeded"
         assert limited["depth_limit_reached"] is True
+        assert limited["nodes"] == ["a"]
+        assert limited["depth"] == 0
 
     def test_truncated_graph_miss_is_not_claimed_complete(self):
-        tools, _ = _node_tools(_path_content(truncated=True))
+        tools, _ = _node_tools(
+            _path_response(
+                [],
+                truncated=True,
+                code="kg_path_not_found_in_bounded_search",
+            )
+        )
         result = json.loads(
             tools["kg_path"]["execute"](graph_id="g-a", source="a", target="absent", format="json")
         )
@@ -880,11 +2075,14 @@ class TestKgPath:
         assert result["truncated"] is True
         assert result["complete"] is False
         assert result["code"] == "kg_path_not_found_in_bounded_graph"
+        assert result["nodes"] == ["a"]
+        assert result["depth"] == 0
 
         kgl = tools["kg_path"]["execute"](graph_id="g-a", source="a", target="absent")
-        assert "found=false" in kgl
-        assert "truncated=true" in kgl
-        assert "kg_path_not_found_in_bounded_graph" in kgl
+        assert kgl.splitlines() == [
+            "#kg_path graph=g-a source=a target=absent found=false depth=0 truncated=true",
+            "# kg_path_not_found_in_bounded_graph",
+        ]
 
     def test_invalid_controls_do_not_read_the_graph(self):
         tools, knowledge = _node_tools(_path_content())
@@ -903,18 +2101,20 @@ class TestKgPath:
         assert knowledge.calls == []
 
     def _capped_path_output(self, format: str) -> str:
-        content = {
-            "nodes": [{"id": f"n-{index}"} for index in range(17)],
-            "edges": [
-                {
-                    "source": f"n-{index}",
-                    "target": f"n-{index + 1}",
-                    "relation": "é" * 1000,
-                }
-                for index in range(16)
+        content = _path_response(
+            [
+                _server_path(
+                    [f"n-{index}" for index in range(17)],
+                    [
+                        {"id": f"e-{index}", "relation": "é" * 1000, "direction": "outgoing"}
+                        for index in range(16)
+                    ],
+                )
             ],
-            "truncated": True,
-        }
+            source="n-0",
+            target="n-16",
+            truncated=True,
+        )
         tools, _ = _node_tools(content)
         raw = tools["kg_path"]["execute"](
             graph_id="β" * 2000,
@@ -1056,6 +2256,93 @@ def _lineage_client(payload: dict[str, Any]) -> SimpleNamespace:
 
 
 class TestKgLineage:
+    def test_reads_the_bounded_graph_node_lineage_route(self):
+        client = _lineage_client({"artifact_id": "n-1", "ancestors": [], "descendants": []})
+        client.knowledge.graph_lineage.return_value = {
+            "graph_id": "g-1",
+            "node_id": "n-1",
+            "tree": [
+                {
+                    "node": {"id": "n-1", "label": "Root", "class": "prov:Entity"},
+                    "depth": 0,
+                    "direction": "root",
+                    "rel": None,
+                    "edge_id": None,
+                    "indent": "",
+                },
+                {
+                    "node": {"id": "n-0", "label": "Parent", "class": "prov:Activity"},
+                    "depth": 1,
+                    "direction": "ancestor",
+                    "rel": "prov:used",
+                    "edge_id": "e-1",
+                    "indent": "  ",
+                },
+            ],
+            "depth": 1,
+            "max_depth": 2,
+            "shown": 2,
+            "omitted": 3,
+            "depth_limit_reached": True,
+            "truncated": True,
+            "cap_bytes": 2048,
+        }
+        tool = _tools(client)["kg_lineage"]
+
+        kgl = tool["execute"](graph_id="g-1", artifact_id="n-1", depth=2)
+        structured = json.loads(
+            tool["execute"](graph_id="g-1", artifact_id="n-1", depth=2, format="json")
+        )
+
+        assert client.knowledge.graph_lineage.call_args_list == [
+            call("g-1", "n-1", depth=2),
+            call("g-1", "n-1", depth=2),
+        ]
+        client.knowledge.lineage.assert_not_called()
+        client.knowledge.graph_content.assert_not_called()
+        assert kgl.startswith(
+            "#kg_lineage graph=g-1 node=n-1 depth=1 max_depth=2 shown=2 omitted=3 "
+            "depth_limit_reached=true truncated=true cap_bytes=2048\n"
+        )
+        assert "root\tn-1\tg-1\tprov:Entity\t\tRoot\t" in kgl
+        assert "  ancestor\tn-0\tg-1\tprov:Activity\tprov:used\tParent\t" in kgl
+        assert structured == client.knowledge.graph_lineage.return_value
+        assert len(kgl.encode("utf-8")) <= 2_000
+        assert len(json.dumps(structured).encode("utf-8")) <= 2_000
+
+    def test_graph_json_cap_returns_valid_bounded_metadata(self):
+        client = _lineage_client({"artifact_id": "n-1", "ancestors": [], "descendants": []})
+        client.knowledge.graph_lineage.return_value = {
+            "graph_id": "g-1",
+            "node_id": "n-1",
+            "tree": [
+                {
+                    "node": {"id": f"n-{index}", "label": "x" * 500},
+                    "depth": index,
+                    "direction": "ancestor",
+                }
+                for index in range(10)
+            ],
+            "depth": 4,
+            "max_depth": 4,
+            "shown": 10,
+            "omitted": 0,
+            "depth_limit_reached": True,
+            "truncated": False,
+            "cap_bytes": 2048,
+        }
+
+        output = _tools(client)["kg_lineage"]["execute"](
+            graph_id="g-1", artifact_id="n-1", format="json"
+        )
+        structured = json.loads(output)
+
+        assert len(output.encode("utf-8")) <= 2_000
+        assert structured["output_truncated"] is True
+        assert structured["depth_limit_reached"] is True
+        assert structured["cap_bytes"] == 2048
+        assert len(structured["tree"]) < 10
+
     def test_kgl_contains_escaped_rows_and_graph_provenance(self):
         payload = {
             "artifact_id": "root",
@@ -1172,7 +2459,7 @@ class TestKgLineage:
         assert tool["parameters"]["required"] == ["artifact_id"]
         assert properties["depth"]["default"] == 3
         assert properties["format"]["default"] == "kgl"
-        assert set(properties) == {"artifact_id", "depth", "project_id", "format"}
+        assert set(properties) == {"artifact_id", "graph_id", "depth", "project_id", "format"}
         builtins = {item["name"]: item for item in get_builtin_tools(client)}
         assert builtins["kg_lineage"]["concurrency_safe"] is True
         assert is_platform_tool(tool)
@@ -1399,7 +2686,7 @@ def test_kg_claims_returns_bounded_kgl():
     assert "[truncated]" in raw
     assert len(raw.encode("utf-8")) <= 2_000
     client.knowledge.graph_claims.assert_called_once_with(
-        "g-a", status=None, kind=None, valid=None, limit=20
+        "g-a", status=None, kind=None, valid=None, limit=21
     )
 
 
@@ -1412,7 +2699,7 @@ def test_kg_claims_forwards_subject_filter():
     payload = json.loads(raw)
     _assert_kg_claims_json_payload(payload)
     client.knowledge.graph_claims.assert_called_once_with(
-        "g-a", status=None, kind=None, valid=None, limit=20, subject="node-7"
+        "g-a", status=None, kind=None, valid=None, limit=21, subject="node-7"
     )
     assert tool["parameters"]["properties"]["subject"]["type"] == "string"
 
@@ -1438,7 +2725,7 @@ def test_kg_claims_supports_bounded_json_and_filters():
     _assert_kg_claims_json_payload(payload)
     assert len(raw.encode("utf-8")) <= 2_000
     client.knowledge.graph_claims.assert_called_once_with(
-        "g-a", status="current", kind="finding", valid=False, limit=1
+        "g-a", status="current", kind="finding", valid=False, limit=2
     )
     assert tool["parameters"]["properties"]["format"]["enum"] == ["kgl", "json"]
     assert tool["concurrency_safe"] is True
@@ -1461,6 +2748,44 @@ def test_kg_claims_limit_bounds_the_rendered_page():
     assert payload["total"] == 3
     assert payload["truncated"] is True
     assert [claim["claim_id"] for claim in payload["claims"]] == ["c-0"]
+
+
+def _assert_kg_claims_extra_row_json(out: str) -> None:
+    payload = json.loads(out)
+    assert payload["count"] == 2
+    assert payload["total"] == 3
+    assert payload["truncated"] is True
+    assert [claim["claim_id"] for claim in payload["claims"]] == ["claim-0", "claim-1"]
+
+
+def _assert_kg_claims_extra_row_kgl(out: str) -> None:
+    assert out.splitlines()[0] == "#kg_claims graph=g-a → 2 of 3"
+    assert out.splitlines()[-1] == "# [truncated]"
+    assert len(out.splitlines()) == 5
+    assert "claim-2" not in out
+
+
+def test_kg_claims_requests_one_extra_row_to_report_truncation():
+    client = _kg_claims_client()
+    claims = [{"claim_id": f"claim-{index}"} for index in range(3)]
+
+    def graph_claims(_graph_id: str, *, limit: int, **_kwargs: Any) -> list[dict[str, str]]:
+        return claims[:limit]
+
+    client.knowledge.graph_claims.side_effect = graph_claims
+    tool = _tools(client)["kg_claims"]
+
+    for output_format in ("kgl", "json"):
+        out = tool["execute"](graph_id="g-a", limit=2, format=output_format)
+        if output_format == "json":
+            _assert_kg_claims_extra_row_json(out)
+        else:
+            _assert_kg_claims_extra_row_kgl(out)
+
+    assert client.knowledge.graph_claims.call_args_list == [
+        call("g-a", status=None, kind=None, valid=None, limit=3),
+        call("g-a", status=None, kind=None, valid=None, limit=3),
+    ]
 
 
 def test_kg_claims_rejects_invalid_filters():
@@ -1493,69 +2818,225 @@ def test_kg_claims_bounds_transport_errors():
 
 def _kg_runs_client() -> MagicMock:
     client = MagicMock()
-    running = [
-        {
-            "loop_id": f"loop-{index:02d}",
-            "project_id": "project-a",
-            "status": "running",
-            "phase": "hypothesis",
-            "current_iteration": index,
-            "max_iterations": 30,
-            "research_goal": "Goal " + ("é" * 180),
-        }
-        for index in range(25)
-    ]
-    other = [
-        {"loop_id": "paused-loop", "status": "paused"},
-        {"loop_id": "completed-loop", "status": "completed"},
-        {"loop_id": "stopped-loop", "status": "stopped"},
-    ]
-    client.list_loops.return_value = {"loops": [running[0], *other, *running[1:]]}
+    client.knowledge.graph_runs.return_value = {
+        "graph_id": "g-a",
+        "class": "r4:Run",
+        "rows": [
+            {
+                "id": "run-a",
+                "label": "Run A",
+                "class": "r4:Run",
+                "node_type": "entity",
+                "tier": "E",
+                "attrs": {"r4:runKey": "key-a", "r4:workflow": "wf-a"},
+            },
+            {
+                "id": "run-b",
+                "label": "Run B",
+                "class": "r4:Run",
+                "node_type": "entity",
+                "tier": "E",
+                "attrs": {"r4:runKey": "key-a", "r4:workflow": "wf-b"},
+            },
+        ],
+        "shown": 2,
+        "total": 3,
+        "total_capped": False,
+        "hidden": {"invalidated": 1},
+        "more": True,
+        "next_cursor": "cursor-2",
+        "cap_bytes": 3000,
+    }
     return client
 
 
-def _assert_kg_runs_json(tool: dict[str, Any]) -> None:
-    structured = json.loads(tool["execute"](format="json"))
-    assert structured["type"] == "kg_runs"
-    assert structured["count"] == 20
-    assert structured["total_running"] == 25
-    assert structured["truncated"] is True
-    _assert_kg_runs_json_rows(structured["loops"])
+def _assert_kg_runs_page(structured: dict[str, Any], client: MagicMock) -> None:
+    assert structured["rows"] == client.knowledge.graph_runs.return_value["rows"]
+    assert structured["shown"] == 2
+    assert structured["total"] == 3
+    assert structured["more"] is True
+    assert structured["next_cursor"] == "cursor-2"
+    assert structured["hidden"] == {"invalidated": 1}
+    assert "loops" not in structured
 
 
-def _assert_kg_runs_json_rows(loops: list[dict[str, Any]]) -> None:
-    assert len(loops) == 20
-    assert [loop["loop_id"] for loop in loops] == [f"loop-{index:02d}" for index in range(20)]
-    assert {loop["status"] for loop in loops} == {"running"}
-
-
-def _assert_kg_runs_kgl(tool: dict[str, Any]) -> None:
-    kgl = tool["execute"]()
-    assert kgl.startswith("#kg_runs status=running → ")
-    shown = int(kgl.split(" → ", 1)[1].split(" of ", 1)[0])
-    assert shown == len(kgl.splitlines()) - 3
-    assert "loop-00" in kgl
-    assert "paused-loop" not in kgl
-    assert "completed-loop" not in kgl
-    assert "stopped-loop" not in kgl
-    assert "[truncated]" in kgl
+def _assert_kg_runs_kgl(kgl: str) -> None:
+    assert kgl.splitlines()[1] == "h\tid\trun_key"
+    assert kgl.splitlines()[2].split("\t") == ["run-a", "run-a", "key-a"]
+    assert kgl.splitlines()[3].split("\t") == ["run-b", "run-b", "key-a"]
+    assert "next_cursor=cursor-2" in kgl
     assert len(kgl.encode("utf-8")) <= 2_000
 
 
+def test_kg_runs_reads_exact_run_key_from_umrs():
+    client = _kg_runs_client()
+    tool = _tools(client)["kg_runs"]
+    structured = json.loads(
+        tool["execute"](graph_id="g-a", run_key="key-a", limit=2, format="json")
+    )
+    client.knowledge.graph_runs.assert_called_once_with("g-a", "key-a", limit=2, cursor=None)
+    _assert_kg_runs_page(structured, client)
+    _assert_kg_runs_kgl(tool["execute"](graph_id="g-a", run_key="key-a", limit=2))
+    client.list_loops.assert_not_called()
+
+
+def test_kg_runs_forwards_next_cursor_and_keeps_empty_results_explicit():
+    client = _kg_runs_client()
+    tool = _tools(client)["kg_runs"]
+
+    tool["execute"](graph_id="g-a", run_key="key-a", cursor="cursor-2")
+    client.knowledge.graph_runs.assert_called_once_with("g-a", "key-a", limit=20, cursor="cursor-2")
+
+    client.knowledge.graph_runs.reset_mock()
+    client.knowledge.graph_runs.return_value = {
+        "graph_id": "g-a",
+        "class": "r4:Run",
+        "rows": [],
+        "shown": 0,
+        "total": 0,
+        "hidden": {"invalidated": 0},
+        "more": False,
+        "next_cursor": None,
+    }
+    empty = json.loads(tool["execute"](graph_id="g-a", run_key="absent", format="json"))
+    assert empty["rows"] == []
+    assert empty["shown"] == 0
+    assert empty["total"] == 0
+    assert empty["more"] is False
+    assert empty["next_cursor"] is None
+    assert "0 of 0" in tool["execute"](graph_id="g-a", run_key="absent")
+    client.list_loops.assert_not_called()
+
+
+def test_kg_runs_validates_inputs_before_reading():
+    client = _kg_runs_client()
+    tool = _tools(client)["kg_runs"]
+
+    for kwargs in (
+        {"run_key": "key-a"},
+        {"graph_id": "g-a"},
+        {"graph_id": "g-a", "run_key": " "},
+        {"graph_id": "g-a", "run_key": "key-a", "limit": 0},
+        {"graph_id": "g-a", "run_key": "key-a", "limit": 51},
+        {"graph_id": "g-a", "run_key": "key-a", "cursor": 2},
+        {"graph_id": "g-a", "run_key": "key-a", "format": "xml"},
+    ):
+        error = json.loads(tool["execute"](**kwargs))
+        assert error["type"] == "knowledge_error"
+        assert error["code"].startswith("kg_runs_")
+        assert len(json.dumps(error).encode("utf-8")) <= 2_000
+    client.knowledge.graph_runs.assert_not_called()
+    client.list_loops.assert_not_called()
+
+
+def test_kg_runs_bounds_transport_errors():
+    client = _kg_runs_client()
+    tool = _tools(client)["kg_runs"]
+    client.knowledge.graph_runs.side_effect = RuntimeError("read unavailable " + "x" * 5_000)
+
+    raw = tool["execute"](graph_id="g-a", run_key="key-a")
+
+    error = json.loads(raw)
+    assert error["type"] == "knowledge_error"
+    assert error["code"] == "kg_runs_failed"
+    assert len(raw.encode("utf-8")) <= 2_000
+
+
+def _kg_runs_large_page(client: MagicMock) -> None:
+    page = client.knowledge.graph_runs.return_value
+    page["rows"] = [
+        {
+            "id": f"run-{index}",
+            "label": "x" * 500,
+            "class": "r4:Run",
+            "attrs": {"r4:runKey": "key-a", "payload": "y" * 500},
+        }
+        for index in range(20)
+    ]
+    page["shown"] = 20
+    page["total"] = 20
+
+
+def _assert_kg_runs_capped_json(payload: dict[str, Any]) -> None:
+    assert payload["rows"]
+    assert payload["rows"][0]["attrs"]["r4:runKey"] == "key-a"
+    assert payload["shown"] == len(payload["rows"])
+    assert payload["total"] == 20
+    assert payload["more"] is True
+    assert payload["next_cursor"] is None
+    assert payload["retry"] == "request a smaller limit"
+    assert payload["output_truncated"] is True
+
+
+def test_kg_runs_json_cap_preserves_page_metadata():
+    client = _kg_runs_client()
+    _kg_runs_large_page(client)
+    tool = _tools(client)["kg_runs"]
+    raw = tool["execute"](graph_id="g-a", run_key="key-a", format="json")
+    assert len(raw.encode("utf-8")) <= 2_000
+    _assert_kg_runs_capped_json(json.loads(raw))
+    kgl = tool["execute"](graph_id="g-a", run_key="key-a")
+    assert kgl.splitlines()[1] == "h\tid\trun_key"
+    assert kgl.splitlines()[2].split("\t") == ["run-0", "run-0", "key-a"]
+    assert "next_cursor=cursor-2" in kgl
+    assert len(kgl.encode("utf-8")) <= 2_000
+
+
+def _kg_runs_clipped_page(client: MagicMock) -> None:
+    page = client.knowledge.graph_runs.return_value
+    page["rows"] = [{"id": f"run-{index}-" + "r" * 250} for index in range(20)]
+    page["shown"] = 20
+    page["total"] = 20
+
+
+def test_kg_runs_kgl_keeps_exact_key_when_server_clips_attributes():
+    client = _kg_runs_client()
+    _kg_runs_clipped_page(client)
+    run_key = "k" * 500
+    kgl = _tools(client)["kg_runs"]["execute"](graph_id="g-a", run_key=run_key)
+    first_row = kgl.splitlines()[2].split("\t")
+    assert first_row[0] == "run-0-" + "r" * 250
+    assert first_row[2] == run_key
+    assert "next_cursor=" not in kgl
+    assert len(kgl.encode("utf-8")) <= 2_000
+
+
+def test_kg_runs_kgl_cap_bounds_multibyte_run_key():
+    client = _kg_runs_client()
+    page = client.knowledge.graph_runs.return_value
+    page["rows"] = []
+    page["shown"] = 0
+    page["total"] = 0
+    page["more"] = False
+    page["next_cursor"] = None
+    run_key = "🙂" * 500
+
+    kgl = _tools(client)["kg_runs"]["execute"](graph_id="g-a", run_key=run_key)
+
+    assert len(kgl.encode("utf-8")) <= 2_000
+    assert "# no exact run_key matches" in kgl
+
+
 class TestKgRuns:
-    def test_registration_rendering_and_cap(self):
-        client = _kg_runs_client()
-        tool = _tools(client)["kg_runs"]
+    def _assert_registration(self, tool: dict[str, Any]) -> None:
         assert tool["parameters"]["properties"]["format"]["enum"] == ["kgl", "json"]
         assert tool["parameters"]["properties"]["format"]["default"] == "kgl"
+        assert tool["parameters"]["required"] == ["graph_id", "run_key"]
         assert tool["concurrency_safe"] is True
         assert tool["requires_platform"] is True
         assert is_platform_tool(tool)
         assert PermissionManager(mode=PermissionMode.AUTO_SAFE).check("kg_runs", {}) is True
 
-        _assert_kg_runs_json(tool)
-        _assert_kg_runs_kgl(tool)
-        assert client.list_loops.call_count == 2
+    def test_registration_rendering_and_cap(self):
+        client = _kg_runs_client()
+        tool = _tools(client)["kg_runs"]
+        self._assert_registration(tool)
+        raw = tool["execute"](graph_id="g-a", run_key="key-a", format="json")
+        assert len(raw.encode("utf-8")) <= 2_000
+        assert json.loads(raw)["rows"] == client.knowledge.graph_runs.return_value["rows"]
+        assert len(tool["execute"](graph_id="g-a", run_key="key-a").encode("utf-8")) <= 2_000
+        assert client.knowledge.graph_runs.call_count == 2
+        client.list_loops.assert_not_called()
         client.start_loop.assert_not_called()
         client.stop_loop.assert_not_called()
         client.pause_loop.assert_not_called()
@@ -1642,6 +3123,232 @@ class TestKnowledgeQueryHitsAndSufficiency:
 
         assert empty["knowledge_insufficient"] is True
         assert "knowledge_insufficient" not in found
+
+
+def _kg_proposals_client(rows: Any = None) -> MagicMock:
+    client = MagicMock()
+    client.knowledge.graph_proposals.return_value = (
+        [
+            {
+                "proposal_id": "gp-1",
+                "status": "pending",
+                "reason": "Add the supporting relation",
+                "proposed_operations": [
+                    {
+                        "operation": "add_edge",
+                        "parameters": {"from": "n1", "to": "n2", "label": "supports"},
+                    }
+                ],
+            },
+            {
+                "proposal_id": "gp-2",
+                "status": "pending",
+                "reason": "Record a missing result",
+                "proposed_operations": ["ingest result.json"],
+            },
+        ]
+        if rows is None
+        else rows
+    )
+    return client
+
+
+def test_kg_proposals_lists_bounded_pending_rows():
+    client = _kg_proposals_client()
+    tool = _tools(client)["kg_proposals"]
+
+    raw = tool["execute"](graph_id="graph/α", status="pending", limit=2, format="json")
+    payload = json.loads(raw)
+
+    client.knowledge.graph_proposals.assert_called_once_with("graph/α", status="pending", limit=2)
+    assert payload == {
+        "type": "kg_proposals",
+        "graph_id": "graph/α",
+        "status": "pending",
+        "limit": 2,
+        "total": 2,
+        "shown": 2,
+        "omitted": 0,
+        "cap_bytes": 2_000,
+        "proposals": [
+            {
+                "proposal_id": "gp-1",
+                "status": "pending",
+                "reason": "Add the supporting relation",
+                "proposed_operations": [
+                    {
+                        "operation": "add_edge",
+                        "parameters": {"from": "n1", "to": "n2", "label": "supports"},
+                    }
+                ],
+            },
+            {
+                "proposal_id": "gp-2",
+                "status": "pending",
+                "reason": "Record a missing result",
+                "proposed_operations": ["ingest result.json"],
+            },
+        ],
+        "truncated": False,
+    }
+    assert "diff" not in payload["proposals"][0]
+    assert len(raw.encode("utf-8")) <= 2_000
+
+    kgl = tool["execute"](graph_id="graph/α", status="pending", limit=2)
+    assert (
+        kgl.startswith("#kg_proposals graph=graph/α status=pending → 2 of 2"),
+        "proposal_id\tstatus\treason\tproposed_operations" in kgl,
+        "gp-1\tpending\tAdd the supporting relation\t" in kgl,
+        '"operation":"add_edge"' in kgl,
+        len(kgl.encode("utf-8")) <= 2_000,
+    ) == (True, True, True, True, True)
+    assert (
+        client.knowledge.graph_propose.call_count,
+        client.knowledge.graph_decide.call_count,
+    ) == (0, 0)
+
+
+def test_kg_proposals_registration_and_defaults():
+    client = _kg_proposals_client([])
+    tool = _tools(client)["kg_proposals"]
+
+    payload = json.loads(tool["execute"](graph_id="g-a", format="json"))
+
+    client.knowledge.graph_proposals.assert_called_once_with("g-a", status=None, limit=100)
+    assert payload["shown"] == 0
+    assert (
+        tool["parameters"]["required"],
+        tool["parameters"]["properties"]["status"]["enum"],
+        tool["parameters"]["properties"]["limit"],
+        tool["parameters"]["properties"]["format"]["enum"],
+        tool["concurrency_safe"],
+        tool["requires_platform"],
+        is_platform_tool(tool),
+        PermissionManager(mode=PermissionMode.AUTO_SAFE).check("kg_proposals", {}),
+    ) == (
+        ["graph_id"],
+        ["pending", "approved", "declined", "executed"],
+        {"type": "integer", "minimum": 1, "maximum": 100, "default": 100},
+        ["kgl", "json"],
+        True,
+        True,
+        True,
+        True,
+    )
+    builtin = {item["name"]: item for item in get_builtin_tools(MagicMock())}
+    assert builtin["kg_proposals"]["concurrency_safe"] is True
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {},
+        {"graph_id": ""},
+        {"graph_id": "   "},
+        {"graph_id": None},
+        {"graph_id": 7},
+        {"graph_id": "g-a", "status": ""},
+        {"graph_id": "g-a", "status": "unknown"},
+        {"graph_id": "g-a", "status": 1},
+        {"graph_id": "g-a", "limit": True},
+        {"graph_id": "g-a", "limit": 0},
+        {"graph_id": "g-a", "limit": 101},
+        {"graph_id": "g-a", "limit": 1.5},
+        {"graph_id": "g-a", "limit": "2"},
+        {"graph_id": "g-a", "format": "xml"},
+        {"graph_id": "g-a", "format": []},
+        {"graph_id": "g-a", "format": "JSON"},
+    ],
+)
+def test_kg_proposals_rejects_invalid_input_without_reading(arguments):
+    client = _kg_proposals_client()
+
+    raw = _tools(client)["kg_proposals"]["execute"](**arguments)
+    error = json.loads(raw)
+
+    assert error["type"] == "knowledge_error"
+    assert error["code"] in {"kg_proposals_input_invalid", "kg_proposals_format_invalid"}
+    assert len(raw.encode("utf-8")) <= 2_000
+    client.knowledge.graph_proposals.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        RuntimeError("é" * 2_000),
+        {"proposals": []},
+        [{"proposal_id": "gp-1"}, "not-an-object"],
+        [{"proposal_id": "gp-1", "proposed_operations": "not-a-list"}],
+        [{"proposal_id": "gp-1", "proposed_operations": [None]}],
+    ],
+)
+def test_kg_proposals_bounds_transport_and_malformed_response_errors(response):
+    client = _kg_proposals_client()
+    if isinstance(response, Exception):
+        client.knowledge.graph_proposals.side_effect = response
+    else:
+        client.knowledge.graph_proposals.return_value = response
+
+    raw = _tools(client)["kg_proposals"]["execute"](graph_id="g-a")
+    error = json.loads(raw)
+
+    assert error["type"] == "knowledge_error"
+    assert error["code"] in {"kg_proposals_failed", "kg_proposals_invalid_response"}
+    assert len(raw.encode("utf-8")) <= 2_000
+
+
+def test_kg_proposals_json_and_kgl_report_byte_truncation():
+    rows = [
+        {
+            "proposal_id": f"gp-{index}",
+            "status": "pending",
+            "reason": "理由🙂" * 100,
+            "proposed_operations": [{"operation": "add_node", "text": "内容🙂" * 100}],
+        }
+        for index in range(20)
+    ]
+    client = _kg_proposals_client(rows)
+    tool = _tools(client)["kg_proposals"]
+
+    raw = tool["execute"](graph_id="g-a", limit=20, format="json")
+    payload = json.loads(raw)
+    kgl = tool["execute"](graph_id="g-a", limit=20)
+
+    assert (
+        len(raw.encode("utf-8")) <= 2_000,
+        payload["truncated"],
+        payload["shown"] < payload["total"] == 20,
+        payload["omitted"] == 20 - payload["shown"],
+        payload["cap_bytes"],
+    ) == (True, True, True, True, 2_000)
+    assert (
+        len(kgl.encode("utf-8")) <= 2_000,
+        "# [truncated] omitted=" in kgl,
+        "cap_bytes=2000" in kgl,
+    ) == (True, True, True)
+    assert (
+        client.knowledge.graph_propose.call_count,
+        client.knowledge.graph_decide.call_count,
+    ) == (0, 0)
+
+
+def test_kg_proposals_kgl_marks_clipped_fields():
+    client = _kg_proposals_client(
+        [
+            {
+                "proposal_id": "gp-long",
+                "status": "pending",
+                "reason": "r" * 200,
+                "proposed_operations": [{"operation": "add_node"}],
+            }
+        ]
+    )
+
+    raw = _tools(client)["kg_proposals"]["execute"](graph_id="g-a")
+
+    assert "# [truncated]" in raw
+    assert "omitted=0" in raw
+    assert len(raw.encode("utf-8")) <= 2_000
 
 
 class TestProposalFlow:

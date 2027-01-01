@@ -28,12 +28,13 @@ import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@open
 import { type Component, createComputed, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { makeCtx } from "../../../r4-console-core/src/render/index";
 import { attention } from "../../../r4-console-core/src/tasks/index";
-import { turnsOf } from "../../../r4-console-core/src/view/index";
+import { type SessionView, turnsOf } from "../../../r4-console-core/src/view/index";
 import { copyText } from "../lib/clipboard";
 import { shouldSignalCompletion, restoreTitle, signalCompletion } from "../lib/completion-attention";
-import { formatShellForAgent, formatShellPreview, maskShellResult, maskShellText, runLocalShell, shellEcho } from "../lib/local-shell";
+import { formatShellForAgent, formatShellPreview, maskShellResult, maskShellText, runLocalShell, shellEcho, stopNewestLocalShell } from "../lib/local-shell";
 import { type SelectionRenderer, copiedToast, copySelection, wireSelectionCopy } from "../lib/selection-copy";
 import {
+  AUTOPILOT_NOTICE,
   Composer,
   type ComposerEvents,
   type ComposerHost,
@@ -46,8 +47,13 @@ import { pastedText } from "./composer/composer";
 import { KEY } from "./keys-vocab";
 import { ShellLayout } from "./layout";
 import { PagesController } from "./pages";
+import { startPagePoll } from "./pages/controller";
+import { jobOf, startedLoop } from "./pages/jobs-watch";
+import { readPlanFile } from "./pages/plan-file";
+import { joinDraft } from "./pages/research-actions";
+import { consolePrefs } from "./settings/prefs";
 import { paneChrome } from "./pane";
-import { type DockEnv, type DockScrollPosition, dockCap, dockPage, withDockScroll } from "./dock";
+import { type DockEnv, type DockScrollPosition, dockPage, dockRoom, guardMsOf, withDockScroll } from "./dock";
 import { menuKey, openMenu } from "./menu/model";
 import { menuRows, verbFooterKeys } from "./menu/render";
 import type { MenuState } from "./menu/types";
@@ -55,12 +61,19 @@ import {
   type ObjectAction,
   type ObjectControllerState,
   type ObjectSelection,
+  RETRYING,
+  type TurnVerbId,
+  type TurnVerbPort,
   discloseRow,
+  discloseTurn,
   initialObjectState,
   moveObjectFocus,
   objectKey,
   objectMenu,
+  objectTitle,
   resolveObjectAction,
+  retryableTurn,
+  runTurnVerb,
   updateObjectSelection,
 } from "./objects";
 import { activeA11y, activeGlyphOptions } from "./settings/active";
@@ -81,8 +94,14 @@ import {
   scrollBy,
   toastAt,
   withNotice,
+  type Severity,
+  noticesRead,
   withToast,
+  withoutToast,
 } from "./state/nav";
+import { STOPPING, returnedDraft, stoppedToast } from "./state/stop-return";
+import { switchSaid } from "./state/mode-notice";
+import { OFFLINE_REFUSED, QUEUED_FOR_RESTART, modeUnchanged } from "./state/status-words";
 import { type SubmitOutcome, SessionRuntime } from "./state/runtime";
 import {
   MIN_HEIGHT,
@@ -97,17 +116,27 @@ import {
   resetStatusline,
   threadUi,
 } from "./state/screen";
+import { type ConsoleNote, ConsoleNotes, isNoteBlock, noteFooterKeys, noteOfBlock, withConsoleNotes } from "./thread/console-notes";
+import { queuedLine, seededExpand, takenBack, userLine, withLocalRows } from "./thread/local-rows";
 import { SWITCHING, SessionsController } from "./state/sessions";
 import type { BridgePort } from "./state/wire-tap";
+import { setTourColumn } from "../lib/tour-shell";
 import { asideCols, asideRows, pageAside } from "./tasks/aside";
-import { createSideController } from "./tasks/controller";
+import { sideOwnsKeys } from "./tasks/side-menu";
+import { createSideController, NO_ASK_WAITING } from "./tasks/controller";
 import { createRegionFocus } from "./tasks/region";
 import { type VerbPort, runVerb } from "./tasks/run-verb";
 import { PAGE_BELOW, type SideMode, type TasksSetting } from "./tasks/types";
 import type { Row } from "../../../r4-console-core/src/render/index";
-import { type CommandHost, type KeyVerdict, createCommandLayer } from "./commands";
+import { type CommandHost, type KeyVerdict, createCommandLayer, overlayFooter } from "./commands";
+import { BackgroundWork } from "./commands/background";
+import { openTeamTask } from "./commands/team";
 import type { HelpFocus } from "./help";
 import { type ViewerController, createViewerController } from "./viewers";
+import { type FoundRoot, knownRoot, sessionRoot } from "./viewers/workspace-root";
+import { type EditTerminal, editWorkspaceFile } from "./viewers/edit-file";
+import { gitChanges, revertGitPath } from "./viewers/git-source";
+import { launchWorkspace } from "../lib/resolve-python";
 
 export interface Shell2Props {
   /** The bridge client; null starts with no bridge (offline). */
@@ -117,6 +146,10 @@ export interface Shell2Props {
   /** The runtime, once made: the host shuts it down on exit. */
   onRuntime?: (runtime: SessionRuntime) => void;
   now?: () => number;
+  /** How long a card that arrived refuses keys as answers, milliseconds
+   * (`dock/guard.ts`). Default: `R4_CARD_GUARD_MS`, else 600; 0 under a
+   * test runner. */
+  cardGuardMs?: number;
   /** Another composer component; default: the real one (`./composer`). */
   composer?: Component<ComposerProps>;
   /** The `tasks:` setting (lane UX-S4); default `auto`. */
@@ -144,6 +177,9 @@ export interface Shell2Props {
   completion?: CompletionPort;
   /** `!cmd` (plan C10); default: `lib/local-shell.ts` `runLocalShell`. */
   runShell?: (command: string) => Promise<ShellRun>;
+  /** Ctrl+C while a `!cmd` runs (2026-12-24, audit G18); default:
+   * `lib/local-shell.ts` `stopNewestLocalShell`. */
+  stopShell?: () => void;
 }
 
 /** What the app reads and sets of the renderer (`CliRenderer`). */
@@ -167,9 +203,10 @@ const TICKS_PER_SECOND = 8;
 /** Changes of the view are drawn at most this often. */
 const FRAME_MS = 16;
 
-const OFFLINE_REFUSED = "offline: there is no bridge to send to";
 const NOTHING_TO_SEND = "nothing to send";
-const QUEUED_FOR_RESTART = "restarting the bridge: the message is sent when it is up";
+/** Ctrl+Enter with a queue, and Ctrl+B on a running turn (2026-12-24). */
+export const SENT_NOW = "stopping the turn: the queued message goes next";
+export const BACKGROUND_HINT = "the turn goes on in the background · you are told when it ends";
 /** A command-shaped line that reached the message path (a command's
  * follow-up): commands go through the slash port, never as prose. */
 const NO_COMMANDS = "a command is not sent to the model as a message";
@@ -241,6 +278,9 @@ function typedKey(key: KeyEvent): string | undefined {
   return text.length === 1 && text >= " " && text !== "\u007f" ? text : undefined;
 }
 
+/** After `running <command>`: where the result of a `!command` goes. */
+export const SHELL_GOES_TO_AGENT = " · its output goes to R4";
+
 /** `!cmd` that could not be relayed: its first output line, as a toast. */
 function shellToast(result: ShellRun): string {
   const lines = formatShellPreview(result).split("\n");
@@ -268,11 +308,14 @@ export function Shell2App(props: Shell2Props) {
   const repaint = (): void => {
     pending ??= setTimeout(() => {
       dock.sync(runtime.view(), dockEnv());
+      setNav((state) => withoutToast(state, NO_ASK_WAITING, dock.hasFocus()));
       pending = null;
       setVersion((n) => n + 1);
     }, FRAME_MS);
   };
-  const runtime = new SessionRuntime({ bridge: props.bridge, now, onChange: repaint });
+  // 2026-12-24 (audit G11, G12): what the runtime says with a severity (a
+  // job that ended, a search server's start) is a toast kept for `/log`.
+  const runtime = new SessionRuntime({ bridge: props.bridge, now, onChange: repaint, onNotice: (notice) => toast(notice.text, notice.severity), onProjectJob: (event) => projectJob(event), onStopped: (_end, returned, dropped) => stopped(returned, dropped), planNote: true, onBackground: (message) => background.turn(message, now(), now) });
   props.onRuntime?.(runtime);
   // The answer of a card: the bridge's own calls; a note is the next message.
   const dock = new DockController(
@@ -285,33 +328,88 @@ export function Shell2App(props: Shell2Props) {
       // Gap C5 (INT W2): the rewind card cuts the session, the prompt comes back.
       rewindTo: (turnId) => runtime.rewindTo(turnId),
       setDraft: (text) => composerModel?.setDraft(text),
+      draft: () => composerModel?.draft() ?? "",
+      // UX review 2026-12-30: keys typed as a card appears are not answers.
+      now,
+      lastKeyAt: () => lastKeyAt,
+      width: () => dims().width,
+      clearToast: (text) => setNav((state) => withoutToast(state, text, true)),
     },
     repaint,
+    guardMsOf(process.env, props.cardGuardMs),
   );
+  /** When the last key was pressed, anywhere (the dock's type-ahead guard). */
+  let lastKeyAt: number | undefined;
   const dockFocused = (): boolean => (version(), dock.hasFocus());
   let composerModel: ComposerModel | undefined;
+  /** The person types, or something other than a page has the keys. */
+  const busyElsewhere = (): boolean => (composerModel?.draft() ?? "") !== "" || objectsActive() || sideHasKeys() || sessions.isOpen() || commands.hasKeys();
   /** No focus steal (plan section 2.3): an Ask that arrives while the
    * composer holds a draft stays one row until Ctrl+G. An open page (the
    * Tasks list, the Sessions inbox) counts as typing: an Ask does not take
    * the keys from it. The dock knows the Thread on screen (a child's Ask). */
   const dockEnv = (): DockEnv => {
     const taskId = sides.taskId();
-    const typing = (composerModel?.draft() ?? "") !== "" || objectsActive() || sideHasKeys() || sessions.isOpen() || commands.hasKeys() || pageHasKeys();
+    const typing = busyElsewhere() || pageHasKeys();
     return taskId === undefined ? { typing } : { typing, taskId };
   };
 
-  const toast = (text: string): void => {
-    setNav((state) => withToast(state, text, now()));
+  const toast = (text: string, severity?: Severity): void => {
+    setNav((state) => withToast(state, text, now(), severity));
     setClock(now());
+  };
+  /** The turn the user stopped is over (rubric-22): `stopping the turn`
+   * goes, and what was queued behind it is back in the composer. */
+  const stopped = (returned: readonly string[], dropped: readonly string[]): void => {
+    const draft = composerModel?.draft() ?? "";
+    const next = returnedDraft(returned, draft);
+    if (next !== null) composerModel?.setDraft(next);
+    // A `!command`'s waiting result is not sent either: its command is named.
+    const said = stoppedToast(returned.length, draft, dropped.map(userLine));
+    if (said === null) return void setNav((state) => withoutToast(state, STOPPING, true));
+    toast(said);
   };
   /** The user's clock: a wire time is never shown as the UTC it came in. */
   const tzOffsetMin = (): number => props.tzOffsetMin ?? localOffsetMin(now());
 
   // Lane UX-S6b: the viewers wrap the Tasks region (one side column, one key layer).
-  const viewers = createViewerController({ runtime, toast, width: () => dims().width, height: () => dims().height, version, spinnerFrame: frame });
+  /** The session's workspace (its worktree, else the launch workspace):
+   * where a file, a git diff and the editor look (lane knowledge, 2026-12-24). */
+  const workspaceRoot = (): Promise<FoundRoot> => sessionRoot({ request: (m, p, t) => runtime.request(m, p, t), launch: launchWorkspace });
+  const viewers = createViewerController({
+    runtime,
+    toast,
+    width: () => dims().width,
+    height: () => dims().height,
+    version,
+    spinnerFrame: frame,
+    now: clock,
+    utcOffsetMin: tzOffsetMin,
+    copy: props.copy ?? ((text) => void copyText(text)),
+    // A viewer verb's slash line (2026-12-24); `commands` is made below.
+    runCommand: (line) => void commands.port.dispatch(line),
+    // 2026-12-24 (teams, audit TEAM-8): `talk to <role>` switches to the
+    // role's own session by the Sessions switch path; `sessions` is made below.
+    openSession: (id) => void sessions.resume(id),
+    // Lane knowledge (2026-12-24): a file and a git diff are read from the
+    // session's worktree, not the console's cwd (audit D-3); the terminal
+    // shares its last lines as a relay and knows whether it has the keys.
+    workspaceRoot: () => workspaceRoot(),
+    relay: (text) => submit(text, true),
+    focused: () => region.sideKeys() && !tasksList.hasKeys(),
+    online: () => props.bridge !== null,
+    openPages: () => {
+      region.pageOpened();
+      pages.restore();
+    },
+  });
   props.onViewers?.(viewers);
   const tasksList = createSideController({
     openView: viewers.openTask,
+    // 2026-12-24 (teams): Enter on a team-up, a role, a loop or a plan run
+    // opens its detail viewer; `talk` on a role its own session.
+    openDetail: viewers.openDetail,
+    openSession: (id) => void sessions.resume(id),
     runtime,
     toast,
     copy: props.copy ?? ((text) => void copyText(text)),
@@ -324,16 +422,28 @@ export function Shell2App(props: Shell2Props) {
     setting: props.tasksSetting,
     asks: {
       next: () => dock.next(runtime.view()),
-      open: (askId) => void dock.open(runtime.view(), askId),
+      open: (askId, grant) => void dock.open(runtime.view(), askId, grant),
       hasCard: () => dock.hasFocus(),
     },
   });
   const sides = viewers.wrap(tasksList);
-  /** A Compute job row's Enter (INT W6): the page closes, the viewer opens
-   * in the side column. */
-  const openTaskView = (verb: string, taskId: string): boolean => {
+  /** A viewer opened from a page takes its place, and Esc in it shows the
+   * page again (2026-12-25); the pages a form alone was on are gone. */
+  const fromPage = (open: () => void): void => (pages.parked() ? viewers.fromPage(open) : open());
+  /** `/term`, `/term new|kill|share [lines]` (audits T1 to T3, 2026-12-24):
+   * a page gives way and the terminal viewer takes the command. */
+  const openTerminal = (args: string): boolean => {
     pages.close();
-    return viewers.openTask(verb, taskId);
+    return viewers.terminal.command(args);
+  };
+  /** A key while the terminal viewer has the keys and the shell is typing:
+   * the shell's, before every other layer (Ctrl+C, Esc, Tab and Ctrl+P are
+   * the shell's too). Ctrl+] gives the keys back. */
+  const terminalKey = (key: KeyEvent): boolean => {
+    if (pageHasKeys() || sessions.isOpen() || commands.hasKeys() || !viewers.terminal.capture(key)) return false;
+    key.preventDefault();
+    key.stopPropagation();
+    return true;
   };
   const sessions = new SessionsController({
     host: {
@@ -350,32 +460,98 @@ export function Shell2App(props: Shell2Props) {
     toast: (text) => toast(text),
     quit: () => props.onQuit(),
     tzOffsetMin,
+    // Parity wave 2026-12-24 (lane sessions; audit compute IC-22..IC-26):
+    // ^E shows the project list; ^N with a server and `. s` run the frozen
+    // command through the port; a sub-agent of this session is its Task.
+    openProjects: () => void commands.route({ kind: "page", page: "projects" }),
+    command: (line) => void commands.port.dispatch(line),
+    openTask: (taskId) => showTask(taskId),
   });
+  /** A Task of the session on screen, in place of a page (IC-26, A24). */
+  const showTask = (taskId: string): void => {
+    pages.close();
+    // A team-up, loop or plan run has a viewer of its own (lane teams,
+    // 2026-12-25): its child Thread is empty.
+    if (!viewers.openDetail(taskId)) sides.openTask(runtime.sessionId, taskId);
+  };
+  /** `/loops detail|status <id>`: the loop's viewer (LOOP-3). */
+  const showLoop = (id: string): void => {
+    pages.close();
+    viewers.openWork("loop", id, `loop ${id}`);
+  };
+  /** A `/project` job said something (2026-12-25): the Research page has
+   * it, and the loop a `/project run` started opens (teams RES-2), unless
+   * that would take the person away from something: the toast names it. */
+  const projectJob = (event: unknown): void => {
+    pages.projectJob(event);
+    const loop = startedLoop(event);
+    if (loop !== "" && pages.yieldsToLoop() && !busyElsewhere() && !dock.hasFocus()) showLoop(loop);
+  };
+  /** `!cmd` runs and backgrounded turns, for `/bg` (audits slash A13, keys C2). */
+  const background = new BackgroundWork();
+  /** What the console itself leaves in the Thread: a run that started
+   * (2026-12-30, rubric-17; `thread/console-notes.ts`). */
+  const consoleNotes = new ConsoleNotes();
+  /** The page on top; the controller is made just below. */
+  let pagesTop: () => ReturnType<PagesController["top"]> = () => undefined;
   // Lane UX-S6a: the pages, drawn in place of the Thread like the inbox.
-  const pages = new PagesController({
+  const pages: PagesController = new PagesController({
     host: {
       request: (m, p, t) => runtime.request(m, p, t),
       view: () => runtime.view(),
+      listed: () => runtime.listed(),
       bridge: () => runtime.status,
       exceptions: () => runtime.exceptions(),
-      attention: () => attention(runtime.viewState()),
+      attention: () => attention(runtime.viewState(), runtime.sessionId),
       // INT W6: `/log` notices (P10), the Settings Console rows (O5), a
       // Compute job row's Enter (O1, PG1).
       notices: () => nav().history,
-      runCommand: (line) => void commands.port.dispatch(line),
-      openTaskView: (verb, taskId) => void openTaskView(verb, taskId),
+      // 2026-12-24 (lane pages): the promise, so a Settings switch reads its row again once the command ran.
+      runCommand: (line) => Promise.resolve(commands.port.dispatch(line)),
+      // 2026-12-24 (lane runs, audit WJ-18): the run a form started is shown.
+      // A Compute job row too (`job:<id>`).
+      openRun: (executionId) => fromPage(() => viewers.openRun(executionId)),
+      // 2026-12-30 (UX review persona-12): the log of a job of this session.
+      openJobLog: (jobId) => fromPage(() => viewers.open({ kind: "log", sid: runtime.sessionId, title: `job ${jobId}`, jobId })),
+      // 2026-12-24 (lane pages, IC-13/14/18): the Settings rows' values and the mouse switch.
+      console: { prefs: () => consolePrefs({ bell: bellSwitch(), mouse: renderer.useMouse, tasks: props.tasksSetting }), toggleMouse: () => void toggleMouse() },
+      // Lane knowledge, 2026-12-24 (audits D1, D2, D5): the Changes page's
+      // diff viewer, git in the session's workspace, and the editor.
+      openDiff: (path, source) => fromPage(() => viewers.open({ kind: "diff", sid: runtime.sessionId, title: path, path, ...(source === "git" ? { source } : {}) })),
+      gitChanges: async () => {
+        const root = knownRoot(await workspaceRoot());
+        return { root, changes: gitChanges(root) };
+      },
+      gitRevert: async (root, path) => revertGitPath(root, path),
+      editFile: async (root, path) => editWorkspaceFile(root, path, renderer as unknown as EditTerminal),
+      // 2026-12-25 (teams RES-1, RES-3, RES-4): the Research page.
+      researchPlan: readPlanFile,
+      projectCommand: (line) => commands.runForPage(line),
+      draft: (text, kind) => {
+        const next = composerModel === undefined ? null : joinDraft(composerModel.draft(), text, kind);
+        if (next !== null) composerModel?.setDraft(next);
+        return next !== null;
+      },
     },
     now,
     tzOffsetMin,
     onChange: repaint,
     toast: (text) => toast(text),
+    clearToast: (text) => setNav((state) => withoutToast(state, text, true)),
     quit: () => props.onQuit(),
+    // 2026-12-30 (rubric-06): Ctrl+W gives a page beside the chat the whole width.
+    canAside: (): boolean => pageAside(pagesTop(), dims().width),
+    record: (sid, text, open) => {
+      consoleNotes.add(sid, text, now(), open);
+      repaint();
+    },
   });
+  pagesTop = () => pages.top();
   const pagesOpen = (): boolean => (version(), pages.isOpen());
   /** The Sessions inbox is a full-width page; the side column hides under it. */
   const sessionsOpen = (): boolean => (version(), sessions.isOpen());
   /** Lane L4 2026-12-04 (plan P1): the open page is drawn beside the chat. */
-  const asideOpen = (): boolean => (version(), pageAside(pages.top(), dims().width));
+  const asideOpen = (): boolean => (version(), pageAside(pages.top(), dims().width) && !pages.isWide());
   // Who has the keys between the side column and the composer (plan P2).
   const region = createRegionFocus({
     width: () => dims().width,
@@ -404,6 +580,10 @@ export function Shell2App(props: Shell2Props) {
   };
   const sideMode = () => sideColumn().mode;
   const composerWidth = () => (sideMode() === "none" || sideMode() === "page" ? dims().width : dims().width - sideColumn().width);
+  // The tour's box stays in the chat column (2027-01-01, tui-next-rubric-24:
+  // at 200 columns it was painted across the docked Tasks column).
+  setTourColumn(composerWidth);
+  onCleanup(() => setTourColumn(null));
 
   const objectsActive = (): boolean => {
     version();
@@ -413,7 +593,23 @@ export function Shell2App(props: Shell2Props) {
   const objectUi = (): Pick<ScreenInput, "keys"> => {
     if (!objectsActive() || sideHasKeys() || dock.hasFocus() || pageHasKeys()) return {};
     const menu = objects().menu;
-    return { keys: menu ? verbFooterKeys(menu.model.items) : OBJECT_THREAD_KEYS };
+    return { keys: menu ? verbFooterKeys(menu.model.items) : noteFooterKeys(OBJECT_THREAD_KEYS, KEY.open, focusedNote()) };
+  };
+
+  /** The console's own line of the Thread that is selected, if one is. */
+  const focusedNote = (): ConsoleNote | undefined => noteOfBlock(consoleNotes.of(runtime.sessionId), objects().focusId);
+
+  /** Enter on a line the console left in the Thread (2026-12-31): it runs
+   * the line's command (the run it names, the form of a run that did not
+   * start). A line with none does nothing, and its footer names no Enter;
+   * it never answers with the words of a block that has no detail. */
+  const noteEnter = (chord: string): boolean => {
+    if (chord !== "enter" || !isNoteBlock(objects().focusId)) return false;
+    const open = focusedNote()?.open;
+    if (open === undefined) return true;
+    setObjects({ ...objects(), focusId: undefined });
+    void commands.port.dispatch(open);
+    return true;
   };
 
   /** Menus use the established dock-row renderer and take their rows from
@@ -431,8 +627,9 @@ export function Shell2App(props: Shell2Props) {
 
   /** What has the keys under the help page (its first section). */
   const helpFocus = (): HelpFocus => {
+    if (sessions.isOpen()) return "sessions";
     if (pageHasKeys()) return "page";
-    if (sideHasKeys()) return "tasks";
+    if (sideHasKeys()) return viewers.state() !== null && !tasksList.hasKeys() ? "viewer" : "tasks";
     if (dock.hasFocus()) return "ask";
     return objectsActive() ? "objects" : "composer";
   };
@@ -444,14 +641,28 @@ export function Shell2App(props: Shell2Props) {
       (error: unknown) => toast(`✗ undo failed: ${error instanceof Error ? error.message : String(error)}`),
     );
   };
-  /** A Thread turn's `edit` and `retry` (INT W5): rewind to that prompt;
-   * edit puts it in the composer, retry sends it again. */
-  const turnVerb = (turnId: string, verb: "retry" | "edit" | "details"): void => {
-    if (verb === "details") return toast("turn details: open the turn's blocks with Enter");
-    runtime.rewindTo(turnId).then(
-      (text) => (verb === "edit" ? composerModel?.setDraft(text) : void submit(text)),
-      (error: unknown) => toast(`✗ ${verb} failed: ${error instanceof Error ? error.message : String(error)}`),
-    );
+  /** A Thread turn's verbs (INT W5; 2026-12-24, parity rows G21, G22 and
+   * keys C10 to C13: every turn has them, `details` opens the turn's blocks,
+   * `save` and `fork` run their commands): `objects/turn-verbs.ts`. */
+  const turnVerbPort: TurnVerbPort = {
+    view: () => runtime.view(),
+    rewindTo: (turnId) => runtime.rewindTo(turnId),
+    submit: (text) => void submit(text),
+    // `edit` of a `!command`'s turn brings the command back, not the
+    // message its result was sent in (2026-12-30, rubric-15).
+    setDraft: (text) => composerModel?.setDraft(userLine(text)),
+    dispatch: (line) => void commands.port.dispatch(line),
+    disclose: (turnId) => setObjects({ ...objects(), ...discloseTurn(currentObjectSelection(), turnId).state }),
+    toast: (text) => toast(text),
+  };
+  const turnVerb = (turnId: string, verb: TurnVerbId): void => runTurnVerb(turnVerbPort, turnId, verb);
+  /** Enter on an empty composer (keys C5, 2026-12-24): the failed last turn
+   * is sent again; else what the key did before (a dead bridge restarts). */
+  const enterEmpty = (): void => {
+    const failed = runtime.status === "down" ? undefined : retryableTurn(runtime.view());
+    if (failed === undefined) return viewKey("return");
+    toast(RETRYING);
+    turnVerb(failed.id, "retry");
   };
 
   // Lane UX-S6c: slash and palette over the frozen dispatcher, the setup
@@ -469,10 +680,14 @@ export function Shell2App(props: Shell2Props) {
     viewKey: (chord) => throughKey(chord),
     focus: () => helpFocus(),
     project: () => runtime.view().session.project,
-    chrome: () => paneChrome(runtime.view(), { attention: attention(runtime.viewState()), exceptions: runtime.exceptions(), glyphs: activeGlyphOptions() }),
+    chrome: () => paneChrome(runtime.view(), { attention: attention(runtime.viewState(), runtime.sessionId), exceptions: runtime.exceptions(), glyphs: activeGlyphOptions() }),
     onChange: repaint,
     openPage: (page, target) => {
+      // `/term …`: the terminal is a viewer in the side column (audit T1).
+      if (page === "term") return openTerminal(target ?? "");
       region.pageOpened();
+      // `/log` lists the notices: the footer stops counting them (audit G12).
+      if (page === "log") setNav(noticesRead);
       return pages.openRoute(page, target);
     },
     // `/workflow graph <id>`: the viewer is in the Tasks column, so no page covers it.
@@ -485,6 +700,20 @@ export function Shell2App(props: Shell2Props) {
     rewind: () => void dock.openRewind(runtime.view()),
     resume: (id) => void sessions.resume(id),
     newSession: () => void sessions.startNew(),
+    // Parity wave 2026-12-24 (lane sessions; audit slash A5, A13, A24).
+    tab: (verb, index) => void sessions.tab(verb, index),
+    openLoop: showLoop,
+    jobsOnScreen: () => pages.showsJob("") || viewers.state()?.target.kind === "loop",
+    jobShown: (raw) => pages.showsJob(jobOf(raw, "")?.id ?? ""),
+    openTeam: (id) => void openTeamTask({ request: (m, p, t) => runtime.request(m, p, t), openTask: showTask, toast }, id),
+    // 2026-12-25 (chat G33): the side questions are a viewer beside the chat.
+    sideQuestion: (question) => {
+      pages.close();
+      viewers.sideQuestion(question);
+    },
+    background: () => background.list(),
+    now,
+    mode: () => runtime.view().session.mode,
     ...props.commandHost,
   });
   commandPage = () => (version(), commands.pageOpen());
@@ -498,12 +727,21 @@ export function Shell2App(props: Shell2Props) {
     if (busy || ticks % TICKS_PER_SECOND === 0) setClock(now());
   }, TICK_MS);
   const pollMs = props.taskPollMs ?? 0;
-  const poller = pollMs > 0 ? setInterval(() => void runtime.pollTasks(), pollMs) : null;
+  // The same tick asks the slow status reads (2026-12-24, audit G08/G09):
+  // `pollStatus` spaces itself out and reads nothing while the bridge is down.
+  const pollTick = (): void => {
+    void runtime.pollTasks();
+    void runtime.pollStatus();
+  };
+  const poller = pollMs > 0 ? setInterval(pollTick, pollMs) : null;
+  // 2026-12-24 (lane pages, IC-02): the page poll, only where the task poll runs (never in a test).
+  const stopPagePoll = startPagePoll(pages, pollMs > 0);
   const afterStart = (): Promise<unknown> => Promise.all([sessions.refresh(false, true), pollMs > 0 ? runtime.pollTasks() : 0]);
   onMount(() => void runtime.start().then(afterStart));
   onCleanup(() => {
     clearInterval(timer);
     if (poller) clearInterval(poller);
+    stopPagePoll();
     if (pending) clearTimeout(pending);
     // The `/statusline` timer is module-wide; it ends with the console (F10).
     resetStatusline();
@@ -524,10 +762,28 @@ export function Shell2App(props: Shell2Props) {
     return hint === undefined || dock.hasFocus() || sideHasKeys() || pageHasKeys() ? {} : { keys: [hint] };
   };
 
+  /** The session's view as the Thread draws it (2026-12-30): with what the
+   * user answered and a `!command`'s result as rows of their own. Verbs,
+   * the rewind and the dock's answers keep reading `runtime.view()`. */
+  const drawnView = (): SessionView => withConsoleNotes(withLocalRows(runtime.view()), consoleNotes.of(runtime.sessionId));
+  /** The queue as its rows say it: a `!command`'s result that waits for
+   * the running turn is the command and its exit code, never the message
+   * written for the model (review of rubric-15). */
+  const queuedShown = (): readonly string[] => runtime.queued().map(queuedLine);
+  /** Up on the empty composer: a waiting result comes back as its command,
+   * and a toast says the result was not sent. */
+  const takeBack = (): string | undefined => {
+    const raw = runtime.takeBack();
+    if (raw === undefined) return undefined;
+    const taken = takenBack(raw);
+    if (taken.toast !== undefined) toast(taken.toast);
+    return taken.text;
+  };
+
   const input = (): ScreenInput => {
     version();
     return {
-      view: runtime.view(),
+      view: drawnView(),
       state: runtime.viewState(),
       width: dims().width,
       height: dims().height,
@@ -535,9 +791,10 @@ export function Shell2App(props: Shell2Props) {
       spinnerFrame: frame(),
       nav: nav(),
       composerRows: composerRows(),
-      queued: runtime.queued(),
+      queued: queuedShown(),
       liveTokens: runtime.liveTokens(),
       exceptions: runtime.exceptions(),
+      chrome: runtime.chrome(),
       dock: withDockScroll(dock.face(runtime.view()), previewScroll()),
       ...sides.ui(),
       ...regionUi(),
@@ -568,7 +825,8 @@ export function Shell2App(props: Shell2Props) {
   const asideScreen = (frameInput: ScreenInput, width: number, toastText: string): Screen => {
     const thread = composeScreen({ ...frameInput, width: width - asideCols(width) });
     const full = composeScreen(frameInput);
-    const footer = pageHasKeys() ? pages.page(paneBase(frameInput), width, toastText).footer : full.footer;
+    // 2026-12-24 (lane pages): `true`, this draw is read for its footer only (the page's size is the column's).
+    const footer = pageHasKeys() ? pages.page(paneBase(frameInput), width, toastText, true).footer : full.footer;
     return { ...thread, header: full.header, footer };
   };
   /** The page beside the chat as the side column's rows: drawn by its own
@@ -588,6 +846,14 @@ export function Shell2App(props: Shell2Props) {
     if (!commands.hasKeys() || commands.pageOpen() || turnsOf(runtime.view()).length > 0) return base;
     return { ...base, thread: base.thread.map((row): Row => ({ ...row, spans: [] })) };
   };
+  /** While a setup overlay has the keys the footer names Esc alone, not
+   * the chat's keys (`commands/overlay-footer.ts`, 2026-12-30 rubric-07). */
+  const underOverlay = (shown: Screen, width: number, toastText: string): Screen => {
+    const keys = commands.overlayKeys();
+    if (keys === undefined) return shown;
+    const chrome = paneChrome(runtime.view(), { attention: attention(runtime.viewState(), runtime.sessionId), exceptions: runtime.exceptions(), toast: toastText, glyphs: activeGlyphOptions() });
+    return overlayFooter(shown, keys, chrome, width);
+  };
   const screen = createMemo(() => {
     const frameInput = input();
     props.title?.set(sessions.title());
@@ -595,9 +861,11 @@ export function Shell2App(props: Shell2Props) {
     const toastText = toastAt(frameInput.nav, frameInput.now);
     if (!sessionsOpen()) {
       const based = behindOverlay(baseScreen(frameInput, width, toastText));
-      return commands.screen(withObjectMenu(based, composerWidth()), width, toastText);
+      return underOverlay(commands.screen(withObjectMenu(based, composerWidth()), width, toastText), width, toastText);
     }
-    return sessions.page(paneBase(frameInput), width, frameInput.now, toastAt(frameInput.nav, frameInput.now));
+    const inbox = sessions.page(paneBase(frameInput), width, frameInput.now, toastText);
+    // The help page opened from the inbox stands over it (F1, 2026-12-30).
+    return commands.pageOpen() ? commands.screen(inbox, width, toastText) : inbox;
   });
 
   // Object focus and disclosure never cross the real Thread boundary.
@@ -605,7 +873,13 @@ export function Shell2App(props: Shell2Props) {
     version();
     const sid = runtime.sessionId;
     const taskId = sides.taskId();
-    setObjects((current) => current.sid === sid && current.taskId === taskId ? current : initialObjectState(sid, taskId));
+    setObjects((current) => {
+      const scoped = current.sid === sid && current.taskId === taskId ? current : initialObjectState(sid, taskId);
+      // A `!command`'s result starts open; the state says so, so that Enter
+      // on it closes it (`thread/local-rows.ts`).
+      const expand = seededExpand(scoped.expand, drawnView(), taskId);
+      return expand === scoped.expand ? scoped : { ...scoped, expand };
+    });
   });
 
   /** Key handling reads the selection of the actual base Screen on screen. */
@@ -617,7 +891,7 @@ export function Shell2App(props: Shell2Props) {
     // can arrive inside one paint, and a menu or expansion may crop the head.
     return updateObjectSelection(objects(), {
       screen: { thread: current[OBJECT_THREAD_ROWS] ?? current.thread },
-      view: runtime.view(),
+      view: drawnView(),
       taskId: sides.taskId(),
       detail: nav().detail,
     });
@@ -662,6 +936,12 @@ export function Shell2App(props: Shell2Props) {
         setObjects({ ...objects(), menu: undefined });
         turnVerb(action.turnId, action.verb);
         return;
+      case "open_page":
+        // Keys C14 (2026-12-24): a citation's artifact, on the Knowledge page.
+        leaveObjectForOwner(selection);
+        region.pageOpened();
+        pages.openRoute(action.page, action.target);
+        return;
       case "unavailable":
         toast(action.verb ? `${action.verb}: ${action.reason}` : action.reason);
         return;
@@ -670,7 +950,7 @@ export function Shell2App(props: Shell2Props) {
 
   const openObjectMenu = (selection: ObjectSelection, objectId: string): void => {
     const items = objectMenu(selection, objectId).filter((item) => item.available);
-    const model = openMenu(objectId, items);
+    const model = openMenu(objectTitle(selection, objectId), items);
     if (!model) {
       toast("no supported actions for this object");
       return;
@@ -704,6 +984,7 @@ export function Shell2App(props: Shell2Props) {
   };
 
   const objectSelectionKeyboard = (selection: ObjectSelection, chord: string): void => {
+    if (noteEnter(chord)) return;
     const result = objectKey(selection, chord, Math.max(1, screen().thread.length - 1));
     if (!result.used) return;
     if (result.menuObjectId) {
@@ -748,10 +1029,21 @@ export function Shell2App(props: Shell2Props) {
     const ui = threadUi(frameInput);
     const fixed = current.header.length + current.live.length + current.composer.length + current.footer.length;
     const ctx = makeCtx(frameInput.view, Math.max(MIN_WIDTH, composerWidth()), ui);
-    const room = dockCap(ui.height ?? MIN_HEIGHT, fixed);
-    const next = dockPage(dock.face(frameInput.view), ctx, room, previewScroll(), chord);
+    const face = dock.face(frameInput.view);
+    const next = dockPage(face, ctx, dockRoom(face, ctx, ui.height ?? MIN_HEIGHT, fixed), previewScroll(), chord);
     if (!next) return false;
     setPreviewScroll(next);
+    return true;
+  };
+
+  /** Ctrl+C while a card has the keys and a turn runs: the live line says
+   * `^C stop`, so the one press stops the turn, with a draft too (keys
+   * typed as the card came up are in the composer since 2026-12-30; the
+   * composer's own Ctrl+C would clear them first and stop nothing). A
+   * running `!command` keeps its Ctrl+C (the composer stops it). */
+  const stopUnderCard = (chord: string): boolean => {
+    if (chord !== "ctrl+c" || !runtime.busy() || runtime.shellRunning()) return false;
+    events.onStop();
     return true;
   };
 
@@ -762,6 +1054,7 @@ export function Shell2App(props: Shell2Props) {
     const chord = chordOf(key);
     if (pageDock(chord)) return true;
     if (dock.key(runtime.view(), chord)) return true;
+    if (stopUnderCard(chord)) return true;
     const shellChord = keyId(key);
     if (!SHELL_KEYS.has(shellChord)) return composerModel?.key(key) ?? false;
     viewKey(shellChord);
@@ -795,10 +1088,14 @@ export function Shell2App(props: Shell2Props) {
     key.preventDefault();
     key.stopPropagation();
     const chord = chordOf(key);
-    if (chord === "tab" && region.blur()) return;
+    if (chord === "tab" && (wideToSide() || region.blur())) return;
     if (pageToComposer(key, chord)) return;
     pagesChord(chord);
   };
+
+  /** Tab on a page that Ctrl+W widened (2026-12-31): it goes back beside
+   * the chat and the chat has the keys, as Tab does on a side page. */
+  const wideToSide = (): boolean => pages.sideAgain() && (region.blur() || true);
 
   /** Below the aside width a page covers the chat (review R4): Tab, or a
    * key that types on a read-only document, closes it and gives the
@@ -810,6 +1107,8 @@ export function Shell2App(props: Shell2Props) {
     if (chord === "tab") return top.kind !== "form" && closePage();
     const typed = typedKey(key);
     if (typed === undefined || top.kind !== "doc" || top.page === "definition") return false;
+    // 2026-12-24 (lane pages): `.` on a document with verbs and the filter of `/log` are the page's own typing.
+    if (pages.typesHere(chord)) return false;
     closePage();
     composerModel?.setDraft(`${composerModel.draft()}${typed}`);
     return true;
@@ -858,14 +1157,26 @@ export function Shell2App(props: Shell2Props) {
    * lane UX-S6a under it closes too for Ctrl+T, Ctrl+G and Ctrl+O, or the
    * key would act under it unseen. */
   const throughKey = (chord: string): void => {
+    // Help over the Sessions page (2026-12-30): the key is that page's.
+    if (sessions.isOpen()) return sessionsChord(chord);
     if (PAGE_THROUGH.has(chord)) pages.close();
     viewKey(chord);
   };
 
+  /** The command layer's part of a key while the Sessions page is open
+   * (UX review 2026-12-30, persona-20: F1 did nothing there). F1 opens the
+   * help page over the inbox, and that page has the keys until it closes;
+   * every other key is the inbox's. */
+  const overSessions = (key: KeyEvent): KeyVerdict => {
+    if (commands.pageOpen()) return commands.keyboard(key);
+    return chordOf(key) === "f1" && commands.globalKey("f1") ? "used" : "none";
+  };
+
   /** A page of lane UX-S6a or a viewer of lane UX-S6b has the keys: their
    * own F5 (refresh) and typing must not become a removed-key toast or a
-   * saved chord of the command layer. */
-  const ownKeysOpen = (): boolean => pageHasKeys() || (sideHasKeys() && viewers.state() !== null);
+   * saved chord of the command layer. So it is while the verb menu of a
+   * Tasks row is open (2026-12-31, `tasks/side-menu.ts`). */
+  const ownKeysOpen = (): boolean => pageHasKeys() || (sideHasKeys() && sideOwnsKeys(viewers.state(), tasksList.side()));
   const globalOnly = (key: KeyEvent): KeyVerdict => (commands.globalKey(chordOf(key)) ? "used" : "none");
 
   // Global handlers run before the focused renderable, so a key taken here
@@ -880,8 +1191,7 @@ export function Shell2App(props: Shell2Props) {
    * removed key toasts (not over a page or a viewer: their F5 is theirs).
    * True: the key was the layer's; a used key reaches no later listener. */
   const commandKey = (key: KeyEvent): boolean => {
-    if (sessions.isOpen()) return false;
-    const verdict = !commands.hasKeys() && ownKeysOpen() ? globalOnly(key) : commands.keyboard(key);
+    const verdict = sessions.isOpen() ? overSessions(key) : !commands.hasKeys() && ownKeysOpen() ? globalOnly(key) : commands.keyboard(key);
     if (verdict === "used") {
       key.preventDefault();
       key.stopPropagation();
@@ -890,7 +1200,7 @@ export function Shell2App(props: Shell2Props) {
   };
 
   const afterSideKeyboard = (key: KeyEvent): boolean => {
-    if (dock.hasFocus()) {
+    if (dock.takesKeys()) {
       if (dockKeyboard(key)) key.preventDefault();
       return true;
     }
@@ -950,31 +1260,42 @@ export function Shell2App(props: Shell2Props) {
     if (EMPTY_DRAFT_KEYS.has(chord) && (composerModel?.draft() ?? "") === "") viewKey(chord);
   };
 
-  /** The layers below the command layer and the Sessions page. */
-  const lowerKeyboard = (key: KeyEvent): void => {
-    if (pageHasKeys()) return pageKeyboard(key);
+  /** The layers below the command layer and the Sessions page. True: a
+   * layer above the composer used the key. */
+  const lowerKeyboard = (key: KeyEvent): boolean => {
+    if (pageHasKeys()) {
+      pageKeyboard(key);
+      return true;
+    }
     if (sideHasKeys()) {
       key.preventDefault();
-      return sideKeyboard(key);
+      sideKeyboard(key);
+      return true;
     }
-    if (afterSideKeyboard(key)) return;
+    if (afterSideKeyboard(key)) return true;
     threadKey(key);
+    return false;
   };
 
   useKeyboard((key) => {
+    lastKeyAt = now();
     // Keys consumed by a page, Sessions, Tasks or a card never reach the
     // composer model, but they still dismiss its persistent mode notice,
     // and an error toast that waited for a key (plan S16).
     if (nav().notice !== "") setNav((state) => withNotice(state, null));
     setNav(afterKey);
-    if (frameKey(key) || commandKey(key) || sessionsKey(key)) return;
-    lowerKeyboard(key);
+    if (terminalKey(key)) return;
+    // 2026-12-25: a key of another layer (the Esc that closed a page) is
+    // never half of the composer's Esc Esc.
+    if (frameKey(key) || commandKey(key) || sessionsKey(key) || lowerKeyboard(key)) composerModel?.keyElsewhere?.();
   });
   // A paste while a card has the keys is the card's note, not a draft.
   // A page, Tasks list or focused Thread object takes no paste at all.
   usePaste((event) => {
+    // A paste while the terminal types is the shell's (bracketed when it asked).
+    if (!sessions.isOpen() && !pageHasKeys() && viewers.terminal.paste(pastedText(event))) return event.preventDefault();
     if (sessions.isOpen() || pageHasKeys() || sideHasKeys()) event.preventDefault();
-    else if (dock.paste(pastedText(event))) event.preventDefault();
+    else if (dock.paste(pastedText(event), runtime.view())) event.preventDefault();
     else if (objectsActive()) event.preventDefault();
   });
 
@@ -996,15 +1317,26 @@ export function Shell2App(props: Shell2Props) {
    * answers it and the Thread shows it. Stopped, or nowhere to send it: a
    * toast of its first lines. */
   const runShellLine = async (command: string): Promise<void> => {
-    toast(`running ${shellEcho(command).split("\n")[0] ?? ""}`);
+    const shown = shellEcho(command).split("\n")[0] ?? "";
+    // The result is sent to the agent as the next message: said before it
+    // happens (UX review 2026-12-30, rubric-15).
+    toast(`running ${shown}${runtime.status === "offline" ? "" : SHELL_GOES_TO_AGENT}`);
+    // The live line names it and its stop key until it ends (audit G18).
+    const shell = runtime.shellStarted(shown.replace(/^\$ /u, ""));
     // The result belongs to the session that ran it (classic static-sweep#4).
     const owner = runtime.sessionId;
+    // A13 (2026-12-24): `/bg` lists it; the label is the masked echo.
+    const work = background.shell(shellEcho(command), now());
     try {
       const result = maskShellResult(await (props.runShell ?? runLocalShell)(command));
+      work.ended(result, now());
       const relayed = !result.interrupted && runtime.sessionId === owner && submit(formatShellForAgent(result), true);
       if (!relayed) toast(shellToast(result));
     } catch (error) {
+      work.ended(null, now());
       toast(`✗ ${maskShellText(command, error instanceof Error ? error.message : String(error))}`);
+    } finally {
+      runtime.shellEnded(shell);
     }
   };
 
@@ -1029,38 +1361,61 @@ export function Shell2App(props: Shell2Props) {
   // reactive scope sees the runtime change.
   const host: ComposerHost = {
     busy: () => (version(), runtime.busy()),
-    queued: () => (version(), runtime.queued()),
+    queued: () => (version(), queuedShown()),
     mode: () => (version(), runtime.view().session.mode),
     sessionId: () => (version(), runtime.sessionId),
     readOnly: () => (version(), sides.readOnly()),
+    shellRunning: () => (version(), runtime.shellRunning()),
+    turnEndedAt: () => (version(), runtime.turnEndedAt()),
   };
   const events: ComposerEvents = {
     onSend: (text) => submit(text),
     onQueue: (text) => submit(text),
-    onTakeBack: () => runtime.takeBack(),
+    onTakeBack: () => takeBack(),
     onStop: () => {
-      if (runtime.stop()) toast("stopping the turn");
+      // A remote turn is over inside `stop()` (this console only stops
+      // watching it): `stopping` is said only of a turn that still runs.
+      if (runtime.stop() && runtime.busy()) toast(STOPPING);
     },
     onModeCycle: (next) => {
       if (sessions.switching()) return refuse(SWITCHING);
       const owner = runtime.sessionId;
-      if (runtime.status !== "up" || owner === "") return refuse(`mode unchanged: bridge is ${runtime.status}`);
+      if (runtime.status !== "up" || owner === "") return refuse(modeUnchanged(runtime.status));
       // The owner snapshot is the only mode change. This mutation is not a
       // turn: it neither takes the turn lock nor releases queued messages.
-      void runtime.request("set_interaction_mode", { mode: next }, 0).catch((error: unknown) => {
+      // rubric-23: the line `/mode <name>` gives, from the same table.
+      const changed = (reply: unknown): void => {
+        if (runtime.sessionId !== owner) return;
+        const said = switchSaid(reply, next);
+        // Autopilot's line is the composer's warning, which stays until the
+        // next key: the line of the mode before it must not cover it.
+        if (said === AUTOPILOT_NOTICE) setNav((state) => withoutToast(state, state.toast, true));
+        else toast(said);
+      };
+      void runtime.request("set_interaction_mode", { mode: next }, 0).then(changed, (error: unknown) => {
         if (runtime.sessionId !== owner) return;
         const detail = error instanceof Error ? error.message : String(error);
         toast(`mode unchanged — switch to ${next} failed: ${detail}`);
       });
     },
     onShell: (command) => void runShellLine(command),
+    // 2026-12-24: Ctrl+C on a running `!cmd` (G18), Ctrl+Enter with a
+    // queue (G20), Ctrl+B on a running turn (keys audit row 2).
+    onStopShell: () => (props.stopShell ?? stopNewestLocalShell)(),
+    onSendQueuedNow: () => {
+      if (runtime.sendQueuedNow()) toast(SENT_NOW);
+    },
+    onBackground: () => {
+      if (runtime.background()) toast(BACKGROUND_HINT);
+    },
     onNotice: (notice) => setNav((state) => withNotice(state, notice)),
     // Tab on an empty composer: a region drawn without the keys takes them
     // back (plan P2), else the last Thread object.
-    onFocusThread: () => {
-      if (!region.focus()) focusThread();
+    // Ctrl+Up (`direct`) goes to the Thread whatever is drawn beside it.
+    onFocusThread: (direct) => {
+      if (direct || !region.focus()) focusThread();
     },
-    onEnterEmpty: () => viewKey("return"),
+    onEnterEmpty: enterEmpty,
     onHelp: () => viewKey("f1"),
     onToast: toast,
     onQuit: () => props.onQuit(),
@@ -1134,6 +1489,7 @@ export function Shell2App(props: Shell2Props) {
             events={events}
             ports={{ slash }}
             focused={!objectsActive() && !dockFocused() && !sideHasKeys() && !sessionsOpen() && !pageHasKeys() && !commands.hasKeys()}
+            invite={commands.overlayKeys() === undefined}
             width={composerWidth()}
             showQueued={false}
             onModel={(model) => (composerModel = model)}

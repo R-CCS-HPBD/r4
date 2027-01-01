@@ -70,7 +70,7 @@ and `r4 tui install`).
 **umrs remotes (corrected 2026-10-18; 2026-12-18: UMRS work lands on
 `devel`, and the parent links to `devel` commits until the maintainer asks
 for the merge into `main`, [ADR-128](../adr/128-umrs-client-and-r4-separation.md)
-D-7; read `devel` for `main` below).** `.gitmodules` names
+D-7).** `.gitmodules` names
 `UMRS-org/umrs`, branch `devel` (one branch since ADR-117 U5/U6, 2026-11-21;
 `ai4s-platform` is archived at `bd53fb08`; before that see
 [ADR-010](../adr/010-umrs-submodule-branch-policy.md)). In a fresh clone the
@@ -80,11 +80,11 @@ is why the last command above repeats origin's URL under that name.
 
 - **Maintainer layout:** `origin` = UMRS-org, with the same URL repeated as
   `upstream` for the lineage hook. Commit on a feature branch and open a PR to
-  `UMRS-org/umrs` `main`; after it merges, pin the parent to the merged `main`
+  `UMRS-org/umrs` `devel`; after it merges, pin the parent to the merged `devel`
   commit. The converge fetches that canonical repository and branch directly.
 - **Contributors without push rights on UMRS-org:** fork umrs, push your
   branch to your fork and open a PR against `UMRS-org/umrs`, branch
-  `main`. After it merges, bump the parent pointer to the merged
+  `devel`. After it merges, bump the parent pointer to the merged
   commit (or ask the maintainer to). The hook refuses a parent push whose pin
   is not on UMRS-org, and CI fetches the pin from there.
 - **UMRS pull requests land when ready (2026-12-18, ADR-126 D-26).** Open

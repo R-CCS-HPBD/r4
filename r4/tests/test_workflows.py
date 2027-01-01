@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -45,7 +44,7 @@ def isolate_xdg_config(tmp_path, monkeypatch):
 
 
 class TestWorkflowClient:
-    def test_upload_directory_via_zmq_uses_workflow_upload_command(self, tmp_path):
+    def test_upload_directory_uses_http_multipart_in_direct_mode(self, tmp_path):
         from r4.config import Config, TransportMode
         from r4.workflows import WorkflowClient
 
@@ -61,13 +60,6 @@ class TestWorkflowClient:
         (workflow_dir / "steps.py").write_text("class StepOne: pass\n", encoding="utf-8")
 
         transport = MagicMock()
-        transport.request_workflow_upload.return_value = {
-            "status": "ok",
-            "workflow_name": "ct-analysis",
-            "accepted": True,
-            "source_path": "/tmp/user_workflows/alice/ct-analysis",
-            "message": "uploaded",
-        }
         parent = _WorkflowParent(
             Config(
                 project_id="project-123",
@@ -77,16 +69,30 @@ class TestWorkflowClient:
             ),
             transport=transport,
         )
+        parent._api_prefix = "/umrs"
         client = WorkflowClient(parent)
 
-        result = client.upload(str(workflow_dir))
+        response = MagicMock(status_code=202, headers={})
+        response.json.return_value = {
+            "status": "ok",
+            "workflow_name": "ct-analysis",
+            "accepted": True,
+            "source_path": "/tmp/user_workflows/alice/ct-analysis",
+            "message": "uploaded",
+        }
+        with patch("httpx.Client") as mock_http_client:
+            mock_http = MagicMock()
+            mock_http_client.return_value.__enter__.return_value = mock_http
+            mock_http.post.return_value = response
 
-        transport.request_workflow_upload.assert_called_once()
-        call_args = transport.request_workflow_upload.call_args.args
-        assert call_args[0] == "alice"
-        assert call_args[1] == "ct-analysis"
-        assert Path(call_args[2]).suffix == ".zip"
-        assert not Path(call_args[2]).exists()
+            result = client.upload(str(workflow_dir))
+
+        assert mock_http.post.call_args.args[0] == "http://gateway:8000/umrs/workflows/upload"
+        assert mock_http.post.call_args.kwargs["data"] == {"workflow_name": "ct-analysis"}
+        sent_file = mock_http.post.call_args.kwargs["files"]["file"]
+        assert sent_file[0] == "ct-analysis.zip"
+        assert sent_file[2] == "application/zip"
+        transport.request_workflow_upload.assert_not_called()
         assert result.workflow_id == "ct-analysis"
         assert result.accepted is True
 
@@ -435,6 +441,17 @@ class TestRunDefinitions:
         method_url = http.post.call_args.args[0]
         assert method_url.endswith("/gw/workflows/run-definitions/nightly/trigger")
         assert result.execution_id == "exec-1"
+
+    def test_trigger_run_definition_names_the_session(self):
+        """A replay starts a run: UMRS stamps it with the calling session (ADR-105 D-5)."""
+        client, http = self._make_client()
+        client._parent._companion_headers = lambda: {"x-r4-session-id": "s-1"}
+        http.get.return_value = {"definition": {"name": "nightly", "workflow_name": "ct"}}
+        http.post.return_value = {"status": "ok", "execution_id": "exec-1"}
+
+        client.trigger_run_definition("nightly")
+
+        assert http.post.call_args.kwargs["headers"] == {"x-r4-session-id": "s-1"}
 
     def test_trigger_run_definition_surfaces_error_status(self):
         client, http = self._make_client()

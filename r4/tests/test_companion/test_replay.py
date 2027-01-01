@@ -94,6 +94,26 @@ def test_format_timeline_with_events(replay):
     assert "shell_exec" in result
 
 
+def test_replay_timeline_exposes_trace_id(replay):
+    el = replay._event_log
+    el.append(
+        session_id="s1",
+        event_type="tool_call",
+        message="Running ls",
+        agent_id="a1",
+        tool_name="shell_exec",
+        data={"trace_id": "trace-7"},
+    )
+    el.append(session_id="s1", event_type="tool_call", message="No trace")
+
+    lines = replay.format_timeline("s1").splitlines()
+
+    assert "tool_call" in lines[0]
+    assert "shell_exec" in lines[0]
+    assert "trace=trace-7" in lines[0]
+    assert "trace=" not in lines[1]
+
+
 def test_replay_agent_filters_by_agent(replay):
     el = replay._event_log
     el.append(session_id="s1", event_type="tool_call", agent_id="a1", tool_name="t1")

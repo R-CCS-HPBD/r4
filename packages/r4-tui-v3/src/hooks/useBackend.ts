@@ -11,6 +11,7 @@ import type { ConsoleEvent, UiEndpoint, UiJob, UiModel, UiSkill } from "../types
 import { ulid } from "ulid";
 import { applyPollEventSideEffects } from "../lib/poll-event-effects";
 import { endpointLabel } from "../lib/endpoint-label";
+import { DEMO_CONNECTION } from "../lib/demo-label";
 
 function timestamp() {
   return new Date().toISOString();
@@ -127,11 +128,20 @@ function announceRecovery(result: BackendSnapshot): void {
 }
 
 let activePollerStop: (() => void) | null = null;
+let activePollNow: (() => void) | null = null;
 
 /** Stop the active backend poller (tests and hot reload). */
 export function stopBackendPoller(): void {
   activePollerStop?.();
   activePollerStop = null;
+  activePollNow = null;
+}
+
+/** Poll now instead of at the next interval: a stop or cancel that was
+ * accepted must change its row without a five-second wait (UX review
+ * 2026-12-30, tui-classic-rubric-06). No poller (tests): nothing happens. */
+export function requestBackendPoll(): void {
+  activePollNow?.();
 }
 
 export function createBackendPoller(source: DataSource, intervalMs = 5000) {
@@ -145,7 +155,7 @@ export function createBackendPoller(source: DataSource, intervalMs = 5000) {
   let stopped = false;
 
   const [snapshot] = createResource(tick, async () => {
-    // Offline/demo: keep fixtures + DEMO banner; channels show connected for local UX.
+    // Offline/demo: keep the fixtures; the channels read "demo", never connected.
     if (workspace.demoMode || source.name === "offline") {
       try {
         const result = await source.pollBackend();
@@ -160,7 +170,7 @@ export function createBackendPoller(source: DataSource, intervalMs = 5000) {
         // ADR-037: seed the labeled-demo selection record so the chip suffix
         // renders in DEMO MODE (mark: fabricated; banner carries the honesty).
         actions.applyToolSelection(demoToolSelection.payload);
-        actions.setConnection({ gateway: "connected", umrs: "connected", hpc: "connected" });
+        actions.setConnection(DEMO_CONNECTION);
         if (!activeTab().currentModel) {
           const ready = result.endpoints.find((ep) => ep.status === "ready");
           if (ready?.model) actions.setCurrentModel(ready.model);
@@ -223,6 +233,9 @@ export function createBackendPoller(source: DataSource, intervalMs = 5000) {
     timer = null;
   };
   activePollerStop = stop;
+  activePollNow = () => {
+    if (!stopped) setTick((t) => t + 1);
+  };
   onCleanup(stop);
 
   return { snapshot, errorCount };

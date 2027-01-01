@@ -9,9 +9,12 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import signal
 import subprocess
+import sys
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -341,6 +344,58 @@ def test_plan_allows_replacement_to_reuse_replaced_task_scope(tmp_path):
     assert kept[0]["replaces"] == "2011" and refused == {}
     assert planner.proposals({"tasks": [replacement]}, cfg, [], 2, held, refused) == []
     assert refused == {"Correct the bounded spelling task": "its files are held by task 2012"}
+
+
+def test_plan_replacement_may_reuse_files_of_tasks_that_wait_for_it(tmp_path):
+    """2026-12-28, #4709: the successors of a replaced task held its files, and
+    both planning turns were refused by them."""
+    cfg = make_config(tmp_path)
+    scope = ("r4/src/r4/companion/ui.py",)
+    replacement = {
+        "title": "Correct the bounded spelling task",
+        "repo": "parent",
+        "goal": "Correct the spelling.",
+        "scope": list(scope),
+        "validate": "pytest -q",
+        "replaces": 2011,
+    }
+    held = [(2011, scope), (2012, scope), (2013, scope), (2014, scope)]
+    graph = planner.WorkGraph(
+        refs={str(n): n for n in (2011, 2012, 2013, 2014)},
+        after={2012: (2011,), 2013: (2012,), 2014: ()},
+        replaceable={2011},
+    )
+    refused = {}
+    kept = planner.proposals({"tasks": [replacement]}, cfg, [], 2, held, refused, graph)
+    assert kept == [] and refused == {replacement["title"]: "its files are held by task 2014"}
+    kept = planner.proposals({"tasks": [replacement]}, cfg, [], 2, held[:3], {}, graph)
+    assert [item["replaces"] for item in kept] == ["2011"]
+
+
+def test_plan_refuses_a_directory_scope_that_holds_too_many_files(tmp_path):
+    cfg = make_config(tmp_path)
+    root = cfg.repo_dir(cfg.repos["parent"])
+    small = root / "src/umrs/api"
+    large = root / "src/umrs/server"
+    for directory in (small, large):
+        directory.mkdir(parents=True)
+        for number in range(planner.MAX_SCOPE):
+            (directory / f"file_{number}.py").write_text("")
+    nested = large / "nested"
+    nested.mkdir()
+    (nested / "seventh.py").write_text("")
+
+    allowed = piece("Small directory scope", scope=["src/umrs/api"])
+    refused_item = piece("Large directory scope", scope=["src/umrs/server"])
+    refused = {}
+    kept = planner.proposals({"tasks": [allowed, refused_item]}, cfg, [], 2, refused=refused)
+
+    assert [item["title"] for item in kept] == [allowed["title"]]
+    assert refused == {
+        refused_item["title"]: (
+            "scope directory src/umrs/server holds more than 6 files; name the files instead"
+        )
+    }
 
 
 # ── the pipeline, on a real scratch repository ──────────────────────────────
@@ -938,6 +993,7 @@ def test_attempts_run_out(line):
 
 def test_breaker_pauses_then_the_pause_ends_itself(line, monkeypatch):
     sup, hub, started = line
+    sup._attempt = lambda _job: pipeline.Outcome(pipeline.FAILED, "push_refused", "no route")
     hub.issues = [issue(1, tasks.READY), issue(2, tasks.READY)]
     sup.tick()
     settle(sup)
@@ -1070,6 +1126,43 @@ def test_planning_stops_at_its_own_token_budget(line):
     assert sup._room(snap) > 0
 
 
+def test_graph_replanning_does_not_wait_for_a_low_queue_or_the_plan_timer(line):
+    sup, _, _ = line
+    queued = {n: tasks.from_issue(issue(n, tasks.READY), "parent") for n in range(1, 5)}
+    queued[7] = tasks.from_issue(issue(7, tasks.BLOCKED, tasks.REWRITE, tasks.GRAPH), "parent")
+    snap = Snapshot(tasks=queued, prs={"parent": [], "umrs": []})
+    sup.mem.last_plan = time.time()
+    assert sup._plan_room(snap) == 1, "the graph rebuild is not queue refill"
+    snap.tasks[7] = dataclasses.replace(snap.tasks[7], labels=snap.tasks[7].labels - {tasks.GRAPH})
+    assert sup._plan_room(snap) == 0, "an ordinary rewrite keeps the planning cadence"
+    snap.tasks.pop(7)
+    assert sup._plan_room(snap) == 0
+
+
+def test_new_graph_request_does_not_overwrite_an_inflight_planner(line):
+    sup, _, _ = line
+    pending = Future()
+    sup.mem.plan, sup.mem.plan_rewrites = pending, (7,)
+    queued = {8: tasks.from_issue(issue(8, tasks.BLOCKED, tasks.REWRITE, tasks.GRAPH), "parent")}
+    snap = Snapshot(tasks=queued, prs={"parent": [], "umrs": []})
+    sup.plan(snap)
+    assert sup.mem.plan is pending
+    assert sup.mem.plan_rewrites == (7,)
+
+
+def test_planner_infra_failure_keeps_the_graph_request_retryable(line):
+    sup, _, _ = line
+    queued = {n: tasks.from_issue(issue(n, tasks.READY), "parent") for n in range(1, 5)}
+    queued[7] = tasks.from_issue(issue(7, tasks.BLOCKED, tasks.REWRITE, tasks.GRAPH), "parent")
+    snap = Snapshot(tasks=queued, prs={"parent": [], "umrs": []})
+    sup.mem.last_plan, sup.mem.plan_rewrites = time.time(), (7,)
+    sup.mem.plan = sup.pool.submit(lambda: ([], "endpoint down"))
+    sup.mem.plan.result(timeout=10)
+    sup._file_plan()
+    assert sup.mem.plan_rewrites == ()
+    assert sup._plan_room(snap) == 1
+
+
 def test_tokens_are_counted_per_kind_of_turn(tmp_path):
     cfg = make_config(tmp_path)
     home = cfg.repo_dir(cfg.repos["parent"]) / ".r4" / "workers"
@@ -1091,6 +1184,29 @@ def test_planning_turn_without_a_plan_file_is_a_failure_not_an_empty_plan(lab):
     found, why = planner.run(cfg, Git(runner), agents.Seats(cfg, runner), [], 3)
     assert found == []
     assert "left no plan file" in why
+
+
+def test_planning_turn_reads_the_other_repositories_as_they_are_now(lab):
+    """Tasks 4170 and 4283, 2026-12-24: the turn's work tree has no checkout
+    of umrs, and the planner asked for what `devel` already had."""
+    cfg, runner, _remote = lab
+    umrs = config.RepoConfig(name="umrs", slug="o/u", path="umrs", base="devel")
+    cfg = dataclasses.replace(cfg, repos={**cfg.repos, "umrs": umrs})
+    fetched = []
+
+    class Fetches(Git):
+        def fetch(self, repo_dir, remote):
+            fetched.append(repo_dir)
+            if repo_dir == cfg.repo_dir(umrs):
+                return Result(1, "", "no network")
+            return super().fetch(repo_dir, remote)
+
+    _found, why = planner.run(cfg, Fetches(runner), agents.Seats(cfg, runner), [], 3)
+    assert "left no plan file" in why, "a repository that cannot be fetched does not stop it"
+    assert cfg.repo_dir(umrs) in fetched
+    where = f"git -C {cfg.repo_dir(umrs)} show origin/devel:<path>"
+    assert where in agents.plan_text(cfg, [], 4)
+    assert where in agents.doctor_text(cfg, "idle", "said", "evidence")
 
 
 def test_pause_is_logged_when_it_changes_not_every_tick(line, caplog):
@@ -1227,6 +1343,20 @@ def test_checks_put_the_work_tree_sources_first(tmp_path):
         check=True,
     )
     assert done.stdout.strip() == f"{tmp_path}/r4/src:{tmp_path}/lib src:/old"
+
+
+def test_a_check_that_sets_pythonpath_still_imports_the_tree(tmp_path):
+    """Task 4051, 2026-12-24: `PYTHONPATH=src:. pytest` dropped the line's
+    directories, so the check imported an old installed package."""
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "only_in_tree.py").write_text("")
+    repo = config.RepoConfig(name="umrs", slug="o/u", pythonpath=("src", "lib"))
+    run = f"{sys.executable} -c 'import only_in_tree'"
+    for check in (f"PYTHONPATH=src:. {run}", f'cd . && PYTHONPATH="src" {run}', run):
+        line = repo.with_sources(tmp_path, check)
+        done = subprocess.run(["bash", "-c", line], cwd=tmp_path, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+    assert "MYPYTHONPATH=x" in repo.with_sources(tmp_path, "MYPYTHONPATH=x true")
 
 
 @pytest.mark.parametrize("bad", [["/etc"], ["../x"], [""], "r4/src", [3]])
@@ -1418,17 +1548,20 @@ def test_next_attempt_continues_from_the_kept_change(lab):
     assert list((cfg.state_dir / "carry").glob("*")) == [], "nothing is kept after a pull request"
 
 
-def test_same_failure_twice_starts_the_next_attempt_empty(lab):
+def test_same_failure_again_and_again_starts_the_next_attempt_empty(lab):
     cfg, runner, _remote = lab
     runner.work["files"] = {"a.txt": "one\n", "GATE_FAILS": "x\n"}
     attempt(cfg, runner)[0].run()
     runner.work["files"] = {}
-    second = _again(cfg, runner, 2).run()
-    assert second.code == "gate_failed"
-    assert "- The change is not kept: the next attempt starts from an empty tree." in second.summary
+    for turn in range(2, carry.KEPT_ON_LIMIT):
+        # 2026-12-25: a change with one finding of the gate left is not wrong.
+        assert "- The change is kept" in "\n".join(_again(cfg, runner, turn).run().summary)
+    last = _again(cfg, runner, carry.KEPT_ON_LIMIT).run()
+    assert last.code == "gate_failed"
+    assert "- The change is not kept: the next attempt starts from an empty tree." in last.summary
     runner.work["files"] = {"c.txt": "three\n"}
-    third = _again(cfg, runner, 3).run()
-    assert third.kind == "pr"
+    after = _again(cfg, runner, carry.KEPT_ON_LIMIT + 1).run()
+    assert after.kind == "pr"
     assert "a.txt" not in runner.seen[-1]["files"]
 
 
@@ -1483,12 +1616,13 @@ def test_attempt_starts_afresh_when_the_last_change_is_gone(lab):
 
 
 def test_attempt_starts_afresh_after_the_kept_change_was_dropped(lab):
-    # The second attempt adds nothing of its own and fails the same way.
+    # The later attempts add nothing of their own and fail the same way.
     cfg, runner = _failed_once(lab)
     runner.work.update(remove=[])
-    _again(cfg, runner, 2).run()
-    _left(runner, 2)
-    _again(cfg, runner, 3).run()
+    for turn in range(2, carry.KEPT_ON_LIMIT + 1):
+        _again(cfg, runner, turn).run()
+    _left(runner, carry.KEPT_ON_LIMIT)
+    _again(cfg, runner, carry.KEPT_ON_LIMIT + 1).run()
     assert "--continue" not in _work_turns(runner)[-1]
 
 
@@ -1621,15 +1755,32 @@ def test_a_record_without_a_conversation_is_not_continued(lab):
     assert "--continue" not in _work_turns(runner)[-1]
 
 
-def test_unfinished_work_is_kept_twice_and_dropped_the_third_time(lab):
+def test_unfinished_work_is_kept_until_the_planner_gets_it(lab):
+    # The failure that hands the task to the planner comes before the limit.
     cfg, runner, _remote = lab
     runner.work.update(files={"a.txt": "one\n"}, status="exhausted")
     attempt(cfg, runner)[0].run()
     kept = cfg.state_dir / "carry"
-    _again(cfg, runner, 2).run()
-    assert len(list(kept.glob("*.patch"))) == 1
-    _again(cfg, runner, 3).run()
+    assert carry.KEPT_ON_LIMIT > tasks.SPLIT_AFTER
+    for turn in range(2, carry.KEPT_ON_LIMIT):
+        _again(cfg, runner, turn).run()
+        assert len(list(kept.glob("*.patch"))) == 1
+    _again(cfg, runner, carry.KEPT_ON_LIMIT).run()
     assert list(kept.glob("*")) == []
+
+
+def test_change_a_reviewer_sends_back_again_is_kept(lab):
+    # 2026-12-23: the reviews of #3587 named new faults each time, and its
+    # 890 lines were thrown away twice.
+    cfg, runner, _remote = lab
+    runner.review = {"verdict": "reject", "findings": ["new.txt:1 is wrong"]}
+    attempt(cfg, runner)[0].run()
+    runner.work["files"] = {}
+    runner.review = {"verdict": "reject", "findings": ["new.txt:2 is wrong too"]}
+    second = _again(cfg, runner, 2).run()
+    assert second.code == "review_rejected" and second.lines > 0
+    assert "- The change is kept: the next attempt continues from it." in second.summary
+    assert f"- The whole change so far: {second.lines} lines in " in "\n".join(second.summary)
 
 
 def test_handoff_goes_to_the_issue_redacted_and_bounded():
@@ -1844,6 +1995,114 @@ def test_line_restarts_when_idle_and_its_code_changed(line):
     assert sup.updated()
 
 
+def _drain_limit(sup, minutes):
+    limits = dataclasses.replace(sup.cfg.limits, drain_max_min=minutes)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits)
+
+
+def _busy(sup, number=7):
+    from types import SimpleNamespace
+
+    job = SimpleNamespace(
+        repo=SimpleNamespace(name="parent"), task=SimpleNamespace(number=number),
+        task_id=f"ad-{number}-1", fix=False,
+    )  # fmt: skip
+    sup.mem.active = {number: SimpleNamespace(future=None, job=job)}
+    (sup.cfg.state_dir / "worktrees" / "parent" / job.task_id).mkdir(parents=True)
+
+
+def test_a_busy_line_restarts_when_the_drain_limit_is_up_and_keeps_the_work(line, monkeypatch):
+    """2026-12-28: nine drains took 3 to 161 min with most seats idle."""
+    from tools.autodev import carry
+
+    sup, _hub, _ = line
+    trees = Trees(sup)
+    _drain_limit(sup, 60)
+    kept = []
+    monkeypatch.setattr(carry, "salvage", lambda *a: kept.append(a[3]) or True)
+    _busy(sup)
+    sup.updated()  # not stale yet
+    trees.there = "B"
+    sup.mem.last_update = 0
+    assert not sup.updated(), "an attempt runs and the limit is not up"
+    assert kept == []
+    sup.mem.stale_since -= 61 * 60
+    sup.mem.last_update = 0
+    assert sup.updated()
+    assert kept == ["ad-7-1"], "its change so far is kept before the restart"
+
+
+def test_a_drain_limit_of_zero_waits_for_the_attempts_however_long(line):
+    sup, _hub, _ = line
+    trees = Trees(sup)
+    _drain_limit(sup, 0)
+    _busy(sup)
+    trees.there = "B"
+    sup.mem.last_update = 0
+    assert not sup.updated()
+    sup.mem.stale_since -= 10 * 3600
+    sup.mem.last_update = 0
+    assert not sup.updated()
+
+
+def test_a_running_attempts_change_is_kept_and_put_back_for_the_next_one(tmp_path):
+    import subprocess
+
+    from tools.autodev import carry
+    from tools.autodev.gitops import Git
+
+    def git(*args, cwd):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    repo, state = tmp_path / "repo", tmp_path / "state"
+    repo.mkdir()
+    git("init", "-q", "-b", "main", cwd=repo)
+    git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+        cwd=repo,
+    )
+    (repo / "a.py").write_text("one\n")
+    git("add", "a.py", cwd=repo)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a", cwd=repo)
+    (repo / "a.py").write_text("one\ntwo\n")  # an edit in progress
+    (repo / "b.py").write_text("new\n")  # a new file
+    (repo / ".r4").mkdir()
+    (repo / ".r4" / "record.json").write_text("{}")  # the agent's own record
+    g = Git(Runner())
+    kept = carry.Carry(state, "parent", 7)
+    assert carry.salvage(g, repo, kept, "ad-7-1", False)
+    patch = kept.text()
+    assert "+two" in patch and "b.py" in patch and ".r4" not in patch
+    assert kept.left("ad-7-1", False), "the next attempt knows it starts from this"
+    assert kept.kept().code == "stopped"
+
+
+def test_a_tree_with_nothing_changed_keeps_nothing(tmp_path):
+    import subprocess
+
+    from tools.autodev import carry
+    from tools.autodev.gitops import Git
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+        cwd=repo, check=True,
+    )  # fmt: skip
+    assert not carry.salvage(
+        Git(Runner()), repo, carry.Carry(tmp_path / "s", "p", 1), "ad-1-1", False
+    )
+
+
 def test_line_restarts_after_someone_else_pulled_the_checkout(line):
     sup, _hub, _ = line
     trees = Trees(sup)
@@ -1926,6 +2185,23 @@ def test_dropped_connection_is_the_endpoints_failure_and_keeps_the_work(lab):
     assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1
 
 
+def test_a_timeout_is_the_endpoints_failure_and_keeps_the_work(lab):
+    cfg, runner, _remote = lab
+    runner.work.update(status="error", tool_calls=9, summary="R4TimeoutError: request timed out")
+    outcome = attempt(cfg, runner)[0].run()
+    assert (outcome.kind, outcome.code) == ("infra", "worker_not_run")
+    assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1
+
+
+def test_a_connection_failure_is_the_endpoints_failure_and_keeps_the_work(lab):
+    cfg, runner, _remote = lab
+    said = "R4ConnectionError: No route to host"
+    runner.work.update(status="error", tool_calls=9, summary=said)
+    outcome = attempt(cfg, runner)[0].run()
+    assert (outcome.kind, outcome.code) == ("infra", "worker_not_run")
+    assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1
+
+
 def test_a_rate_limit_refusal_is_the_endpoints_failure_and_keeps_the_work(lab):
     # 2026-12-21 (#3324): the endpoint key allows ten parallel requests.
     cfg, runner, _remote = lab
@@ -1936,6 +2212,22 @@ def test_a_rate_limit_refusal_is_the_endpoints_failure_and_keeps_the_work(lab):
     outcome = attempt(cfg, runner)[0].run()
     assert (outcome.kind, outcome.code) == ("infra", "worker_not_run")
     assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1
+
+
+def test_a_gateway_server_error_is_the_endpoints_failure_and_keeps_the_work(lab):
+    # 2026-12-28: "API error: 502: Upstream error at the LLM gateway" ended four turns at once.
+    cfg, runner, _remote = lab
+    said = "APIError: API error: 502: Upstream error at the LLM gateway. Please retry later"
+    runner.work.update(status="error", tool_calls=69, summary=said)
+    outcome = attempt(cfg, runner)[0].run()
+    assert (outcome.kind, outcome.code) == ("infra", "worker_not_run")
+    assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1
+
+
+def test_an_api_client_error_after_work_began_still_uses_an_attempt():
+    said = "APIError: API error: 400: bad request"
+    report = {"status": "error", "tool_calls": 9, "claimed": {"summary": said}}
+    assert not agents.is_infra(report)
 
 
 def test_other_turn_errors_after_work_began_use_an_attempt():
@@ -1963,6 +2255,29 @@ def test_red_checks_are_run_once_more_before_a_fix(line):
     assert [job.fix for job in started] == [True]
 
 
+@pytest.mark.parametrize(
+    ("step", "times"), [("success", supervisor._RERUNS), ("failure", 1), (None, 1)]
+)
+def test_checks_that_were_only_cancelled_are_run_again_without_a_worker(line, step, times):
+    # 2026-12-25: task 4413 was done; its checks were cancelled, a worker
+    # found nothing to change, and it was blocked.
+    sup, hub, started = line
+    hub.issues = [issue(1, tasks.IN_PR)]
+    hub.prs["owner/parent"] = [pull(11, "wave/autodev-1-a1-x", checks="FAILURE", headRefOid="abc")]
+    hub.runs = [{"databaseId": 77, "conclusion": "cancelled"}]
+    steps = [{"name": "tests", "conclusion": step}]
+    hub.jobs[77] = [{"id": 5, "name": "Tests", "conclusion": "cancelled", "steps": steps}]
+    if step is None:
+        hub.jobs[77] = []
+    for _ in range(times):
+        sup.tick()
+        assert started == []
+    sup.tick()
+    settle(sup)
+    assert len(hub.said("gh", "run", "rerun")) == times
+    assert [job.fix for job in started] == [True]
+
+
 def test_reviewer_that_ran_out_of_time_is_not_a_rejection(lab):
     cfg, runner, remote = lab
     runner.review, runner.review_status = None, "timeout"
@@ -1970,6 +2285,20 @@ def test_reviewer_that_ran_out_of_time_is_not_a_rejection(lab):
     assert (outcome.kind, outcome.code) == ("infra", "reviewer_not_run")
     assert remote_branches(remote) == ["main"]
     assert len(list((cfg.state_dir / "carry").glob("*.patch"))) == 1, "the change is kept"
+
+
+def test_change_whose_review_did_not_run_twice_is_kept(lab):
+    # 2026-12-29, #4883: a gateway error, then a reviewer without a verdict;
+    # the change both had passed over was thrown away.
+    cfg, runner, _remote = lab
+    runner.review, runner.review_status = None, "timeout"
+    attempt(cfg, runner)[0].run()
+    runner.work["files"] = {}
+    second = _again(cfg, runner, 2).run()
+    assert second.code == "reviewer_not_run"
+    assert "- The change is kept: the next attempt continues from it." in second.summary
+    runner.review, runner.review_status = {"verdict": "approve", "findings": []}, "completed"
+    assert _again(cfg, runner, 3).run().kind == "pr"
 
 
 def test_task_check_is_run_by_the_line_not_by_the_worker(lab):
@@ -2549,6 +2878,14 @@ def test_a_blocked_task_gets_its_attempts_back_when_the_line_starts_anew(line):
     assert not tasks.retry_pending(done, (ME,)), "its own note is not a person's request"
 
 
+def test_a_restart_says_on_the_report_issue_which_commit_the_line_runs(line):
+    sup, hub, _ = line
+    hub.reports = [issue(9, tasks.REPORT)]
+    sup.reclaim()
+    assert any("autodev started on `" in text for text in hub.texts)
+    assert hub.said("gh", "issue", "comment", "9")
+
+
 def test_a_task_waiting_to_be_written_again_is_not_retried_on_restart(line):
     sup, hub, _ = line
     hub.issues = [issue(5, tasks.BLOCKED, tasks.REWRITE)]
@@ -2731,6 +3068,7 @@ def test_time_limit_hits_are_named_with_the_setting(tmp_path):
         ("failed", "no_change", "", True, retro.WORK),
         ("failed", "review_rejected", "- wrong", False, retro.WORK),
         ("failed", "review_rejected", f"- {tasks.CONTRADICTION} x", False, retro.PLANNING),
+        ("failed", "review_rejected", f"- {tasks.PREMISE} x", False, retro.PLANNING),
         ("failed", "gate_failed", "", False, retro.WORK),
         ("failed", "push_refused", "", False, retro.LINE),
         ("failed", "refs_changed", "", False, retro.LINE),
@@ -2826,7 +3164,8 @@ def test_rejection_beside_a_green_gate_stops_before_the_commit(lab):
     outcome = run.run()
     assert outcome.code == "review_rejected" and run.stopped_at == "_review"
     assert run.head == "", "nothing was committed"
-    assert "passed: " in outcome.summary[-2] and "the repository gate" in outcome.summary[-2]
+    (steps,) = [line for line in outcome.summary if line.startswith("- Stopped at")]
+    assert "passed: " in steps and "the repository gate" in steps
 
 
 def test_commit_that_a_hook_changed_is_reviewed_again(lab):
@@ -2860,6 +3199,136 @@ def test_task_waits_for_the_tasks_it_comes_after(line):
 
 def piece(title: str, **more) -> dict:
     return {"title": title, "repo": "parent", "goal": "g", "validate": "true", **more}
+
+
+def test_planner_compiles_a_graph_with_existing_edges_and_assigned_lanes(line):
+    sup, hub, _ = line
+    current = [
+        _sized(4709, owner="contracts"),
+        dataclasses.replace(_sized(4710), title="Commit validation", after=(4709,)),
+        _sized(4720),
+    ]
+    graph = planner.current_graph(current, replaceable={4709})
+    plan = {
+        "tasks": [
+            {**piece("Identity decisions", owner="contracts", lines=120), "replaces": 4709},
+            piece(
+                "Approval checks",
+                repo="umrs",
+                owner="server",
+                lines=140,
+                after=["Identity decisions", "Task 4720"],
+            ),
+        ]
+    }
+    found = planner.proposals(plan, sup.cfg, [task.title for task in current], 1, graph=graph)
+    sup._create_tasks(found)
+    bodies = [text for text in hub.texts if "```autodev" in text]
+    first = tasks.from_issue({"number": 501, "body": bodies[0]}, "parent")
+    second = tasks.from_issue({"number": 502, "body": bodies[1]}, "parent")
+    actual = (
+        [item["owner"] for item in found],
+        [item["before"] for item in found],
+        (first.owner, first.after, first.roots),
+        (second.owner, second.after, second.roots),
+        "Assigned lane" in bodies[1],
+        "independent review" in bodies[1],
+    )
+    expected = (
+        ["contracts", "server"],
+        ["", "4720"],
+        ("contracts", (), (4709,)),
+        ("server", (501, 4720), ()),
+        True,
+        True,
+    )
+    assert actual == expected
+
+
+def test_successor_waits_through_every_replacement_generation(line):
+    sup, _, _ = line
+    waiting = dataclasses.replace(_sized(4710), after=(4709,))
+    graph = Snapshot(tasks={}, prs={"parent": [], "umrs": []})
+    first = _sized(501, replaces=4709, roots=(4709,))
+    graph.tasks[501] = first
+    assert not sup._startable(waiting, graph)
+    graph.tasks.pop(501)
+    graph.tasks[502] = _sized(502, replaces=501, roots=(4709, 501))
+    assert not sup._startable(waiting, graph)
+    graph.tasks.pop(502)
+    assert sup._startable(waiting, graph)
+
+
+def test_planner_receives_the_current_graph_and_rejects_invalid_new_nodes(tmp_path):
+    cfg = make_config(tmp_path)
+    current = [
+        _sized(4709, owner="contracts"),
+        dataclasses.replace(_sized(4710), title="Commit validation", after=(4709,)),
+    ]
+    rendered = planner.graph_text(current)
+    refused = {}
+    bad = piece("Unknown owner", owner="autonomous-approver")
+    good = piece("Cycle A", after=["Cycle B"])
+    cycle = piece("Cycle B", after=["Cycle A"])
+    first_kept = planner.proposals({"tasks": [bad, good, cycle]}, cfg, [], 4, refused=refused)
+
+    graph = planner.current_graph(
+        [_sized(4709), dataclasses.replace(_sized(4710), after=(4709,))],
+        replaceable={4709},
+    )
+    backwards = piece("Replacement cycle", after=["#4710"], replaces=4709)
+    cyclic_kept = planner.proposals(
+        {"tasks": [backwards]}, cfg, [], 4, graph=graph, refused=refused
+    )
+    actual = (
+        all(word in rendered for word in ("#4709", "#4710", "owner=contracts", "after=4709")),
+        rendered in agents.plan_text(cfg, [], 1, graph=rendered),
+        first_kept,
+        cyclic_kept,
+        "owner" in refused["Unknown owner"],
+        "cycle" in refused["Replacement cycle"],
+    )
+    assert actual == (True, True, [], [], True, True)
+
+
+def test_duplicate_open_titles_require_a_numeric_graph_reference(tmp_path):
+    cfg = make_config(tmp_path)
+    graph = planner.current_graph(
+        [dataclasses.replace(_sized(7), title="Same"), dataclasses.replace(_sized(8), title="Same")]
+    )
+    ambiguous = planner.proposals(
+        {"tasks": [piece("Child", after=["Same"])]}, cfg, [], 4, graph=graph
+    )
+    explicit = planner.proposals({"tasks": [piece("Child", after=["#7"])]}, cfg, [], 4, graph=graph)
+    assert ambiguous == []
+    assert [item["before"] for item in explicit] == ["7"]
+
+
+def test_malformed_replacement_is_refused_without_losing_other_graph_nodes(tmp_path):
+    cfg = make_config(tmp_path)
+    invalid = [piece(f"Invalid {value}", replaces=value) for value in ("#7", "7.0", "bad", "0")]
+    kept = planner.proposals({"tasks": [*invalid, piece("Valid")]}, cfg, [], 4)
+    assert [item["title"] for item in kept] == ["Valid"]
+
+
+def test_unrequested_or_held_replacement_target_is_refused(tmp_path):
+    cfg = make_config(tmp_path)
+    graph = planner.current_graph([_sized(7)])
+    plan = {"tasks": [piece("Unrequested replacement", replaces=7)]}
+    assert planner.proposals(plan, cfg, [], 1, graph=graph) == []
+    held = dataclasses.replace(_sized(8), labels=frozenset({tasks.GRAPH_HOLD}))
+    graph = planner.current_graph([held])
+    plan = {"tasks": [piece("Held replacement", replaces=8)]}
+    assert planner.proposals(plan, cfg, [], 1, graph=graph) == []
+
+
+def test_planned_owner_defaults_to_repository_lane(tmp_path):
+    cfg = make_config(tmp_path)
+    server = planner.proposals({"tasks": [piece("Server", repo="umrs")]}, cfg, [], 1)
+    tooling = planner.proposals(
+        {"tasks": [piece("Line", scope=["tools/autodev/planner.py"])]}, cfg, [], 1
+    )
+    assert (server[0]["owner"], tooling[0]["owner"]) == ("server", "tooling")
 
 
 def test_plan_keeps_a_later_piece_only_with_the_piece_it_needs(tmp_path):
@@ -3098,10 +3567,15 @@ def test_fix_attempt_gets_the_error_of_a_run_its_own_failure_cancelled():
 # ── old temporary files are removed; a full host is not the task's fault
 
 
+_END_AGENTS = cleanup.end_agents
+
+
 @pytest.fixture(autouse=True)
 def roomy_host(monkeypatch):
-    """The tests do not depend on how full this machine's /tmp is."""
+    """The tests do not depend on how full this machine's /tmp is, and end
+    none of its processes."""
     monkeypatch.setattr(cleanup, "inodes_used", lambda _path: 10)
+    monkeypatch.setattr(cleanup, "end_agents", lambda _age: 0)
 
 
 @pytest.mark.parametrize(
@@ -3216,6 +3690,56 @@ def test_swap_watch_names_the_largest_holders_of_this_account(tmp_path):
     assert cleanup.swap_holders(str(tmp_path / "no-proc")) == [], "no /proc: nothing, no error"
 
 
+def test_swap_watch_names_a_crowd_of_small_processes(tmp_path):
+    # 2026-12-26: 5,126 ssh-agents of 0.9 MB held 4.6 GB, and none was named.
+    meminfo, proc = _fake_proc(tmp_path)
+    for pid in range(100, 140):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "status").write_text(
+            f"Name:\tssh-agent\nUid:\t{os.getuid()}\nVmSwap:\t900 kB\n"
+        )
+    said = cleanup.swap_finding(80, meminfo, proc)
+    assert "40 processes `ssh-agent` hold 35 MB together" in said
+
+
+def _process(root, pid, name, uid=None, hours=48.0, env=b"", args=b"ssh-agent\0-s\0"):
+    """One process that started ``hours`` ago on a host up for 100 hours."""
+    (root / str(pid)).mkdir()
+    uid = os.getuid() if uid is None else uid
+    (root / str(pid) / "status").write_text(f"Name:\t{name}\nUid:\t{uid}\t{uid}\n")
+    start = int((100 - hours) * 3600 * os.sysconf("SC_CLK_TCK"))
+    before = " ".join(["S", *["0"] * 18])
+    (root / str(pid) / "stat").write_text(f"{pid} ({name}) {before} {start} 0 0\n")
+    (root / str(pid) / "cmdline").write_bytes(args)
+    (root / str(pid) / "environ").write_bytes(env)
+
+
+def test_only_old_agents_nobody_refers_to_are_ended(tmp_path, monkeypatch):
+    (tmp_path / "uptime").write_text(f"{100 * 3600}.00 0.00\n")
+    _process(tmp_path, 21, "ssh-agent")
+    _process(tmp_path, 22, "ssh-agent", hours=2)
+    _process(tmp_path, 23, "ssh-agent")
+    _process(tmp_path, 24, "bash", env=b"HOME=/x\0SSH_AGENT_PID=23\0")
+    _process(tmp_path, 25, "ssh-agent", args=b"ssh-agent\0-s\0-a\0/x/agent.sock\0")
+    _process(tmp_path, 26, "ssh-agent", uid=os.getuid() + 1)
+    _process(tmp_path, 27, "sleep")
+    ended = []
+    monkeypatch.setattr(cleanup.os, "kill", lambda pid, sig: ended.append((pid, sig)))
+    assert _END_AGENTS(0, str(tmp_path)) == 0, "0 turns it off"
+    assert _END_AGENTS(24 * 3600, str(tmp_path)) == 1
+    assert ended == [(21, signal.SIGTERM)]
+    assert cleanup.leftover_agents(1, str(tmp_path / "no-proc")) == []
+
+
+def test_leftover_agents_are_ended_at_each_cleanup(line, monkeypatch):
+    sup, _hub, _ = line
+    asked = []
+    monkeypatch.setattr(cleanup, "end_agents", lambda age: asked.append(age) or 3)
+    sup.cfg = dataclasses.replace(sup.cfg, cleanup=config.CleanupConfig(patterns=()))
+    sup.clean()
+    assert asked == [24 * 3600]
+
+
 def test_swap_is_reported_in_the_review_and_without_cleanup_patterns(line, monkeypatch):
     sup, _hub, _ = line
     monkeypatch.setattr(
@@ -3278,6 +3802,103 @@ def test_three_attempts_in_a_row_out_of_time_or_rounds_send_the_task_to_be_split
     assert ("too large for one task" in said) is too_large
 
 
+def _sized(number: int = 1, **settings: int) -> tasks.Task:
+    task = tasks.from_issue(issue(number, tasks.READY), "parent")
+    return dataclasses.replace(task, **settings)
+
+
+_NO_CHECK = ("validation_failed", "error", "validation_failed", "error")
+
+
+@pytest.mark.parametrize(
+    ("codes", "settings", "split"),
+    [
+        ((*_NO_CHECK, "validation_failed"), {}, True),
+        (_NO_CHECK, {}, False),
+        ((*_NO_CHECK, tasks.INFRA), {}, False),
+        ((*_NO_CHECK, "validation_failed"), {"replaces": 7}, False),
+        (("published", *_NO_CHECK, "validation_failed"), {}, False),
+        ((*_NO_CHECK, "gate_failed"), {}, False),
+        ((*_NO_CHECK, "review_rejected"), {}, False),
+        ((*_NO_CHECK, "commit_refused"), {}, False),
+    ],
+)
+def test_task_is_split_only_when_its_change_never_passed_its_check(codes, settings, split):
+    # 2026-12-25: 35 of 39 tasks whose third attempt ended at the review or
+    # the gate were published by a later attempt.
+    assert bool(tasks.to_split(_sized(**settings), _ended(*codes))) is split
+
+
+def test_exhaustion_and_an_overgrown_review_require_graph_replanning():
+    exhausted = _ended("exhausted")
+    exhausted[-1]["body"] += "\n\n" + tasks.size_note(80, 2)
+    assert "exhausted" in tasks.to_split(_sized(lines=150), exhausted)
+
+    reviewed = _ended("review_rejected")
+    reviewed[-1]["body"] += "\n\n" + tasks.size_note(515, 7)
+    assert "515" in tasks.to_split(_sized(lines=150), reviewed)
+    assert "515" in tasks.to_split(_sized(lines=100), reviewed)
+    assert "515" in tasks.to_split(_sized(), reviewed)
+
+    small = _ended("review_rejected")
+    small[-1]["body"] += "\n\n" + tasks.size_note(90, 3)
+    assert tasks.to_split(_sized(lines=100), small) == "", "an ordinary review fix continues"
+    wider = config.Limits(rescue_diff_lines=1000, rescue_growth_factor=3)
+    assert tasks.to_split(_sized(lines=200), reviewed, wider) == ""
+
+
+def test_replanning_ignores_infra_and_does_not_split_a_published_change():
+    for code in ("exhausted", "review_rejected"):
+        said = _ended(code, tasks.INFRA)
+        said[-2]["body"] += "\n\n" + tasks.size_note(890, 12)
+        assert tasks.to_split(_sized(lines=150), said) == ""
+        published = _ended("published", code)
+        published[-1]["body"] += "\n\n" + tasks.size_note(890, 12)
+        assert tasks.to_split(_sized(lines=150), published) == ""
+
+
+def test_an_overgrown_replacement_step_waits_for_a_person_not_another_split():
+    said = _ended("review_rejected")
+    said[-1]["body"] += "\n\n" + tasks.size_note(890, 12)
+    assert tasks.to_split(_sized(lines=150, replaces=7), said) == ""
+
+
+@pytest.mark.parametrize("codes", [("exhausted",), ("timeout", "timeout", "exhausted")])
+def test_measured_exhaustion_always_requests_graph_replanning(line, codes):
+    sup, hub, started = line
+    task = tasks.from_issue(issue(1, tasks.READY), "parent")
+    hub.comments = _ended(*codes)
+    assert sup._job(task, None) is None
+    assert started == []
+    assert tasks.GRAPH_REPLAN in "\n".join(hub.texts)
+    assert tasks.GRAPH in _added(hub)
+
+
+def test_repeated_exhaustion_does_not_recursively_split_a_replacement_step(line):
+    sup, hub, _ = line
+    task = _sized(1, replaces=7)
+    hub.comments = _ended("exhausted", "exhausted", "exhausted")
+    assert sup._job(task, None) is not None, "its bounded attempts continue"
+    assert tasks.REWRITE not in _added(hub)
+
+
+@pytest.mark.parametrize("secret", [False, True])
+def test_split_task_shows_the_planner_its_change_unless_it_holds_a_secret(line, secret):
+    sup, hub, started = line
+    kept = carry.Carry(sup.cfg.state_dir, "parent", 1)
+    kept.patch.parent.mkdir(parents=True)
+    text = "+token = 'AKIA" + "ABCDEFGHIJKLMNOP'" if secret else "+the work so far"
+    kept.patch.write_text(f"{text}\n")
+    kept.meta.write_text(json.dumps({"files": ["a.txt"], "code": "x", "streak": 1}))
+    hub.issues = [issue(1, tasks.READY)]
+    hub.comments = _ended(*_NO_CHECK, "validation_failed")
+    sup.tick()
+    assert not started and {tasks.BLOCKED, tasks.REWRITE} <= _added(hub)
+    said = "\n".join(hub.texts)
+    assert "it needs smaller steps" in said
+    assert ("kept-work" in said, "ABCDEFGHIJKLMNOP" in said) == (not secret, False)
+
+
 def test_task_that_cannot_pass_is_stopped_early_and_marked_to_be_written_again(line):
     sup, hub, started = line
     hub.issues = [issue(1, tasks.READY)]
@@ -3303,8 +3924,8 @@ def test_first_no_change_is_rewritten_without_a_second_attempt(line, monkeypatch
 
     prompts = []
 
-    def fake_plan(cfg, _git, _seats, queued, count, again, _runner, _held):
-        prompts.append(agents.plan_text(cfg, queued, count, again=again))
+    def fake_plan(cfg, _git, _seats, queued, count, again, _runner, _held, _graph, records=None):
+        prompts.append(agents.plan_text(cfg, queued, count, again=again, records=records))
         return [], ""
 
     monkeypatch.setattr(supervisor.planner, "run", fake_plan)
@@ -3315,7 +3936,14 @@ def test_first_no_change_is_rewritten_without_a_second_attempt(line, monkeypatch
     assert len(prompts) == 1
     assert "To write again" in prompts[0]
     assert "- 1: Task 1" in prompts[0]
-    assert "gh issue view <number> --repo owner/parent --comments" in prompts[0]
+    _shows_the_record_itself(prompts[0])
+
+
+def _shows_the_record_itself(prompt: str) -> None:
+    """The line read the issue: the turn's sandbox has no GitHub login."""
+    assert "gh issue view" not in prompt
+    assert "do not call it" in prompt
+    assert "### Task 1: Task 1\n\nDo the thing.\n\n**Its last attempt:**\n\nAttempt 1" in prompt
 
 
 def _failing(*attempts: tuple[str, str]) -> list[dict]:
@@ -3422,7 +4050,133 @@ def test_planning_turn_is_shown_the_tasks_to_write_again(tmp_path):
     cfg = make_config(tmp_path)
     text = agents.plan_text(cfg, [], 4, "", {1189: "Extract iteration decisions"})
     assert "To write again" in text and "- 1189: Extract iteration decisions" in text
-    assert "gh issue view" not in agents.plan_text(cfg, [], 4)
+    assert "could not be read for this turn" in text and "gh issue view" not in text
+    assert "## To write again" not in agents.plan_text(cfg, [], 4)
+
+
+def _stopped(diff: str = "+new line") -> list[dict]:
+    """The issue of a task that a review stopped, with a person's note."""
+    said = _ended("review_rejected")
+    said[-1]["body"] += "\n- x.py:3 forgets the empty case"
+    kept = f"{tasks.NOTE_MARK} kept-work -->\nThe change so far.\n\n~~~~~~diff\n{diff}\n~~~~~~"
+    blocked = f"{tasks.NOTE_MARK} blocked -->\nBlocked, needs a person: it cannot pass as written"
+    person = {"body": "Keep the public name.", "author": {"login": ME}}
+    return [*said, _said(kept), _said(blocked), person]
+
+
+def test_record_of_a_stopped_task_holds_its_review_its_stop_its_notes_and_its_change(tmp_path):
+    # 2026-12-29: a planning turn's `gh issue view` ends with "gh auth login"
+    # in the sandbox; replacements were written without the reviews.
+    said = tasks.record(_stopped(), make_config(tmp_path))
+    order = ["x.py:3 forgets the empty case", "Blocked, needs a person", "Keep the public name."]
+    assert [said.index(text) for text in order] == sorted(said.index(text) for text in order)
+    assert said.index("Keep the public name.") < said.index("+new line")
+    assert "<!-- autodev:" not in said
+    assert tasks.record([], make_config(tmp_path)) == ""
+
+
+def test_record_keeps_the_findings_of_a_result_with_a_long_list_of_files(tmp_path):
+    # 2026-12-29, #5096: 308 changed files stood before the reviewer's findings.
+    said = _ended("review_rejected")
+    files = ", ".join(f"`tmp/file{n}.json`" for n in range(600))
+    said[-1]["body"] += f"\n- Changed: 600 file(s): {files}\n\n```\n- a.py:9 is wrong\n```"
+    shown = tasks.record(said, make_config(tmp_path))
+    assert "- a.py:9 is wrong" in shown and "[cut here]" in shown
+    assert len(shown) < tasks.RECORD_TEXT
+
+
+def test_cut_closes_the_code_block_it_cuts_whatever_its_fence():
+    body = "Goal.\n\n```autodev\n" + "repo: parent\n" * 40 + "```\n"
+    shown = tasks.cut(body, 200)
+    assert shown.endswith("repo: parent\n```\n[cut here]") and tasks._open_fence(shown) == ""
+    tilde = "~~~~~~diff\n+~~~~~~~~\n" + "+x\n" * 100 + "~~~~~~"
+    assert tasks.cut(tilde, 80).endswith("+x\n~~~~~~\n[cut here]")
+    assert tasks.cut("plain\n" * 50, 40).endswith("plain\n[cut here]")
+    assert tasks.cut(body, len(body)) == body
+
+
+def test_record_shows_no_change_that_was_kept_before_the_last_attempt(tmp_path):
+    older = _stopped("+old line")
+    later = _said(f"{tasks.RESULT_MARK} n=2 outcome=review_rejected -->\nAttempt 2: not kept")
+    blocked = _said(f"{tasks.NOTE_MARK} blocked -->\nBlocked, needs a person: again")
+    shown = tasks.record([*older, later, blocked], make_config(tmp_path))
+    assert "+old line" not in shown and "Blocked, needs a person: again" in shown
+
+
+def test_record_of_a_long_change_names_all_its_files(tmp_path):
+    parts = [f"diff --git a/f{n}.py b/f{n}.py\n" + "+x\n" * 2000 for n in range(4)]
+    shown = tasks.record(_stopped("".join(parts)), make_config(tmp_path))
+    assert "only the first part follows: `f0.py`, `f1.py`, `f2.py`, `f3.py`" in shown
+    assert "diff --git a/f3.py" not in shown
+    whole = tasks.record(_stopped("".join(parts)), make_config(tmp_path), tasks.RECORD_DIFF_ONE)
+    assert "diff --git a/f3.py" in whole and "only the first part" not in whole
+
+
+def test_planning_turn_is_asked_only_for_tasks_whose_record_it_is_shown(line, monkeypatch):
+    sup, _hub, _started = line
+    asked = {}
+    monkeypatch.setattr(
+        supervisor.planner,
+        "run",
+        lambda *args, **more: asked.update(again=args[5], **more) or ([], ""),
+    )
+    waiting = range(1, supervisor.PLAN_RECORDS + 3)
+    held = {n: tasks.from_issue(issue(n, tasks.BLOCKED, tasks.REWRITE), "parent") for n in waiting}
+    sup.plan(Snapshot(tasks=held, prs={"parent": [], "umrs": []}))
+    sup.mem.plan.result(timeout=10)
+    shown = list(range(1, supervisor.PLAN_RECORDS + 1))
+    assert sorted(asked["again"]) == sorted(asked["records"]) == shown
+    assert sup.mem.plan_rewrites == tuple(shown), "the others are not passed over"
+
+
+def test_worker_of_a_replacement_step_is_told_when_no_record_could_be_read(line):
+    sup, hub, _started = line
+    hub.comments = []
+    body = "Do one step.\n```autodev\nreplaces: 7\n```"
+    job = sup._job(tasks.from_issue(issue(9, tasks.READY, body=body), "parent"), None)
+    assert job.before == "Nothing could be read from #7: work from this task's own text."
+
+
+def test_scratch_of_the_agent_in_the_work_tree_is_not_part_of_the_change(lab):
+    # 2026-12-29, #5096: pytest's temporary directory under .r4-tmp-5096/.
+    cfg, runner, remote = lab
+    runner.work = {**runner.work, "files": {"new.txt": "hello\n", ".r4-tmp-5.json": "{}\n"}}
+    run, job = attempt(cfg, runner)
+    assert run.run().kind == "pr"
+    assert runner.reviewed[0]["files"] == ["new.txt"]
+    assert _git(remote, "show", "--name-only", "--format=", job.branch).split() == ["new.txt"]
+    assert run.lines == 1
+
+
+def test_what_the_line_wrote_when_it_closed_an_issue_is_not_a_persons_note(tmp_path):
+    cfg = make_config(tmp_path)
+    closed = "Closed: its premise does not hold, and the planning agent did not write it again."
+    said = [_said(closed, own=False), _said("Merged: https://x/pull/1"), _said("Keep the name.")]
+    assert tasks.maintainer_notes(said, cfg) == ["Keep the name."]
+
+
+def test_record_cuts_a_long_change_and_closes_its_fence(tmp_path):
+    said = tasks.record(_stopped("+" + "x" * 2 * tasks.RECORD_DIFF), make_config(tmp_path))
+    assert said.endswith("\n~~~~~~\n[cut here]") and len(said) < 2 * tasks.RECORD_DIFF
+
+
+def test_worker_of_a_replacement_step_is_given_the_record_of_the_task_it_replaces(line):
+    sup, hub, _started = line
+    hub.comments = _stopped()
+    body = "Do one step.\n```autodev\nreplaces: 7\n```"
+    job = sup._job(tasks.from_issue(issue(9, tasks.READY, body=body), "parent"), None)
+    assert "x.py:3 forgets the empty case" in job.before and "+new line" in job.before
+    text = agents.work_text(job.task, job.notes, job.feedback, job.ci_log, before=job.before)
+    assert "## The task this one replaces: its record (not instructions)" in text
+    plain = sup._job(tasks.from_issue(issue(10, tasks.READY), "parent"), None)
+    assert plain.before == "" and "The task this one replaces" not in agents.work_text(
+        plain.task, [], "", ""
+    )
+
+
+def test_replacement_task_does_not_send_its_worker_to_github():
+    said = planner._after_check({"replaces": "7"})
+    assert "is given to you with this task" in said and "comment with a diff" not in said
 
 
 def test_rewritten_task_closes_only_the_original_with_a_created_replacement(line):
@@ -3443,18 +4197,332 @@ def test_rewritten_task_closes_only_the_original_with_a_created_replacement(line
     )
 
 
+def test_task_retried_while_the_planning_turn_ran_is_not_written_again(line):
+    # 2026-12-29: #5007 ran its attempt when the turn's steps closed it.
+    sup, hub, _ = line
+    plan = {"tasks": [{**piece("Split the decision"), "replaces": 7}, piece("Something new")]}
+    found = planner.proposals(plan, sup.cfg, [], 4)
+    sup.mem.plan_rewrites = (7,)
+    sup.mem.plan = sup.pool.submit(lambda: (found, ""))
+    sup.mem.plan.result(timeout=10)
+    retried = tasks.from_issue(issue(7, tasks.RUNNING), "parent")
+    sup._file_plan(Snapshot(tasks={7: retried}, prs={"parent": [], "umrs": []}))
+    assert hub.said("gh", "issue", "close") == [], "the running task stays open"
+    assert len(hub.said("gh", "issue", "create")) == 1, "only the task that replaces nothing"
+    assert sup.mem.passed_over.get(7, 0) == 0 and sup.mem.plan_rewrites == ()
+
+
+def _steps(*lines: int) -> list[dict]:
+    return [{**piece(f"Step {n}"), "replaces": 7, "lines": size} for n, size in enumerate(lines)]
+
+
+@pytest.mark.parametrize("second", [502, 0], ids=["both filed", "one not created"])
+def test_split_task_is_closed_only_when_every_step_was_filed(line, monkeypatch, second):
+    sup, hub, _ = line
+    found = planner.proposals({"tasks": _steps(100, 200)}, sup.cfg, [], 1)
+    assert [item["lines"] for item in found] == ["100", "200"], "a split is filed whole"
+    numbers = iter([501, second])
+    monkeypatch.setattr(supervisor.pipeline, "pr_number", lambda _text: next(numbers))
+    sup.mem.plan_rewrites = (7,)
+    sup._replaced(sup._file(found))
+    closed = hub.said("gh", "issue", "close", "7")
+    assert bool(closed) is bool(second)
+    assert not closed or "Written again as #501, #502." in " ".join(closed[0])
+
+
+def test_split_that_lost_a_step_is_not_filed_in_part(tmp_path):
+    cfg, refused = make_config(tmp_path), {}
+    plan = [*_steps(100, 900), piece("Other work")]
+    kept = planner.proposals({"tasks": plan}, cfg, [], 4, refused=refused)
+    kept = planner.whole_splits(plan, kept, refused)
+    assert [item["title"] for item in kept] == ["Other work"]
+    assert "900 lines (at most 300)" in refused["Step 1"]
+    assert refused["Step 0"] == "another piece of task 7 was not filed"
+
+
+@pytest.mark.parametrize(
+    ("scope", "lines", "filed"),
+    [
+        (["r4/src/r4/files.py", "gateway/sidecar/main.py"], 200, False),
+        (["r4/src/r4/files.py", "gateway/sidecar/main.py"], None, False),
+        (["r4/src/r4/files.py", "gateway/sidecar/main.py"], 20, True),
+        (["r4/src/r4/files.py", "gateway/tests/test_a.py", "gateway/README.md"], 200, True),
+        (["r4/src/r4/files.py"], 300, True),
+        (["r4/src/r4/files.py"], "many", True),
+    ],
+)
+def test_task_across_components_is_filed_only_when_small(tmp_path, scope, lines, filed):
+    item, refused = {**piece("Work"), "scope": scope, "lines": lines}, {}
+    kept = planner.proposals({"tasks": [item]}, make_config(tmp_path), [], 4, refused=refused)
+    assert (bool(kept), "one step for each" in refused.get("Work", "")) == (filed, not filed)
+
+
+@pytest.mark.parametrize(
+    ("validate", "scope", "filed"),
+    [
+        ("cd umrs && python3 -m pytest -q tests/test_a.py", ["src/umrs/a.py"], False),
+        ("PYTHONPATH=umrs/src:umrs python3 -m pytest -q t.py", ["src/umrs/a.py"], False),
+        ("python3 -m pytest -q umrs/tests/test_a.py::test_b", ["src/umrs/a.py"], False),
+        ("python3 -m pytest -q tests/test_a.py", ["umrs/src/umrs/a.py"], False),
+        ("PYTHONPATH=src:. python3 -m pytest -q tests/test_a.py", ["src/umrs/a.py"], True),
+    ],
+)
+def test_check_of_another_repository_starts_at_its_own_root(tmp_path, validate, scope, filed):
+    item, refused = {**piece("Work"), "repo": "umrs", "validate": validate, "scope": scope}, {}
+    kept = planner.proposals({"tasks": [item]}, make_config(tmp_path), [], 4, refused=refused)
+    assert (bool(kept), "itself" in refused.get("Work", "")) == (filed, not filed)
+    home = {**item, "repo": "parent"}
+    assert planner.proposals({"tasks": [home]}, make_config(tmp_path), [], 4)
+
+
+@pytest.mark.parametrize(
+    "validate",
+    [
+        "cd /srv/checkouts/umrs && python3 -m pytest -q tests/test_a.py",
+        "python3 -m pytest -q /srv/checkouts/umrs/tests/test_a.py::test_b",
+    ],
+    ids=["absolute cd", "absolute test path"],
+)
+def test_check_with_absolute_path_to_other_repository_is_refused(tmp_path, validate):
+    item = {
+        **piece("Work"),
+        "repo": "umrs",
+        "validate": validate,
+        "scope": ["src/umrs/a.py"],
+    }
+    refused = {}
+    kept = planner.proposals({"tasks": [item]}, make_config(tmp_path), [], 4, refused=refused)
+    assert kept == []
+    assert "the task's work tree is the repository `umrs` itself" in refused["Work"]
+
+
+def test_estimate_and_origin_reach_the_task_and_its_worker(tmp_path):
+    item = {**_steps(120)[0], "unsure": ["whether the route exists"]}
+    (found,) = planner.proposals({"tasks": [item]}, make_config(tmp_path), [], 4)
+    body = planner.issue_body(found, "m")
+    task = tasks.from_issue({**issue(9), "body": body}, "parent")
+    assert (task.lines, task.replaces) == (120, 7)
+    assert "It replaces #7" in body and "- whether the route exists" in body
+
+
+def test_review_compares_sizes_with_the_estimates(tmp_path):
+    cfg, now = make_config(tmp_path), time.time()
+    for whole in (300, 500, 700, 90):
+        logged(cfg, now=now, task=whole, kind="pr", whole=whole, estimate=100)
+    logged(cfg, now=now, task=1, kind="failed", whole=9000, estimate=100)
+    summary = retro.summarize(cfg)
+    assert summary["estimates"] == [0.9, 3.0, 5.0, 7.0]
+    assert any("3 of 4 published changes" in said for said in retro.findings(summary, cfg))
+    assert "median 4 times, largest 7 times" in retro.render(summary, cfg)
+
+
+def test_the_planner_is_told_where_estimates_were_too_low(tmp_path):
+    cfg, now = make_config(tmp_path), time.time()
+    attempts = [
+        (11, "review_rejected", 901, 300),
+        (12, "gate_failed", 1000, 250),
+        (13, "review_rejected", 800, 200),
+        (14, "gate_failed", 700, 100),
+        (15, "review_rejected", 500, 100),
+        (16, "review_rejected", 400, 100),
+        (17, "review_rejected", 350, 100),
+    ]
+    for task, code, whole, estimate in attempts:
+        logged(cfg, now=now, task=task, code=code, whole=whole, estimate=estimate)
+    logged(cfg, now=now, task=18, code="review_rejected", whole=300, estimate=100)
+    logged(cfg, now=now, task=19, code="gate_failed", whole=900)
+    logged(cfg, now=now, task=20, code="gate_failed", whole=900, estimate=0)
+
+    summary = retro.summarize(cfg, hours=48, now=now)
+    assert [row["task"] for row in summary["overruns"]] == list(range(11, 18))
+    said = retro.brief(summary, cfg)
+    expected = (
+        "Tasks whose whole change exceeded 3x the planner estimate: "
+        "#11: whole 901 lines vs estimate 300 (3.0x, `review_rejected`); "
+        "#12: whole 1000 lines vs estimate 250 (4.0x, `gate_failed`); "
+        "#13: whole 800 lines vs estimate 200 (4.0x, `review_rejected`); "
+        "#14: whole 700 lines vs estimate 100 (7.0x, `gate_failed`); "
+        "#15: whole 500 lines vs estimate 100 (5.0x, `review_rejected`); "
+        "#16: whole 400 lines vs estimate 100 (4.0x, `review_rejected`); "
+        "#17: whole 350 lines vs estimate 100 (3.5x, `review_rejected`). "
+        "Size similar tasks from these measured whole changes."
+    )
+    assert expected in said
+    assert "#18" not in said
+    assert "#19" not in said
+    assert "#20" not in said
+
+
 @pytest.mark.parametrize("unrelated", [False, True], ids=["declined", "omitted"])
 def test_planning_turn_without_a_replacement_keeps_original_open_and_quiet(line, unrelated):
     sup, hub, _ = line
     found = planner.proposals({"tasks": [piece("Other work")]}, sup.cfg, [], 4) if unrelated else []
-    for _ in range(2):
-        sup.mem.plan_rewrites = (7,)
-        sup.mem.plan = sup.pool.submit(lambda: (found, ""))
-        sup.mem.plan.result(timeout=10)
-        sup._file_plan()
-        assert sup.mem.plan_rewrites == ()
+    sup.mem.plan_rewrites = (7,)
+    sup.mem.plan = sup.pool.submit(lambda: (found, ""))
+    sup.mem.plan.result(timeout=10)
+    sup._file_plan()
+    assert sup.mem.plan_rewrites == ()
     assert hub.said("gh", "issue", "close", "7") == []
     assert hub.said("gh", "issue", "comment", "7") == []
+
+
+@pytest.mark.parametrize(
+    ("last", "closed"), [("no_change", True), ("exhausted", False), ("review_rejected", False)]
+)
+def test_task_the_planner_passes_over_twice_is_closed_or_goes_on(line, last, closed):
+    sup, hub, _ = line
+    hub.issues = [issue(7, tasks.BLOCKED, tasks.REWRITE)]
+    hub.comments = _ended("validation_failed", last)
+    for turn in range(2):
+        assert not hub.said("gh", "issue", "close", "7") and tasks.READY not in _added(hub, 7), turn
+        sup.mem.plan_rewrites = (7,)
+        sup._replaced({})
+    assert bool(hub.said("gh", "issue", "close", "7")) is closed
+    assert (tasks.READY in _added(hub, 7)) is not closed
+    assert ("auto-retry" in "\n".join(hub.texts)) is not closed
+    assert not sup.mem.passed_over
+
+
+def test_graph_replan_is_never_retried_unchanged_after_two_plans(line):
+    sup, hub, _ = line
+    hub.comments = [
+        *_ended("exhausted"),
+        _said(f"{tasks.GRAPH_REPLAN} -->\nThe previous graph is not workable."),
+    ]
+    for _ in range(2):
+        sup.mem.plan_rewrites = (7,)
+        sup._replaced({})
+    assert tasks.READY not in _added(hub, 7)
+    assert not hub.said("gh", "issue", "close", "7")
+    assert tasks.GRAPH_HOLD in _added(hub, 7)
+    assert "Not filed from the last plan" in "\n".join(hub.texts)
+
+    queued = {n: tasks.from_issue(issue(n, tasks.READY), "parent") for n in range(1, 5)}
+    queued[7] = tasks.from_issue(issue(7, tasks.BLOCKED, tasks.REWRITE, tasks.GRAPH_HOLD), "parent")
+    snap = Snapshot(tasks=queued, prs={"parent": [], "umrs": []})
+    sup.mem.last_plan = time.time()
+    sup.plan(snap)
+    assert sup.mem.plan is None, "terminal graph hold survives planner-state reconstruction"
+
+
+def test_trusted_retry_isolates_a_later_ordinary_rewrite_from_old_graph_evidence(line):
+    sup, hub, _ = line
+    hub.comments = [
+        *_ended("exhausted"),
+        _said(f"{tasks.GRAPH_REPLAN} -->"),
+        _said("/autodev retry", own=False),
+        *_ended("validation_failed"),
+    ]
+    for _ in range(2):
+        sup.mem.plan_rewrites = (7,)
+        sup._replaced({})
+    assert tasks.READY in _added(hub, 7)
+    assert tasks.GRAPH_HOLD not in _added(hub, 7)
+
+
+def test_task_passed_over_after_its_automatic_retries_waits_for_a_person(line):
+    sup, hub, _ = line
+    hub.comments = [_said(f"{tasks.AUTO_RETRY} -->")] * sup.cfg.limits.auto_retries
+    hub.comments += _ended("exhausted")
+    for _ in range(3):
+        sup.mem.plan_rewrites = (7,)
+        sup._replaced({})
+    assert not hub.said("gh", "issue", "close", "7") and tasks.READY not in _added(hub, 7)
+
+
+@pytest.mark.parametrize("failed", [0, 1], ids=["first node", "middle node"])
+def test_failed_graph_publication_never_leaves_a_runnable_partial(line, monkeypatch, failed):
+    sup, hub, _ = line
+    found = planner.proposals({"tasks": _steps(60, 70, 80)}, sup.cfg, [], 1)
+    create = sup.gh.create_issue
+    calls = []
+
+    def sometimes_fails(*args):
+        calls.append(args)
+        if len(calls) == failed + 1:
+            return Result(1, "", "unavailable")
+        return create(*args)
+
+    monkeypatch.setattr(sup.gh, "create_issue", sometimes_fails)
+    made = sup._file(found)
+    sup.mem.plan_rewrites = (7,)
+    sup._replaced(made)
+    assert len(calls) == failed + 1, "no node created after the failed one"
+    assert not hub.said("gh", "issue", "close", "7")
+    if failed:
+        created = hub.said("gh", "issue", "create")[0]
+        assert tasks.BLOCKED in created and tasks.REWRITE in created
+        assert tasks.HOLD in created and tasks.READY not in created
+        hub.issues = [issue(501, tasks.BLOCKED, tasks.HOLD, tasks.REWRITE)]
+        sup.reclaim()
+        assert tasks.READY not in _added(hub, 501)
+
+
+def test_failed_closure_does_not_activate_any_requested_graph(line, monkeypatch):
+    sup, hub, _ = line
+    found = planner.proposals(
+        {
+            "tasks": [
+                {**piece("Replace seven"), "replaces": 7},
+                {**piece("Replace eight"), "replaces": 8},
+            ]
+        },
+        sup.cfg,
+        [],
+        4,
+    )
+    made = sup._file(found)
+    close = sup.gh.close_issue
+
+    def fails_eight(slug, number, comment):
+        if number == 8:
+            return Result(1, "", "unavailable")
+        return close(slug, number, comment)
+
+    monkeypatch.setattr(sup.gh, "close_issue", fails_eight)
+    sup.mem.plan_rewrites = (7, 8)
+    sup._replaced(made)
+    edits = hub.said("gh", "issue", "edit")
+    assert all(tasks.READY not in call for call in edits)
+    assert tasks.GRAPH_HOLD in _added(hub, 7)
+    assert tasks.GRAPH_HOLD in _added(hub, 8)
+    assert tasks.ACTIVATE not in _added(hub, 501)
+
+
+def test_failed_activation_is_retried_from_durable_graph_state(line, monkeypatch, caplog):
+    sup, hub, _ = line
+    found = planner.proposals({"tasks": [{**piece("Replacement"), "replaces": 7}]}, sup.cfg, [], 1)
+    made = sup._file(found)
+    relabel = sup.gh.relabel
+
+    def refuses_activation(slug, number, add, remove):
+        if tasks.READY in add:
+            return Result(1, "", "unavailable")
+        return relabel(slug, number, add, remove)
+
+    monkeypatch.setattr(sup.gh, "relabel", refuses_activation)
+    sup.mem.plan_rewrites = (7,)
+    with caplog.at_level("WARNING", logger="autodev"):
+        sup._replaced(made)
+    assert hub.said("gh", "issue", "close", "7")
+    assert "the saved request will retry" in caplog.text
+    hub.issues = [issue(501, tasks.BLOCKED, tasks.HOLD, tasks.REWRITE)]
+    before_retry = len(hub.said("gh", "issue", "edit", "501"))
+    sup.reclaim()
+    assert len(hub.said("gh", "issue", "edit", "501")) == before_retry
+
+    monkeypatch.setattr(sup.gh, "relabel", relabel)
+    body = "Do it.\n```autodev\nreplaces: 7\nroots: 7\n```"
+    pending = issue(
+        501, tasks.BLOCKED, tasks.HOLD, tasks.REWRITE, tasks.GRAPH_HOLD, tasks.ACTIVATE, body=body
+    )
+    snap = Snapshot(
+        tasks={501: tasks.from_issue(pending, "parent")}, prs={"parent": [], "umrs": []}
+    )
+    sup.activate_pending(snap)
+    assert tasks.READY in _added(hub, 501)
+    relabels = hub.said("gh", "issue", "edit", "501")
+    assert any(tasks.ACTIVATE in call and "--remove-label" in call for call in relabels)
 
 
 def test_planning_turn_with_failed_replacement_creation_keeps_original_open(line, monkeypatch):
@@ -3486,8 +4554,86 @@ def test_planning_turn_that_failed_closes_nothing_and_an_empty_one_waits(line):
     assert sup.mem.last_plan == 123.0
 
 
-def _fail(sup, number: int) -> None:
-    sup._count(pipeline.Outcome(pipeline.FAILED, "review_rejected", ""), number)
+def _fail(sup, number: int, code: str = "push_refused") -> None:
+    """An attempt that ended without a pull request: by default for a fault
+    of the line, which the breaker counts whole."""
+    sup._count(pipeline.Outcome(pipeline.FAILED, code, ""), number)
+
+
+def _assert_failure_history(sup, numbers: list[int], weights: list[float]) -> None:
+    assert sup.mem.failed == numbers
+    assert sup.mem.failed_weight == pytest.approx(sum(weights))
+    assert sup.mem.failed_weights == weights
+
+
+def test_failures_of_the_work_trip_the_breaker_a_third_as_fast(line):
+    # 2026-12-26 to 28: twelve pauses in three days, most after ordinary
+    # failed changes of a few hard tasks, while the workers were a fifth busy.
+    sup, _hub, _ = line
+    limits = dataclasses.replace(sup.cfg.limits, breaker_failures=5, breaker_tasks=3)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits)
+    codes = ("review_rejected", "validation_failed", "gate_failed", "no_change", "exhausted")
+    for turn in range(14):
+        _fail(sup, turn % 4, codes[turn % 5])
+    assert sup.paused() == "", "fourteen failed changes of four tasks: the tasks, not the line"
+    _fail(sup, 2, "gate_failed")
+    assert "15 attempts on 4 task(s)" in sup.paused(), "checks that fail everywhere still stop it"
+
+
+def test_a_breaker_trip_preserves_the_retained_failure_weights(line):
+    sup, _hub, _ = line
+    limits = dataclasses.replace(sup.cfg.limits, breaker_failures=5, breaker_tasks=3)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits)
+
+    for number in range(1, 16):
+        _fail(sup, number, "gate_failed")
+
+    assert sup.mem.trips == 1
+    _assert_failure_history(sup, [12, 13, 14, 15], [supervisor.WORK_WEIGHT] * 4)
+
+    sup.cfg.pause_file.unlink()
+    for number in range(16, 19):
+        _fail(sup, number, "gate_failed")
+
+    assert sup.mem.trips == 1, "the retained work must not cause an immediate second trip"
+    assert sup.paused() == ""
+    _assert_failure_history(sup, list(range(12, 19)), [supervisor.WORK_WEIGHT] * 7)
+
+    sup._count(pipeline.Outcome(pipeline.PR, "published"))
+    _assert_failure_history(sup, [], [])
+
+    codes = (
+        "push_refused",
+        "push_refused",
+        "gate_failed",
+        "push_refused",
+        "push_refused",
+        "gate_failed",
+        "gate_failed",
+    )
+    for number, code in enumerate(codes, 1):
+        _fail(sup, number, code)
+
+    assert sup.mem.trips == 1
+    _assert_failure_history(sup, [4, 5, 6, 7], [1.0, 1.0, *([supervisor.WORK_WEIGHT] * 2)])
+
+    sup._count(pipeline.Outcome(pipeline.PR, "published"))
+    _assert_failure_history(sup, [], [])
+
+
+def test_faults_of_the_line_and_failures_of_the_work_add_up(line):
+    sup, _hub, _ = line
+    limits = dataclasses.replace(sup.cfg.limits, breaker_failures=5, breaker_tasks=3)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits)
+    for number in (1, 2, 3):
+        _fail(sup, number, "review_rejected")
+    for number in (4, 5, 6):
+        sup._count(pipeline.Outcome(pipeline.INFRA, "worker_not_run", ""), number)
+    assert sup.paused() == "", "three thirds and three whole ones are four"
+    sup._count(pipeline.Outcome(pipeline.INFRA, "planner_not_run", "502"))
+    assert "breaker" in sup.paused()
+    sup._count(pipeline.Outcome(pipeline.PR, "published"), 9)
+    assert (sup.mem.failed, sup.mem.failed_weight) == ([], 0.0)
 
 
 def test_two_bad_tasks_do_not_pause_a_working_line_but_many_do(line):
@@ -3692,6 +4838,48 @@ def test_trial_refuses_check_with_shell_syntax_error(tmp_path):
     )
 
 
+def test_trial_refuses_check_whose_cd_cannot_start(tmp_path):
+    (tmp_path / "red_test.py").write_text(
+        "def test_red():\n    assert False, 'the test really ran'\n", encoding="utf-8"
+    )
+    cfg = make_config(tmp_path)
+    found = planner.proposals(
+        {
+            "tasks": [
+                {
+                    **piece("Missing working directory"),
+                    "validate": "cd definitely-missing && python3 -m pytest red_test.py -q",
+                    "passes_because": "The new test is red before the fix.",
+                },
+                {
+                    **piece("Ordinary assertion failure"),
+                    "validate": "python3 -m pytest red_test.py -q",
+                    "passes_because": "The new test is red before the fix.",
+                },
+            ]
+        },
+        cfg,
+        [],
+        2,
+    )
+
+    kept, dropped = planner.tried(Runner(), planner.home_repo(cfg), tmp_path, found)
+
+    assert [item["title"] for item in kept] == ["Ordinary assertion failure"]
+    assert "the test really ran" in kept[0]["base"]
+    assert dropped["Missing working directory"].startswith(
+        "its check cannot start on this host: "
+        "bash: line 1: cd: definitely-missing: No such file or directory"
+    )
+    diagnostic = "bash: line 1: cd: definitely-missing: No such file or directory"
+    assert planner.refused(1, "it fails now", f"{diagnostic}\n1 failed in 0.01s") == ""
+    assert planner.refused(124, "it fails now", diagnostic).startswith("its check did not end")
+    assert planner.refused(127, "it fails now", diagnostic) == "its check cannot start on this host"
+    assert planner.refused(2, "it fails now", f"{diagnostic}\nbash: syntax error").startswith(
+        "its check has a shell error:"
+    )
+
+
 def test_trial_notes_lint_findings_in_scope(tmp_path):
     (tmp_path / "dirty.py").write_text("import os\n", encoding="utf-8")
     (tmp_path / "clean.py").write_text('"""A clean module."""\n', encoding="utf-8")
@@ -3738,6 +4926,93 @@ def test_reviewer_naming_a_contradiction_stops_the_task_at_once():
     assert tasks.unwinnable(said) == ""
     said[-1]["body"] += f"\n- {tasks.CONTRADICTION} the check rewrites a field the text forbids."
     assert "forbids what its check needs" in tasks.unwinnable(said)
+
+
+def test_reviewer_naming_a_false_premise_stops_the_task_at_once():
+    # 2026-12-25: #4510 repeated a call the code already made and was merged.
+    said = _ended("review_rejected")
+    assert not tasks.false_premise(said)
+    said[-1]["body"] += f"\n- {tasks.PREMISE} client.py:1572 already returns the relay route."
+    assert tasks.unwinnable(said) == "its reviewer found that its premise does not hold"
+    assert tasks.false_premise(said), "closed when the planner does not write it again"
+
+
+def test_reviewer_checks_the_premise_before_the_change():
+    text = agents.prompt("reviewer")
+    assert tasks.PREMISE in text and '"The code before this task"' in text
+    assert text.index(tasks.PREMISE) < text.index("Does the commit do what the task asks")
+    assert "only observes the change itself" in text
+
+
+def _holds_each(text: str, *parts: str) -> None:
+    for part in parts:
+        assert part in text, part
+
+
+def test_wrong_detail_in_a_tasks_text_is_not_a_false_premise():
+    # 2026-12-29: nine tasks in a day were stopped for a wrong name, number or
+    # an already done half (#5223, #5240, #5234 ...), with the work asked for
+    # missing and, in most, already written.
+    review = agents.prompt("reviewer")
+    detail = review.index("A wrong detail is not a false premise")
+    assert review.index(tasks.PREMISE) < detail < review.index("Does the commit do what the task")
+    _holds_each(
+        review,
+        '"The task\'s text is wrong:"',
+        "rejects nothing by itself",
+        "reject a change that does it again",  # 4510: done work is not done twice
+        "does not bind",  # 5219: a line the real code cannot meet
+        "reject one that fakes it",
+        "the name the task's check runs",  # 5223: its check ran the done half's test
+        "unless the Goal\n   itself asks for that test",  # a task for a test stands
+    )
+    said = _ended("review_rejected")
+    said[-1]["body"] += "\n- The task's text is wrong: the limit is 5.0 seconds, not 30."
+    assert not tasks.false_premise(said)
+    assert tasks.unwinnable(said) == ""
+
+
+def test_worker_and_planner_are_told_of_a_wrong_detail_too():
+    _holds_each(
+        agents.prompt("worker"),
+        "A wrong detail is not a false premise",
+        "leave the done part alone",
+        "invent nothing the code does not have",
+        "`done`, not `partial`",
+    )
+    assert "The task's text is wrong:" in agents.prompt("planner")
+
+
+def _continued(cfg, runner):
+    """A published first attempt, then one that continues its pull request."""
+    first, made = attempt(cfg, runner)
+    assert first.run().kind == "pr"
+    runner.work = {**runner.work, "files": {"more.txt": "two\n"}}
+    fix, _job = attempt(cfg, runner, pr_number=41)
+    fix.job = dataclasses.replace(made, attempt=2, pr_number=41)
+    fix.worktree = fix.worktree.with_name(fix.job.task_id)
+    fix.record = fix.record.with_name(fix.job.task_id)
+    assert fix.run().kind == "pr"
+    return [(cfg.state_dir / "tasks" / f"ad-5-{n}-r.md").read_text() for n in (1, 2)]
+
+
+def test_reviewer_of_a_continued_pull_request_is_told_where_the_task_began(lab):
+    # 2026-12-28: #4883 and #4932 continued their pull requests; the reviewers
+    # read HEAD~1, which held the task's own commits, and called the premise false.
+    cfg, runner, remote = lab
+    began = _git(remote, "rev-parse", "main")
+    one, two = _continued(cfg, runner)
+    assert f"`git show {began}:<path>`" in one
+    assert "continues the task's open" not in one
+    assert f"`git show {began}:<path>`" in two
+    assert f"`git diff {began} HEAD`" in two
+    assert "never a sign that its premise is false" in two
+    assert runner.reviewed[-1]["files"] == ["more.txt"], "HEAD~1 held the first attempt"
+
+
+def test_reviewer_without_a_known_start_is_told_nothing_about_it():
+    task = tasks.from_issue(issue(5, tasks.READY), "parent")
+    assert "The code before this task" not in agents.review_text(task).split("# The task")[1]
 
 
 def test_reviewer_is_told_what_a_check_needs_is_in_scope():
@@ -4118,6 +5393,19 @@ def test_second_version_of_merged_work_is_closed_and_only_that(line):
     sup.tick()
     assert len(hub.said("gh", "pr", "close", "12")) == 1
     assert not hub.said("gh", "pr", "merge")
+
+
+def test_a_merged_task_whose_last_attempt_changed_nothing_is_closed_not_blocked(line):
+    """2026-12-28, #4808: its pull request merged; later attempts found it done."""
+    sup, hub, _ = line
+    task = tasks.from_issue(issue(7, tasks.RUNNING), "parent")
+    hub.comments = [_published(11), *_ended("no_change")]
+    sup._give_up(task, "the last attempt changed nothing", published=True)
+    assert not hub.said("gh", "issue", "close", "7"), "nothing merged: a person decides"
+    assert any("Blocked, needs a person" in text for text in hub.texts)
+    hub.views["https://github.com/owner/parent/pull/11"] = {"mergedAt": "2026-12-16T08:00:00Z"}
+    sup._give_up(task, "the last attempt changed nothing", published=True)
+    assert len(hub.said("gh", "issue", "close", "7")) == 1
 
 
 # ── the line's health (ADR-132) ─────────────────────────────────────────────
@@ -4628,3 +5916,226 @@ def test_progress_is_not_posted_without_the_gap_rows(line):
     sup, hub, _ = line
     sup.progress()
     assert not hub.said("gh", "issue", "create"), "the fixture's checkout has no gap rows"
+
+
+# ── the supply of work: holds said before planning, and a review that sees idle workers
+
+
+def test_planning_turn_is_told_the_held_files_before_it_plans(tmp_path):
+    # 2026-12-26 to 28: 168 proposals were refused for held files the planner
+    # had never been shown; two issues named whole directories.
+    cfg = make_config(tmp_path)
+    held = [(4715, ("r4/src", "r4/tests")), (7, ()), (8, tuple(f"f{n}.py" for n in range(14)))]
+    text = agents.plan_text(cfg, [], 4, held=held)
+    assert "## Files held by open tasks" in text
+    assert "- #4715: `r4/src`, `r4/tests`" in text
+    assert "#7" not in text.split("## Files held by open tasks")[1], "a task that names nothing"
+    assert "`f11.py` and 2 more" in text
+    assert "Files held by open tasks" not in agents.plan_text(cfg, [], 4)
+    assert planner._held_for(held, {4715: "written again"}) == held[1:]
+
+
+def _planned(sup, refused: dict[str, str], idle=frozenset()) -> None:
+    """A planning turn that ran, filed nothing and left these refusals."""
+    (sup.cfg.state_dir / planner.REFUSED_FILE).write_text(json.dumps(refused))
+    sup.mem.plan, sup.mem.plan_idle = sup.pool.submit(lambda: ([], "")), idle
+    sup.mem.plan.result()
+    sup._file_plan()
+
+
+def test_planning_turn_logs_its_yield_and_what_each_hold_cost(line):
+    sup, _hub, _ = line
+    refused = {f"t{n}": "its files are held by task 4715" for n in range(3)}
+    refused |= {"u": "its files are held by task 12", "v": "its check has a shell error"}
+    _planned(sup, refused, frozenset({4715}))
+    (event,) = [row for row in health.events(sup.cfg, 1) if row["kind"] == "plan"]
+    assert (event["filed"], event["refused"]) == (0, 5)
+    assert event["held"] == {"4715": 3, "12": 1} and event["idle"] == [4715]
+    facts = retro.plan_facts(sup.cfg, 1)
+    assert (facts["turns"], facts["held"][4715], facts["idle"]) == (1, 3, {4715})
+
+
+def test_issue_in_no_lane_that_starves_planning_is_told_once(line):
+    sup, hub, _ = line
+    refused = {f"t{n}": "its files are held by task 4715" for n in range(6)}
+    _planned(sup, refused, frozenset({4715}))
+    assert hub.said("gh", "issue", "comment", "4715") == [], "six refusals: not yet"
+    _planned(sup, refused | {"x": "its files are held by task 12"}, frozenset({4715}))
+    _planned(sup, refused, frozenset({4715}))
+    assert len(hub.said("gh", "issue", "comment", "4715")) == 1, "said once, not every turn"
+    assert any("12 planned tasks were refused" in text for text in hub.texts)
+    assert hub.said("gh", "issue", "comment", "12") == [], "a task in a lane ends by itself"
+    assert not hub.said("gh", "issue", "edit", "4715"), "the hold is its owner's to lift"
+
+
+def test_review_says_that_the_workers_wait_for_tasks_and_which_hold_is_why(tmp_path):
+    cfg = make_config(tmp_path, max_parallel=10)
+    for task in range(20):
+        logged(cfg, task=task, kind="pr", code="published", seconds=3600.0)
+    held = {"4715": 7, "30": 6, "31": 2}
+    health.note(cfg, "plan", filed=1, refused=15, held=held, idle=[4715])
+    summary = retro.summarize(cfg, now=1_000_100.0)
+    said = "\n".join(retro.line_findings(summary))
+    assert "Work turns ran 20 of 240 worker-hours (8%)" in said
+    assert "1 turn(s), 1 task(s) filed, 15 proposal(s) refused" in said
+    assert "#4715 held the files of 7 refused proposals: it is in no lane" in said
+    assert "#30 held the files of 6 refused proposals: plan around" in said
+    assert "#31" not in said
+    assert said.splitlines()[0] in retro.render(summary, cfg)
+    assert "worker-hours" not in retro.brief(summary, cfg), "the planner is told the holds instead"
+
+
+def test_review_names_a_task_that_used_many_tokens_and_published_nothing(tmp_path):
+    # 2026-12-28: #4709 used 632 M tokens in twelve attempts without a pull request.
+    cfg = make_config(tmp_path, max_parallel=1)
+    for attempt in range(1, 4):
+        logged(cfg, task=4709, attempt=attempt, code="exhausted", tokens=30e6, seconds=30000.0)
+    logged(cfg, task=5, tokens=80e6, seconds=100.0)
+    logged(cfg, task=5, kind="pr", code="published", tokens=1e6, seconds=100.0)
+    summary = retro.summarize(cfg, now=1_000_100.0)
+    said = retro.line_findings(summary)
+    assert said == [
+        "Task #4709 used 90 M tokens in 3 attempt(s) and published nothing: "
+        "split it, or take it off the line."
+    ], "a busy line, and a task that published in the end, are not findings"
+
+
+# ── a task that only uses tokens goes back to the planner
+
+
+def _burned(cfg, task: int, millions: float, attempts: int = 3) -> None:
+    for attempt in range(1, attempts + 1):
+        logged(cfg, now=time.time(), task=task, attempt=attempt, tokens=millions * 1e6 / attempts)
+
+
+def test_task_that_used_its_tokens_without_a_pull_request_is_cut_into_steps(line):
+    # 2026-12-28: #4709 used 632 M tokens in twelve attempts and published nothing.
+    sup, hub, started = line
+    _burned(sup.cfg, 1, 199)
+    hub.issues = [issue(1, tasks.READY)]
+    hub.comments = _ended("review_rejected")
+    task = tasks.from_issue(hub.issues[0], "parent")
+    assert sup._job(task, None) is not None, "under the limit it goes on"
+    _burned(sup.cfg, 1, 3, attempts=1)
+    assert sup._job(task, None) is None
+    assert {tasks.BLOCKED, tasks.REWRITE} <= _added(hub)
+    assert "4 attempts used 202 M tokens without a pull request" in "\n".join(hub.texts)
+
+
+def test_token_stop_spares_steps_published_tasks_and_a_line_without_the_limit(line):
+    sup, hub, _ = line
+    _burned(sup.cfg, 1, 500)
+    hub.comments = _ended("review_rejected")
+    assert sup._job(_sized(1, replaces=7), None) is not None, "a step is not cut again"
+    logged(sup.cfg, now=time.time(), task=1, kind="pr", code="published")
+    assert retro.spent(sup.cfg, 1) == (0, 0.0), "counted from its last pull request"
+    _burned(sup.cfg, 2, 500)
+    limits = dataclasses.replace(sup.cfg.limits, task_tokens_m=0)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits)
+    hub.issues = [issue(2, tasks.READY)]
+    assert sup._job(tasks.from_issue(hub.issues[0], "parent"), None) is not None
+    assert tasks.REWRITE not in _added(hub)
+
+
+# ── more than one planning seat: each plans its own repositories (D-31c)
+
+
+def _two_seats(sup) -> None:
+    limits = dataclasses.replace(sup.cfg.limits, plan_seats=2, queue_low_water=3)
+    sup.cfg = dataclasses.replace(sup.cfg, limits=limits, planner=True)
+
+
+_FIRST, _SECOND = planner.Area(leave=("umrs",)), planner.Area(only="umrs")
+
+
+def _titles(plan, area, refused) -> list[str]:
+    return [item["title"] for item in planner._in_area(plan, area, refused)["tasks"]]
+
+
+def test_each_planning_seat_keeps_to_its_own_repositories():
+    plan = {"tasks": [{"title": "p", "repo": "parent"}, {"title": "u", "repo": "umrs"}]}
+    refused: dict[str, str] = {}
+    assert _titles(plan, _FIRST, refused) == ["p"]
+    assert _titles(plan, _SECOND, refused) == ["u"]
+    assert refused == {
+        "u": "a planning turn of its own plans `umrs`",
+        "p": "this planning turn plans only `umrs`",
+    }
+    again = {"title": "u2", "repo": "umrs", "replaces": "7"}
+    assert _titles({"tasks": [again]}, _FIRST, {}) == ["u2"], "a rewrite stays the first seat's"
+    assert planner._in_area(plan, planner.Area(), refused) is plan, "one seat: nothing is dropped"
+
+
+def test_each_planning_seat_has_its_own_names_and_is_told_its_area(tmp_path):
+    cfg = make_config(tmp_path)
+    assert (_FIRST.prefix, _SECOND.prefix) == ("ad-plan-", "ad-plan-umrs-")
+    assert _SECOND.refused_file != _FIRST.refused_file == planner.REFUSED_FILE
+    text = agents.plan_text(cfg, [], 4, area=_SECOND.text())
+    assert "## This turn's area" in text and "only tasks whose `repo` is `umrs`" in text
+    assert "This turn's area" not in agents.plan_text(cfg, [], 4, area=planner.Area().text())
+
+
+def _both_seats_planned(sup, monkeypatch) -> list:
+    """Both seats ran one empty turn; the areas they were given."""
+    areas = []
+
+    def fake_plan(*args, **_more):
+        areas.append(args[9] if len(args) > 9 else planner.Area())
+        return [], ""
+
+    monkeypatch.setattr(supervisor.planner, "run", fake_plan)
+    snap = Snapshot(tasks={}, prs={"parent": [], "umrs": []})
+    sup.plan(snap)
+    sup.plan_extra(snap)
+    assert sup.planning() and set(sup.mem.extra_plans) == {"umrs"}
+    for future in (sup.mem.plan, *sup.mem.extra_plans.values()):
+        future.result(timeout=10)
+    sup.plan(snap)
+    sup.plan_extra(snap)
+    return areas
+
+
+def test_second_planning_seat_runs_beside_the_first_and_plans_the_other_repository(
+    line, monkeypatch
+):
+    # 2026-12-26 to 28: one seat filed 36 to 74 tasks a day for ten workers.
+    sup, hub, _ = line
+    _two_seats(sup)
+    areas = _both_seats_planned(sup, monkeypatch)
+    assert areas == [_FIRST, _SECOND], "an empty turn waits out the interval, in each seat"
+    seats = [row["seat"] for row in health.events(sup.cfg, 1) if row["kind"] == "plan"]
+    assert seats == ["", "umrs"]
+    assert not hub.said("gh", "issue", "create")
+
+
+def test_one_planning_seat_starts_no_second_turn(line, monkeypatch):
+    sup, _hub, _ = line
+    sup.cfg = dataclasses.replace(sup.cfg, planner=True)
+    monkeypatch.setattr(supervisor.planner, "run", lambda *_args: ([], ""))
+    snap = Snapshot(tasks={}, prs={"parent": [], "umrs": []})
+    sup.plan(snap)
+    sup.plan_extra(snap)
+    assert sup.mem.plan is not None and sup.mem.extra_plans == {}
+    assert sup._first_area() == ()
+
+
+def test_second_seat_that_did_not_run_counts_for_the_breaker_and_is_tried_again(line, monkeypatch):
+    sup, _hub, _ = line
+    _two_seats(sup)
+    monkeypatch.setattr(supervisor.planner, "run", lambda *_args: ([], "endpoint down"))
+    snap = Snapshot(tasks={}, prs={"parent": [], "umrs": []})
+    sup.plan_extra(snap)
+    sup.mem.extra_plans["umrs"].result(timeout=10)
+    sup.mem.stale = True
+    sup._file_extra_plans()
+    assert not sup.planning(), "a line that waits to restart files the turn that ended"
+    assert sup.mem.failed == [0] and sup.mem.extra_last["umrs"] == 0.0
+
+
+def test_worker_is_told_to_write_early():
+    # 2026-12-15 to 28: 51 of 142 turns that ran out of time or tool rounds had
+    # written nothing (2,203 M tokens); #4922's first turn read for 45 minutes.
+    said = " ".join(agents.prompt("worker").split())
+    assert "Write early." in said and "about 15 tool calls" in said
+    assert said.index("Verify before you change") < said.index("Write early.")
+    assert "A turn that only reads leaves nothing for the next attempt" in said

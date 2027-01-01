@@ -8,6 +8,8 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  GATE_ACTIVITY,
+  taskVerbIds,
   type TaskUpsert,
   agentsBySession,
   changedUpserts,
@@ -108,6 +110,62 @@ describe("projectWorkflow", () => {
     // Step c never started: nothing is left queued below a run that ended.
     expect(tasks.map((task) => task.state)).toEqual(["failed", "failed", "stopped", "stopped"]);
     expect(tasks[0]).toMatchObject({ title: "x", activity: "step a: exit 2" });
+  });
+});
+
+describe("projectWorkflow: identity, true totals and gates (lane runs, 2026-12-24)", () => {
+  const run = { execution_id: "r1", workflow_name: "fit", status: "running" };
+
+  test("WJ-09: the title is name@version; a run without a version keeps the bare name", () => {
+    expect(projectWorkflow({ ...run, workflow_version: "1.2.0" })[0]?.title).toBe("fit@1.2.0");
+    expect(projectWorkflow(run)[0]?.title).toBe("fit");
+    expect(projectWorkflow({ ...run, workflow_version: "" })[0]?.title).toBe("fit");
+    expect(projectWorkflow({ ...run, workflow_name: null, workflow_version: "1.2.0" })[0]?.title).toBe("r1");
+  });
+
+  test("WJ-09: the total is the record's own steps_total, not the steps listed so far (a 5-step run read 2/3)", () => {
+    const steps = [{ name: "a", status: "succeeded" }, { name: "b", status: "succeeded" }, { name: "c", status: "running" }];
+    expect(projectWorkflow({ ...run, steps, steps_total: 5 })[0]).toMatchObject({ progress: { n: 2, m: 5 }, activity: "c" });
+    // No total, or one smaller than what is listed: the steps listed.
+    expect(projectWorkflow({ ...run, steps })[0]?.progress).toEqual({ n: 2, m: 3 });
+    expect(projectWorkflow({ ...run, steps, steps_total: 2 })[0]?.progress).toEqual({ n: 2, m: 3 });
+    // A list row has no steps yet: the record's own counts.
+    expect(projectWorkflow({ ...run, steps_total: 5, steps_done: 2 })[0]?.progress).toEqual({ n: 2, m: 5 });
+    expect(projectWorkflow(run)[0]?.progress).toBeNull();
+  });
+
+  test("the steps are read where the viewer reads them: results.steps as a list or a map, when the record has no steps list", () => {
+    const list = projectWorkflow({ ...run, results: { steps: [{ name: "a", status: "succeeded" }, { name: "b", status: "running" }] } });
+    expect(list.map((task) => `${task.id} ${task.state}`)).toEqual(["workflow:r1 running", "step:r1:a done", "step:r1:b running"]);
+    const map = projectWorkflow({ ...run, results: { steps: { a: { status: "succeeded" }, junk: 3, b: { status: "failed", error: "exit 2" } } } });
+    expect(map.slice(1).map((task) => `${task.title} ${task.state} ${task.activity}`)).toEqual(["a done null", "b failed exit 2"]);
+    // The live list wins over results; a steps value of another shape gives no step and does not throw.
+    expect(projectWorkflow({ ...run, steps: [{ name: "x" }], results: { steps: [{ name: "y" }] } }).slice(1).map((task) => task.title)).toEqual(["x"]);
+    expect(projectWorkflow({ ...run, steps: "nope" as never })).toHaveLength(1);
+    expect(projectWorkflow({ ...run, steps: { a: { status: "running" } } as never }).slice(1).map((task) => task.title)).toEqual(["a"]);
+  });
+
+  test("WJ-04: a step parked at a manual gate says so on its row and on its run's row", () => {
+    const tasks = projectWorkflow({ ...run, status: "waiting_approval", steps: [{ name: "a", status: "succeeded" }, { name: "train", status: "waiting_approval" }] });
+    expect(tasks[0]).toMatchObject({ state: "waiting", activity: `${GATE_ACTIVITY} at train` });
+    expect(tasks[2]).toMatchObject({ id: "step:r1:train", state: "waiting", activity: GATE_ACTIVITY });
+    // The row carries what the verb table needs to offer approve and reject.
+    expect(taskVerbIds({ kind: "step", steerable: false, state: "waiting", activity: tasks[2]?.activity ?? undefined }).slice(2, 4)).toEqual(["approve", "reject"]);
+    // 2026-12-25: a run the server parks, whose record lists no such step, still says so.
+    expect(projectWorkflow({ ...run, status: "waiting_approval", steps: [] })[0]).toMatchObject({ state: "waiting", activity: GATE_ACTIVITY });
+    // A step that waits for another reason is not a gate.
+    expect(projectWorkflow({ ...run, steps: [{ name: "a", status: "paused" }] })[1]?.activity).toBeNull();
+  });
+});
+
+describe("projectJob: venue and attempts (lane runs, 2026-12-24, audit WJ-08)", () => {
+  test("the row says the type, the venue, the attempt from the second on, and the reason", () => {
+    expect(projectJob({ id: "9", type: "step", status: "running", venue: "fx-hpc" }).activity).toBe("step · fx-hpc");
+    expect(projectJob({ id: "9", type: "step", status: "running", venue: "fx-hpc", attempts: [{}, {}], desired_max_attempts: 3 }).activity).toBe("step · fx-hpc · attempt 2/3");
+    expect(projectJob({ id: "9", type: "step", status: "failed", attempts: [{}, {}, {}], terminalReason: "budget_exhausted" }).activity).toBe("step · attempt 3 · budget_exhausted");
+    // A first attempt is not news; a job that says nothing has no activity.
+    expect(projectJob({ id: "9", type: "step", status: "running", attempts: [{}], desired_max_attempts: 3 }).activity).toBe("step");
+    expect(projectJob({ id: "9", status: "running" }).activity).toBeNull();
   });
 });
 

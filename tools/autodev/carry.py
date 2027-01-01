@@ -23,10 +23,20 @@ from .gitops import Git
 #: The same failure this many times running means the kept work is the
 #: problem: the next attempt starts from an empty tree.
 SAME_FAILURE_LIMIT = 2
-#: Work that was cut off is not wrong: the next attempt goes on with it, also
-#: a second time (2026-12-22, ADR-134).
-UNFINISHED = frozenset({"timeout", "exhausted", "stopped", "work_remains"})
-UNFINISHED_LIMIT = 3
+#: Work that was cut off is not wrong, and work a reviewer sent back needs the
+#: correction, not a new start (2026-12-23: seven reviews of #3587 named seven
+#: different faults, and its change was thrown away twice). So is work that
+#: passed its check and has findings of the gate left (2026-12-25), and work
+#: whose review did not run: that says nothing about the work (2026-12-29,
+#: #4883: a gateway error and a reviewer without a verdict, one after the
+#: other, threw away a change that had passed its check and the gate).
+KEPT_ON = frozenset(
+    {
+        *("timeout", "exhausted", "stopped", "work_remains"),
+        *("review_rejected", "gate_failed", "commit_refused", "reviewer_not_run"),
+    }
+)
+KEPT_ON_LIMIT = 6
 
 
 @dataclass(frozen=True)
@@ -102,6 +112,29 @@ def stat_of(patch: str) -> tuple[int, int]:
     return added, removed
 
 
+def tree_base(git: Git, tree: Path) -> str:
+    """The commit a work tree started from: HEAD, or its parent when HEAD is
+    the scratch commit that put kept work back (:func:`checkpoint`)."""
+    said = git.run(tree, "log", "-1", "--format=%s").out.strip()
+    return git.rev(tree, "HEAD~1" if said == "autodev checkpoint" else "HEAD")
+
+
+def scratch(name: str) -> bool:
+    """True for the agent's own records and scratch in the work tree: never
+    part of a change. 2026-12-29, #5096: a worker pointed pytest's temporary
+    directory at ``.r4-tmp-5096/``; its 306 files were counted, shown to the
+    reviewer and the change refused as overgrown."""
+    return name.startswith((".r4", "autodev-"))
+
+
+def work_files(git: Git, tree: Path, base: str) -> list[str]:
+    """The files a running attempt changed so far: tracked changes against
+    ``base`` and new files, but not the agent's own records."""
+    changed = git.run(tree, "diff", "--name-only", base).out.split()
+    fresh = git.run(tree, "ls-files", "--others", "--exclude-standard").out.split()
+    return sorted(name for name in {*changed, *fresh} if not scratch(name))
+
+
 class Carry:
     """The kept work of one task in one repository."""
 
@@ -118,6 +151,13 @@ class Carry:
         except (OSError, ValueError, KeyError, TypeError):
             return None
         return found if self.patch.is_file() and files else None
+
+    def text(self) -> str:
+        """The kept change as a patch, "" when nothing is kept."""
+        try:
+            return self.patch.read_text(encoding="utf-8") if self.kept() else ""
+        except (OSError, ValueError):
+            return ""
 
     def drop(self) -> None:
         self.patch.unlink(missing_ok=True)
@@ -143,7 +183,7 @@ class Carry:
         when there is no change or the same failure came back."""
         before = self.kept()
         streak = before.streak + 1 if before and before.code == code else 1
-        limit = UNFINISHED_LIMIT if code in UNFINISHED else SAME_FAILURE_LIMIT
+        limit = KEPT_ON_LIMIT if code in KEPT_ON else SAME_FAILURE_LIMIT
         patch = patch_of(git, tree, base, files) if streak < limit else ""
         if not patch.strip():
             self.drop()
@@ -166,3 +206,15 @@ class Carry:
             return found.files
         self.drop()
         return ()
+
+
+def salvage(git: Git, tree: Path, kept: Carry, attempt: str, on_branch: bool) -> bool:
+    """Keep what a still running attempt changed so far, because the line is
+    about to restart under it (drain limit, 2026-12-28): the next attempt goes
+    on from it. False when there is nothing, or nothing could be kept."""
+    base = tree_base(git, tree)
+    files = work_files(git, tree, base)
+    saved = bool(files) and kept.save(git, tree, base, files, "stopped")
+    if saved:
+        kept.sign(attempt, on_branch)
+    return saved

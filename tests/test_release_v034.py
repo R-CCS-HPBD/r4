@@ -1,87 +1,21 @@
-"""Coherence and acceptance pins for the v0.3.4 release train."""
+"""Historical acceptance pins for the published v0.3.4 release train.
 
-import json
+Current package, floor, documentation and default-image contracts live in
+``test_release_v035.py``; this file keeps only the v0.3.4 receipts.
+"""
+
 from pathlib import Path
 
-import tomllib
-
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "0.3.4"
-PUBLIC_R4_COMPAT = "0.3.0"
-# Index digests of the inspected images (docs/verification/release/v0.3.4-signoff.md).
+# Inspected 2026-12-24; see the sign-off.
 FULL_INDEX = "sha256:bf8e346dd266b80ff237006709648596ce832e8d1fd7e64fbb7599ee6483f4cd"
 MINIMAL_INDEX = "sha256:f866e42a3e31d2d2850bfa922d0a45f89693ecee4fed40e85466bceca44924dd"
-PY_PROJECTS = {
-    "pyproject.toml": "ai-platform",
-    "r4/pyproject.toml": "r4",
-    "r4-contracts/pyproject.toml": "r4-contracts",
-    "packages/r4-teamengine-spi/pyproject.toml": "r4-teamengine-spi",
-    "mcp-servers/pyproject.toml": "r4-mcp",
-    "umrs/src/pyproject.toml": "umrs",
-    "umrs/protocol/pyproject.toml": "umrs-protocol",
-    "umrs/packages/umrs-r4/pyproject.toml": "umrs-r4",
-}
-
-
-def _project(relative: str) -> dict:
-    return tomllib.loads((ROOT / relative).read_text(encoding="utf-8"))["project"]
-
-
-def test_v034_python_manifest_versions_are_coherent():
-    for relative, name in PY_PROJECTS.items():
-        project = _project(relative)
-        assert project["name"] == name
-        assert project["version"] == EXPECTED, relative
-
-
-def test_v034_runtime_and_javascript_versions_are_coherent():
-    for relative in (
-        "r4/src/r4/__init__.py",
-        "r4-contracts/src/r4_contracts/__init__.py",
-        "packages/r4-teamengine-spi/src/r4_teamengine_spi/__init__.py",
-        "mcp-servers/src/r4_mcp/__init__.py",
-    ):
-        assert f'__version__ = "{EXPECTED}"' in (ROOT / relative).read_text(encoding="utf-8")
-    for relative in ("packages/r4-tui-v3/package.json", "packages/r4-web/package.json"):
-        assert json.loads((ROOT / relative).read_text(encoding="utf-8"))["version"] == EXPECTED
-
-
-def test_v034_protocol_floors_and_public_r4_compatibility_are_explicit():
-    for relative in (
-        "r4/pyproject.toml",
-        "r4-contracts/pyproject.toml",
-        "mcp-servers/pyproject.toml",
-        "umrs/src/pyproject.toml",
-    ):
-        assert f"umrs-protocol>={EXPECTED}" in _project(relative)["dependencies"]
-    extension = _project("umrs/packages/umrs-r4/pyproject.toml")
-    assert f"umrs>={EXPECTED}" in extension["dependencies"]
-    assert f"umrs-protocol>={EXPECTED}" in extension["dependencies"]
-    assert extension["optional-dependencies"]["mcp"] == [f"r4-mcp>={PUBLIC_R4_COMPAT}"]
-    assert "r4-contracts>=0.1.0" in extension["dependencies"]
-
-
-def test_v034_lockfile_preserves_all_eight_coordinated_packages():
-    packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
-    versions = {
-        package["name"]: package["version"]
-        for package in packages
-        if package["name"] in PY_PROJECTS.values()
-    }
-    assert versions == dict.fromkeys(PY_PROJECTS.values(), EXPECTED)
-
-
-def test_v034_public_documentation_uses_the_current_release():
-    overlay = (ROOT / "scripts/public_export/public-overlay/README.md").read_text(encoding="utf-8")
-    assert "0.3.4 release" in overlay
-    assert "R4_VERSION=v0.3.4" in overlay
-    assert "0.3.3 release line" not in overlay
-    assert "R4_VERSION=v0.3.3" not in overlay
-    source = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "release-v0.3.4-blue" in source
-    assert 'alt="release v0.3.4"' in source
-    assert "Release line `0.3.4`" in source
-    assert "release-plan-v0.3.4-2026-12-24.md" in source
+ACCEPTED_MANIFESTS = (
+    "sha256:e7c1146c781dff81dc417f7e4391d5694492fba6e98d9aaea5ec14d02e8895e9",
+    "sha256:7d25a716824c786e4bb1cf385d454e9dc184fdacd2fa50b37a3559daec884680",
+    "sha256:40fc51ba2eb94a13653256e0b08dd947482ad183cf781a444b24bc9c6c57ae57",
+    "sha256:15ae9bb8b53b7c38b5c681fa654dc0be3cbcaf613f0b8b2bb47eedb5701ab339",
+)
 
 
 def test_v034_acceptance_requires_inspected_images_and_offline_runtime():
@@ -151,15 +85,7 @@ def test_v034_owner_runbook_preserves_publication_boundaries():
     assert "-f umrs/docker/Dockerfile.server \\\n" not in runbook
 
 
-def test_v034_defaults_select_the_inspected_images():
-    script = (ROOT / "deploy/standalone/standalone.sh").read_text(encoding="utf-8")
-    compose = (ROOT / "deploy/standalone/compose.yaml").read_text(encoding="utf-8")
-    full = f"ghcr.io/r-ccs-hpbd/r4-standalone-umrs@{FULL_INDEX}"
-    minimal = f"ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@{MINIMAL_INDEX}"
-
-    assert f'UMRS_IMAGE_DEFAULT="{full}"' in script
-    assert f'UMRS_MINIMAL_IMAGE_DEFAULT="{minimal}"' in script
-    assert compose.count(f"${{UMRS_IMAGE:-{full}}}") == 3
-    # The inference relay has its own override but ships the same image.
-    assert compose.count(f"${{UMRS_INFER_IMAGE:-{full}}}") == 1
-    assert compose.count("r4-standalone-umrs@sha256:") == 4
+def test_v034_signoff_contains_every_accepted_image_digest():
+    receipt = (ROOT / "docs/verification/release/v0.3.4-signoff.md").read_text(encoding="utf-8")
+    missing = [d for d in (FULL_INDEX, MINIMAL_INDEX, *ACCEPTED_MANIFESTS) if d not in receipt]
+    assert missing == []

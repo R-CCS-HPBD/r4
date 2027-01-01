@@ -48,6 +48,17 @@
  *    core's `SEP` (no style, its own span) when step 3 drew a tool.
  * A span is built with the core's `span` (no `style` key when unstyled).
  *
+ * 2026-12-24 (next-shell parity wave; audit rows IC-29, IC-30, C-8, slash
+ * A31): after step 4, when the event names them, one dim span each for the
+ * agent (` · agent <id>`), the task (` · task <id>`) and the progress
+ * (` · 40%`): the classic Activity tabs told the agents' events apart and
+ * this page dropped the three fields. The filter below is typed on the
+ * page's prompt row (`logFilterKey`; the footer said read-only and the
+ * controller passed ""); beside words it takes `tool:` (any tool event),
+ * `tool:<name>` and `failed`. `get_event_log` answers the newest `limit`
+ * events, so older ones are reached by asking for more (`olderLimit`,
+ * `olderRow`). A console notice is drawn in the colour of its severity.
+ *
  * ## `logLines(events, filter)`
  *
  * The filter is split on white space into words; an event is shown when
@@ -62,6 +73,8 @@ import type { DocLine, LogEvent } from "./types";
 import { oneLine } from "../sessions/entry";
 import { formatClockSeconds, parseStamp, stateRowSpans } from "../../../../r4-console-core/src/render/index";
 import { type Span, SEP, pad, span } from "../sessions/render-kit";
+import { isErrorToast } from "../state/nav";
+import { PICKER_TEXT_MAX } from "./types";
 
 export const FAILED_WORDS: ReadonlySet<string> = new Set(["error", "failed", "failure", "timeout"]);
 export const LOG_EMPTY = "no events yet";
@@ -69,8 +82,12 @@ export const LOG_EMPTY = "no events yet";
 export const NO_CLOCK = "--:--:--";
 /** A state row of the document is cut by `docRows`; it is built this wide. */
 const STATE_ROW_WIDTH = 400;
-/** How many events `/log` asks for. */
+/** How many events `/log` asks for at first, and more with each `home` at the top. */
 export const LOG_LIMIT = 200;
+/** The most events `/log` ever asks for. */
+export const LOG_LIMIT_MAX = 2000;
+/** What the prompt row says of the filter while it is empty. */
+export const LOG_FILTER_HINT = "type to filter (words, tool:, failed)";
 
 /** A plain object: not null, not an array. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -102,6 +119,9 @@ function eventOf(entry: unknown, index: number): LogEvent | null {
     tool,
     toolStatus: text(entry.tool_status),
     durationMs: finiteOr(entry.tool_duration_ms, null),
+    agent: text(entry.agent_id),
+    task: text(entry.task_id),
+    progress: finiteOr(entry.progress_pct, null),
   };
 }
 
@@ -137,6 +157,17 @@ function toolSpans(event: LogEvent): Span[] {
   return spans;
 }
 
+/** Who the event belongs to and how far it is: one dim span each, only
+ * for what the event names. */
+function ownerSpans(event: LogEvent): Span[] {
+  const parts = [
+    (event.agent ?? "") === "" ? "" : `agent ${event.agent}`,
+    (event.task ?? "") === "" ? "" : `task ${event.task}`,
+    event.progress == null ? "" : `${Math.round(event.progress)}%`,
+  ];
+  return parts.filter((part) => part !== "").map((part) => span(`${SEP}${part}`, "dim"));
+}
+
 export function logLine(event: LogEvent, tzOffsetMin = 0): DocLine {
   const spans: Span[] = [span(` ${clockOf(event.at, tzOffsetMin)}`, "dim"), pad(2)];
   if (event.type !== "") spans.push(span(event.type, isFailure(event) ? "failed" : "bold"), pad(2));
@@ -146,21 +177,79 @@ export function logLine(event: LogEvent, tzOffsetMin = 0): DocLine {
     if (tools.length > 0) spans.push(span(SEP));
     spans.push(span(event.message));
   }
-  return spans;
+  return [...spans, ...ownerSpans(event)];
 }
 
-/** Every word of the filter occurs in the event's searchable text. */
-function matches(event: LogEvent, words: readonly string[]): boolean {
-  const haystack = `${event.type} ${event.tool} ${event.toolStatus} ${event.message}`.toLowerCase();
-  return words.every((word) => haystack.includes(word));
+/** The filter's words, lower-cased, empty ones dropped. */
+function filterWords(filter: string): string[] {
+  return filter.toLowerCase().split(/\s+/u).filter((word) => word !== "");
+}
+
+/** One word of the filter against an event: `failed` is a failure,
+ * `tool:` a tool event, `tool:<name>` a tool whose name has `<name>`; any
+ * other word occurs in the event's text. */
+function wordMatches(event: LogEvent, word: string): boolean {
+  if (word === "failed") return isFailure(event);
+  if (word.startsWith("tool:")) return event.tool !== "" && event.tool.toLowerCase().includes(word.slice("tool:".length));
+  const haystack = `${event.type} ${event.tool} ${event.toolStatus} ${event.message} ${event.agent ?? ""} ${event.task ?? ""}`.toLowerCase();
+  return haystack.includes(word);
+}
+
+/** The log page with no backend: there is no session to have events;
+ * the console's own notices follow it. */
+export const LOG_OFFLINE = "offline: no session events. Notices are below";
+
+/** The events the filter shows, in order. */
+export function filterEvents(events: readonly LogEvent[], filter: string): LogEvent[] {
+  const words = filterWords(filter);
+  return events.filter((event) => words.every((word) => wordMatches(event, word)));
 }
 
 export function logLines(events: readonly LogEvent[], filter: string, tzOffsetMin = 0): DocLine[] {
-  const words = filter.toLowerCase().split(/\s+/u).filter((word) => word !== "");
-  const shown = events.filter((event) => matches(event, words));
+  const shown = filterEvents(events, filter);
   if (shown.length > 0) return shown.map((event) => logLine(event, tzOffsetMin));
-  const empty = words.length === 0 ? LOG_EMPTY : `no event matches "${filter.trim()}"`;
+  const empty = filterWords(filter).length === 0 ? LOG_EMPTY : `no event matches "${filter.trim()}"`;
   return [stateRowSpans({ kind: "empty", text: empty }, { width: STATE_ROW_WIDTH })];
+}
+
+// ── the filter on the prompt row, and older events ────────────────────────
+
+/** The text of a chord, or "" when the chord is not typed text. */
+function typedText(chord: string): string {
+  if (chord === "space") return " ";
+  const points = [...chord];
+  const code = points[0]?.codePointAt(0) ?? 0;
+  return points.length !== 1 || code < 0x20 || code === 0x7f ? "" : chord;
+}
+
+function typedFilter(filter: string, typed: string): string | null {
+  if ([...filter].length >= PICKER_TEXT_MAX) return null;
+  return typed.trim() === "" && filter === "" ? null : filter + typed;
+}
+
+/** The filter after one key, or null when the key is not the filter's (the
+ * page scrolls or closes with it): typed text is added, Backspace removes
+ * the last code point, Ctrl+U and Esc empty a filter that has text. */
+export function logFilterKey(filter: string, chord: string): string | null {
+  const typed = typedText(chord);
+  if (typed !== "") return typedFilter(filter, typed);
+  if (filter === "") return null;
+  if (chord === "backspace") return [...filter].slice(0, -1).join("");
+  return chord === "ctrl+u" || chord === "escape" ? "" : null;
+}
+
+/** The next `limit` of `get_event_log` when the page has every event it
+ * asked for (there may be older ones); null when it has them all or the
+ * cap is reached. */
+export function olderLimit(count: number, limit: number): number | null {
+  if (count < limit || limit >= LOG_LIMIT_MAX) return null;
+  return Math.min(LOG_LIMIT_MAX, limit + LOG_LIMIT);
+}
+
+/** The first row while older events may exist: how to get them. */
+export function olderRow(count: number, limit: number): DocLine[] {
+  if (olderLimit(count, limit) === null) return [];
+  return [[span(`   the newest ${count} events${SEP}home at the top loads older ones`, "dim")]];
 }
 
 /** The heading of the console's own notices under the session's events. */
@@ -172,9 +261,38 @@ export const NOTICES_MAX = 50;
  * epoch ms) as a section after the events: a blank line, the heading, one
  * line each (2026-12-04, P10: the classic Notifs pane listed them). None:
  * no section. */
-export function noticeLines(notices: readonly { at: number; text: string }[], tzOffsetMin = 0): DocLine[] {
-  const shown = notices.filter((one) => Number.isFinite(one.at) && text(one.text) !== "").slice(-NOTICES_MAX);
+export function noticeLines(notices: readonly Notice[], tzOffsetMin = 0, filter = ""): DocLine[] {
+  const words = filterWords(filter);
+  const shown = notices.filter((one) => Number.isFinite(one.at) && text(one.text) !== "" && noticeMatches(one, words)).slice(-NOTICES_MAX);
   if (shown.length === 0) return [];
-  const rows = shown.map((one): DocLine => [span(` ${formatClockSeconds(one.at, tzOffsetMin)}`, "dim"), pad(2), span(text(one.text))]);
+  const rows = shown.map((one): DocLine => [span(` ${formatClockSeconds(one.at, tzOffsetMin)}`, "dim"), pad(2), span(text(one.text), NOTICE_STYLES[noticeSeverity(one)])]);
   return [[], [span(` ${NOTICES_HEADING} (${shown.length})`, "bold")], ...rows];
+}
+
+/** A console notice: a toast the shell raised. `severity` is kept by the
+ * notice history when the notice had one (IC-30); it is read defensively. */
+export interface Notice {
+  at: number;
+  text: string;
+  severity?: unknown;
+}
+
+export type NoticeSeverity = "error" | "warning" | "info";
+
+const SEVERITY_WORDS: Readonly<Record<string, NoticeSeverity>> = { error: "error", failed: "error", critical: "error", warning: "warning", warn: "warning" };
+const NOTICE_STYLES: Readonly<Record<NoticeSeverity, Span["style"]>> = { error: "failed", warning: "blocked", info: undefined };
+
+/** The severity a notice names; one that names none is an error when its
+ * text reports a failure (`nav.ts` `isErrorToast`), else plain. */
+export function noticeSeverity(notice: Notice): NoticeSeverity {
+  const word = typeof notice.severity === "string" ? notice.severity.toLowerCase() : "";
+  if (Object.hasOwn(SEVERITY_WORDS, word)) return SEVERITY_WORDS[word] as NoticeSeverity;
+  return isErrorToast(notice.text) ? "error" : "info";
+}
+
+/** A notice under the filter: `failed` shows the errors, a `tool:` word no
+ * notice, any other word must occur in the text. */
+function noticeMatches(notice: Notice, words: readonly string[]): boolean {
+  const haystack = notice.text.toLowerCase();
+  return words.every((word) => (word === "failed" ? noticeSeverity(notice) === "error" : !word.startsWith("tool:") && haystack.includes(word)));
 }

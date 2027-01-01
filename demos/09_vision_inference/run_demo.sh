@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEMOS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$DEMOS_DIR/.." && pwd)"
 
+# shellcheck disable=SC1091
 source "$DEMOS_DIR/lib/r4_demo.sh"
 
 demo_init "$@"
@@ -66,30 +67,8 @@ demo_info "Input image: $IMAGE"
 
 demo_step "Submit SAM3.1 text-prompted segmentation (prompt: '$VISION_PROMPT')"
 demo_note "The submit response lists the S3 result paths (outputs[].uri) up front."
-SUBMIT_JSON="$(r4 vision submit "$IMAGE" --adapter "$VISION_ADAPTER" \
-    --config "prompt=$VISION_PROMPT" --config threshold=0.5 --json 2>/dev/null || true)"
-demo_try_cmd r4 vision submit "$IMAGE" --adapter "$VISION_ADAPTER" \
+demo_run_and_wait vision r4 vision submit "$IMAGE" --adapter "$VISION_ADAPTER" \
     --config "prompt=$VISION_PROMPT" --config threshold=0.5
-
-TASK_ID=""
-if [[ -n "$SUBMIT_JSON" ]]; then
-    TASK_ID="$(python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except json.JSONDecodeError:
-    sys.exit(0)
-task = data.get("task") or {}
-print(task.get("task_id") or task.get("id") or "")
-' <<<"$SUBMIT_JSON")"
-fi
-
-if [[ -n "$TASK_ID" ]]; then
-    demo_step "Check task status"
-    demo_try_cmd r4 vision status "$TASK_ID"
-else
-    demo_note "No task_id returned (vision endpoint may not be running) — skipping status check."
-fi
 
 # ---------------------------------------------------------------------------
 # Interactive Gradio UI

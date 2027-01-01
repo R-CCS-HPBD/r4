@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .. import scopes as level_scopes
+from ..actor import acting_as_agent
 from . import local_policy
 from .api import (
     DECISION_CONTINUE,
@@ -197,6 +198,8 @@ class LocalRuntime:
                 **policy,
             },
         )
+        if spec.catalog:
+            state.metadata["catalog"] = spec.catalog
         scope = self._open_scope(spec, state.loop_id)
         if scope is not None:
             state.metadata["scope"] = {"path": scope.path, "grants": list(scope.grants)}
@@ -331,13 +334,16 @@ class LocalRuntime:
     # ── ADR-108 W4: the loop's scope ─────────────────────────────────────
 
     def _open_scope(self, spec: LoopSpec, loop_id: str) -> Optional[level_scopes.LevelScope]:
-        """The loop's scope, beneath the level it starts in (else beneath
-        its session); None without a platform. A refusal is raised by name
-        (``LevelScopeError``) before anything is stored or started."""
+        """The loop's scope, beneath the level it starts in (else beneath the
+        worktree it starts in, else its session); None without a platform.
+        A refusal is raised by name (``LevelScopeError``) before anything is
+        stored or started."""
         if self._scopes is None:
             return None
         parent = level_scopes.current_scope()
-        root = level_scopes.level_segment("s", spec.session_id) if spec.session_id else ""
+        root = "" if parent is not None else self._scopes.worktree_root()
+        if not root and spec.session_id:
+            root = level_scopes.level_segment("s", spec.session_id)
         path = level_scopes.child_path(parent, level_scopes.level_segment("loop", loop_id), root)
         grants = level_scopes.start_grants(spec.grants, parent)
         return self._scopes.open(path, grants, parent=parent)
@@ -388,7 +394,7 @@ class LocalRuntime:
 
     def _run_loop(self, loop_id: str, executor, control: _LoopControl) -> None:
         try:
-            with level_scopes.acting_in_scope(control.scope):
+            with level_scopes.acting_in_scope(control.scope), acting_as_agent():
                 self._advance_iterations(loop_id, executor, control)
         except Exception as exc:  # noqa: BLE001 - loop must never kill the process
             self._transition_terminal(loop_id, STATUS_ERROR)

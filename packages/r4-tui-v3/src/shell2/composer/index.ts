@@ -25,6 +25,7 @@ export {
   assistRows,
   counterRow,
   hintRow,
+  hintRows,
   composerFrameRows,
   composerLines,
   promptRows,

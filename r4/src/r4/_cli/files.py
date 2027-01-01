@@ -12,10 +12,9 @@ Commands:
     r4 files download KEY [-o PATH] [--bucket BUCKET]       Download one object
     r4 files download PFX --bucket B --recursive -o DIR     Download everything under PFX
 
-These wrap the Phase-2l Gateway routes only — no presigned URLs, no direct
-S3 access from clients. The upload lands under the active project namespace
-(e.g. ``r4-data/<project>/<key>``); the download reads from any permitted
-bucket (usually ``r4-data-output`` for workflow artifacts).
+Uploads use the Phase-2l Gateway routes. Downloads follow site transfer
+policy: the UMRS relay remains available, while an allowed direct download
+uses only UMRS's short-lived object capability (never store credentials).
 """
 
 from __future__ import annotations
@@ -123,6 +122,12 @@ class FilesCommand(CommandHandler):
         dl.add_argument(
             "--sha256", metavar="HEX", help="Verify a single-object download against this SHA-256"
         )
+        dl.add_argument(
+            "--transfer",
+            choices=("auto", "relay", "direct"),
+            default="auto",
+            help="Transfer mode: auto asks site policy, relay never asks, direct fails if refused",
+        )
 
         return parser
 
@@ -187,9 +192,12 @@ class FilesCommand(CommandHandler):
         return 0
 
     def _cmd_download(self, args: Namespace) -> int:
-        verification = {}
+        verification: dict[str, Any] = {}
         if getattr(args, "sha256", None) is not None:
             verification["expected_sha256"] = args.sha256
+        transfer = getattr(args, "transfer", None)
+        if transfer is not None:
+            verification["transfer"] = transfer
         dest = Path(args.output or Path(args.key).name)
 
         client = FilesClient()
@@ -313,7 +321,14 @@ class FilesCommand(CommandHandler):
             return 1
         failed = sum(
             not _download_one(
-                client, args.bucket, str(obj.get("key")), prefix, dest_root, i, len(objects)
+                client,
+                args.bucket,
+                str(obj.get("key")),
+                prefix,
+                dest_root,
+                i,
+                len(objects),
+                getattr(args, "transfer", None),
             )
             for i, obj in enumerate(objects, 1)
         )
@@ -430,7 +445,14 @@ def _resolves_within(path: Path, root: Path) -> bool:
 
 
 def _download_one(
-    client: FilesClient, bucket: str, key: str, prefix: str, dest_root: Path, i: int, n: int
+    client: FilesClient,
+    bucket: str,
+    key: str,
+    prefix: str,
+    dest_root: Path,
+    i: int,
+    n: int,
+    transfer: str | None = None,
 ) -> bool:
     """Mirror *key* (minus *prefix*) under *dest_root*; False on failure."""
     rel = key[len(prefix) :].lstrip("/") if key.startswith(prefix) else key
@@ -442,7 +464,10 @@ def _download_one(
         print(f"✗ [{i}/{n}] {key}: refusing a key that leaves the target folder", file=sys.stderr)
         return False
     try:
-        client.download_file(key, dest=target, bucket=bucket)
+        options: dict[str, Any] = {"dest": target, "bucket": bucket}
+        if transfer is not None:
+            options["transfer"] = transfer
+        client.download_file(key, **options)
     except Exception as exc:  # noqa: BLE001 - keep going, report at the end
         print(f"✗ [{i}/{n}] {key}: {exc}", file=sys.stderr)
         return False

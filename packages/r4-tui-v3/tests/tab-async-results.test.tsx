@@ -106,7 +106,12 @@ describe("mode results land on the originating tab", () => {
     const tabA = workspace.activeChatTabId;
     actions.setSessionId("sess-A");
     actions.setCurrentModel("old-A");
-    const fake = gatedBridges((tab) => ({ session: { id: tab === tabA ? "sess-A" : "x" }, model: "new-model" }));
+    const fake = gatedBridges((tab) => ({
+      session: { id: tab === tabA ? "sess-A" : "x", reasoning_effort: "" },
+      model: "new-model",
+      notice: "Reasoning effort 'high' is not kept for new-model.",
+    }));
+    actions.setReasoningEffort("high");
     setWorkspace("slashPicker", {
       title: "model",
       commandPrefix: "/model ",
@@ -132,6 +137,9 @@ describe("mode results land on the originating tab", () => {
     setup.renderer.destroy();
     expect(fake.sent[0]).toBe(`${tabA}:set_model`);
     expect(store(tabA).currentModel).toBe("new-model");
+    // ADR-129: the level the new model does not take is gone, and A is told.
+    expect(store(tabA).reasoningEffort).toBe("");
+    expect(texts(tabA)).toContain("Reasoning effort 'high' is not kept for new-model.");
     expect(store(tabB).currentModel).toBe("old-B");
     expect(meta(tabB).sessionId).toBe("sess-B");
     expect(texts(tabB)).not.toContain("model → new-model");

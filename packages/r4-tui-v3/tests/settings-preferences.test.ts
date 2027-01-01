@@ -17,6 +17,7 @@ const SNAP: PreferenceSnapshot = {
   ambient: false,
   theme: "nord",
   model: null,
+  effort: "",
   trustSource: "",
   interactionMode: "chat",
   projectId: "proj-a",
@@ -54,6 +55,12 @@ describe("preferenceRows (pure)", () => {
     expect(text).toContain("Mode: chat (this session)");
     expect(text).toContain("Approval rules: proj-a (saved per project)");
     expect(text).toContain("Status line: off (saved)");
+  });
+
+  it("shows the reasoning effort beside the model, which yields first (ADR-129)", () => {
+    const row = (model: string) => preferenceRows({ ...SNAP, model, effort: "high" }).find((r) => r.key === "model")!;
+    expect(preferenceRowText(row("kimi"))).toBe("Model: kimi · high (this session)");
+    expect(row("a-model-with-a-very-long-name@gateway").value).toBe("a-model-with-a-v… · high");
   });
 
   it("clips a long value; autopilot names its trust source", () => {

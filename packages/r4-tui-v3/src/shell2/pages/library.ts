@@ -1,9 +1,15 @@
 /**
- * The Library page's rows (task ux-s6a-03): workflows, skills, MCP servers
- * and knowledge in one picker (plan section 4: the `knowledge` and
- * `catalog` panes merge into one Library picker; `trigger:` rows become
- * "run workflow"). Pure parsers: each takes one bridge reply as `unknown`
- * and never throws; a reply of the wrong shape gives [].
+ * The Library page's rows (task ux-s6a-03): skills, MCP servers and
+ * knowledge in one picker (plan section 4: the `knowledge` and `catalog`
+ * panes merge into one Library picker; `trigger:` rows become "run
+ * workflow"). Pure parsers: each takes one bridge reply as `unknown` and
+ * never throws; a reply of the wrong shape gives [].
+ *
+ * 2026-12-30: the workflows left the Library for a page of their own
+ * (`workflows.ts`: `/workflow`, grouped by the session's project). `/skills`
+ * and `/mcp` showed every workflow above the skills, and `/workflow` showed
+ * none. `workflowItems` and `workflowOf` stay here: that page reads its
+ * rows through them.
  *
  * ## Common rules
  *
@@ -24,8 +30,11 @@
  * `version` is `text(version)`.
  * - `id`: `workflows:<name>` and, when `version` is not "", `@<version>`.
  * - `group`: "workflows". `title`: name. No `state`.
- * - `detail`: `text(description)`, then `v<version>` when version is not "".
- * - `right`: "shared" when `shared === true`, else `text(scope)`.
+ * - `detail`: `v<version>` with ` (+N)` for N other registered versions
+ *   (`versionCountLabel`), then `text(description)`. 2026-12-25 (audit
+ *   WJ-17): the version came last, where a long description cut it.
+ * - `right`: `shared · <owner>` when `shared === true` (`sharedLabel`, the
+ *   words of `/workflow list`), else `text(scope)`: the caller's own.
  * Sorted by title.
  *
  * ## `skillItems(reply)`: `list_skills` → `{ skills: [...] }`
@@ -62,9 +71,8 @@
  *
  * ## `libraryItems(replies)`
  *
- * `workflowItems`, `skillItems`, `mcpItems`, `knowledgeItems` of the
- * replies given, concatenated in that order; a reply that is `undefined`
- * gives nothing.
+ * `skillItems`, `mcpItems`, `knowledgeItems` of the replies given,
+ * concatenated in that order; a reply that is `undefined` gives nothing.
  *
  * ## `workflowOf(id)`
  *
@@ -74,26 +82,23 @@
  */
 
 import { type StateKey, SEP, plural } from "../../../../r4-console-core/src/render/index";
+import { sharedLabel } from "../../lib/workflow-sharing";
+import { versionCountLabel } from "../../lib/workflow-versions";
 import { oneLine } from "../sessions/entry";
 import type { PickerGroup, PickerItem } from "./types";
 
 export const LIBRARY_GROUPS: readonly PickerGroup[] = [
-  { key: "workflows", title: "Workflows" },
   { key: "skills", title: "Skills" },
   { key: "mcp", title: "MCP servers" },
   { key: "knowledge", title: "Knowledge" },
 ];
-/** The "run workflow" page lists only this group. */
-export const RUN_GROUPS: readonly PickerGroup[] = [{ key: "workflows", title: "Workflows" }];
 export const LIBRARY_EMPTY = "nothing in the library yet";
-export const RUN_EMPTY = "no workflows yet";
 
 /** MCP statuses drawn as healthy and as failed (lower case). */
 export const MCP_OK: ReadonlySet<string> = new Set(["ok", "healthy", "connected", "running", "ready"]);
 export const MCP_FAILED: ReadonlySet<string> = new Set(["error", "failed", "unhealthy", "down"]);
 
 export interface LibraryReplies {
-  workflows?: unknown;
   skills?: unknown;
   mcp?: unknown;
   knowledge?: unknown;
@@ -142,6 +147,11 @@ function rowsOf(entries: readonly unknown[], rowOf: (entry: Row) => PickerItem |
   return items;
 }
 
+/** The registered versions of a row, each one line ([] on an older server). */
+function versionsOf(entry: Row): string[] {
+  return Array.isArray(entry.versions) ? entry.versions.map(text).filter((one) => one !== "") : [];
+}
+
 function workflowRow(entry: Row): PickerItem {
   const name = text(entry.workflow_name) || text(entry.name);
   const version = text(entry.version);
@@ -150,8 +160,8 @@ function workflowRow(entry: Row): PickerItem {
     id,
     group: "workflows",
     title: name,
-    detail: join([text(entry.description), version === "" ? "" : `v${version}`]),
-    right: entry.shared === true ? "shared" : text(entry.scope),
+    detail: join([versionCountLabel({ version, versions: versionsOf(entry) }), text(entry.description)]),
+    right: entry.shared === true ? sharedLabel(text(entry.owner)) : text(entry.scope),
   };
 }
 
@@ -168,6 +178,8 @@ function skillRow(entry: Row): PickerItem {
     state: entry.active === true ? "done" : "waiting",
     detail: text(entry.description),
     right: join([text(entry.source), tools > 0 ? plural(tools, "tool", "tools") : ""]),
+    // 2026-12-24 (audit L1): `.` activates or deactivates (`skill.ts`).
+    actions: ["toggle"],
   };
 }
 
@@ -191,6 +203,9 @@ function mcpRow(entry: Row): PickerItem {
     state: mcpState(entry),
     detail: description === "" ? text(entry.hint) : description,
     right: text(entry.status),
+    // 2026-12-24 (audit L3): only a server of the user's own configuration
+    // can be switched; a registry row offers no action.
+    ...(text(entry.source) === "user-config" ? { actions: ["toggle"] } : {}),
   };
 }
 
@@ -226,7 +241,6 @@ export function knowledgeItems(reply: unknown): PickerItem[] {
 
 export function libraryItems(replies: LibraryReplies): PickerItem[] {
   return [
-    ...workflowItems(replies.workflows),
     ...skillItems(replies.skills),
     ...mcpItems(replies.mcp),
     ...knowledgeItems(replies.knowledge),

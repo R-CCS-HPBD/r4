@@ -15,6 +15,7 @@ import {
   formatTtftSuffix,
 } from "../lib/cost-chip";
 import { chipifyFileDisplayText } from "../lib/file-chip";
+import { turnWord } from "../lib/turn-word";
 import { collapseChipsOnBackspace } from "../lib/mention-chips";
 import { diffHeader, isDiffShaped } from "../lib/diff-highlight";
 import {
@@ -28,10 +29,14 @@ import { useTerminalDims } from "../lib/terminal-dims";
 import { chatColumnWidth } from "../lib/term-width";
 import { paneBounds } from "../lib/pane-measure";
 import { thoughtBody, thoughtHeader } from "../lib/thought-widget";
-import { PLACEHOLDER_BUCKET_MS, rotatingPlaceholder } from "../lib/placeholder-rotation";
+import { TRANSCRIPT_RECENT_MESSAGES, transcriptStart } from "../lib/transcript-window";
+import { idlePlaceholder } from "../lib/placeholder-rotation";
+import { glyph } from "../lib/a11y-flags";
+import { chatChrome, thoughtVisible } from "../lib/chat-chrome";
+import { composerHintLine, composerHintParts } from "../lib/composer-hints";
+import { composerHintState, waitingCard } from "./help-context";
 import { type KeyEvent, type ScrollBoxRenderable } from "@opentui/core";
 import type { ChatMessage } from "../types";
-import { dispatchToolApprovalKey } from "../bridge/approval-bridge";
 import { shouldDivertSlashToPalette } from "../lib/chat-input";
 import { resolveWorkspace } from "../lib/resolve-python";
 import { CodeFenceBlock, MarkdownBlock } from "../ui/MarkdownBlock";
@@ -44,7 +49,9 @@ import { Floating } from "../ui/Floating";
 import { ErrorCardView } from "./error-card-view";
 import { PlanCard } from "./plan-card";
 import { GreetingPanel } from "./greeting";
-import { planVerbToAction, respondPlan } from "../bridge/plan-bridge";
+import { failureLabel, turnFailed } from "../lib/turn-outcome";
+import { approvalKeyFromComposer, noteComposerKey, planCardKey, planCardWaiting } from "./chat-card-keys";
+import { PLAN_PLACEHOLDER, planHidesHints } from "../lib/plan-card-model";
 import {
   isAtBottom,
   newContentCount,
@@ -70,7 +77,7 @@ import { newlineHint, useKittyKeys } from "../lib/kitty-keys";
 import { registerRedraw } from "../lib/redraw";
 import { caretIndex, commonPrefixLength, createPasteTracker, PASTE_CHIP_MIN_CHARS } from "../lib/paste-chips";
 import { exceedsRowCap } from "../lib/render-window";
-import { approvalTight } from "../lib/approval-fit";
+import { approvalTight, approvalTightHintRoom } from "../lib/approval-fit";
 import { pastedText } from "./key-trap";
 import type { PasteEvent } from "@opentui/core";
 import {
@@ -101,21 +108,31 @@ function roleLabel(role: string) {
   }
 }
 
+/** A reply that is the failure text of its turn: drawn in the error colour
+ * with a ✗ label (it had the colour of a normal reply). */
+function failedReply(msg: ChatMessage): boolean {
+  return msg.role === "assistant" && !!msg.fallback && turnFailed(msg.content);
+}
+
+function headColor(msg: ChatMessage): string {
+  return failedReply(msg) ? palette.statusErr : roleColor(msg.role);
+}
+
+function bodyColor(msg: ChatMessage): string {
+  return failedReply(msg) ? palette.statusErr : palette.fg;
+}
+
 function attribution(msg: ChatMessage): string {
   if (msg.role !== "assistant") return "";
   const parts: string[] = [];
   // E: model-name chip gets its own accent slot so tool rows decode the engine.
   if (msg.model && msg.model !== "offline") parts.push(`@${msg.model}`);
   if (msg.fallback) {
-    if (msg.content.includes("LLM/gateway network failed") || /handshake|_ssl/i.test(msg.content)) {
-      parts.push("gateway down");
-    } else if (msg.content.startsWith("[Chat unavailable]")) {
-      parts.push("chat down");
-    } else {
-      parts.push("offline fallback");
-    }
+    // What failed (rate limited, model error, …), or the demo adapter's
+    // canned line: it was "chat down" for a 429 and "offline fallback".
+    parts.push(turnFailed(msg.content) ? failureLabel(msg.content) : "demo reply · not sent to a model");
   }
-  if (msg.streaming) parts.push("streaming…");
+  if (msg.streaming) parts.push(turnWord(msg.content.trim().length > 0));
   return parts.join(" · ");
 }
 
@@ -137,19 +154,37 @@ function displayContentFor(msg: ChatMessage): string {
   return chipifyFileDisplayText(msg.content);
 }
 
-function chatPlaceholder(draftShellMode: boolean, nowMs: number): string {
+/** Is a card that has its own keys waiting (approval, plan, question)? */
+function cardWaiting(): boolean {
+  return waitingCard() !== null;
+}
+
+/** The "Thought:" widget shows while the model thinks; after the turn and
+ * while a card waits it leaves (lib/chat-chrome thoughtVisible). */
+function thoughtShown(): boolean {
+  return thoughtVisible(activeTab().thinking, {
+    running: activeTab().chatStreaming,
+    cardWaiting: cardWaiting(),
+    verbose: workspace.verboseTranscript,
+  });
+}
+
+function chatPlaceholder(draftShellMode: boolean): string {
   if (draftShellMode) return "Shell command… (Esc exits `!` mode)";
-  // D5a: hint rotation while idle.
-  if (!activeTab().chatStreaming) return rotatingPlaceholder(nowMs);
+  // A waiting plan card is answered from here (UX review 2026-12-30, D1).
+  if (planCardWaiting()) return PLAN_PLACEHOLDER;
+  if (activeTab().toolApproval) return "Answer the approval card above: nothing is sent from here meanwhile";
+  if (!activeTab().chatStreaming) return idlePlaceholder();
   if (activeTab().askUser) return "Answer the question overlay · Esc cancels";
-  // Live status lives ONLY in the bottom status bar (single indicator) — the
-  // placeholder keeps just the Esc affordance, not a duplicated status text.
-  // 2026-11-03: Esc stops a turn on a repeated tap (lib/esc-interrupt);
-  // the first tap arms and the placeholder says so.
+  // Live status lives ONLY in the bottom status bar (single indicator), and
+  // the keys that stop a reply ONLY in the hint row above the message box
+  // (lib/composer-hints; the placeholder used to repeat them under a hint
+  // row that said "Esc Esc rewind"). 2026-11-03: Esc stops a turn on a
+  // repeated tap (lib/esc-interrupt); the first tap arms and the
+  // placeholder says so.
   const armed = escInterruptHint();
   if (armed) return `${armed} · the turn keeps running otherwise`;
-  if (activeTab().chatTurnStatus) return `Working… ${escStopKeys()} to stop`;
-  return `Streaming… press ${escStopKeys()} to stop`;
+  return "A reply is on its way: a message you send now waits its turn";
 }
 
 import { ToolApprovalOverlay } from "./tool-approval-overlay";
@@ -595,7 +630,7 @@ function ChatMessageCell(props: { msg: ChatMessage; idx: number }) {
       }
     >
       <box height={1} width="100%" overflow="hidden">
-        <text fg={isCursor() ? palette.accent : roleColor(msg.role)}>
+        <text fg={isCursor() ? palette.accent : headColor(msg)}>
           {truncate(
             [
               isCursor() ? "▸" : "",
@@ -634,7 +669,7 @@ function ChatMessageCell(props: { msg: ChatMessage; idx: number }) {
               content={displayContentFor(msg)}
               streaming={!!msg.streaming}
               dimFg={palette.fgDim}
-              baseFg={palette.fg}
+              baseFg={bodyColor(msg)}
               wrapWidth={bodyWidth()}
             />
           }
@@ -740,11 +775,35 @@ export function ChatPanel() {
   /** Height budget (w3-tui, 2026-10-21): below COMPOSER_ROOMY_ROWS the
    * newline hint and the cost/TTFT receipt yield so the composer stays on
    * screen — at 30x10 they pushed the input below the status bar. */
-  const roomy = () => dims().height >= COMPOSER_ROOMY_ROWS && !cardTight();
-  /** A pending approval card too tall for the terminal takes the panel
-   * body: the transcript collapses and the composer yields (item 5; the
-   * card is a modal input layer, the composer has no keys meanwhile). */
+  const roomy = () => dims().height >= COMPOSER_ROOMY_ROWS && !cardTight() && !planNeedsRows();
+  /** A waiting plan card shows every choice: on a short terminal the hint
+   * and receipt rows yield to it (UX review 2026-12-30, rubric-01). */
+  const planNeedsRows = () => planCardWaiting() && planHidesHints(dims().height);
+  /** A pending approval card too tall for the terminal goes tight: the
+   * composer yields and the transcript keeps only the rows the card does
+   * not need (item 5; the card is a modal input layer, the composer has
+   * no keys meanwhile). */
   const cardTight = () => activeTab().toolApproval != null && approvalTight();
+  /** Title, padding, blank rows and the message box's height by terminal
+   * height (lib/chat-chrome: a short terminal gives them to the reply). */
+  const chrome = () => chatChrome(dims().height, workspace.verboseTranscript);
+  /** Cells of one row inside the panel: its bar and side padding off. */
+  const rowCells = () =>
+    chatColumnWidth(dims().width, workspace.paneView !== null, workspace.paneWidthOverride, paneBounds()) - 3;
+  /** The key-hint row: the keys of this moment, whole parts only. */
+  const hintLine = () =>
+    composerHintLine(
+      composerHintParts({
+        state: composerHintState(draft(), shellMode()),
+        newlineKeys: newlineHint(kittyKeys()),
+        stopKeys: escStopKeys(),
+        draftLines: draftLineCount(),
+      }),
+      Math.max(1, rowCells()),
+    );
+  /** The hint row yields only to a card that needs the rows: a tight card
+   * with rows to spare keeps "F12 help" under it. */
+  const hintRowShown = () => !search() && (!cardTight() || approvalTightHintRoom());
   /** Live chat column for panel-level row caps (mention popup, thinking…). */
   const panelCap = (chrome = 2) =>
     Math.max(
@@ -800,12 +859,6 @@ export function ChatPanel() {
       renderer.requestRender();
     });
     onCleanup(() => registerRedraw(null));
-  });
-  // D5a: placeholder rotation tick (6s buckets).
-  const [rotationTick, setRotationTick] = createSignal(0);
-  onMount(() => {
-    const id = setInterval(() => setRotationTick((tick) => tick + 1), PLACEHOLDER_BUCKET_MS);
-    onCleanup(() => clearInterval(id));
   });
   // Realtime elapsed clock: thinking/waiting seconds tick visibly instead of
   // freezing between model events (400ms cadence; no-ops once closed).
@@ -904,6 +957,12 @@ export function ChatPanel() {
   // B2: scroll anchoring — stickyScroll follows only while the user is at the
   // bottom; while scrolled up, a `↓ N new` pill offers an End/click jump.
   let scrollRef: ScrollBoxRenderable | undefined;
+  const [showOlderTranscript, setShowOlderTranscript] = createSignal(false);
+  const transcriptStartIndex = createMemo(() =>
+    transcriptStart(activeTab().chatMessages.length, activeTab().messageCursor, showOlderTranscript()),
+  );
+  const visibleMessages = createMemo(() => activeTab().chatMessages.slice(transcriptStartIndex()));
+  const olderAvailable = () => activeTab().chatMessages.length > TRANSCRIPT_RECENT_MESSAGES;
   const [atBottom, setAtBottom] = createSignal(true);
   const [anchoredCount, setAnchoredCount] = createSignal(activeTab().chatMessages.length);
   const newCount = () => newContentCount(activeTab().chatMessages.length, anchoredCount());
@@ -1100,7 +1159,7 @@ export function ChatPanel() {
         clearDraftAndChips();
         return;
       }
-      void actions.dispatchSlashFromChat(text);
+      void actions.dispatchSlashFromChat(text, { typed: true });
       clearDraftAndChips();
       return;
     }
@@ -1249,7 +1308,9 @@ export function ChatPanel() {
       event.preventDefault();
       return true;
     }
-    if (!dispatchToolApprovalKey(event.name || event.sequence || "")) return false;
+    // The card decides (components/approval-card-keys): an answer, a marked
+    // row, or text it keeps for this composer; never a silent approval.
+    if (!approvalKeyFromComposer(event)) return false;
     event.preventDefault();
     return true;
   };
@@ -1335,32 +1396,12 @@ export function ChatPanel() {
       });
   };
 
-  /** Wave C: plan card owns a/m/e/n and Esc while awaiting confirmation. It
-   * outranks the message cursor — an awaiting plan must be answered first.
-   * (Tool approvals still outrank BOTH: they gate forward progress.) */
-  const handlePlanAwaitingKey = (event: KeyEvent): boolean => {
-    if (!(activeTab().planAwaitingConfirmation && !activeTab().toolApproval)) return false;
-    if (event.name === "escape") {
-      event.preventDefault();
-      void respondPlan("keep_planning");
-      return true;
-    }
-    if (event.name === "e") {
-      // The card advertises e = edit request: seed the draft and leave the
-      // awaiting state, so the edited text is typed (not read as a/m/n verbs).
-      event.preventDefault();
-      actions.setPendingChatDraft(activeTab().planPendingRequest);
-      void respondPlan("keep_planning");
-      return true;
-    }
-    const planAction = planVerbToAction(event.name);
-    if (planAction) {
-      event.preventDefault();
-      void respondPlan(planAction);
-      return true;
-    }
-    return false;
-  };
+  /** The plan card takes ↑/↓, Enter and Esc on an EMPTY composer while it
+   * waits; every letter is the composer's (UX review 2026-12-30, D1:
+   * "also check…" accepted the plan on its first letter). It outranks the
+   * message cursor: an awaiting plan must be answered first. (Tool
+   * approvals still outrank BOTH: they gate forward progress.) */
+  const handlePlanAwaitingKey = (event: KeyEvent): boolean => planCardKey(event, draft().trim().length === 0);
 
   /** K1.6: `s` on a focused message keeps it in project knowledge (/save):
    * yours lands established, an answer proposed (`/save tN --vouch` vouches). */
@@ -1646,6 +1687,7 @@ export function ChatPanel() {
   ];
 
   const handleKey = (event: KeyEvent) => {
+    noteComposerKey(event);
     if (keyChain.some((handler) => handler(event))) return;
     handleFallbackKeys(event);
   };
@@ -1657,19 +1699,25 @@ export function ChatPanel() {
       flexShrink={1}
       minHeight={8}
       accent={palette.accent}
-      title="Chat with R4"
+      title={chrome().title ? "Chat with R4" : undefined}
       titleColor={workspace.chatFirst ? palette.accent2 : palette.accent}
       tone={workspace.chatFirst ? "raised" : "base"}
-      padding={1}
+      paddingLeft={1}
+      paddingRight={1}
+      paddingTop={chrome().padY}
+      paddingBottom={chrome().padY}
       overflow="hidden"
-      gap={1}
+      gap={chrome().gap}
     >
       <scrollbox
         ref={(el: ScrollBoxRenderable) => {
           scrollRef = el;
         }}
-        flexGrow={cardTight() ? 0 : 1}
+        // Beside a tight card the transcript keeps the rows the card
+        // does not need (lib/approval-fit tightCardFit), and none more.
+        flexGrow={1}
         flexBasis={cardTight() ? 0 : "auto"}
+        minHeight={0}
         stickyScroll
         stickyStart="bottom"
         scrollY
@@ -1680,11 +1728,20 @@ export function ChatPanel() {
         // then died on it (panes-overlays#1). Wheel scrolling needs no focus.
         focusable={false}
       >
-        <For each={activeTab().chatMessages}>
+        <Show when={olderAvailable()}>
+          <box height={1} width="100%" overflow="hidden" onMouseDown={() => setShowOlderTranscript((shown) => !shown)}>
+            <text fg={palette.fgDim}>
+              {showOlderTranscript()
+                ? `show ${TRANSCRIPT_RECENT_MESSAGES} recent messages`
+                : `${activeTab().chatMessages.length - TRANSCRIPT_RECENT_MESSAGES} older messages · show all`}
+            </text>
+          </box>
+        </Show>
+        <For each={visibleMessages()}>
           {(msg, idx) => (
-            // The id lets the transcript cursor scroll this cell into view.
+            // Original indexes survive windowing: cursor copy/retry/edit target stored history.
             <box id={messageCellId(msg.id)} flexDirection="column" flexShrink={0} width="100%">
-              <ChatMessageCell msg={msg} idx={idx()} />
+              <ChatMessageCell msg={msg} idx={transcriptStartIndex() + idx()} />
             </box>
           )}
         </For>
@@ -1733,7 +1790,7 @@ export function ChatPanel() {
         </Floating>
       </Show>
       {/* B4: live thinking-part collapse widget — click header to expand. */}
-      <Show when={activeTab().thinking.open || activeTab().thinking.text}>
+      <Show when={thoughtShown()}>
         <box flexDirection="column" width="100%" overflow="hidden">
           <box height={1} overflow="hidden" onMouseDown={() => actions.toggleThinkingExpanded()}>
             <text fg={palette.fgDim}>{thoughtHeader(activeTab().thinking)}</text>
@@ -1778,22 +1835,16 @@ export function ChatPanel() {
         )}
       </Show>
       {/* TTFT stands alone when no cost record exists for the turn. */}
-      <Show when={roomy() && !activeTab().cost && activeTab().lastTurnTtftMs != null}>
+      <Show when={roomy() && chrome().timing && !activeTab().cost && activeTab().lastTurnTtftMs != null}>
         <box height={1} width="100%" overflow="hidden">
           <text fg={palette.fgDim}>{formatTtftSuffix(activeTab().lastTurnTtftMs).trim()}</text>
         </box>
       </Show>
-      {/* Persistent composer affordances: multiline hint is always visible
-          (before, users could not tell that Alt+Enter adds lines); the box
-          stays tall (3 rows) with a border so the click target is obvious
-          (report: single-row composer was hard to hit, 2026-09-03). */}
-      <Show when={roomy() && multiline()}>
-        <box height={1} width="100%" overflow="hidden">
-          <text fg={palette.fgDim}>
-            {`≡ ${draftLineCount()}-line draft — Enter submits all · Alt+Enter/Ctrl+J adds a line · Ctrl+E opens $EDITOR`}
-          </text>
-        </box>
-      </Show>
+      {/* Persistent composer affordances: the hint row below is always
+          visible and counts the lines of a multiline draft (before, users
+          could not tell that Alt+Enter adds lines); on a roomy terminal the
+          box stays tall (3 rows) so the click target is obvious (report:
+          single-row composer was hard to hit, 2026-09-03). */}
       <Show when={search()}>
         {(active) => (
           <box height={1} width="100%" overflow="hidden">
@@ -1803,29 +1854,30 @@ export function ChatPanel() {
           </box>
         )}
       </Show>
-      <Show when={roomy() && !multiline() && !search()}>
-        <box height={1} width="100%" overflow="hidden">
-          <text fg={palette.fgDim}>
-            {`${newlineHint(kittyKeys())} newline · Ctrl+R search · Ctrl+S stash · Esc Esc rewind · Ctrl+O verbose · F12 help`}
-          </text>
+      {/* The keys of this moment (lib/composer-hints): shown at every
+          height, the way to help first, whole parts only. */}
+      <Show when={hintRowShown()}>
+        <box height={1} flexShrink={0} width="100%" overflow="hidden">
+          <text fg={palette.fgDim}>{hintLine()}</text>
         </box>
       </Show>
       <Show when={!cardTight()}>
       <Panel
         flexDirection="row"
         gap={1}
-        height={3}
+        height={chrome().composerRows}
+        flexShrink={0}
         accent={chatInputFocused() ? palette.accent : palette.border}
         tone="user"
         paddingLeft={1}
         paddingRight={1}
       >
-        <text fg={shellMode() ? palette.statusWarn : palette.accent}>{shellMode() ? "!" : "›"}</text>
+        <text fg={shellMode() ? palette.statusWarn : palette.accent}>{shellMode() ? "!" : glyph("›", ">")}</text>
         <For each={[inputEpoch()]}>
           {() => (
             <input
               ref={bindComposerInput}
-              placeholder={chatPlaceholder(shellMode(), rotationTick() * PLACEHOLDER_BUCKET_MS)}
+              placeholder={chatPlaceholder(shellMode())}
               value={displayValue()}
               width="100%"
               focused={chatInputFocused()}

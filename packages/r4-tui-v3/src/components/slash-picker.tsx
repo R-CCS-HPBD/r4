@@ -14,7 +14,11 @@ import { applyBridgeStatePatch, getCompanionBridge, mapBridgeStateToWorkspace } 
 import { KeyTrap } from "./key-trap";
 import { applyOnTab } from "../tabs/registry";
 import type { SlashPickerItem } from "../commands/slash-pickers";
+import { pickerLegend } from "../lib/picker-legend";
 import { Floating } from "../ui/Floating";
+
+/** The picker's padding, left and right: its text has the rest. */
+const PICKER_CHROME_COLUMNS = 2;
 
 type Row =
   | { kind: "header"; text: string }
@@ -107,6 +111,9 @@ export function SlashPickerOverlay() {
           applyOnTab(tabId, () => {
             applyBridgeStatePatch(mapBridgeStateToWorkspace(snapshot, undefined));
             actions.sendSystemNotice(`model → ${model}`);
+            // ADR-129: the set effort does not go with this model.
+            const { notice } = snapshot as { notice?: string | null };
+            if (notice) actions.sendSystemNotice(notice);
           });
         } catch (err) {
           const text = err instanceof Error ? err.message : `Failed to set model: ${String(err)}`;
@@ -199,7 +206,11 @@ export function SlashPickerOverlay() {
         </For>
       </box>
       <text fg={palette.fgDim} height={1}>
-        {`${effectiveOffset() + 1}–${Math.min(effectiveOffset() + visibleRows(), rows().length)} of ${rows().length} · ↑↓ scroll · PgUp/PgDn · Home/End · Enter select · Esc cancel`}
+        {pickerLegend(
+          `${effectiveOffset() + 1}–${Math.min(effectiveOffset() + visibleRows(), rows().length)} of ${rows().length}`,
+          pickerWidth() - PICKER_CHROME_COLUMNS,
+          picker()?.legend,
+        )}
       </text>
       <KeyTrap focused={true} captureText onKeyDown={handleKey} />
     </Floating>

@@ -145,6 +145,19 @@ def _durable_job(h: Harness) -> dict[str, Any]:
     return {"job_id": "umrs-1"}
 
 
+def _cancelled_durable_job(h: Harness) -> dict[str, Any]:
+    row = SimpleNamespace(
+        job_id="umrs-2",
+        status="cancelled",
+        job_type="workflow",
+        project_id="demo",
+        attempts=[],
+        cancel_state="cancel_acknowledged",
+    )
+    h.client.jobs = SimpleNamespace(get=lambda _id: row)
+    return {"job_id": "umrs-2"}
+
+
 def _seed_local_job(h: Harness) -> str:
     with h.server._job_manager._conn() as conn:
         conn.execute(
@@ -286,6 +299,23 @@ def _with_task(params: dict[str, Any]) -> Setup:
     return lambda h: {"task_id": _task(h), **params}
 
 
+def _effort_catalog(params: dict[str, Any], asked: str | None = None) -> Setup:
+    """A catalog that lists levels for every model but ``gpt-y`` (ADR-129)."""
+
+    def entry(model: str) -> dict[str, Any]:
+        return {"id": model, "supports_reasoning_effort": model != "gpt-y"}
+
+    def setup(h: Harness) -> dict[str, Any]:
+        h.server.client.honours_reasoning_effort = lambda _model: True
+        h.server.client.drops_reasoning_effort = lambda _model: False
+        h.server.client.model_entry = entry
+        if asked:
+            h.server.set_reasoning_effort({"effort": asked})
+        return params
+
+    return setup
+
+
 CASES: list[Case] = [
     ("initialize", "fresh", plain({})),
     ("load_session", "active", lambda h: {"session_id": h.sid}),
@@ -304,6 +334,9 @@ CASES: list[Case] = [
     ("set_interaction_mode", "plan", plain({"mode": "plan"})),
     ("set_knowledge_acquisition", "pinned", _knowledge),
     ("set_workflow_armed", "armed", plain({"armed": True})),
+    ("set_reasoning_effort", "read", _effort_catalog({})),
+    ("set_reasoning_effort", "set", _effort_catalog({"effort": "high"})),
+    ("set_model", "effort_cleared", _effort_catalog({"model": "gpt-y"}, asked="high")),
     ("set_write_requires_plan", "on", plain({"enabled": True})),
     ("list_models", "options", plain({})),
     ("list_up_models", "options", plain({})),
@@ -364,6 +397,7 @@ CASES: list[Case] = [
     ("list_jobs", "one_local", lambda h: (_seed_local_job(h), {})[1]),
     ("get_job", "local", _local_job),
     ("get_job", "durable", _durable_job),
+    ("get_job", "durable_cancelled", _cancelled_durable_job),
     ("get_job_log", "empty_log", plain({"job_id": "local-1"})),
     ("stop_job", "not_running", plain({"job_id": "no-such"})),
     ("files.upload", "stored", _upload),

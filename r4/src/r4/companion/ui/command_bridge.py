@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.text import Text
 
 from r4.companion.agent_mode import apply_mode, session_mode
+from r4.companion.session_effort import describe, set_effort, switch_model
 from r4.companion.session_models import SessionMessage
 from r4.tui.commands import SUBCOMMANDS, get_slash_registry
 from r4.tui.modes import Mode
@@ -162,8 +163,14 @@ class TextualBridgeRenderer:
 
 
 class CompanionSessionAdapter:
-    def __init__(self, session, on_drop: Callable[[list[str]], None] | None = None) -> None:
+    def __init__(
+        self,
+        session,
+        on_drop: Callable[[list[str]], None] | None = None,
+        on_notice: Callable[[str], None] | None = None,
+    ) -> None:
         self._session = session
+        self._on_notice = on_notice
         self.secure = False
         self._on_drop = on_drop
 
@@ -174,7 +181,13 @@ class CompanionSessionAdapter:
 
     @model.setter
     def model(self, value: str) -> None:
-        self._session.agent.model = value
+        notice = switch_model(self._session, value)
+        if notice and self._on_notice is not None:
+            self._on_notice(notice)
+
+    def set_effort(self, word: str) -> str:
+        """``/effort WORD``, or what is sent now for no word (ADR-129)."""
+        return set_effort(self._session, word) if word else describe(self._session)
 
     @property
     def system_prompt(self) -> str | None:
@@ -289,7 +302,9 @@ class CompanionCommandApp:
         self.client = session.client
         self.renderer = renderer
         self.commands = get_slash_registry()
-        self.session = CompanionSessionAdapter(session, on_drop=self._note_dropped_turns)
+        self.session = CompanionSessionAdapter(
+            session, on_drop=self._note_dropped_turns, on_notice=renderer.system
+        )
         self.skill_registry = session.skills
         self.context_manager = session.context
         self.session_store = store

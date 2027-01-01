@@ -124,7 +124,7 @@ def test_explicit_site_uses_registered_url_and_credentials(
         assert json.loads(output)["execution_id"] == "run-1"
     else:
         wf.cancel.assert_called_once_with("run-1")
-        assert output == "Cancelled run-1\n"
+        assert output == "run-1: Cancel requested.\n"  # ADR-139 D-5: no state, no claim
 
 
 @pytest.mark.parametrize("command", ["manifest", "outputs"])
@@ -158,6 +158,7 @@ def test_default_site_keeps_existing_client_construction(
     config_for_source = MagicMock()
     monkeypatch.setattr("r4._cli._helpers._preflight_check", lambda **_kwargs: None)
     monkeypatch.setattr("r4.client.Client", make_client)
+    monkeypatch.setattr("r4.config.get_config", MagicMock(return_value=_base_config()))
     monkeypatch.setattr("r4.sites.site_sources", site_sources)
     monkeypatch.setattr("r4.source_context.config_for_source", config_for_source)
 
@@ -169,6 +170,7 @@ def test_default_site_keeps_existing_client_construction(
     config_for_source.assert_not_called()
     if command == "status":
         wf.status_with_detail.assert_called_once_with("run-1")
+
     elif command == "results":
         wf.get_results.assert_called_once_with("run-1")
     elif command == "manifest":
@@ -177,6 +179,86 @@ def test_default_site_keeps_existing_client_construction(
         wf.get_outputs.assert_called_once_with("run-1")
     else:
         wf.cancel.assert_called_once_with("run-1")
+
+
+@pytest.mark.parametrize("venue", [None, "frontend"])
+def test_non_cluster_session_venue_keeps_existing_client_construction(
+    monkeypatch: pytest.MonkeyPatch, venue: str | None
+) -> None:
+    wf = _workflow("status")
+    make_client = MagicMock(return_value=SimpleNamespace(workflows=wf))
+    base = _base_config()
+    base.profile = "login-profile"
+    profile_store = MagicMock()
+    profile_store.load.return_value = {"session_default_venue": venue} if venue else {}
+    site_sources = MagicMock()
+    monkeypatch.setattr("r4._cli._helpers._preflight_check", lambda **_kwargs: None)
+    monkeypatch.setattr("r4.client.Client", make_client)
+    monkeypatch.setattr("r4.config.get_config", MagicMock(return_value=base))
+    monkeypatch.setattr("r4.config.ProfileConfigStore", MagicMock(return_value=profile_store))
+    monkeypatch.setattr("r4.sites.site_sources", site_sources)
+
+    assert cli.WorkflowCommand().handle(_parse("status", "run-1", "--json")) == 0
+
+    make_client.assert_called_once_with()
+    profile_store.load.assert_called_once_with("login-profile")
+    site_sources.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["status", "results", "manifest", "outputs", "cancel"])
+def test_default_site_uses_login_session_venue(
+    monkeypatch: pytest.MonkeyPatch, command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    get_config, config_for_source = _install_routing_fakes(monkeypatch)
+    get_config.return_value.profile = "login-profile"
+    profile_store = MagicMock()
+    profile_store.load.return_value = {"session_default_venue": "cluster:remote"}
+    monkeypatch.setattr("r4.config.ProfileConfigStore", MagicMock(return_value=profile_store))
+    wf = _workflow(command)
+    make_client = MagicMock(return_value=SimpleNamespace(workflows=wf))
+    monkeypatch.setattr("r4.client.Client", make_client)
+
+    argv = [command, "run-1"] + (["--json"] if command != "cancel" else [])
+    assert cli.WorkflowCommand().handle(_parse(*argv)) == 0
+
+    profile_store.load.assert_called_once_with("login-profile")
+    get_config.assert_called_once_with()
+    config_for_source.assert_called_once()
+    source, base = config_for_source.call_args.args
+    assert source.name == "remote"
+    assert base is get_config.return_value
+    make_client.assert_called_once_with(config=config_for_source.return_value)
+    capsys.readouterr()
+
+
+def test_explicit_site_overrides_login_session_venue(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    get_config, config_for_source = _install_routing_fakes(monkeypatch)
+    get_config.return_value.profile = "login-profile"
+    profile_store = MagicMock()
+    profile_store.load.return_value = {"session_default_venue": "cluster:remote"}
+    other = Source(
+        name="other",
+        kind="platform",
+        url="https://other.example",
+        api_key="other-test-key",
+        default_model="other-model",
+    )
+    monkeypatch.setattr("r4.config.ProfileConfigStore", MagicMock(return_value=profile_store))
+    monkeypatch.setattr(
+        "r4.sites.site_sources", MagicMock(return_value=[(other, False), (_remote_source(), False)])
+    )
+    wf = _workflow("status")
+    make_client = MagicMock(return_value=SimpleNamespace(workflows=wf))
+    monkeypatch.setattr("r4.client.Client", make_client)
+
+    assert cli.WorkflowCommand().handle(_parse("status", "run-1", "--site", "other", "--json")) == 0
+
+    profile_store.load.assert_not_called()
+    assert config_for_source.call_args.args[0].name == "other"
+    make_client.assert_called_once_with(config=config_for_source.return_value)
+    capsys.readouterr()
 
 
 def test_manifest_download_uses_the_selected_site_client(

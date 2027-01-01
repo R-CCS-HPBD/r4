@@ -183,8 +183,10 @@ Active runtime context:
 - **Endpoint keys are isolated from gateway auth.** The public endpoint
   API key (`endpoint_api_key`) is stored separately from the gateway JWT
   (`api_key`). It is sent only to the public endpoint, never to the
-  gateway. Switching between public endpoints and the gateway does not
-  overwrite or leak credentials.
+  gateway, and a stored key only to the endpoint it was stored for: for
+  another `endpoint_url` (`R4_ENDPOINT_URL`, a repository's
+  `.r4/config.toml`) set `R4_ENDPOINT_API_KEY`. Switching between public
+  endpoints and the gateway does not overwrite or leak credentials.
 - **API keys are never logged** in debug output or error messages.
 - **Display is masked**: `r4 up --public` shows only the first 8
   characters of the key.

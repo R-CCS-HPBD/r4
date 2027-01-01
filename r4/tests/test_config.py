@@ -41,7 +41,7 @@ class TestConfigCreation:
         assert config.gateway_url == "http://localhost:8080"
         assert config.api_key is None
         assert config.project_id is None
-        assert config.model == "rivault-gpt-oss-static"
+        assert config.model == "svc-chat"
         assert config.timeout == 300
         assert config.max_retries == 3
         assert config.verify_ssl is True
@@ -114,7 +114,7 @@ class TestConfigFromEnv:
 
         assert config.gateway_url == "http://localhost:8080"
         assert config.api_key is None
-        assert config.model == "rivault-gpt-oss-static"
+        assert config.model == "svc-chat"
         assert config.timeout == 300
 
     def test_from_env_slurm_job(self):
@@ -583,58 +583,33 @@ class TestUmrsZmqTunnelAndPresenceGuards:
 
 
 class TestZmqSessionProfileResolution:
-    """Round-5 T3: _get_jwt_for_session must pick the ACTIVE platform source's
-    profile, not the r4 `default` profile (whose test-token got the chain 401).
+    """Round-5 T3: _get_jwt_for_session must use the ACTIVE platform source's
+    credential, not the r4 `default` profile's (whose test-token got the chain
+    401). Since 2026-12-23 (ADR-137) it is the credential HTTP sends.
     """
 
-    def _source(self, **kw):
-        from r4.source import Source
-
-        return Source(
-            name="rccs-cloud", kind="platform", url="https://data0.ai.r-ccs.riken.jp/rccs", **kw
-        )
-
-    def test_active_platform_source_profile_wins(self, monkeypatch):
-        seen = {"profile": None}
-
-        class _FakeAuthMgr:
-            def __init__(self, profile="default"):
-                seen["profile"] = profile
-
-            def get_auth_header(self):
-                return {"Authorization": "Bearer a.b.c"}
-
-        monkeypatch.setattr("r4.auth.AuthManager", _FakeAuthMgr)
-        monkeypatch.setattr("r4.source.resolve_active_source", lambda: self._source())
+    def _jwt(self, monkeypatch, source):
         from r4.umrs_transport import UMRSTransport
 
-        jwt = UMRSTransport().__getattribute__("_get_jwt_for_session")()
-        assert seen["profile"] == "rccs-cloud"
-        assert jwt == "a.b.c"
+        monkeypatch.setattr("r4.config._config", None)
+        monkeypatch.setattr("r4.source.resolve_active_source", lambda: source)
+        monkeypatch.setattr("r4.source.resolve_active_platform_source", lambda: source)
+        return UMRSTransport()._get_jwt_for_session()
 
-    def test_non_platform_source_falls_back_default(self, monkeypatch):
-        seen = {"profile": None}
+    def test_active_platform_source_credential_wins(self, monkeypatch):
+        from r4.auth import APIKeyManager
+        from r4.source import Source
 
-        class _FakeAuthMgr:
-            def __init__(self, profile="default"):
-                seen["profile"] = profile
+        APIKeyManager().set_api_key("x.y.z", "default")
+        url = "https://gateway.example/site"
+        row = Source(name="site", kind="platform", url=url, api_key="a.b.c")
+        assert self._jwt(monkeypatch, row) == "a.b.c"
 
-            def get_auth_header(self):
-                return None
+    def test_no_platform_source_uses_the_profiles_own(self, monkeypatch):
+        from r4.auth import APIKeyManager
 
-        class _NoneSource:
-            kind = "public"
-            name = "public-oai"
-
-        monkeypatch.setattr("r4.auth.AuthManager", _FakeAuthMgr)
-        monkeypatch.setattr("r4.source.resolve_active_source", lambda: _NoneSource())
-        jwt = (
-            __import__("r4.umrs_transport", fromlist=["UMRSTransport"])
-            .UMRSTransport()
-            ._get_jwt_for_session()
-        )
-        assert seen["profile"] == "default"
-        assert jwt is None
+        APIKeyManager().set_api_key("x.y.z", "default")
+        assert self._jwt(monkeypatch, None) == "x.y.z"
 
 
 class TestFieldTableSync:
@@ -658,6 +633,12 @@ class TestFieldTableSync:
             "model_routes",
             # Set by _apply_active_source_overlay (onboarding plan S1).
             "bound_source",
+            "login_profile",
+            "started_login",
+            "started_login_home",
+            # Set with api_key by r4.source_context.held_key_fields (ADR-137).
+            "held_key",
+            "fallback_key",
             # Set by Config.from_env from _login_home (onboarding plan S1).
             "login_home",
             # ADR-099 D-2: set by _stored_web_access (the profile store only).

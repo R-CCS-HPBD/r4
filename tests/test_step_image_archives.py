@@ -13,10 +13,14 @@ Hermetic: a throwaway archive dir, no network.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -144,6 +148,9 @@ def test_alias_refuses_an_archive_its_sidecar_does_not_vouch_for(images, tmp_pat
         ["alias", "/x", ARCH, SHA12, "b" * 64 + ";id"],
         ["prune", "/x", ARCH, "0"],
         ["prune", "/x", "x86", "3"],
+        ["alias", "/x", ARCH, SHA12, "b" * 64, "/g", "short"],
+        ["pinned", "/x", ARCH, "../x", "b" * 64, "c" * 64, "/g"],
+        ["pinned", "/x", ARCH, "x-1", "b" * 64, "sha256:" + "c" * 64, "/g"],
         ["remove", "/x"],
         [],
     ],
@@ -156,6 +163,22 @@ def test_alias_reports_a_dir_other_logins_cannot_reach(images):
     _archive(images, SHA12, "image bytes", "b" * 64)
     images.chmod(0o700)
     assert _out(_alias(images, "b" * 64))["others_can_read"] is False
+
+
+@pytest.mark.parametrize(("mode", "reachable"), [(0o755, True), (0o750, False)])
+def test_alias_checks_the_real_parents_behind_a_symlink(mode, reachable):
+    # /tmp, not tmp_path or $TMPDIR: their parents may be closed to other logins.
+    with tempfile.TemporaryDirectory(dir="/tmp") as name:
+        base = Path(name)
+        base.chmod(0o755)
+        images = base / "real" / "images"
+        images.mkdir(parents=True)
+        images.chmod(0o755)
+        (base / "link").symlink_to("real")
+        _archive(images, SHA12, "image bytes", "b" * 64)
+        images.parent.chmod(mode)
+        out = _out(_alias(base / "link" / "images", "b" * 64))
+        assert out["others_can_read"] is reachable
 
 
 TAGS = ["aaaaaaaaaaa1", "aaaaaaaaaaa2", "aaaaaaaaaaa3", "aaaaaaaaaaa4", "aaaaaaaaaaa5"]
@@ -247,3 +270,79 @@ def test_the_separate_dir_keeps_the_current_name_and_the_two_newest(images, tmp_
     assert _alias_to(images, gated).returncode == 0
     kept = {path.name for path in gated.iterdir()}
     assert kept == {f"{digit * 64}.tar" for digit in "12b"} | {"notes.tar"}
+
+
+# ── pinned custom images (2026-12-24) ────────────────────────────────────────
+
+CUSTOM = "umrs-step-torch-1a3a58ab2a9e-23889fd6"
+GATED_LABELS = {"org.umrs.step-contract": "1", "org.umrs.step-payload": "pickle,json"}
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _custom_archive(
+    images: Path, labels: dict[str, str] = GATED_LABELS, oci_arch: str = "arm64"
+) -> tuple[str, str]:
+    """A one-image docker archive; returns (archive sha256, image id)."""
+    config = json.dumps({"architecture": oci_arch, "config": {"Labels": labels}}).encode()
+    manifest = json.dumps([{"Config": "c.json", "RepoTags": [], "Layers": []}]).encode()
+    path = images / f"{CUSTOM}-{ARCH}.tar"
+    with tarfile.open(path, "w") as archive:
+        for name, data in (("manifest.json", manifest), ("c.json", config)):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return _sha256(path.read_bytes()), _sha256(config)
+
+
+def _pinned(images: Path, digest: str, image_id: str, gated: Path | None = None):
+    return _run("pinned", str(images), ARCH, CUSTOM, digest, image_id, str(gated or images))
+
+
+@pytest.mark.parametrize("separate", [False, True])
+def test_a_pinned_custom_image_gets_its_gated_name(images, tmp_path, separate):
+    digest, image_id = _custom_archive(images)
+    gated = tmp_path / "gated" if separate else images
+    proc = _pinned(images, digest, image_id, gated)
+    assert proc.returncode == 0 and _out(proc)["ok"] is True, proc.stdout + proc.stderr
+    assert _sha256((gated / f"{digest}.tar").read_bytes()) == digest
+    assert _out(_pinned(images, digest, image_id, gated))["how"] == "present"
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("absent", "missing or not a regular file"),
+        ("other_bytes", "does not hash to the pinned sha256"),
+        ("other_image_id", "does not hold the pinned image id"),
+        ("other_arch", "is for amd64, not arm64"),
+        ("old_labels", "lacks the step labels"),
+    ],
+)
+def test_a_custom_image_that_fails_a_check_gets_no_name(images, case, reason):
+    labels = {"org.umrs.step-contract": "1"} if case == "old_labels" else GATED_LABELS
+    oci_arch = "amd64" if case == "other_arch" else "arm64"
+    digest, image_id = _custom_archive(images, labels, oci_arch)
+    if case == "absent":
+        (images / f"{CUSTOM}-{ARCH}.tar").unlink()
+    pins = {"other_bytes": ("a" * 64, image_id), "other_image_id": (digest, "a" * 64)}
+    proc = _pinned(images, *pins.get(case, (digest, image_id)))
+    assert proc.returncode == 1 and reason in _out(proc)["reason"]
+    assert not [p for p in images.iterdir() if len(p.name) == 68]
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="GNU find -printf")
+def test_the_separate_dir_also_keeps_the_pinned_custom_names(images, tmp_path):
+    """Four images on one site: the platform prune must not drop the pinned ones."""
+    _archive(images, SHA12, "image bytes", "b" * 64)
+    gated = tmp_path / "gated"
+    gated.mkdir()
+    for age, digit in enumerate("123456"):
+        old = gated / f"{digit * 64}.tar"
+        old.write_text(digit)
+        os.utime(old, (2_000_000 - age * 100,) * 2)
+    proc = _run("alias", str(images), ARCH, SHA12, "b" * 64, str(gated), "5" * 64, "6" * 64)
+    assert proc.returncode == 0, proc.stderr
+    assert {path.name[0] for path in gated.iterdir()} == set("b1256")

@@ -1,5 +1,5 @@
 /**
- * Science Catalog Panel — the ADR-031 catalogue plane in the TUI.
+ * Data Catalogue Panel — the ADR-031 catalogue plane in the TUI.
  *
  * Rows are server catalogue assets with cross-plane badges:
  *   ✓ COMPLETE · ◐ EMBEDDING_PENDING · ▲ PARTIAL · ✗ ORPHANED · … unsampled
@@ -9,6 +9,8 @@
  * (Invariant 4). Selection opens the read drill: links block (document →
  * chunk nodes → vector rows) + a byte-bounded text preview. Search goes to
  * `/umrs/catalog/search`; nothing is fetched client-side beyond the store.
+ * The sibling `/catalog` route keeps the D-39 `scientificCatalogs` family
+ * separate; this panel searches data objects through `catalogSearch`.
  */
 
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -248,11 +250,13 @@ export function ScienceCatalogPanel() {
   return (
     <box flexDirection="column" overflow="hidden" flexGrow={1}>
       <box flexDirection="row" height={1} width="100%" overflow="hidden">
-        <text fg={palette.accent} flexShrink={0}>science catalog</text>
+        <text fg={palette.accent} flexShrink={0}>data catalogue</text>
         <text fg={palette.fgDim}>
           {`  ${assets().length} assets${scienceStore.catalogQuery ? ` · q=${scienceStore.catalogQuery}` : ""}`}
         </text>
       </box>
+      <Line fg={palette.fgDim}>former science catalog label now means the data catalogue</Line>
+      <Line fg={palette.fgDim}>Scientific Catalog is a separate object.</Line>
       <Show when={statsLine()}>
         <Line fg={palette.fgDim}>{`inventory: ${statsLine()}`}</Line>
       </Show>

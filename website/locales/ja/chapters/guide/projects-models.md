@@ -1,10 +1,12 @@
-<!-- r4-source-sha256: 9c88e0d17ede003ec437c5ef4992d56e4d9ac8237fce06c9760598c8e6c46e79 -->
+<!-- r4-source-sha256: f96e50b586ec7505a4014fd906013926d4b1272310d6144ffd27e907027fbeba -->
 
 # 5. プロジェクトとモデル
 
 ## プロジェクト
 
-プロジェクトは、チームや研究グループのための分離されたワークスペースです。プラットフォームのすべてのリソース（データ、モデル、エンドポイント、ワークフロー）は、プロジェクトをスコープとします。
+プロジェクトは、チームや研究グループのための分離されたワークスペースです。登録済みプロジェクト、
+メンバーシップ、サーバー側のリソースは UMRS が所有します。R4 は、ローカルでのプロジェクト選択と
+コマンドのためのクライアントです。プラットフォームのすべてのリソース（データ、モデル、エンドポイント、ワークフロー）は、プロジェクトをスコープとします。
 
 ### プロジェクトコマンド
 
@@ -34,7 +36,7 @@ r4 project delete mylab-r4
 
 ログインコマンド `r4 auth login` の実行後、`r4 project list` には次のプロジェクトが表示されます。
 - 自分が所有するプロジェクト。
-- 管理者が自分を追加したプロジェクト（`umrs admin user add-to-project`）。
+- 管理者が自分を追加したプロジェクト（`umrs-server admin user add-to-project`）。
 - 自分がサークルを保持しているプロジェクト。
 
 `r4 project switch` を実行すると、後続のリクエストはそのプロジェクト内で処理されます。自分が所有するプロジェクト、
@@ -61,7 +63,7 @@ r4 project register mylab-r4 --name "My Lab Research"
 安全です。ID がすでに他の誰かに所有されている場合は、その旨がコマンドで表示されるので、
 別の ID を選んでください。登録しても現在のプロジェクトは切り替わりません。他の誰かの
 プロジェクトで作業するには、代わりにその所有者（または管理者：
-`umrs admin user add-to-project <user> <project>`）に追加してもらってください。
+`umrs-server admin user add-to-project <user> <project>`）に追加してもらってください。
 
 **プロジェクト作成クォータ（2026-12-02。上限は 2026-12-04 に引き上げ）。**
 アカウントが所有できるアクティブなプロジェクトは、共有プラットフォーム全体で
@@ -274,7 +276,7 @@ r4 chat "Hello" --model my-qwen
 # Provision an endpoint for a model
 r4 endpoint up --model my-qwen
 
-# Set as default in your profile
+# Set as default in your profile (this is a login: it can open the browser)
 r4 auth login --model my-qwen
 
 # Set the active chat model (shortcut)

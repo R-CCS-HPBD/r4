@@ -80,6 +80,14 @@ def test_gateway_receives_the_infer_upstream_settings():
     assert environment["UMRS_INFER_PORT"] == "${UMRS_INFER_PORT:-8443}"
 
 
+def test_api_advertises_the_infer_proxy_it_runs():
+    services = _compose()["services"]
+    api_host = services["umrs"]["environment"]["UMRS_INFER_HOST"]
+    gateway_host = services["gateway-nginx"]["environment"]["UMRS_INFER_HOST"]
+
+    assert api_host == gateway_host == "${UMRS_INFER_HOST:-umrs-infer}"
+
+
 def test_base_env_supplies_the_infer_upstream_defaults():
     settings = dict(
         line.split("=", 1)

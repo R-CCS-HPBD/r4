@@ -1,19 +1,24 @@
-import { useState, useEffect, createContext, useContext, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, createContext, useContext, type ReactNode } from "react";
+import {
+  afterLoad,
+  afterSessionCheck,
+  afterSignOut,
+  INITIAL_AUTH,
+  type AuthState,
+  type AuthStatus,
+} from "./authState";
+import { SESSION_CHECK_EVENT } from "../companion/gateway";
+import { endSession, loadSession, type Session, type UserInfo } from "./session";
 
-export interface UserInfo {
-  id: string;
-  name: string;
-  email: string;
-  admin: boolean;
-}
+export type { AuthStatus };
 
-export type AuthStatus = "unauthenticated" | "loading" | "authenticated";
-
-interface AuthContextValue {
-  status: AuthStatus;
-  user: UserInfo | null;
+interface AuthContextValue extends AuthState {
   login: (apiKeyName: string, baseUrl: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Ask the edge again who is signed in. */
+  refresh: () => Promise<void>;
+  /** Ask the edge again, and leave what is shown when it does not answer. */
+  recheck: () => Promise<void>;
   isAuthenticated: boolean;
 }
 
@@ -25,66 +30,41 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-function readCookie(name: string): string | null {
-  const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
-  return match ? decodeURIComponent(match[2]) : null;
-}
+type Rule = (state: AuthState, session: Session) => AuthState;
 
-function readStorageToken(): string | null {
-  return localStorage.getItem("r4_jwt_token") || null;
-}
-
-async function validateSession(token: string): Promise<UserInfo | null> {
-  try {
-    const resp = await fetch("/auth/validate", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    return {
-      id: data.user_id || data.x_user_id || "unknown",
-      name: data.name || data.x_user_id || "User",
-      email: data.email || "",
-      admin: data.admin || false,
+/** Ask the edge when a request was refused with 401; one question at a time. */
+function useSessionCheck(apply: (rule: Rule, session: Session) => void) {
+  const asking = useRef(false);
+  useEffect(() => {
+    const check = async () => {
+      if (asking.current) return;
+      asking.current = true;
+      try {
+        apply(afterSessionCheck, await loadSession());
+      } finally {
+        asking.current = false;
+      }
     };
-  } catch {
-    return null;
-  }
+    const onRefused = () => void check();
+    window.addEventListener(SESSION_CHECK_EVENT, onRefused);
+    return () => window.removeEventListener(SESSION_CHECK_EVENT, onRefused);
+  }, [apply]);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus>("loading");
-  const [user, setUser] = useState<UserInfo | null>(null);
+  const [state, setState] = useState<AuthState>(INITIAL_AUTH);
+  const apply = useCallback(
+    (rule: Rule, session: Session) => setState((current) => rule(current, session)),
+    [],
+  );
+  const setStatus = (status: AuthStatus) => setState((current) => ({ ...current, status }));
 
+  const refresh = useCallback(async () => apply(afterLoad, await loadSession()), [apply]);
   useEffect(() => {
-    const init = async () => {
-      // Cookie from NGINX auth sidecar (SAML/OIDC flow)
-      const cookieToken = readCookie("r4_jwt");
-      if (cookieToken) {
-        const info = await validateSession(cookieToken);
-        if (info) {
-          setUser(info);
-          setStatus("authenticated");
-          return;
-        }
-      }
-
-      // localStorage fallback (from CLI-managed login)
-      const storedToken = readStorageToken();
-      if (storedToken) {
-        const info = await validateSession(storedToken);
-        if (info) {
-          setUser(info);
-          setStatus("authenticated");
-          return;
-        }
-      }
-
-      setStatus("unauthenticated");
-    };
-    init();
-  }, []);
+    void refresh();
+  }, [refresh]);
+  const recheck = useCallback(async () => apply(afterSessionCheck, await loadSession()), [apply]);
+  useSessionCheck(apply);
 
   const login = async (apiKeyName: string, baseUrl: string) => {
     setStatus("loading");
@@ -105,30 +85,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: "",
         admin: false,
       };
-      setUser(info);
-      setStatus("authenticated");
+      setState({ status: "authenticated", user: info, ended: false, signOutError: null });
     } catch {
       setStatus("unauthenticated");
     }
   };
 
-  const logout = async () => {
-    localStorage.removeItem("r4_jwt_token");
-    // Clear the r4_jwt cookie if present
-    document.cookie = "r4_jwt=; path=/app/; max-age=0";
-    setUser(null);
-    setStatus("unauthenticated");
-  };
+  const logout = async () => apply(afterSignOut, await endSession());
 
   return (
     <AuthContext.Provider
-      value={{
-        status,
-        user,
-        login,
-        logout,
-        isAuthenticated: status === "authenticated",
-      }}
+      value={{ ...state, login, logout, refresh, recheck, isAuthenticated: state.status === "authenticated" }}
     >
       {children}
     </AuthContext.Provider>

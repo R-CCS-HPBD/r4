@@ -69,7 +69,10 @@ def _validate_field_types(props: dict[str, Any], args: dict[str, Any]) -> str | 
         spec = props.get(key)
         if not (isinstance(spec, dict) and isinstance((expected := spec.get("type")), str)):
             continue
-        if expected in _PRIMITIVE_TYPES and not isinstance(value, _PRIMITIVE_TYPES[expected]):
+        numeric_bool = expected in {"integer", "number"} and isinstance(value, bool)
+        if numeric_bool or (
+            expected in _PRIMITIVE_TYPES and not isinstance(value, _PRIMITIVE_TYPES[expected])
+        ):
             return f"field '{key}' must be {expected}, got {type(value).__name__}"
     return None
 
@@ -148,14 +151,21 @@ def invalidate_cache(key: str | None = None) -> None:
         _cache.pop(key, None)
 
 
-def build_first_class_mcp_tools(client: "Client") -> list[dict[str, Any]]:
-    """Inspect ``client.mcp.list_tools()`` and register each descriptor as
-    ``mcp.<server>.<tool>``. Failure (no gateway / no MCP) -> []."""
+def _mcp_descriptors(client: "Client", descriptors: list[Any] | None) -> list[Any]:
+    if descriptors is not None:
+        return descriptors
     try:
-        descriptors = client.mcp.list_tools()
+        return client.mcp.list_tools()
     except Exception as e:  # noqa: BLE001 — no MCP available is fine
         logger.debug("first-class MCP registration skipped: %s", e)
-        return _refresh_tool_only(client)
+        return []
+
+
+def build_first_class_mcp_tools(
+    client: "Client", descriptors: list[Any] | None = None
+) -> list[dict[str, Any]]:
+    """Register descriptors as ``mcp.<server>.<tool>``; [] means no tools."""
+    descriptors = _mcp_descriptors(client, descriptors)
     if not descriptors:
         return _refresh_tool_only(client)
     key = _registry_key(descriptors)

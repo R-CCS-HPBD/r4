@@ -41,7 +41,8 @@ describe("Work pane", () => {
     await setup.renderOnce();
     const frame = setup.captureCharFrame();
     expect(frame).toContain("No active work.");
-    expect(frame).toContain("work — agentic control");
+    expect(frame).toContain("Jobs, endpoints and workflows");
+    expect(frame).toContain("workflows (0)");
     setup.renderer.destroy();
   });
 
@@ -64,7 +65,7 @@ describe("Work pane", () => {
     // assert the identity-bearing prefix instead of a bounded suffix.
     expect(frame).toContain("job-123 · endpoint_provision");
     expect(frame).toContain("workflows (1)");
-    expect(frame).toContain("trigger: sat-loop");
+    expect(frame).toContain("≡ sat-loop");
     expect(agentRuntime.approvalGates.length).toBe(1);
     setup.renderer.destroy();
   });
@@ -135,7 +136,7 @@ describe("Work pane", () => {
     const frame = setup.captureCharFrame();
     // Strict scope (2026-10-01 (15)): only proj-a rows — foreign AND
     // untagged rows hide until the user asks for them (`A`).
-    expect(frame).toContain("project: proj-a");
+    expect(frame).toContain("of project proj-a");
     expect(frame).toContain("job-mine");
     expect(frame).not.toContain("job-theirs");
     expect(frame).not.toContain("job-untagged");
@@ -154,7 +155,7 @@ describe("Work pane", () => {
     setup.mockInput.pressKey("a", { shift: true });
     await setup.renderOnce();
     const all = setup.captureCharFrame();
-    expect(all).toContain("ALL projects");
+    expect(all).toContain("of all projects");
     expect(all).toContain("job-theirs");
     expect(all).toContain("job-untagged");
     expect(all).toContain("beta team");

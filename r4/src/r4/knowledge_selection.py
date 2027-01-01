@@ -111,15 +111,17 @@ def _resolve_excluded_ids(
 def _match_tokens(
     tokens: Iterable[str], available: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Split tokens into matched graphs and unmatched (rejected) tokens."""
+    """Split tokens into uniquely matched graphs and unmatched (rejected) tokens."""
     matched: list[dict[str, Any]] = []
+    matched_ids: set[str] = set()
     rejected: list[str] = []
     for token in tokens:
         graph = _find(token, available)
         if graph is None:
             rejected.append(token)
-        else:
+        elif graph["graph_id"] not in matched_ids:
             matched.append(graph)
+            matched_ids.add(graph["graph_id"])
     return matched, rejected
 
 
@@ -130,8 +132,9 @@ def _only_picks(
 ) -> tuple[list[dict[str, Any]], list[GraphPick], list[str]]:
     """Explicit 'only' set candidates, picks, and unmatched tokens.
 
-    The decision to enter 'only' mode depends on *matching* (a fully
-    excluded only-set yields an empty hard selection, not a fallback).
+    A non-empty only constraint enters 'only' mode even when no token
+    matches; a fully excluded only-set yields an empty hard selection, not
+    a fallback.
     """
     matched, rejected = _match_tokens(only, available)
     picks = [
@@ -210,7 +213,7 @@ def resolve_graph_selection(
     excluded_ids, excluded_tokens = _resolve_excluded_ids(exclude, available_list)
 
     only_matched, only_picks, only_rejected = _only_picks(only, available_list, excluded_ids)
-    if only_matched:
+    if only_matched or only_rejected:
         return GraphSelection(
             picks=only_picks,
             excluded=excluded_tokens,

@@ -136,13 +136,13 @@ describe("auth", () => {
     [null, ""],
     [NOW, "expired"],
     [NOW - 1, "expired"],
-    [NOW + 1, "expires in 1 min"],
-    [NOW + 59 * 60_000, "expires in 59 min"],
-    [NOW + 59 * 60_000 + 1, "expires in 60 min"],
-    [NOW + 60 * 60_000, "expires in 1 h"],
-    [NOW + 47 * 3_600_000 + 59 * 60_000, "expires in 47 h"],
-    [NOW + 48 * 3_600_000, "expires 2026-11-29"],
-    [Date.UTC(2027, 0, 5, 23, 30), "expires 2027-01-05"],
+    [NOW + 1, "Signed in · 1 min left"],
+    [NOW + 59 * 60_000, "Signed in · 59 min left"],
+    [NOW + 59 * 60_000 + 1, "Signed in · 60 min left"],
+    [NOW + 60 * 60_000, "Signed in · 1 h left"],
+    [NOW + 47 * 3_600_000 + 59 * 60_000, "Signed in · 47 h left"],
+    [NOW + 48 * 3_600_000, "Signed in until 2026-11-29"],
+    [Date.UTC(2027, 0, 5, 23, 30), "Signed in until 2027-01-05"],
   ])("expiryLabel(%j)", (expiresAt, label) => {
     expect(expiryLabel({ expiresAt }, NOW)).toBe(label);
   });

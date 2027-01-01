@@ -2,8 +2,10 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { TaskRowRef } from "../../../r4-console-core/src/tasks/index";
-import { PLAN_NOT_ENTERED, cursorIndex, initialList, listKey } from "../../src/shell2/tasks/list-state";
+import { type TaskRowRef, gateActivity } from "../../../r4-console-core/src/tasks/index";
+import { detailLines } from "../../src/shell2/tasks/detail";
+import { rowKey } from "../../src/shell2/tasks/row-key";
+import { NO_VERBS, PLAN_NOT_ENTERED, cursorIndex, initialList, listKey } from "../../src/shell2/tasks/list-state";
 import { FILTER_MAX, type ListContext, type TasksListState } from "../../src/shell2/tasks/types";
 import { Log, NOW, OLD_RUN, TEAM, fold, rowsOf, runsState, scenario } from "./fixtures";
 
@@ -121,6 +123,17 @@ describe("enter", () => {
     expect(listKey(initialList(), "enter", { rows, page: 4 }).effect).toEqual({ kind: "focusAsk", sid: "s1", askId: "own" });
   });
 
+  test("2026-12-25: on a run parked at a gate: the run opens, its verbs are under the dot, a digit is filter text", () => {
+    const run = { id: "workflow:r1", kind: "workflow", title: "fx", state: "waiting", activity: gateActivity("train") };
+    const rows = rowsOf(fold(new Log("s1").task(run)));
+    expect(rows.map(rowKey)).toEqual(["gate:s1:workflow:r1"]);
+    const ctx = { rows, page: 4 };
+    expect(listKey(initialList(), "enter", ctx).effect).toEqual({ kind: "enter", sid: "s1", taskId: "workflow:r1" });
+    expect(listKey(initialList(), ".", ctx).effect).toEqual({ kind: "menu", sid: "s1", taskId: "workflow:r1" });
+    expect(listKey(initialList(), "1", ctx).list.filter).toBe("1");
+    expect(detailLines(rows[0], 80).map((line) => line.text)).toEqual([" fx", " waiting for approval at train"]);
+  });
+
   test("on the plan node: a toast, the plan is in the Thread", () => {
     expect(listKey(at(KEYS.plan), "enter", CTX).effect).toEqual({ kind: "toast", text: PLAN_NOT_ENTERED });
   });
@@ -140,12 +153,12 @@ describe("escape, the menu, digits", () => {
     expect(listKey(initialList(), ".", CTX).effect).toEqual({ kind: "menu", sid: "s1", taskId: "role:reviewer" });
   });
 
-  test("a dot on the plan node, or on an Ask the session owns, does nothing", () => {
+  test("a dot on the plan node, or on an Ask the session owns, says so", () => {
     const plan = at(KEYS.plan);
-    expect(listKey(plan, ".", CTX)).toEqual({ list: plan });
+    expect(listKey(plan, ".", CTX)).toEqual({ list: plan, effect: { kind: "toast", text: NO_VERBS } });
     const rows = rowsOf(fold(new Log("s1").ask("own", NOW - 1000)));
     const list = initialList();
-    expect(listKey(list, ".", { rows, page: 4 })).toEqual({ list });
+    expect(listKey(list, ".", { rows, page: 4 })).toEqual({ list, effect: { kind: "toast", text: NO_VERBS } });
   });
 
   test("a digit answers the Ask of the selected row", () => {

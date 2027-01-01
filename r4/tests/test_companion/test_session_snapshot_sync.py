@@ -213,3 +213,88 @@ class TestDeleteTombstones:
         assert counters.get("tombstones_resolved", 0) == 1
         assert "sess-9" not in client.journal
         assert tmp_store._tombstoned_ids(tmp_store._conn()) == set()
+
+    def test_reconcile_clears_tombstone_when_remote_row_is_already_absent(self, tmp_store):
+        client = self._client_with_journal()
+        tmp_store.save(_fake_session(client))
+        failing = _FakeClient()  # no delete verb wired here → mirror delete fails
+        assert tmp_store.delete("sess-9", client=failing) == "mirror-pending"
+        delete_calls = []
+
+        def _unexpected_delete(path, **kwargs):  # noqa: ARG001
+            delete_calls.append(path)
+            raise AssertionError("an absent remote row must not be deleted again")
+
+        client.delete = _unexpected_delete
+        counters = tmp_store.reconcile(client)
+
+        assert counters.get("tombstones_resolved", 0) == 1
+        assert counters.get("tombstones_retried", 0) == 0
+        assert counters.get("restored", 0) == 0
+        assert delete_calls == []
+        assert tmp_store._tombstoned_ids(tmp_store._conn()) == set()
+
+    def test_reconcile_reports_failed_tombstone_retry(self, tmp_store):
+        client = self._client_with_journal()
+        tmp_store.save(_fake_session(client))
+        client.journal["sess-9"] = {
+            "session_id": "sess-9",
+            "name": "Syncdemo",
+            "updated_at": "2026-09-06T10:00:01Z",
+            "payload": json.dumps({"id": "sess-9", "metadata": "{}"}),
+        }
+        failing = _FakeClient()  # no delete verb wired here → mirror delete fails
+        assert tmp_store.delete("sess-9", client=failing) == "mirror-pending"
+        remote_entry = client.journal["sess-9"].copy()
+
+        def _fail_delete(path, **kwargs):  # noqa: ARG001
+            raise RuntimeError("journal delete unavailable")
+
+        client.delete = _fail_delete
+        counters = tmp_store.reconcile(client)
+
+        assert counters.get("failed", 0) == 1
+        assert counters.get("tombstones_retried", 0) == 1
+        assert counters.get("tombstones_resolved", 0) == 0
+        assert counters.get("restored", 0) == 0
+        assert "sess-9" in tmp_store._tombstoned_ids(tmp_store._conn())
+        assert client.journal["sess-9"] == remote_entry
+
+    @pytest.mark.parametrize(
+        "listing",
+        [
+            None,
+            {},
+            {"snapshots": None},
+            {"snapshots": {}},
+            {"snapshots": ["not-a-summary"]},
+            {"snapshots": [{"name": "missing-id"}]},
+            {"snapshots": [{"session_id": "other"}, {"name": "missing-id"}]},
+        ],
+    )
+    def test_reconcile_keeps_tombstone_for_malformed_listing(self, tmp_store, listing):
+        client = self._client_with_journal()
+        tmp_store.save(_fake_session(client))
+        failing = _FakeClient()
+        assert tmp_store.delete("sess-9", client=failing) == "mirror-pending"
+        client.get = lambda *args, **kwargs: listing  # noqa: ARG005
+
+        counters = tmp_store.reconcile(client)
+
+        assert counters is None
+        assert "sess-9" in tmp_store._tombstoned_ids(tmp_store._conn())
+
+    def test_reconcile_keeps_tombstone_when_listing_is_unavailable(self, tmp_store):
+        client = self._client_with_journal()
+        tmp_store.save(_fake_session(client))
+        failing = _FakeClient()
+        assert tmp_store.delete("sess-9", client=failing) == "mirror-pending"
+
+        def _unavailable(*args, **kwargs):  # noqa: ARG001
+            raise RuntimeError("journal unavailable")
+
+        client.get = _unavailable
+        counters = tmp_store.reconcile(client)
+
+        assert counters is None
+        assert "sess-9" in tmp_store._tombstoned_ids(tmp_store._conn())

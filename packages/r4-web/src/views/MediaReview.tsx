@@ -7,7 +7,7 @@
  */
 
 import * as React from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Shell } from "../components/Shell";
 import {
   loadMediaReviewDraft,
@@ -17,11 +17,16 @@ import {
 } from "../companion/mediaReviewDraft";
 import {
   fetchMediaPlayable,
+  mediaEtagChanged,
   selectMediaPlayback,
   verifyMediaPlayback,
+  type MediaPlaybackSelection,
   type MediaNotPlayable,
   type PlayableDerivative,
+  type PlayableOriginal,
 } from "../companion/mediaPlayable";
+import { createMediaWatch } from "../companion/mediaWatch";
+import { runOutputsPath } from "../companion/runLink";
 import {
   saveMediaReview,
   type MediaReviewSaveResult,
@@ -29,9 +34,15 @@ import {
 
 type ReviewState =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; original?: PlayableOriginal }
   | { kind: "not-playable"; reason: string }
-  | { kind: "playable"; derivative: PlayableDerivative; url: string };
+  | {
+    kind: "playable";
+    original?: PlayableOriginal;
+    derivative: PlayableDerivative;
+    url: string;
+    fallback?: MediaPlaybackSelection;
+  };
 
 type RequestedSource = {
   bucket: string | null;
@@ -50,6 +61,35 @@ export function isAbortError(error: unknown, signal: AbortSignal): boolean {
 
 function notPlayableReason(result: MediaNotPlayable): string {
   return result.reason || result.reason_code || "No server-verified playable derivative is available.";
+}
+
+/** `url` failed to load or decode: play the copy, if there is one. */
+function playbackErrorState(state: ReviewState, url: string): ReviewState {
+  if (state.kind !== "playable" || state.url !== url) return state;
+  if (state.fallback) {
+    return {
+      kind: "playable",
+      original: state.original,
+      derivative: state.fallback.candidate,
+      url: state.fallback.url,
+    };
+  }
+  return {
+    kind: "error",
+    message: "The verified media failed to load or decode.",
+    original: state.original,
+  };
+}
+
+/** Stop playback of `url`: the object there is not the one under review. */
+function replacedState(state: ReviewState, url: string): ReviewState {
+  if (state.kind !== "playable" || state.url !== url) return state;
+  return {
+    kind: "error",
+    message: "This media was replaced while you reviewed it. Playback stopped; "
+      + "reload the page to review the new version.",
+    original: state.original,
+  };
 }
 
 type DraftEditorState = {
@@ -136,6 +176,7 @@ export function MediaReviewDraftEditor({ source, executionId, reviewer = "web", 
       <p id="media-review-draft-status" role="status">{draft.status}</p>
       <button
         type="button"
+        className="r4-btn"
         onClick={() => { void saveToServer(); }}
         disabled={serverSave.kind === "saving" || serverSave.kind === "saved" || serverSave.kind === "conflict"}
       >
@@ -186,7 +227,35 @@ function isImage(derivative: PlayableDerivative): boolean {
   return derivative.content_type?.toLowerCase().startsWith("image/") ?? false;
 }
 
-function DerivativeReview({ derivative, url }: { derivative: PlayableDerivative; url: string }) {
+function OriginalReview({ original }: { original: PlayableOriginal }) {
+  return (
+    <section aria-label="Original media identity" style={styles.original}>
+      <h3>Original media</h3>
+      <dl style={styles.metadata}>
+        <div><dt>Original bucket</dt><dd style={styles.mono}>{original.bucket ?? "Not supplied"}</dd></div>
+        <div><dt>Original key</dt><dd style={styles.mono}>{original.key}</dd></div>
+        <div><dt>Original content type</dt><dd>{original.content_type ?? "Not supplied"}</dd></div>
+        <div><dt>Original SHA-256</dt><dd style={styles.mono}>{original.sha256 ?? "Not supplied"}</dd></div>
+        <div>
+          <dt>Original server attestation</dt>
+          <dd>{original.verification?.server_attested === true ? "Server-attested" : "Not server-attested"}</dd>
+        </div>
+        <div>
+          <dt>Original manifest SHA-256</dt>
+          <dd style={styles.mono}>{original.verification?.manifest_sha256 ?? "Not supplied"}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function DerivativeReview({ derivative, url, onError, onMoved }: {
+  derivative: PlayableDerivative;
+  url: string;
+  onError: () => void;
+  onMoved: (seeked: boolean) => void;
+}) {
+  const moves = { onSeeked: () => onMoved(true), onTimeUpdate: () => onMoved(false) };
   return (
     <section aria-label="Server-verified derivative" style={styles.derivative}>
       <dl style={styles.metadata}>
@@ -210,6 +279,8 @@ function DerivativeReview({ derivative, url }: { derivative: PlayableDerivative;
             controls
             preload="metadata"
             src={url}
+            onError={onError}
+            {...moves}
             style={styles.video}
           />
           <p>
@@ -218,14 +289,21 @@ function DerivativeReview({ derivative, url }: { derivative: PlayableDerivative;
         </>
       ) : isAudio(derivative) ? (
         <>
-          <audio controls src={url} style={styles.audio} />
+          <audio
+            controls
+            src={url}
+            aria-label="Verified audio derivative"
+            onError={onError}
+            {...moves}
+            style={styles.audio}
+          />
           <p>
             <a href={url}>Download or review the verified derivative</a>
           </p>
         </>
       ) : isImage(derivative) ? (
         <>
-          <img src={url} alt={`Verified derivative: ${derivative.key}`} style={styles.image} />
+          <img src={url} alt={`Verified derivative: ${derivative.key}`} onError={onError} style={styles.image} />
           <p>
             <a href={url}>Download or review the verified derivative</a>
           </p>
@@ -239,15 +317,24 @@ function DerivativeReview({ derivative, url }: { derivative: PlayableDerivative;
   );
 }
 
-export function ReviewContent({ state, requestedSource }: {
+export function ReviewContent({
+  state, requestedSource, onPlaybackError = () => {}, onMoved = () => {},
+}: {
   state: ReviewState;
   requestedSource: RequestedSource;
+  onPlaybackError?: () => void;
+  onMoved?: (seeked: boolean) => void;
 }) {
   if (state.kind === "loading") {
     return <p role="status">Loading the server-verified media derivative…</p>;
   }
   if (state.kind === "error") {
-    return <p role="alert">Media review unavailable: {state.message}</p>;
+    return (
+      <>
+        {state.original ? <OriginalReview original={state.original} /> : null}
+        <p role="alert">Media review unavailable: {state.message}</p>
+      </>
+    );
   }
   if (state.kind === "not-playable") {
     return <p role="status">Not playable: {state.reason}</p>;
@@ -260,12 +347,31 @@ export function ReviewContent({ state, requestedSource }: {
           <div><dt>Bucket</dt><dd style={styles.mono}>{requestedSource.bucket}</dd></div>
           <div><dt>Raw key</dt><dd style={styles.mono}>{requestedSource.key}</dd></div>
           {requestedSource.executionId ? (
-            <div><dt>Execution ID</dt><dd style={styles.mono}>{requestedSource.executionId}</dd></div>
+            <div><dt>Run id</dt><dd style={styles.mono}>{requestedSource.executionId}</dd></div>
           ) : null}
         </dl>
       </section>
-      <DerivativeReview derivative={state.derivative} url={state.url} />
+      {state.original ? <OriginalReview original={state.original} /> : null}
+      <DerivativeReview
+        derivative={state.derivative}
+        url={state.url}
+        onError={onPlaybackError}
+        onMoved={onMoved}
+      />
     </>
+  );
+}
+
+/** The way back from one file to where it was opened: its run, or the page of runs. */
+export function BackToRun({ executionId }: { executionId: string | null }) {
+  return (
+    <p style={styles.back}>
+      {executionId ? (
+        <Link to={runOutputsPath(executionId)} className="r4-link">← Back to run {executionId}</Link>
+      ) : (
+        <Link to="/media" className="r4-link">← Back to Workflows</Link>
+      )}
+    </p>
   );
 }
 
@@ -278,6 +384,21 @@ export function MediaReview() {
     ? resolveMediaReviewExecutionId({ bucket, key }, urlExecutionId)
     : urlExecutionId;
   const [state, setState] = React.useState<ReviewState>({ kind: "loading" });
+  const [watch] = React.useState(() => createMediaWatch((played) =>
+    setState((current) => replacedState(current, played.url))));
+
+  function mediaMoved(seeked: boolean) {
+    if (state.kind !== "playable") return;
+    void watch.moved({ candidate: state.derivative, url: state.url }, seeked);
+  }
+
+  /** A replaced object can fail before the watch sees it: ask for the ETag first. */
+  async function playbackFailed() {
+    if (state.kind !== "playable") return;
+    const { derivative: candidate, url } = state;
+    const nextState = await mediaEtagChanged({ candidate, url }) ? replacedState : playbackErrorState;
+    setState((current) => nextState(current, url));
+  }
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -294,18 +415,23 @@ export function MediaReview() {
     void fetchMediaPlayable(bucket, key, { signal: controller.signal })
       .then(async (result) => {
         if (!active) return;
-        if (!result.playable) {
+        const playback = selectMediaPlayback(result, (contentType) =>
+          document.createElement("video").canPlayType(contentType));
+        if (playback === null) {
+          if (result.playable) throw new Error("The server returned no playable candidate.");
           setState({ kind: "not-playable", reason: notPlayableReason(result) });
           return;
         }
-        const playback = selectMediaPlayback(result, (contentType) =>
-          document.createElement("video").canPlayType(contentType));
         const verifiedPlayback = await verifyMediaPlayback(playback, { signal: controller.signal });
         if (!active) return;
         setState({
           kind: "playable",
+          original: result.original,
           derivative: verifiedPlayback.candidate,
           url: verifiedPlayback.url,
+          ...(verifiedPlayback.kind === "original" && result.playable
+            ? { fallback: selectMediaPlayback(result, () => "") ?? undefined }
+            : {}),
         });
       })
       .catch((error: unknown) => {
@@ -322,7 +448,13 @@ export function MediaReview() {
 
   return (
     <Shell title="Media review">
-      <ReviewContent state={state} requestedSource={{ bucket, key, executionId }} />
+      <BackToRun executionId={executionId} />
+      <ReviewContent
+        state={state}
+        requestedSource={{ bucket, key, executionId }}
+        onPlaybackError={playbackFailed}
+        onMoved={mediaMoved}
+      />
       {bucket && key ? (
         <MediaReviewDraftEditor
           key={JSON.stringify([bucket, key, executionId])}
@@ -343,6 +475,8 @@ export function MediaReview() {
 
 const styles: Record<string, React.CSSProperties> = {
   derivative: { maxWidth: "72rem" },
+  original: { maxWidth: "72rem", marginBottom: "1.5rem" },
+  back: { margin: "0 0 1rem" },
   draft: { maxWidth: "72rem", marginTop: "1.5rem" },
   draftLabel: { display: "block", marginBottom: "0.5rem" },
   draftInput: { boxSizing: "border-box", display: "block", width: "100%" },

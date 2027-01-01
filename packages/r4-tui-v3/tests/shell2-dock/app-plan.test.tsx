@@ -5,6 +5,7 @@ import { testRender } from "@opentui/solid";
 import { openAsks, turnsOf } from "../../../r4-console-core/src/view/index";
 import { bridgeReplyError } from "../../src/bridge/wire";
 import { Shell2App } from "../../src/shell2/app";
+import { PLAN_KEPT_NOTE } from "../../src/shell2/state/mode-notice";
 import type { SessionRuntime } from "../../src/shell2/state/runtime";
 import { FakeBridge, initResult, settle } from "../shell2/helpers";
 
@@ -57,6 +58,31 @@ async function mount(): Promise<Mounted> {
   return { setup, bridge, runtime: runtime as SessionRuntime, frame, done: () => setup.renderer.destroy() };
 }
 
+/** Autopilot is the card's last answer and a standing grant (2026-12-30,
+ * findings rubric-02 / persona-03): its digit, then Enter on its own
+ * question. */
+async function autopilot(app: Mounted): Promise<void> {
+  await app.setup.mockInput.typeText("4");
+  const asked = (await app.frame()).join("\n");
+  expect(asked).toContain("run on autopilot? enter confirms");
+  expect(asked).toContain("tools then run without asking · esc goes back");
+  expect(planRequests(app.bridge)).toEqual([]);
+  app.setup.mockInput.pressEnter();
+  await app.frame();
+}
+
+/** The turns of the session that are not the console's own notes. */
+function workTurns(runtime: SessionRuntime) {
+  return turnsOf(runtime.view()).filter((turn) => !turn.id.startsWith("note-"));
+}
+
+/** The text of the console's own Thread lines about a plan that was kept. */
+function keptLines(runtime: SessionRuntime): string[] {
+  return turnsOf(runtime.view())
+    .filter((turn) => turn.id.startsWith("note-plan-kept"))
+    .flatMap((turn) => turn.blocks.map((block) => block.summary ?? ""));
+}
+
 function planRequests(bridge: FakeBridge) {
   return bridge.requests.filter((made) => made.method === "confirm_plan");
 }
@@ -70,6 +96,76 @@ function turnTimeouts(bridge: PlanBridge) {
 }
 
 describe("plan confirmation mounted from the raw initialize snapshot", () => {
+  // 2026-12-25 (chat G32, teams PLAN-1, keys C22).
+  it("edit the request: planning goes on and the request is in the composer to change", async () => {
+    const app = await mount();
+    try {
+      expect((await app.frame()).join("\n")).toContain("3 edit the request");
+      await app.setup.mockInput.typeText("3");
+      await app.frame();
+      expect(planRequests(app.bridge).map((made) => made.params)).toEqual([{ action: "keep_planning" }]);
+      planRequests(app.bridge)[0]?.resolve({ response: "", state: rawPlan(false) });
+      await settle();
+      expect((await app.frame())[22]).toBe(` › ${PENDING_REQUEST}`);
+      await app.setup.mockInput.typeText(" today");
+      app.setup.mockInput.pressEnter();
+      await app.frame();
+      expect(messageRequests(app.bridge).map((made) => made.params)).toEqual([{ text: `${PENDING_REQUEST} today` }]);
+    } finally {
+      app.done();
+    }
+  });
+
+  // Verifier, 2027-01-01: Esc then Enter (revise, nothing typed) made the
+  // card vanish with no line in the Thread; classic printed one.
+  it("Esc then Enter keeps the plan without running it, and one Thread line says so", async () => {
+    const app = await mount();
+    try {
+      app.setup.mockInput.pressEscape();
+      expect((await app.frame()).join("\n")).toContain("revise? enter confirms");
+      expect(keptLines(app.runtime)).toEqual([]);
+      app.setup.mockInput.pressEnter();
+      await app.frame();
+      expect(planRequests(app.bridge).map((made) => made.params)).toEqual([{ action: "keep_planning" }]);
+      // Not before the backend took the answer.
+      expect(keptLines(app.runtime)).toEqual([]);
+      planRequests(app.bridge)[0]?.resolve({ response: "", state: rawPlan(false) });
+      await settle();
+      const shown = (await app.frame()).join("\n");
+      expect(shown).not.toContain("Plan awaiting confirmation");
+      expect(shown).toContain("plan not run: still planning · send a message to change the plan");
+      expect(keptLines(app.runtime)).toEqual([PLAN_KEPT_NOTE]);
+      expect(workTurns(app.runtime)).toEqual([]);
+    } finally {
+      app.done();
+    }
+  });
+
+  it("a plan kept twice is said twice: each line is its own", async () => {
+    const app = await mount();
+    try {
+      await app.setup.mockInput.typeText("2");
+      await app.frame();
+      planRequests(app.bridge)[0]?.resolve({ response: "", state: rawPlan(false) });
+      await settle();
+      await app.setup.mockInput.typeText("again please");
+      app.setup.mockInput.pressEnter();
+      await app.frame();
+      messageRequests(app.bridge)[0]?.resolve({ response: "Revised plan ready", state: rawPlan(true, REVISED_REQUEST) });
+      await settle();
+      await app.frame();
+      await pause(5);
+      await app.setup.mockInput.typeText("2");
+      await app.frame();
+      planRequests(app.bridge)[1]?.resolve({ response: "", state: rawPlan(false) });
+      await settle();
+      await app.frame();
+      expect(keptLines(app.runtime)).toEqual([PLAN_KEPT_NOTE, PLAN_KEPT_NOTE]);
+    } finally {
+      app.done();
+    }
+  });
+
   it("revision sends keep_planning, executes nothing, then accepts the next message", async () => {
     const app = await mount();
     try {
@@ -83,7 +179,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
         "keep_planning",
       ]);
 
-      await app.setup.mockInput.typeText("3");
+      await app.setup.mockInput.typeText("2");
       await app.frame();
       expect(planRequests(app.bridge).map((made) => made.params)).toEqual([{ action: "keep_planning" }]);
       expect(messageRequests(app.bridge)).toEqual([]);
@@ -98,7 +194,9 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
       await app.frame();
       expect(app.runtime.busy()).toBe(false);
       expect(openAsks(app.runtime.view())).toEqual([]);
-      expect(turnsOf(app.runtime.view())).toEqual([]);
+      // Nothing ran: the one row is the console's own line (2027-01-01).
+      expect(workTurns(app.runtime)).toEqual([]);
+      expect(keptLines(app.runtime)).toEqual([PLAN_KEPT_NOTE]);
       // The decision is stale now; it cannot be sent a second time.
       expect(app.runtime.confirmPlan("keep_planning")).toBe(false);
       expect(planRequests(app.bridge)).toHaveLength(1);
@@ -121,7 +219,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
       expect(openAsks(app.runtime.view())).toHaveLength(1);
       expect(app.runtime.view().asks.byId["plan:fx-1"]?.preview).toBe(REVISED_REQUEST);
 
-      await app.setup.mockInput.typeText("2");
+      await app.setup.mockInput.typeText("1");
       await app.frame();
       expect(planRequests(app.bridge).map((made) => made.params)).toEqual([
         { action: "keep_planning" },
@@ -161,8 +259,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
       expect(app.runtime.confirmPlan("approve" as never)).toBe(false);
       expect(planRequests(app.bridge)).toEqual([]);
 
-      await app.setup.mockInput.typeText("1");
-      await app.frame();
+      await autopilot(app);
       expect(planRequests(app.bridge).map((made) => made.params)).toEqual([{ action: "execute_auto" }]);
       expect(messageRequests(app.bridge)).toEqual([]);
       expect(app.runtime.busy()).toBe(true);
@@ -204,7 +301,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
   it("before_turn failure leaves no answerable plan and cannot send a duplicate decision", async () => {
     const app = await mount();
     try {
-      await app.setup.mockInput.typeText("2");
+      await app.setup.mockInput.typeText("1");
       await app.frame();
       expect(planRequests(app.bridge).map((made) => made.params)).toEqual([{ action: "execute_ask" }]);
       expect(turnTimeouts(app.bridge)).toEqual([{ method: "confirm_plan", timeoutMs: 0 }]);
@@ -239,8 +336,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
   it("after_turn conflict cannot resurrect A or execute B until a fresh owner snapshot", async () => {
     const app = await mount();
     try {
-      await app.setup.mockInput.typeText("1");
-      await app.frame();
+      await autopilot(app);
       app.bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "execute-A" } } });
       app.bridge.deliver({
         type: "tool_call_start",
@@ -285,8 +381,7 @@ describe("plan confirmation mounted from the raw initialize snapshot", () => {
   it("a failed reply after cancellation keeps the accepted execution closed", async () => {
     const app = await mount();
     try {
-      await app.setup.mockInput.typeText("1");
-      await app.frame();
+      await autopilot(app);
       expect(openAsks(app.runtime.view())).toEqual([]);
       app.bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "cancel-plan" } } });
       app.bridge.deliver({ turn_stopped: {} });

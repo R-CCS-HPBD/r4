@@ -1,77 +1,96 @@
 /**
- * Help overlay — what the user can do from this UI.
- *
- * Two halves: (1) the interactive surfaces (tabs, buttons, per-panel
- * actions); (2) the slash-command catalog the companion surfaces share,
- * so a user moving between the webview and `r4 chat` sees both halves of
- * the command story in one place.
+ * Help overlay: what this view can do, in the words of the screen, and what
+ * to do when the agent is not running (review 2026-12-30, D8). Its rows come
+ * from `lib/help-content` (true for the backend in use); the command list
+ * under them is the one that runs here.
  */
 
 import { useEffect, useMemo, type ReactElement } from 'react';
-import { refreshSystem } from '@/lib/actions';
-import { useApp } from '@/state/store';
+import { openSetting, refresh, refreshSystem, restartAgent } from '@/lib/actions';
+import { commandListHeading, helpSections, type HelpRow } from '@/lib/help-content';
+import { useApp, useAppDispatch, type AppState } from '@/state/store';
 
-/** Static summary of the interactive surfaces (kept in sync with components). */
-const UI_ACTIONS: Array<{ area: string; actions: Array<[string, string]> }> = [
-  {
-    area: 'Chat tab',
-    actions: [
-      ['New chat', 'Open a fresh agent session'],
-      ['Mode (Ask / Plan / Auto)', 'How tool calls get approved: ask each, plan first, or auto-approve'],
-      ['◇ KG chip', 'Open the project knowledge graph (pulses while knowledge builds)'],
-      ['LOOP chip', 'One or more research loops are active — open their panel'],
-    ],
-  },
-  {
-    area: 'Studio → Executions',
-    actions: [
-      ['Select a workflow', 'Preview its step DAG as a planned lane before running'],
-      ['Run workflow', 'Start an execution — it appears live with per-step status'],
-      ['Click a node', 'Inspect it; cancel the run, or approve/reject a waiting gate'],
-    ],
-  },
-  {
-    area: 'Studio → Knowledge & Loops',
-    actions: [
-      ['Feed data into knowledge', 'Pick files or add search terms; the graph grows below'],
-      ['+/− per graph', 'Include or exclude knowledge graphs the agent may use'],
-      ['Start a research loop', 'Choose venue + agentic mode; the card shows iterations'],
-      ['Stop', 'Halt a running or paused loop (idempotent)'],
-    ],
-  },
-  {
-    area: 'System tab',
-    actions: [
-      ['Skills', 'See which skills are loaded into the session; load/unload them'],
-      ['MCP servers', 'List registered tool servers, expand their tools, run health checks'],
-      ['Commands', 'Slash-command catalog shared with the companion terminal'],
-    ],
-  },
-  {
-    area: 'Chat composer',
-    actions: [
-      ['/… text', 'Slash commands execute in the companion terminal (r4 chat); here they are sent as natural language'],
-    ],
-  },
-];
+type Dispatch = ReturnType<typeof useAppDispatch>;
+
+const ROW_ACTIONS: Record<NonNullable<HelpRow['action']>, { label: string; run: (dispatch: Dispatch) => void }> = {
+  restart: { label: 'Restart agent', run: (dispatch) => restartAgent(dispatch) },
+  reload: { label: 'Reload', run: () => refresh() },
+  backendSetting: { label: 'Open the setting', run: () => openSetting('r4.agent.backend') },
+};
+
+function RowAction({ action, onClose }: { action: HelpRow['action']; onClose: () => void }): ReactElement | null {
+  const dispatch = useAppDispatch();
+  if (!action) return null;
+  const { label, run } = ROW_ACTIONS[action];
+  const click = (): void => {
+    run(dispatch);
+    onClose();
+  };
+  return (
+    <button type="button" className="r4-btn r4-help-row-action" onClick={click}>
+      {label}
+    </button>
+  );
+}
+
+interface CommandRow {
+  name: string;
+  help: string;
+}
+
+/** The commands to list: on the bridge backend the live catalog (they run
+ * here); otherwise the console's catalog as the System tab has it. */
+export function helpCommandRows(state: Pick<AppState, 'extras' | 'system'>): CommandRow[] {
+  const { extras, system } = state;
+  if (extras.backend === 'bridge' && extras.slashCatalog.length > 0) {
+    return extras.slashCatalog.map((command) => ({ name: command.name, help: command.hint }));
+  }
+  return system.commands.map((command) => ({ name: command.name, help: command.help }));
+}
+
+/** Esc closes the overlay wherever the focus is (review 2026-12-30, D8). */
+function useEscToClose(onClose: () => void): void {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+}
+
+function CommandList({ rows, heading }: { rows: CommandRow[]; heading: string }): ReactElement | null {
+  if (rows.length === 0) return null;
+  return (
+    <div className="r4-system-command-group">
+      <div className="r4-help-heading">{heading}</div>
+      <ul className="r4-system-tool-list">
+        {rows.map((command) => (
+          <li key={command.name}>
+            <code>/{command.name}</code>
+            <span className="r4-studio-hint"> — {command.help}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export default function HelpOverlay(props: { onClose: () => void }): ReactElement {
-  const { system } = useApp();
+  const { system, extras, status } = useApp();
+  const sections = useMemo(() => helpSections(extras.backend, status), [extras.backend, status]);
+  const commands = helpCommandRows({ extras, system });
+  const needsCatalog = extras.backend !== 'bridge' && !system.loadedOnce && status === 'ready';
 
-  // The catalog may not be loaded yet (System tab not opened) — fetch it.
+  // On acp the console's catalog comes with the System list: fetch it once,
+  // and only from an agent that is running (Help must open without an error).
   useEffect(() => {
-    if (!system.loadedOnce) refreshSystem();
-  }, [system.loadedOnce]);
+    if (needsCatalog) refreshSystem();
+  }, [needsCatalog]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, typeof system.commands>();
-    for (const command of system.commands) {
-      const arr = map.get(command.category) ?? [];
-      arr.push(command);
-      map.set(command.category, arr);
-    }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [system.commands]);
+  useEscToClose(props.onClose);
 
   return (
     <div className="r4-help-backdrop" role="presentation" onClick={props.onClose}>
@@ -84,48 +103,26 @@ export default function HelpOverlay(props: { onClose: () => void }): ReactElemen
       >
         <div className="r4-help-head">
           <strong>What can I do here?</strong>
-          <button
-            type="button"
-            className="r4-btn"
-            onClick={props.onClose}
-            title="Close help"
-            aria-label="Close help"
-          >
+          <button type="button" className="r4-btn" onClick={props.onClose} title="Close help (Esc)" aria-label="Close help">
             ✕
           </button>
         </div>
-        <div className="r4-help-body">
-          {UI_ACTIONS.map((section) => (
+        <div className="r4-help-body" tabIndex={0}>
+          {sections.map((section) => (
             <div key={section.area} className="r4-system-command-group">
-              <div className="r4-studio-key">{section.area}</div>
+              <div className="r4-help-heading">{section.area}</div>
               <ul className="r4-system-tool-list">
-                {section.actions.map(([label, description]) => (
-                  <li key={label}>
-                    <strong>{label}</strong>
-                    <span className="r4-studio-hint"> — {description}</span>
+                {section.rows.map((row) => (
+                  <li key={row.label}>
+                    <strong>{row.label}</strong>
+                    <span className="r4-studio-hint"> — {row.text}</span>
+                    <RowAction action={row.action} onClose={props.onClose} />
                   </li>
                 ))}
               </ul>
             </div>
           ))}
-          {grouped.length > 0 && (
-            <div className="r4-system-command-group">
-              <div className="r4-studio-key">slash commands (companion parity)</div>
-              {grouped.map(([category, commands]) => (
-                <div key={category}>
-                  <div className="r4-studio-hint">{category}</div>
-                  <ul className="r4-system-tool-list">
-                    {commands.map((command) => (
-                      <li key={command.name}>
-                        <code>/{command.name}</code>
-                        <span className="r4-studio-hint"> — {command.help}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
+          <CommandList rows={commands} heading={commandListHeading(extras.backend)} />
         </div>
       </div>
     </div>

@@ -53,7 +53,7 @@ which always adds `X-Forwarded-For`) and "direct" (the converge's probe on
 | `/status/models.json` | public service-model badge (shields.io endpoint JSON, [ADR-106 amendment 2026-11-07](../../adr/106-amendment-2026-11-07-public-service-badge.md)): anonymous, GET/HEAD only, no client header, body or query string forwarded; → `/umrs/status/service-badge`; 30 s micro-cache under one fixed key; UMRS errors replaced by fixed answers (5xx → red `down`, 429 → grey `rate limited`, other 4xx → grey `unknown`) |
 | `/health/ready` | the auth sidecar's own `/health` |
 | `/ready` | aggregate readiness: 200 only when UMRS `/readiness` (required stores) answers 200, via the sidecar's `/ready-aggregate` |
-| `/saml/`, `/auth/cli-callback`, `/auth/web-login` | login flows (no `auth_request`) |
+| `/saml/`, `/auth/cli-callback`, `/auth/web-login` (with `/start` and `/callback`, ADR-137) | login flows (no `auth_request`) |
 | `/gw/llm/` | `/umrs/llm/` — OpenAI-compatible proxy, SSE, 600 s read timeout |
 | `/gw/chat/` | `/umrs/chat/` — Assistant Service (ADR-012) |
 | `/gw/companion/` | `/umrs/companion/` — sessions, turns, approvals, trust, venue |
@@ -163,8 +163,12 @@ is development or test.
   (`r4-contracts/src/r4_contracts/handshake_hmac.py`); UMRS strict mode
   honours `X-Verified-*` only with a valid signature
   (`umrs/src/umrs/api/_verified_headers.py`). Clients never set these.
-- **Agent marker.** Companion calls carry `x-r4-actor: agent` and
-  `x-r4-session-id`; graph mutations from an agent need an approved
+- **Agent marker.** The Companion's knowledge writes carry
+  `x-r4-actor: agent` and `x-r4-session-id`. So does every request that
+  starts a job or a workflow run when an agent makes it (a tool, a loop, a
+  team plan, `r4` in the assistant's shell; `r4/src/r4/actor.py`), also when
+  a person approved it: the approval allows the run, the agent stays its
+  author. The platform MCP server marks every request. Graph mutations from an agent need an approved
   proposal (`umrs/src/umrs/api/_knowledge_mutation_guard.py`).
 - **Correlation.** `X-Request-ID` from NGINX or `X-Correlation-ID` from the
   SDK (`umrs/src/umrs/server/correlation.py`).

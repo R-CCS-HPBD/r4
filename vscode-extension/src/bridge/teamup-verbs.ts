@@ -50,7 +50,7 @@ type Row = Record<string, unknown>;
 /** One session verb: its RPC and its text. */
 const SESSION_VERBS: Record<string, { method: string; params?: Row; render: (sid: string, result: Row) => string }> = {
   status: { method: "teamup.status", render: (_sid, r) => text.teamStatusText(r) },
-  logs: { method: "teamup.logs", params: { limit: 12 }, render: text.teamLogsText },
+  // `logs` has an optional limit and is handled by `logs()` below.
   report: { method: "teamup.report", render: text.teamReportText },
   run: { method: "teamup.run", render: text.teamRunText },
   pause: { method: "teamup.pause", render: (_sid, r) => text.teamLifecycleText("pause", r) },
@@ -68,13 +68,29 @@ const LIST_VERBS: Record<string, { method: string; render: (result: Row) => stri
 };
 
 const HELP = new Set(["help", "--help", "-h", "?"]);
+const RESULT_VERB = "result <run-id>";
+const TEAM_LOGS_USAGE = "usage: /teamup logs <session-id> [limit]";
+const TEAM_LOGS_DEFAULT_LIMIT = 12;
+const TEAM_LOGS_MAX_LIMIT = 200;
+const DECIMAL_INTEGER = new RegExp("^[0-9]+$");
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function planResultLookupFailed(reply: Row | undefined): boolean {
+  return !reply || (reply.ok !== true && (!reply.status || reply.status === "unknown"));
+}
+
 function words(args: string): string[] {
   return args.split("\t").join(" ").split(" ").filter(Boolean);
+}
+
+function teamLogLimit(raw: string | undefined): number | null {
+  if (raw === undefined) return TEAM_LOGS_DEFAULT_LIMIT;
+  if (!DECIMAL_INTEGER.test(raw)) return null;
+  const limit = Number(raw);
+  return Number.isSafeInteger(limit) && limit >= 1 && limit <= TEAM_LOGS_MAX_LIMIT ? limit : null;
 }
 
 /** `create <name> [roles=a,b] [goal …]` → teamup.create params (the console's parse). */
@@ -127,23 +143,34 @@ export class TeamupVerbs {
     await this.sessionVerb(verb, tail[0] ?? "", command);
   }
 
-  /** help, create, plans, on/off; true when the verb was one of them. */
+  /** help, create, plans, result, on/off; true when the verb was one of them. */
   private async special(verb: string, tail: string[], command: string): Promise<boolean> {
-    if (HELP.has(verb)) this.deps.output(command, [{ kind: "info", text: text.teamupHelpText() }]);
+    if (HELP.has(verb)) this.deps.output(command, [{ kind: "info", text: text.teamupHelpText(RESULT_VERB) }]);
     else if (verb === "create") await this.create(command, tail);
     else if (verb === "plans") await this.call(command, "team.plan_templates", {}, text.teamPlansText, "team.plan_templates");
+    else if (verb === "result") await this.result(command, tail[0] ?? "");
+    else if (verb === "logs") await this.logs(command, tail);
     else if (verb === "on") await this.on(tail, command);
     else if (verb === "off") this.off(command);
     else return false;
     return true;
   }
 
-  /** `status|logs|report|run|pause|resume|cancel|tailor <sid>`. */
+  /** `status|report|run|pause|resume|cancel|tailor <sid>`. */
   private async sessionVerb(verb: string, sid: string, command: string): Promise<void> {
     const session = Object.hasOwn(SESSION_VERBS, verb) ? SESSION_VERBS[verb] : undefined;
-    if (!session) return this.deps.output(command, [{ kind: "error", text: text.teamupUnknownText(verb) }]);
+    if (!session) return this.deps.output(command, [{ kind: "error", text: text.teamupUnknownText(verb, RESULT_VERB) }]);
     if (!sid) return this.deps.output(command, [{ kind: "error", text: `usage: /teamup ${verb} <session-id>` }]);
     await this.call(command, session.method, { session_id: sid, ...session.params }, (r) => session.render(sid, r), session.method);
+  }
+
+  /** `/teamup logs <session-id> [limit]` reads the changelog verbatim. */
+  private async logs(command: string, tail: string[]): Promise<void> {
+    const sessionId = tail[0] ?? "";
+    if (!sessionId || tail.length > 2) return this.deps.output(command, [{ kind: "error", text: TEAM_LOGS_USAGE }]);
+    const limit = teamLogLimit(tail[1]);
+    if (limit === null) return this.deps.output(command, [{ kind: "error", text: TEAM_LOGS_USAGE }]);
+    await this.call(command, "teamup.logs", { session_id: sessionId, limit }, (result) => text.teamLogsText(sessionId, result), "teamup.logs");
   }
 
   private async create(command: string, tail: string[]): Promise<void> {
@@ -230,6 +257,21 @@ export class TeamupVerbs {
     } catch (error) {
       this.deps.notice(`team start failed: ${errText(error)}`);
       this.deps.notice(text.crewStartText(arm.crew, false));
+    }
+  }
+
+  private async result(command: string, runId: string): Promise<void> {
+    if (!runId) return this.say(command, "teamup result: a run id is required — /teamup result <run-id>", "error");
+    try {
+      const reply = (await this.deps.request("team.plan_result", { run_id: runId }, 30_000)) as Row | undefined;
+      if (planResultLookupFailed(reply)) {
+        const problems = Array.isArray(reply?.problems) ? reply.problems.map(String).join("; ") : "";
+        const detail = problems || "result unavailable — check the run id and try again";
+        return this.say(command, `plan ${runId}: ${detail}`, "error");
+      }
+      this.say(command, text.planStoredResultText(reply ?? {}));
+    } catch (error) {
+      this.say(command, `team.plan_result failed: ${errText(error)}`, "error");
     }
   }
 

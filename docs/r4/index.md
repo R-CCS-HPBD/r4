@@ -71,7 +71,7 @@ r4 rag --help
 
 ```bash
 # Authenticate and configure a shared Gateway profile (one command)
-r4 auth login --gateway-url https://<gateway-host> --project <project-id> --oidc
+r4 auth login --gateway-url https://<gateway-host> --project <project-id>
 
 # Check the active profile and credentials
 r4 config show
@@ -107,6 +107,7 @@ r4 mcp hatch registry list
 
 - `r4 auth login` replaced the old `r4 init`, `r4 config init`, and separate `r4 auth login --api-key` flows. `r4 config init` and `r4 init` still work but print a deprecation notice.
 - `r4 auth login` now auto-discovers ZMQ transport parameters (control port, auth type, tunnel mode) by querying `GET /gw/ops/connect-info`. No manual ZMQ configuration is needed.
+- [One login](../user-manual/03-authentication.md#one-login-for-every-site) is good for every site where the gateway names a login service.
 - `r4 auth logout` replaced the old `r4 logout`.
 - `r4 ask companion`, `r4 ask teamup`, `r4 ask agent`, and `r4 ask search` have been **removed**. Use `r4` (no args), `r4 team`, `r4 agent`, and `r4 search` respectively.
 - `r4 governance`, `r4 map` are top-level commands.

@@ -290,6 +290,122 @@ def test_a_timed_out_help_probe_is_not_remembered(
     assert len(calls) == 2 and fake not in backends_mod._USERNS_FLAG_CACHE
 
 
+def _fake_backend_run(
+    argv: list[str], probe_calls: list[str], help_calls: list[str], **_kwargs: Any
+) -> SimpleNamespace:
+    executable = argv[0]
+    output = Path(executable).read_text()
+    if "--help" in argv:
+        help_calls.append(executable)
+        return SimpleNamespace(returncode=0, stdout=output, stderr="")
+    probe_calls.append(executable)
+    return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+def _assert_initial_backend_caches(backend: Any, calls: tuple[list[str], list[str]]) -> None:
+    probe_calls, help_calls = calls
+    assert backend.probe() == (True, "")
+    assert backend.probe() == (True, "")
+    assert len(probe_calls) == 1
+    assert backend.supports_disable_userns() is False
+    assert backend.supports_disable_userns() is False
+    assert len(help_calls) == 1
+
+
+def _assert_initial_selftest_cache(backend: Any, policy: Any, selftest_calls: list[str]) -> None:
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "old")
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "old")
+    assert len(selftest_calls) == 1
+
+
+def _assert_policy_isolated(backend: Any, other_policy: Any, selftest_calls: list[str]) -> None:
+    assert selftest_mod.self_test_backend(backend, other_policy) == (True, "old")
+    assert len(selftest_calls) == 2
+
+
+def _assert_other_backend_isolated(
+    backend: Any, policy: Any, calls: tuple[list[str], list[str], list[str]]
+) -> None:
+    probe_calls, help_calls, selftest_calls = calls
+    assert backend.probe() == (True, "")
+    assert backend.supports_disable_userns() is False
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "other")
+    assert len(probe_calls) == 2
+    assert len(help_calls) == 2
+    assert len(selftest_calls) == 3
+
+
+def _assert_replacement_observed(
+    backend: Any, policy: Any, calls: tuple[list[str], list[str], list[str]]
+) -> None:
+    probe_calls, help_calls, selftest_calls = calls
+    assert backend.probe() == (True, "")
+    assert len(probe_calls) == 3
+    assert backend.supports_disable_userns() is True
+    assert len(help_calls) == 3
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "--disable-userns")
+    assert len(selftest_calls) == 4
+
+
+def _assert_replacement_cached(
+    backend: Any, policy: Any, calls: tuple[list[str], list[str], list[str]]
+) -> None:
+    probe_calls, help_calls, selftest_calls = calls
+    assert backend.probe() == (True, "")
+    assert backend.supports_disable_userns() is True
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "--disable-userns")
+    assert len(probe_calls) == 3
+    assert len(help_calls) == 3
+    assert len(selftest_calls) == 4
+
+
+def test_backend_caches_follow_executable_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from r4.companion.sandbox.policy import SandboxPolicy
+
+    fake = tmp_path / "bwrap"
+    fake.write_text("old")
+    other = tmp_path / "other-bwrap"
+    other.write_text("other")
+    probe_calls: list[str] = []
+    help_calls: list[str] = []
+    selftest_calls: list[str] = []
+    monkeypatch.setattr(
+        backends_mod.subprocess,
+        "run",
+        lambda argv, **kwargs: _fake_backend_run(argv, probe_calls, help_calls, **kwargs),
+    )
+    monkeypatch.setattr(
+        selftest_mod,
+        "_run_probe",
+        lambda backend, _policy: (
+            selftest_calls.append(backend.executable),
+            (True, Path(backend.executable).read_text()),
+        )[1],
+    )
+    monkeypatch.setattr(backends_mod, "_PROBE_CACHE", {})
+    monkeypatch.setattr(backends_mod, "_USERNS_FLAG_CACHE", {})
+    selftest_mod.clear_cache()
+
+    backend = backends_mod.BwrapBackend(str(fake))
+    policy = SandboxPolicy(write_roots=())
+    other_policy = SandboxPolicy(write_roots=(str(tmp_path),))
+    calls = (probe_calls, help_calls, selftest_calls)
+    _assert_initial_backend_caches(backend, (probe_calls, help_calls))
+    _assert_initial_selftest_cache(backend, policy, selftest_calls)
+    _assert_policy_isolated(backend, other_policy, selftest_calls)
+
+    other_backend = backends_mod.BwrapBackend(str(other))
+    _assert_other_backend_isolated(other_backend, policy, calls)
+
+    replacement = tmp_path / "replacement"
+    replacement.write_text("--disable-userns")
+    os.replace(replacement, fake)
+    _assert_replacement_observed(backend, policy, calls)
+    _assert_replacement_cached(backend, policy, calls)
+
+
 # ── Q-10: only a wrapper r4 built has a private view ────────────────────────
 
 

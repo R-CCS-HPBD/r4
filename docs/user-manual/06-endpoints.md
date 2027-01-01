@@ -179,7 +179,7 @@ recipe may carry `access:` (e.g. the always-on decision model is
 `access: [system]`); it applies when the provisioning caller may grant it.
 
 **Model limits in `/v1/models`** (2026-10-05). Each listed model includes
-four extra fields. A field is `null` when the platform does not know the value:
+up to five extra fields. A field is `null` when the platform does not know the value:
 
 | Field | Meaning | Source |
 |---|---|---|
@@ -187,6 +187,7 @@ four extra fields. A field is `null` when the platform does not know the value:
 | `max_output_tokens` | Default output-token budget for this model | the serving profile's `max_output_tokens`, else the model's `generation_config` `max_new_tokens` |
 | `reasoning` | The model spends output tokens on reasoning | the registry's capability or model-family flag |
 | `supports_reasoning_effort` | The endpoint honours `reasoning_effort` | the registry's `reasoning_effort_levels` |
+| `reasoning_effort_levels` | The levels the model takes, for example `none, high`. Left out when they are not known | the registry's `reasoning_effort_levels`, else the known levels of that model version |
 
 All existing fields, including `max_model_len` when vLLM reports it, are
 unchanged. The values are recorded when an endpoint is provisioned.

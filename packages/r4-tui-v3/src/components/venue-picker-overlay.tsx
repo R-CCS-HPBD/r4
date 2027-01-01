@@ -15,37 +15,29 @@ import { useTerminalDims } from "../lib/terminal-dims";
 import type { KeyEvent } from "@opentui/core";
 import { workspace, actions } from "../stores";
 import { palette } from "../themes";
-import { truncate } from "../lib/text";
-import { termWidth } from "../lib/term-width";
-
-/** Overlay is 64% of the terminal — row caps track it (were fixed 68/72;
- * the 68 floor overran the box at 80 columns, cutting rows mid-word). */
-const venueCap = () => Math.max(24, Math.floor(termWidth() * 0.64) - 2);
-
-/** Rows the overlay needs: title + padding (2) + footer + key trap, plus
- * per option a label row and, when `full`, a consequence row and a gap. */
-export function venuePickerRows(options: number, full: boolean): number {
-  return 5 + options * (full ? 3 : 1);
-}
 import { KeyTrap } from "./key-trap";
 import { handleListKey, clampIndex } from "../lib/selectable-list";
 import { venuePickerOptions, type VenuePickerOption } from "../lib/session-filters";
+import { VENUE_CONSEQUENCE_INDENT, venuePickerLayout, venueRefusalLine } from "../lib/venue-picker-lines";
 import { probeSessionRemote } from "../bridge/session-bridge";
 import { Floating } from "../ui/Floating";
 
 export function VenuePickerOverlay() {
   const [probing, setProbing] = createSignal(true);
   const [options, setOptions] = createSignal<VenuePickerOption[]>(
-    venuePickerOptions(false, "probing the session journal…"),
+    venuePickerOptions(false, "asking the session service…"),
   );
   const [cursor, setCursor] = createSignal(0);
+  /** The answer to the key of an unavailable option, shown in the box. */
+  const [refusal, setRefusal] = createSignal("");
   const dims = useTerminalDims();
-  // Sized to its content (stab-focus, 2026-10-21): the fixed 42% box held
-  // ~10 rows at 80x24 for ~14 rows of content, so Yoga squeezed the option
-  // boxes and their rows drew over each other. Short terminals drop the
-  // consequence lines instead.
-  const full = () => venuePickerRows(options().length, true) <= dims().height - 2;
-  const boxRows = () => Math.min(venuePickerRows(options().length, full()), Math.max(1, dims().height));
+  // Sized to its content (stab-focus, 2026-10-21): a fixed box squeezed
+  // the option rows over each other at 80x24. The lines wrap to the box
+  // (lib/venue-picker-lines.ts); a short terminal drops the consequence
+  // lines instead.
+  const layout = createMemo(() => venuePickerLayout(options(), dims().width, dims().height, refusal()));
+  const full = () => layout().full;
+  const boxRows = () => layout().rows;
   const boxTop = () => Math.max(0, Math.min(Math.floor(dims().height * 0.24), dims().height - boxRows()));
 
   onMount(() => {
@@ -63,6 +55,7 @@ export function VenuePickerOverlay() {
       ]);
       const next = venuePickerOptions(probe.available, probe.reason);
       setOptions(next);
+      setRefusal("");
       // Pre-select the in-process default when it is usable (never a
       // disabled row — that would be a pre-confirmed dead button).
       const preferred = next.findIndex(
@@ -79,17 +72,12 @@ export function VenuePickerOverlay() {
 
   const choose = (option: VenuePickerOption | undefined) => {
     if (!option) return;
-      if (option.disabled) {
-        // Disabled with reason — the row shows it; the keypress re-tells it.
-        const prefix =
-          option.key === "c"
-            ? "cluster venue"
-            : option.key === "f"
-              ? "server (frontend) venue"
-              : "venue";
-        actions.sendSystemNotice(`${prefix} ${option.disabledReason}`);
-        return;
-      }
+    if (option.disabled) {
+      // Disabled with reason — the row shows it; the keypress re-tells it
+      // in the box (a transcript notice lay under the chooser, unread).
+      setRefusal(venueRefusalLine(option));
+      return;
+    }
     actions.setLastVenueChoice(option.choice);
     actions.closeVenuePicker();
     // ADR-099 D-2 (M-4): the user chooses the agent's web access next, for a
@@ -146,48 +134,49 @@ export function VenuePickerOverlay() {
         <For each={options()}>
           {(option, idx) => {
             const focused = () => idx() === cursor();
+            const lines = () => layout().options[idx()] ?? { head: [], consequence: [] };
+            const fg = () => (option.disabled ? palette.fgDim : focused() ? palette.fgBright : palette.fg);
             return (
               <box flexDirection="column" flexShrink={0} marginBottom={full() ? 1 : 0}>
                 <box
-                  height={1}
+                  flexDirection="column"
                   width="100%"
-                  overflow="hidden"
+                  flexShrink={0}
                   backgroundColor={focused() ? palette.bgHover : undefined}
                   onMouseDown={() => {
                     setCursor(idx());
                     choose(option);
                   }}
                 >
-                  <text
-                    fg={
-                      option.disabled
-                        ? palette.fgDim
-                        : focused()
-                          ? palette.fgBright
-                          : palette.fg
-                    }
-                  >
-                    {truncate(
-                      `${focused() ? "▸" : " "} [${option.key}] ${option.label}${option.disabled ? `  (${option.disabledReason})` : ""}`,
-                      venueCap(),
+                  <For each={lines().head}>
+                    {(line, row) => (
+                      <box height={1} width="100%" overflow="hidden">
+                        <text fg={fg()}>{`${row() === 0 && focused() ? "▸" : " "} ${line}`}</text>
+                      </box>
                     )}
-                  </text>
+                  </For>
                 </box>
                 <Show when={full()}>
-                  <box height={1} width="100%" overflow="hidden" paddingLeft={4}>
-                    <text fg={palette.fgDim}>{truncate(option.consequence, venueCap() - 4)}</text>
-                  </box>
+                  <For each={lines().consequence}>
+                    {(line) => (
+                      <box height={1} width="100%" overflow="hidden" paddingLeft={VENUE_CONSEQUENCE_INDENT}>
+                        <text fg={palette.fgDim}>{line}</text>
+                      </box>
+                    )}
+                  </For>
                 </Show>
               </box>
             );
           }}
         </For>
       </box>
-      <box height={1} width="100%" overflow="hidden">
-        <text fg={palette.fgDim}>
-          {"↑↓ select · Enter/l/f choose · Esc cancel · [c] cluster shows why (unavailable)"}
-        </text>
-      </box>
+      <For each={layout().footer}>
+        {(line) => (
+          <box height={1} width="100%" overflow="hidden" flexShrink={0}>
+            <text fg={palette.fgDim}>{line}</text>
+          </box>
+        )}
+      </For>
       <box height={1} width={1} overflow="hidden">
         <KeyTrap focused onKeyDown={onKey} />
       </box>

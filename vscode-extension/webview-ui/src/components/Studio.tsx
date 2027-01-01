@@ -10,13 +10,13 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
   approveGateStep,
   cancelExecution,
-  createProject,
   describeWorkflow,
   refreshStudio,
   removeWatch,
   runWorkflow,
-  switchProject,
 } from '@/lib/actions';
+import StudioFrame from './StudioFrame';
+import ProjectFailure, { useProjectAsks } from './ProjectFailure';
 import KnowledgePanel from './KnowledgePanel';
 import { useApp, useAppDispatch } from '@/state/store';
 import type {
@@ -242,16 +242,18 @@ function StudioDetail(props: {
 function ProjectRail(): ReactElement {
   const { studio } = useApp();
   const [newProjectId, setNewProjectId] = useState('');
+  // D3: an id that was not created comes back into the box, with the reason.
+  const asks = useProjectAsks('studio', setNewProjectId);
 
   const onCreateProject = () => {
     const projectId = newProjectId.trim();
     if (!projectId) return;
-    createProject(projectId);
+    asks.create(projectId);
     setNewProjectId('');
   };
 
   const onSwitch = (projectId: string, isActive: boolean) => {
-    if (!isActive) switchProject(projectId);
+    if (!isActive) asks.switchTo(projectId);
   };
 
   return (
@@ -262,6 +264,7 @@ function ProjectRail(): ReactElement {
           type="button"
           className="r4-btn"
           title="Reload projects"
+          aria-label="Reload projects"
           onClick={refreshStudio}
         >
           ⟳
@@ -307,6 +310,7 @@ function ProjectRail(): ReactElement {
           Create
         </button>
       </div>
+      <ProjectFailure failure={asks.failure} />
     </section>
   );
 }
@@ -658,52 +662,54 @@ export default function Studio() {
   };
 
   return (
-    <div className="r4-studio" data-connected={connected}>
-      <div className="r4-studio-rail">
-        <ProjectRail />
-        <WorkflowRail />
-      </div>
-
-      <div className="r4-studio-main">
-        <div className="r4-studio-tabs">
-          <button
-            type="button"
-            className={`r4-btn${studioPanel === 'executions' ? ' r4-btn-primary' : ''}`}
-            onClick={() => setStudioPanel('executions')}
-          >
-            Executions
-          </button>
-          <button
-            type="button"
-            className={`r4-btn${studioPanel === 'knowledge' ? ' r4-btn-primary' : ''}`}
-            onClick={() => setStudioPanel('knowledge')}
-          >
-            Knowledge & Loops
-          </button>
+    <StudioFrame>
+      <div className="r4-studio" data-connected={connected}>
+        <div className="r4-studio-rail">
+          <ProjectRail />
+          <WorkflowRail />
         </div>
 
-        {studioPanel === 'knowledge' ? (
-          <KnowledgePanel />
-        ) : (
-          <ExecutionsPanel
-            executions={executions}
-            planned={planned}
-            describe={selectedDescribe}
-            graphNodes={graphNodes}
-            onGraphSelect={handleGraphSelect}
-            selected={selected}
-            selectedStep={selectedStep}
-            onClearPlanned={() =>
-              dispatch({ type: 'ui/selectWorkflow', workflowName: undefined })
-            }
-            onCloseSelected={() => {
-              if (!selected) return;
-              removeWatch(selected.execution_id);
-              dispatch({ type: 'ui/focusExecution', executionId: undefined });
-            }}
-          />
-        )}
+        <div className="r4-studio-main">
+          <div className="r4-studio-tabs">
+            <button
+              type="button"
+              className={`r4-btn${studioPanel === 'executions' ? ' r4-btn-primary' : ''}`}
+              onClick={() => setStudioPanel('executions')}
+            >
+              Executions
+            </button>
+            <button
+              type="button"
+              className={`r4-btn${studioPanel === 'knowledge' ? ' r4-btn-primary' : ''}`}
+              onClick={() => setStudioPanel('knowledge')}
+            >
+              Knowledge & Loops
+            </button>
+          </div>
+
+          {studioPanel === 'knowledge' ? (
+            <KnowledgePanel />
+          ) : (
+            <ExecutionsPanel
+              executions={executions}
+              planned={planned}
+              describe={selectedDescribe}
+              graphNodes={graphNodes}
+              onGraphSelect={handleGraphSelect}
+              selected={selected}
+              selectedStep={selectedStep}
+              onClearPlanned={() =>
+                dispatch({ type: 'ui/selectWorkflow', workflowName: undefined })
+              }
+              onCloseSelected={() => {
+                if (!selected) return;
+                removeWatch(selected.execution_id);
+                dispatch({ type: 'ui/focusExecution', executionId: undefined });
+              }}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </StudioFrame>
   );
 }

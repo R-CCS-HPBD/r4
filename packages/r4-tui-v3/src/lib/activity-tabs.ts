@@ -15,12 +15,16 @@ export const ACTIVITY_TABS: readonly ActivityTab[] = [
   "todos",
 ] as const;
 
+/** The one name of the F9 tray (UX review 2026-12-30, tui-classic-rubric-19:
+ * it was "Logs", "Activity" and "Activity Terminal" at once). */
+export const ACTIVITY_LOG_NAME = "Activity log";
+
 export const ACTIVITY_TAB_LABELS: Record<ActivityTab, string> = {
   "agent-logs": "Agent",
   "tool-calls": "Tools",
   events: "Events",
-  terminal: "Term",
-  notifications: "Notifs",
+  terminal: "Output",
+  notifications: "Notices",
   todos: "Plan",
 };
 

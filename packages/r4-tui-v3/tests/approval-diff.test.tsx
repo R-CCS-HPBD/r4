@@ -47,7 +47,9 @@ describe("approval diff parity (opencode EditBody)", () => {
       width: 80,
       height: 30,
     });
-    await setup.renderOnce();
+    // Two passes: the command rows' scroll box draws its last row once its
+    // height is laid out (the card is as tall as its rows, no taller).
+    for (let i = 0; i < 2; i++) await setup.renderOnce();
     const frame = setup.captureCharFrame();
     expect(frame).toContain("Tool approval required");
     // Side-by-side diff strips sign prefixes into two columns.

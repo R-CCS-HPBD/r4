@@ -218,6 +218,7 @@ describe("slash command dispatch", () => {
     expect(result).toEqual({
       kind: "error",
       message: "Unknown slash command: /definitely-not-a-command",
+      keepLine: true,
     });
   });
 

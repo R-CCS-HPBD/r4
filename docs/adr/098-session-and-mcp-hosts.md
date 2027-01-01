@@ -102,6 +102,8 @@ Verified on 2026-11-24 against parent `9a168420` and the UMRS pin `a4ca841a`.
 
 From decisions-2026-11-24 §5, in dependency order: **SH-M1** (W1, D-11), **SH-H0** (W1, extract inline `HostRuntime`, zero behaviour change; waits on wave-374 RS0-C1), **SH-H1a** (W2, registry, heartbeat, janitor, admin list/drain/remove), **SH-M2** (W2, front-end MCP executor), **SH-H1b** (W3, enrollment, host tokens, host-bound leases), **SH-H2** (W3, placement and typed refusals), **SH-H3** (W4, `umrs-hostd` agent, `session_host` role template, runbook), **SH-M3** (W5, trusted-host MCP tunnel and `/gw/mcp` broker branch).
 
+*2026-12-25:* SH-H3's code is in UMRS (#385 claim, report and stop; #394 `umrs-hostd`; #395 session wiring; #407 the three run together, the host token at the sidecar, repeatable claims, `report_timeout`), behind `UMRS_HOST_AGENT_API_ENABLED`, off by default. Not done: the `session_host` role template, the systemd user unit, and any run on real podman.
+
 ## Open legs
 
 - **[H]** cgroup delegation and a dedicated session account on each host; the runsc/nft helper sudo rule where wanted; the mcp-trusted image and its cgroups; host enrollment on real machines.

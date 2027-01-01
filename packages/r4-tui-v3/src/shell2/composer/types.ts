@@ -24,6 +24,13 @@ export interface ComposerHost {
   /** A label when the Thread on screen cannot be typed into
    * (`read-only child · esc back`); null or absent when it can. */
   readOnly?(): string | null;
+  /** A `!command` of this console still runs: Ctrl+C stops it before it
+   * does anything else (2026-12-24, audit G18). */
+  shellRunning?(): boolean;
+  /** When the last turn of the session on screen ended (the clock of
+   * `ports.now`); null or absent: no turn ended here. A stop key pressed
+   * just after is late: it does nothing (2026-12-30, persona-07). */
+  turnEndedAt?(): number | null;
 }
 
 /** What the user asked for. The first five are required: a composer without
@@ -58,8 +65,18 @@ export interface ComposerEvents {
    * True: it closed something, so this Esc is not the first of an Esc Esc
    * rewind (review R3). */
   onEscape?(): boolean | void;
-  /** Tab on an empty composer. */
-  onFocusThread?(): void;
+  /** Tab on an empty composer; `direct` for Ctrl+Up, which goes to the
+   * Thread whatever the draft holds and whatever is drawn beside it
+   * (2026-12-24, keys audit row 9: the classic message cursor). */
+  onFocusThread?(direct?: boolean): void;
+  /** Ctrl+C while `host.shellRunning()`: stop the local `!command`. */
+  onStopShell?(): void;
+  /** Ctrl+Enter with messages queued: stop the running turn and send the
+   * queued messages now (2026-12-24, audit G20). */
+  onSendQueuedNow?(): void;
+  /** Ctrl+B while a turn runs: the user goes on and is told when it ends
+   * (2026-12-24, keys audit row 2). */
+  onBackground?(): void;
   /** `?` on an empty composer. */
   onHelp?(): void;
   /** Ctrl+C twice on an empty composer. */
@@ -80,6 +97,10 @@ export interface ComposerProps {
   /** The composer owns the keys (default true). False while a page, a
    * menu or an Ask card has them. */
   focused?: boolean;
+  /** False: the placeholder is not drawn. While an overlay has the keys
+   * `Message R4…` invites typing that goes elsewhere (UX review 2026-12-30,
+   * rubric-07). */
+  invite?: boolean;
   /** Columns (default: the terminal width). */
   width?: number;
   /** Draw the queued rows above the prompt (default true). False when the
@@ -126,6 +147,9 @@ export interface SlashSuggestion {
   /** Running it bare would only ask for arguments: Enter completes it into
    * the draft instead. */
   needsArgs: boolean;
+  /** Typed in full with nothing after it, it still runs (2026-12-25): bare
+   * `/btw` shows the side questions again. */
+  bareRuns?: true;
   /** Other names of the command: the highlighted row runs on Enter only
    * when its name or one of these continues what was typed. */
   aliases?: string[];
@@ -146,6 +170,9 @@ export interface SlashPort {
   /** `name` (no slash) is a command or an alias, exactly. */
   isExact(name: string): boolean;
   dispatch(line: string): void | SlashOutcome | Promise<void | SlashOutcome>;
+  /** The command a mistyped `name` (no slash) most likely meant; undefined:
+   * none near enough, or the port cannot say. */
+  nearest?(name: string): string | undefined;
   /** The argument hint for a draft (`/login <token> — …`); null: none.
    * `rows` is how many completion rows the draft has. */
   hint?(line: string, rows: number): string | null;
@@ -180,6 +207,10 @@ export interface ComposerPorts {
 export interface PopupRow {
   label: string;
   detail: string;
+  /** An `@file` row: the path Tab or Enter puts in the draft. The label is
+   * the file's name and the detail its directory, so a narrow popup cuts
+   * the directory and never the name (2026-12-24, audit G36). */
+  path?: string;
   /** The command takes arguments: the row is marked `…`. */
   needsArgs?: boolean;
 }
@@ -189,11 +220,17 @@ export interface ComposerPopup {
   /** Every slash row (the renderer shows a window); at most `POPUP_LIMIT`
    * `@file` rows. */
   rows: PopupRow[];
+  /** The highlighted row. -1: a slash list where no row is what was typed
+   * (a mistyped name): none is marked and Enter runs none, until the user
+   * moves to one (2026-12-30). */
   index: number;
   /** How many rows there are (the counter's `3 of 92`). */
   total: number;
   /** The user moved the highlight: Enter runs that row. */
   moved?: boolean;
+  /** No row is highlighted because the typed name is no command: Enter
+   * runs nothing. Absent with `index` -1: Enter runs the line as typed. */
+  mistyped?: boolean;
 }
 
 /** What a renderer needs besides the draft text and the host's queue. */
@@ -209,6 +246,8 @@ export interface ComposerView {
   notice: string | null;
   /** The draft is a `!command`. */
   shell: boolean;
+  /** Drafts parked with Ctrl+S (2026-12-24, audit G19). */
+  stashed?: number;
 }
 
 export interface ComposerModel {
@@ -216,6 +255,9 @@ export interface ComposerModel {
   key(key: ComposerKey): boolean;
   /** One paste. True: the composer inserted a chip for it. */
   paste(text: string): boolean;
+  /** A key another layer used (a page, a viewer, a list, a menu): it is
+   * a key between two Esc, so that pair is no rewind (2026-12-25). */
+  keyElsewhere(): void;
   /** The text input changed (typing, native paste, deletion). */
   edited(): void;
   /** The host's mode changed. */

@@ -10,6 +10,10 @@ import type { ViewState } from "../core";
 import type { KeyPress, SessionGroup, SessionGroupId, SessionKeyResult, SessionListOptions, SessionRow } from "../types";
 import { SESSION_GROUP_TITLES, isChord } from "../types";
 
+/** What a conversation without a title is called, wherever it is named
+ * (UX review 2026-12-30, web-next-persona-14: one name per thing). */
+export const NO_TITLE = "New conversation";
+
 const GROUP_ORDER: readonly SessionGroupId[] = ["needs", "working", "recent"];
 
 function groupOf(counts: { running: number; needsYou: number }, state: string): SessionGroupId {
@@ -33,7 +37,7 @@ function byNewest(a: SessionRow, b: SessionRow): number {
  * One row per session of `state`, in the state's session order (no
  * grouping, no filter).
  *
- * - `title`: `session.title`, or `new session` when it is "" (after trim).
+ * - `title`: `session.title`, or `New conversation` when it is "" (after trim).
  * - `project`: `session.project`.
  * - `running`, `needsYou`: the core's task-tree counts for the session
  *   (`viewAttention(view)` from `../core`).
@@ -52,7 +56,7 @@ export function sessionRows(state: ViewState, options?: SessionListOptions): Ses
     const question = openAsks(view)[0]?.prompt;
     const row: SessionRow = {
       sid: view.session.id,
-      title: view.session.title.trim() === "" ? "new session" : view.session.title,
+      title: view.session.title.trim() === "" ? NO_TITLE : view.session.title,
       project: view.session.project,
       group: groupOf(counts, view.session.state),
       running: counts.running,

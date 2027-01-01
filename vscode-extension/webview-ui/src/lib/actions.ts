@@ -5,7 +5,9 @@
  * module functions rather than hook results.
  */
 
-import { post } from './acp-bridge';
+// By its alias, as the components import it: a test that renders a component
+// with the bridge replaced (statusbar-source-stale) finds one module name.
+import { post } from '@/lib/acp-bridge';
 import type { MgmtCardKind, OutboundMessage, SessionMode, ViewCitation } from '@/types/protocol';
 
 type Send = Extract<OutboundMessage, { type: 'send' }>;
@@ -33,6 +35,15 @@ export const reviewEdit = (editId: string): void => post({ type: 'reviewEdit', e
 export const refresh = (): void => post({ type: 'refresh' });
 
 export const restart = (): void => post({ type: 'restart' });
+
+/** Every "Restart agent" control: the view says at once that a start is
+ * being tried (the status reads "starting…" and the cause of the stop before
+ * is dropped, see the store's `withAgentStatus`), then the host is asked.
+ * The host answers with ready, or with not running and the new cause. */
+export function restartAgent(dispatch: (event: { type: 'status'; status: string }) => void): void {
+  dispatch({ type: 'status', status: 'connecting' });
+  restart();
+}
 
 export const newSession = (model?: string): void => post({ type: 'newSession', model });
 
@@ -184,3 +195,6 @@ export const openCitation = (citation: ViewCitation): void => post({ type: 'open
 export const openChange = (path: string): void => post({ type: 'openChange', path });
 
 export const revertChange = (path: string): void => post({ type: 'revertChange', path });
+
+/** Open one of R4's settings (the host accepts this extension's keys only). */
+export const openSetting = (key: string): void => post({ type: 'openSetting', key });

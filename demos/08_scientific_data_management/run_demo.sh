@@ -11,9 +11,9 @@ FIXTURE_DIR="$SCRIPT_DIR/fixture"
 CSV_FILE="$SCRIPT_DIR/batch-3-yields.csv"
 PNG_FILE="$SCRIPT_DIR/sample-chart.png"
 CATALOG_HELPER="$SCRIPT_DIR/catalog_demo.py"
-STRICT="${R4_DEMO_STRICT:-0}"
 CATALOG_MODE="${R4_DEMO_CATALOG_MODE:-blank}"
 
+# shellcheck disable=SC1091
 source "$DEMOS_DIR/lib/r4_demo.sh"
 
 if [[ "${R4_DEMO_CATALOG_DRY_RUN:-0}" == "1" ]]; then
@@ -53,15 +53,9 @@ else
     HELPER_ARGS=(--mode legacy --csv "$CSV_FILE" --png "$PNG_FILE" --query "batch-3" --prefix "$CATALOG_PREFIX")
 fi
 
-if [[ "$STRICT" == "1" ]]; then
-    demo_cmd python3 "$CATALOG_HELPER" \
-        "${HELPER_ARGS[@]}" \
-        --timeout "${R4_DEMO_CATALOG_TIMEOUT_SEC:-300}"
-else
-    demo_try_cmd python3 "$CATALOG_HELPER" \
-        "${HELPER_ARGS[@]}" \
-        --timeout "${R4_DEMO_CATALOG_TIMEOUT_SEC:-300}"
-fi
+demo_must_cmd "$(demo_r4_python)" "$CATALOG_HELPER" \
+    "${HELPER_ARGS[@]}" \
+    --timeout "${R4_DEMO_CATALOG_TIMEOUT_SEC:-300}"
 
 demo_step "List recent jobs (expect DATA_INGESTION when job API exposes it)"
 demo_try_cmd r4 job list --limit 5

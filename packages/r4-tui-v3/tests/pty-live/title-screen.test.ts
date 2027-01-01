@@ -44,8 +44,8 @@ suite("title screen (offline-safe)", () => {
       tui.send("/endpoint");
       await tui.pump(600);
       tui.send(KEYS.enter);
-      const frame = await tui.waitFor("work — agentic control", 10_000);
-      expect(frame).toContain("work — agentic control");
+      const frame = await tui.waitFor("Jobs, endpoints and workflows", 10_000);
+      expect(frame).toContain("Jobs, endpoints and workflows");
       expect(frame).not.toContain("esc to skip");
       await tui.snap("title-screen-slash-endpoint");
     } finally {
@@ -69,8 +69,8 @@ suite("title screen (offline-safe)", () => {
       tui.send("/endpoint");
       await tui.pump(600);
       tui.send(KEYS.enter);
-      const frame = await tui.waitFor("work — agentic control", 10_000);
-      expect(frame).toContain("work — agentic control");
+      const frame = await tui.waitFor("Jobs, endpoints and workflows", 10_000);
+      expect(frame).toContain("Jobs, endpoints and workflows");
       await tui.snap("title-screen-esc-then-endpoint");
     } finally {
       tui.kill();

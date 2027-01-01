@@ -6,6 +6,17 @@ export function truncate(text: string, max: number): string {
   return `${text.slice(0, max - 1)}…`;
 }
 
+/** Cells of a longer model name that tell it from its vendor's other models. */
+const MODEL_NAME_MIN = 10;
+
+/** `model · effort` in `max` cells (ADR-129): the model's name yields first,
+ * down to MODEL_NAME_MIN cells; then the effort is dropped whole. */
+export function modelWithEffort(model: string, effort: string, max: number): string {
+  const suffix = effort ? ` · ${effort}` : "";
+  const room = max - suffix.length;
+  return room < Math.min(model.length, MODEL_NAME_MIN) ? truncate(model, max) : `${truncate(model, room)}${suffix}`;
+}
+
 /**
  * Word-boundary-aware truncation (V3 visual wave): never cuts mid-token;
  * over-budget text gets "…" appended at the last complete word.

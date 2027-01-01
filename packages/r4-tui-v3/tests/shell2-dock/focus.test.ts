@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { dockFace, focusNext, syncDock } from "../../src/shell2/dock/focus";
+import { dockFace, focusAsk, focusNext, syncDock } from "../../src/shell2/dock/focus";
 import { type DockState, initialDock } from "../../src/shell2/dock/types";
 import { approval, focusedOn, freeQuestion, frozen, question } from "./helpers";
 
@@ -14,13 +14,23 @@ const TYPING = { typing: true };
 describe("syncDock", () => {
   it("an Ask that arrives while the user is not typing takes the focus", () => {
     const next = syncDock(initialDock(), [approval()], IDLE);
-    expect(next).toEqual({ focus: "approval:7", stage: "choose", selected: 0, note: "", seen: ["approval:7"] });
+    expect(next).toEqual({ focus: "approval:7", automatic: true, stage: "choose", selected: 0, note: "", seen: ["approval:7"] });
   });
 
   it("an Ask that arrives while the user types takes no focus, and is seen", () => {
     const next = syncDock(initialDock(), [approval()], TYPING);
     expect(next.focus).toBeUndefined();
     expect(next).toEqual({ stage: "choose", selected: 0, note: "", seen: ["approval:7"] });
+  });
+
+  it("composer typing releases an automatic card focus", () => {
+    const automatic = syncDock(initialDock(), [approval()], IDLE);
+    const typing = syncDock(automatic, [approval()], TYPING);
+    expect(typing.focus).toBeUndefined();
+    expect(typing).toEqual({ stage: "choose", selected: 0, note: "", seen: ["approval:7"] });
+    const later = syncDock(typing, [approval()], IDLE);
+    expect(later.focus).toBeUndefined();
+    expect(later).toBe(typing);
   });
 
   it("an Ask that was seen never takes the focus later, when the draft is empty again", () => {
@@ -67,7 +77,7 @@ describe("syncDock", () => {
 
   it("the focused Ask closed and a new one arrived in the same change: the new one takes the focus", () => {
     const next = syncDock(focusedOn(approval()), [question()], IDLE);
-    expect(next).toEqual({ focus: "question:3", stage: "choose", selected: 0, note: "", seen: ["question:3"] });
+    expect(next).toEqual({ focus: "question:3", automatic: true, stage: "choose", selected: 0, note: "", seen: ["question:3"] });
   });
 
   it("the focused Ask closed and typing is true: a new Ask takes no focus", () => {
@@ -88,6 +98,17 @@ describe("syncDock", () => {
     const state = focusedOn(approval(), { stage: "note", pending: "once", note: "abc" });
     expect(syncDock(state, [approval()], IDLE)).toBe(state);
     expect(syncDock(state, [approval()], TYPING)).toBe(state);
+  });
+
+  it("typing keeps deliberate Ctrl+G, click, and Tasks-list focus", () => {
+    const deliberate = { ...initialDock(), seen: [approval().id] };
+    const ctrlG = focusNext(deliberate, [approval()]);
+    const tasks = focusAsk(deliberate, [approval()], approval().id);
+    const click = focusedOn(approval());
+    for (const state of [ctrlG, tasks, click]) {
+      expect(state.automatic).toBeUndefined();
+      expect(syncDock(state, [approval()], TYPING)).toBe(state);
+    }
   });
 
   it("all Asks closed with no focus: seen is emptied", () => {

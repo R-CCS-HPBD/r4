@@ -4,6 +4,7 @@
 
 import type { DataSource, WorkspaceSnapshot, BackendSnapshot, KnowledgeAdapter, ChatStreamChunk, ActionResult, ProjectKnowledgePollResult } from "./types";
 import { generateLocalReply } from "../lib/chat-reply";
+import { DEMO_CONNECTION } from "../lib/demo-label";
 import {
   demoProject,
   demoGoals,
@@ -29,8 +30,8 @@ export class OfflineDataSource implements DataSource {
       agents: demoAgents,
       notifications: demoNotifications,
       events: demoEvents,
-      // Demo fixtures simulate a live platform; DEMO MODE banner carries the honesty signal.
-      connection: { gateway: "connected", umrs: "connected", hpc: "connected" },
+      // Sample data is not a connection (lib/demo-label).
+      connection: DEMO_CONNECTION,
     };
   }
 

@@ -45,6 +45,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 PROJECT_ROOT_KEY = "project_root"  # in spec.context and resolution.json
+LEAD_EFFORT_KEY = "lead_effort"  # likewise: the effort the lead was asked for (ADR-129)
+# likewise: the platform's catalog entries of a server run's ``model@site`` models (ADR-129)
+EFFORT_ENTRIES_KEY = "effort_entries"
 WORKSPACES_DIR = "workspaces"
 MERGE_DIR = "merge"
 BRANCH_PREFIX = "r4-plan"

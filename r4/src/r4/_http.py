@@ -23,6 +23,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Mapping, NoReturn, Optional
 
+from .actor import run_actor_headers
 from .errors import (
     APIError,
     AuthenticationError,
@@ -165,7 +166,7 @@ def raise_for_status(response: Any) -> None:
         scope_code = _scope_code(response)
         detail = _with_detail(scope_code, _server_detail(body)) if scope_code else None
         error = _auth_or_rate_error(status, response, detail or _server_detail(body))
-        raise _scope_refusal(error, scope_code) if scope_code else error
+        raise _scope_refusal(error, scope_code) if scope_code else _with_code(error, response)
     raise APIError(
         _api_error_message(status, body),
         status_code=status,
@@ -208,6 +209,14 @@ def _scope_code(response: Any) -> str:
     """
     code = str(_platform_error_code(response) or "")
     return code if code.startswith("scopes.") else ""
+
+
+def _with_code(error: R4Error, response: Any) -> R4Error:
+    """``error`` with the server's typed code, as :class:`APIError` carries it."""
+    code = _platform_error_code(response)
+    if code:
+        error.details["code"] = str(code)
+    return error
 
 
 def _scope_refusal(error: R4Error, code: str) -> R4Error:
@@ -326,6 +335,45 @@ def _chunk_content(payload: str) -> str:
     return content if isinstance(content, str) else ""
 
 
+def auth_headers(cfg: Any) -> dict[str, str]:
+    """The Authorization header for ``cfg``, {} when it has no credential.
+
+    Its own credential, else the profile's stored login
+    (:func:`r4.source_context.profile_header`) — only for the
+    profile's own deployment: a config bound to another source never borrows
+    that login (onboarding plan S1), and one that uses a stored login
+    (``login_profile``) or a key gets no other when that one ended or may not
+    go there (:func:`r4.source_context.uses_profile_login`). The imports are
+    local so the module stays importable without the auth extras.
+    """
+    from .source_context import current_credential, profile_header, uses_profile_login
+
+    credential = current_credential(cfg)
+    if credential:
+        return {"Authorization": f"Bearer {credential}"}
+    if not uses_profile_login(cfg):
+        return {}
+    try:
+        return profile_header(cfg)
+    except Exception:  # pragma: no cover - best-effort
+        logger.debug("auth manager unavailable; sending unauthenticated request")
+        return {}
+
+
+def renewed_headers(
+    config: Any, response: Any, sent: Mapping[str, str]
+) -> Optional[dict[str, str]]:
+    """``sent`` with the next site token, when ``response`` refused the one in it
+    (ADR-137); None = do not repeat the request. A scope's refusal is not one."""
+    if getattr(response, "status_code", None) != 401 or _scope_code(response):
+        return None
+    from .source_context import renewed_credential
+
+    scheme, _, token = str(sent.get("Authorization", "")).partition(" ")
+    renewed = renewed_credential(config, token) if scheme.lower() == "bearer" else None
+    return {**sent, "Authorization": f"Bearer {renewed}"} if renewed else None
+
+
 class HTTPCore:
     """Thin, reusable HTTP layer shared by every sub-client.
 
@@ -359,21 +407,7 @@ class HTTPCore:
         }
 
         cfg = self._config
-        if getattr(cfg, "api_key", None):
-            headers["Authorization"] = f"Bearer {cfg.api_key}"
-        elif not getattr(cfg, "bound_source", None):
-            # Fall back to stored OIDC tokens etc. — only for the profile's own
-            # deployment: a config bound to another source never borrows the
-            # profile's login (onboarding plan S1). This import is local so the
-            # module stays importable without the auth extras.
-            try:
-                from .auth import get_auth_manager
-
-                auth_header = get_auth_manager(getattr(cfg, "profile", "default")).get_auth_header()
-                if auth_header:
-                    headers.update(auth_header)
-            except Exception:  # pragma: no cover - best-effort
-                logger.debug("auth manager unavailable; sending unauthenticated request")
+        headers.update(auth_headers(cfg))
 
         if getattr(cfg, "project_id", None):
             headers["X-Project-ID"] = cfg.project_id
@@ -422,19 +456,29 @@ class HTTPCore:
         if provider_request:
             err.details["hint"] = err.details["tui_hint"] = PROVIDER_AUTH_HINT
             return
-        if not getattr(self._config, "bound_source", None):
-            return
         try:
-            from .source_context import bound_login_hint
-
-            err.details["hint"] = bound_login_hint(self._config)
+            hint = self._own_login_hint()
         except Exception:  # noqa: BLE001 — the hint is advisory
             return
+        if hint:
+            err.details["hint"] = hint
+
+    def _own_login_hint(self) -> Optional[str]:
+        """The hint for this config's own login; None = the general one fits."""
+        from .site_tokens import why_no_token
+        from .source_context import bound_login_hint
+
+        if getattr(self._config, "bound_source", None):
+            return bound_login_hint(self._config)
+        login = getattr(self._config, "login_profile", None)
+        return why_no_token(login or getattr(self._config, "profile", None))
 
     # --- request primitives --------------------------------------------------
 
     def _client(self, timeout: Optional[float] = None):
         import httpx
+
+        from ._redirects import login_stays_home
 
         read_timeout = timeout if timeout is not None else getattr(self._config, "timeout", 300)
         # Short connect timeout (bug.memo H4, 2026-04-25): fail fast when the
@@ -448,8 +492,10 @@ class HTTPCore:
             verify=getattr(self._config, "verify_ssl", True),
             # NGINX same-host redirects (API migration waves / trailing-slash
             # moves) are routinely safe to follow for API JSON; the live feed
-            # no longer freezes after reading a 302 + HTML wrapper.
+            # no longer freezes after reading a 302 + HTML wrapper. One that
+            # leaves the gateway is followed without the login (ADR-137).
             follow_redirects=True,
+            event_hooks={"request": [login_stays_home(self._config)]},
         )
 
     def request(
@@ -479,6 +525,7 @@ class HTTPCore:
         cid = correlation_id or _new_correlation_id()
         header_builder = self.build_provider_headers if provider_request else self.build_headers
         hdrs = header_builder(headers, correlation_id=cid)
+        hdrs.update(run_actor_headers(method, url))  # ADR-118 D-7
         method_up = method.upper()
 
         try:
@@ -493,8 +540,14 @@ class HTTPCore:
                         hdrs,
                         cancel_check,
                         register_abort,
+                        provider_request,
                     )
                 response = self._dispatch_request(client, method_up, url, json_body, params, hdrs)
+                again = None if provider_request else renewed_headers(self._config, response, hdrs)
+                if again:
+                    response = self._dispatch_request(
+                        client, method_up, url, json_body, params, again
+                    )
                 raise_for_status(response)
                 return self._parse_response_json(response)
         except R4Error as err:
@@ -549,14 +602,11 @@ class HTTPCore:
         hdrs: Mapping[str, str],
         cancel_check: Callable[[], None],
         register_abort: Optional[Callable[[Callable[[], None]], None]],
+        provider_request: bool = False,
     ) -> dict[str, Any]:
         """Issue a request whose body is streamed so cancellation can interrupt it."""
-        with client.stream(
-            method_up,
-            url,
-            json=json_body,
-            params=params,
-            headers=hdrs,
+        with self._open_stream(
+            client, method_up, url, hdrs, provider_request, json=json_body, params=params
         ) as response:
             cancel_check()
             raise_for_status(response)
@@ -574,6 +624,25 @@ class HTTPCore:
             return json.loads(body)
         except (json.JSONDecodeError, ValueError):
             return wrap_non_json(response, body.decode("utf-8", errors="replace"))
+
+    @contextmanager
+    def _open_stream(
+        self,
+        client: Any,
+        method: str,
+        url: str,
+        hdrs: Mapping[str, str],
+        provider_request: bool,
+        **body: Any,
+    ) -> Iterator[Any]:
+        """``client.stream``, opened once more when the site token was renewed."""
+        with client.stream(method, url, headers=hdrs, **body) as response:
+            again = None if provider_request else renewed_headers(self._config, response, hdrs)
+            if again is None:
+                yield response
+                return
+        with client.stream(method, url, headers=again, **body) as response:
+            yield response
 
     def _raise_mapped_error(
         self,
@@ -636,7 +705,9 @@ class HTTPCore:
 
         try:
             with self._client(timeout) as client:
-                with client.stream(method, url, json=json_body, headers=hdrs) as response:
+                with self._open_stream(
+                    client, method, url, hdrs, provider_request, json=json_body
+                ) as response:
                     raise_for_status(response)
                     raise_if_web_login(response)
                     if register_abort is not None:

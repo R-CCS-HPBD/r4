@@ -5,11 +5,16 @@
  *
  * Wire row (src/bridge/rpc-types.gen.ts, `SessionListRow`): `id`, `name`,
  * `created_at`, `updated_at`, `model`, `project_id`, `archived_at`,
- * `pinned`, `venue`, `state`, `turn_count`, `session_kind`.
+ * `pinned`, `venue`, `state`, `turn_count`, `session_kind`, `sync`,
+ * `parent_session_id`, `agent_id`, `subagent_status`.
+ *
+ * 2026-12-24 (audit compute IC-19, IC-21, IC-26): `sync` and `created_at`
+ * are read; a child session is a row when the list asked for children; the
+ * reply's word on the server's journal is `listFacts`.
  */
 
 import { oneLine } from "./entry";
-import { type SessionEntry, UNNAMED } from "./types";
+import { type ListFacts, type ListQuery, type RemoteStatus, type SessionEntry, UNNAMED } from "./types";
 
 const ZONE_AT_END = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
 
@@ -58,7 +63,8 @@ export function parseTime(value: unknown): number | undefined {
  *
  * Null: `raw` is not a plain object; `id` is not a string or is blank; the
  * row is a child session (`session_kind === "subagent"`: a child is a Task,
- * not a session of the inbox).
+ * not a session of the inbox) unless `children` is asked for, and then
+ * every row that is not a child.
  *
  * Fields: `id` trimmed. `title` is `name` as one display-safe line
  * (`oneLine` of ./entry), `UNNAMED` when that is "" or `name` is not a
@@ -69,11 +75,11 @@ export function parseTime(value: unknown): number | undefined {
  * when it is a finite number above 0, else 0. `pinned` only when `pinned`
  * is exactly true. `archived` when `archived_at` is a non-blank string.
  */
-export function parseEntry(raw: unknown): SessionEntry | null {
+export function parseEntry(raw: unknown, children = false): SessionEntry | null {
   if (!isRecord(raw)) return null;
   const id = stringField(raw.id).trim();
   if (id === "") return null;
-  if (raw.session_kind === "subagent") return null;
+  if ((raw.session_kind === "subagent") !== children) return null;
 
   return {
     id,
@@ -86,7 +92,39 @@ export function parseEntry(raw: unknown): SessionEntry | null {
     turns: turnCount(raw.turn_count),
     pinned: raw.pinned === true,
     archived: stringField(raw.archived_at).trim() !== "",
+    ...extras(raw, children),
   };
+}
+
+/** The optional fields: only the ones the row carries. */
+function extras(raw: Record<string, unknown>, children: boolean): Partial<SessionEntry> {
+  const sync = stringField(raw.sync).trim().toLowerCase();
+  const createdAt = parseTime(raw.created_at);
+  return {
+    ...(sync === "" ? {} : { sync }),
+    ...(createdAt === undefined ? {} : { createdAt }),
+    ...(children ? childFields(raw) : {}),
+  };
+}
+
+/** A child's lineage; its state is the sub-agent's own status word. */
+function childFields(raw: Record<string, unknown>): Partial<SessionEntry> {
+  const status = stringField(raw.subagent_status).trim().toLowerCase();
+  return { child: true, parent: stringField(raw.parent_session_id), agent: stringField(raw.agent_id), ...(status === "" ? {} : { state: status }) };
+}
+
+/** What the reply says of the server's journal; undefined when it says
+ * nothing (an older bridge). */
+function remoteStatus(reply: Record<string, unknown>): RemoteStatus | undefined {
+  if (typeof reply.remote_available !== "boolean") return undefined;
+  return { available: reply.remote_available, reason: oneLine(stringField(reply.remote_reason)), mode: stringField(reply.sync_mode).trim().toLowerCase() };
+}
+
+/** The reply beside its rows: how many it carries, and the journal's state. */
+export function listFacts(reply: unknown): ListFacts {
+  if (!isRecord(reply)) return { count: 0 };
+  const remote = remoteStatus(reply);
+  return { count: Array.isArray(reply.sessions) ? reply.sessions.length : 0, ...(remote ? { remote } : {}) };
 }
 
 /**
@@ -96,13 +134,13 @@ export function parseEntry(raw: unknown): SessionEntry | null {
  * `sessions` is not an array, gives []. A row `parseEntry` refuses is left
  * out. Of two rows with the same id the first stays.
  */
-export function parseSessionList(reply: unknown): SessionEntry[] {
+export function parseSessionList(reply: unknown, query: ListQuery = {}): SessionEntry[] {
   if (!isRecord(reply) || !Array.isArray(reply.sessions)) return [];
 
   const entries: SessionEntry[] = [];
   const seen = new Set<string>();
   for (const raw of reply.sessions) {
-    const entry = parseEntry(raw);
+    const entry = parseEntry(raw, query.children === true);
     if (entry === null || seen.has(entry.id)) continue;
     seen.add(entry.id);
     entries.push(entry);

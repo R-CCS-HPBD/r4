@@ -192,6 +192,33 @@ def test_results_json_preserves_non_404_manifest_failures(capsys):
     wf.get_result_manifest.assert_called_once_with("wf-1")
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        APIError("later manifest page missing", status_code=404),
+        R4Error("Unknown gateway route: /gw/workflows/executions/wf-1/result-manifest"),
+    ],
+    ids=["404", "unknown-route"],
+)
+def test_results_absent_later_manifest_page_surfaces(error, capsys):
+    wf = _WF()
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "wf-1",
+        "outputs": [],
+        "next_cursor": "page-2",
+    }
+    wf.get_result_manifest = MagicMock(return_value=first_page)
+    wf.complete_result_manifest = MagicMock(side_effect=error)
+
+    with pytest.raises(type(error)) as caught:
+        _cmd_results(wf, Namespace(execution_id="wf-1", as_json=True))
+
+    assert caught.value is error
+    assert capsys.readouterr().out == ""
+    wf.complete_result_manifest.assert_called_once_with("wf-1", first_page)
+
+
 def test_results_download_json_includes_downloaded_files(tmp_path, capsys):
     destination = tmp_path / "downloads"
     downloaded = [destination / "a.csv", destination / "nested" / "b.csv"]
@@ -644,11 +671,13 @@ def test_manifest_download_uses_native_output_keys(tmp_path, monkeypatch):
             "runs/wf-1/detect/a.csv",
             dest=_TemporarySiblingPath(tmp_path / "runs/wf-1/detect/a.csv"),
             bucket="alice.demo-output",
+            transfer="relay",
         ),
         call(
             "native/results/b.csv",
             dest=_TemporarySiblingPath(tmp_path / "native/results/b.csv"),
             bucket="alice.shared-output",
+            transfer="relay",
         ),
     ]
     prefix_download.assert_not_called()
@@ -680,6 +709,7 @@ def test_manifest_download_verifies_declared_sha256(tmp_path):
         key,
         dest=_TemporarySiblingPath(tmp_path / key),
         bucket="alice.demo-output",
+        transfer="relay",
         expected_sha256=digest,
     )
     assert (tmp_path / key).read_bytes() == payload

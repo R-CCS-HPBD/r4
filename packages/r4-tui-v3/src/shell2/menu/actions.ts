@@ -14,12 +14,15 @@
  * (`team.plan_cancel`, `team_plan_bridge.py`).
  */
 
-import { type VerbId, taskVerbIds } from "../../../../r4-console-core/src/tasks/index";
+import { type VerbId, runGateStep, taskVerbIds } from "../../../../r4-console-core/src/tasks/index";
 import type { Task } from "../../../../r4-console-core/src/view/index";
+import { runOfTask } from "../viewers/targets-run";
 import type { VerbCommand, VerbView } from "./types";
 
-/** The fields of a Task a command needs. */
-export type VerbTask = Pick<Task, "id" | "sessionId" | "kind" | "state" | "steerable" | "external">;
+/** The fields of a Task a command needs (`parentId`, `title` and
+ * `activity`, when the caller has them: a step's run, its name and whether
+ * it waits at a gate, 2026-12-24). */
+export type VerbTask = Pick<Task, "id" | "sessionId" | "kind" | "state" | "steerable" | "external"> & Partial<Pick<Task, "parentId" | "title" | "activity">>;
 
 type LifecycleVerb = "stop" | "pause" | "resume";
 type CommandBuilder = (task: VerbTask, verb: VerbId) => VerbCommand;
@@ -88,6 +91,24 @@ function teamupRun(task: VerbTask): VerbCommand {
   return rpcCommand("teamup.run", { session_id: idTail(task.id) }, "running the next iteration");
 }
 
+/** `tailor`: the root role rewrites every role's prompt for this project
+ * (`teamup.tailor`, the classic Team detail's `T`; 2026-12-24, TEAM-9). */
+function teamupTailor(task: VerbTask): VerbCommand {
+  if (task.kind !== "teamup" || task.external?.runId !== undefined) return refused(`tailor is not wired for a ${task.kind} yet`);
+  return rpcCommand("teamup.tailor", { session_id: idTail(task.id) }, "tailoring the role prompts to this project");
+}
+
+/** `talk`: one role's own session (`teamup.spawn_agent_session`, the
+ * classic Enter on a role; 2026-12-24, TEAM-8). A role Task is
+ * `role:<team id>:<role>`; the mount switches to the session the reply names. */
+function roleTalk(task: VerbTask): VerbCommand {
+  const rest = idTail(task.id);
+  const cut = rest.lastIndexOf(":");
+  if (task.kind !== "role" || cut <= 0 || cut === rest.length - 1) return refused(`talk is not wired for a ${task.kind} yet`);
+  const role = rest.slice(cut + 1);
+  return rpcCommand("teamup.spawn_agent_session", { session_id: rest.slice(0, cut), role }, `opening ${role}`);
+}
+
 function loopLifecycle(task: VerbTask, verb: LifecycleVerb): VerbCommand {
   return rpcCommand(LOOP_METHODS[verb], { loop_id: idTail(task.id) }, `${LIFECYCLE_WORDS[verb]} the loop`);
 }
@@ -118,6 +139,19 @@ function lifecycleCommand(task: VerbTask, verb: LifecycleVerb): VerbCommand {
   return refused(`${verb} is not wired for a ${task.kind} yet`);
 }
 
+/** `approve gate` / `reject gate` on a step that waits at a manual gate
+ * (2026-12-24, audit WJ-04): `workflow.approve_gate { execution_id,
+ * step_name, approved }`. The step is named by its Task id
+ * (`step:<run>:<name>`) under its run (`workflow:<run>`). */
+function gateCommand(task: VerbTask, approved: boolean): VerbCommand {
+  const run = runOfTask({ id: task.id, kind: task.kind, title: task.title ?? "", parentId: task.parentId, external: task.external });
+  // The run's own row names the step it waits at (2026-12-25).
+  const step = run?.step ?? runGateStep(task);
+  if (run === undefined || step === undefined) return refused(`${approved ? "approve" : "reject"} needs a step that waits at a gate`);
+  const done = approved ? `approved ${step}: the run goes on` : `rejected ${step}`;
+  return { kind: "rpc", method: "workflow.approve_gate", params: { execution_id: run.runId, step_name: step }, flags: { approved }, done };
+}
+
 function viewCommand(task: VerbTask, view: VerbView): VerbCommand {
   return { kind: "view", view, taskId: task.id };
 }
@@ -139,6 +173,13 @@ const COMMANDS: Readonly<Record<VerbId, CommandBuilder>> = {
   dag: (task) => viewCommand(task, "dag"),
   diff: () => refused("diff is not available for this task"),
   copy_id: (task) => copyCommand(task),
+  tailor: (task) => teamupTailor(task),
+  talk: (task) => roleTalk(task),
+  results: (task) => viewCommand(task, "results"),
+  approve: (task) => gateCommand(task, true),
+  reject: (task) => gateCommand(task, false),
+  details: (task) => viewCommand(task, "details"),
+  events: (task) => viewCommand(task, "events"),
 };
 
 /** The part of a Task id after its first colon (`teamup:abc` → `abc`,
@@ -161,12 +202,15 @@ export function idTail(id: string): string {
  * | `stop` on a `teamup` plan run (`external.runId`, from `team.runs`) | `rpc` `team.plan_cancel` with `{ run_id, reason: "console stop" }`; `done`: `stopping the plan run` |
  * | `run` on a `teamup` | `rpc` `teamup.run` with `{ session_id: idTail(task.id) }`; `done`: `running the next iteration` |
  * | `report` on a `teamup` | `{ kind: "view", view: "report", taskId: task.id }` (`teamup.report` in a text viewer) |
+ * | `tailor` on a `teamup` | `rpc` `teamup.tailor` with `{ session_id: idTail(task.id) }`; `done`: `tailoring the role prompts to this project` |
+ * | `talk` on a `role` (`role:<team id>:<role>`) | `rpc` `teamup.spawn_agent_session` with `{ session_id, role }`; `done`: `opening <role>` |
  * | the same on a `loop` | `rpc` `loops.stop`, `loops.pause`, `loops.resume` with `{ loop_id: idTail(task.id) }`; `done`: `stopping the loop`, `pausing the loop`, `resuming the loop` |
  * | `stop` on a `workflow` | `rpc` `workflow.cancel` with `{ execution_id: task.external.runId ?? idTail(task.id) }`; `done`: `stopping the run` |
  * | `stop`, `pause`, `resume` on an `agent` or a `role` that is `steerable` | `rpc` `session.venue_stop`, `session.venue_pause`, `session.venue_resume` with `{ session_id: task.sessionId }`; `done`: `stopping the task`, `pausing the task`, `resuming the task` |
  * | `stop` on a `job`, or on any kind without a row above that carries `external.jobId` | `adapter` `cancelJob` with `id` = `external.jobId`, or `idTail(task.id)` for a job without one; `done`: `stopping job <id>` (`run-verb.ts` sends `/job cancel <id>`) |
  * | `retry` on a `job` | `adapter` `retryJob`, the same id; `done`: `retrying job <id>` |
- * | `logs`, `traces`, `dag` | `{ kind: "view", view: "logs" | "traces" | "dag", taskId: task.id }` |
+ * | `logs`, `traces`, `dag`, `results`, and `details`, `events` of a sub-agent | `{ kind: "view", view: <the verb>, taskId: task.id }` |
+ * | `approve`, `reject` on a step that waits at a gate | `rpc` `workflow.approve_gate` with `params: { execution_id, step_name }` and `flags: { approved: true | false }`; `done`: `approved <step>: the run goes on`, `rejected <step>` (2026-12-24) |
  * | `copy_id` | `copy` with `text` = `external.jobId ?? external.runId ?? idTail(task.id)`; `done`: `copied <text>` |
  * | `diff` | never offered by `taskVerbIds`, so the rule above refuses it: `diff is not available for this task` |
  * | an offered lifecycle verb with no row above | refused: `<verb> is not wired for a <kind> yet` |

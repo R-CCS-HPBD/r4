@@ -72,10 +72,59 @@ async function journey(cols: number, rows: number, body: (tui: TuiProcess) => Pr
 
 /** The three journeys repeated at 80x24. */
 const typoJourney = async (tui: TuiProcess): Promise<void> => {
-  await run(tui, "/hlep");
-  const frame = await tui.waitFor("Unknown slash command: /hlep", 15_000);
-  expect(frame).toContain("Unknown slash command: /hlep");
-  for (const seen of await watch(tui, 1500)) expect(seen.toLowerCase()).not.toContain("sweep");
+  tui.send("/hlep");
+  // The near matches, none highlighted: Enter would run none of them.
+  const list = await tui.waitFor("not a command", 10_000);
+  expect(list).toContain("› /hlep");
+  expect(list).not.toContain("▸");
+  expect(list).not.toContain("Enter run");
+  tui.send(KEYS.enter);
+  const frame = await tui.waitFor("no command /hlep", 15_000);
+  expect(frame).toContain("did you mean /help? tab completes it");
+  // Nothing ran and the draft is still there.
+  expect(frame).toContain("› /hlep");
+  for (const seen of await watch(tui, 1500)) {
+    expect(seen).not.toContain("Unknown slash command");
+    expect(seen).not.toContain("› Help");
+  }
+  // Tab completes the suggestion; Enter then runs it.
+  tui.send(KEYS.tab);
+  await tui.waitFor("› /help", 10_000);
+  tui.send(KEYS.enter);
+  expect(await tui.waitFor("› Help", 15_000)).toContain("› Help");
+};
+
+/** UX review 2026-12-30 (persona-17, rubric-09, rubric-10). */
+const firstRowsJourney = async (tui: TuiProcess): Promise<void> => {
+  tui.send("/");
+  const bare = await tui.waitFor("▸ /run", 10_000);
+  const rows = bare.split("\n").filter((line) => /^\s+(?:▸ )?\/[a-z]/u.test(line)).map((line) => (/\/[a-z-]+/u.exec(line) ?? [""])[0]);
+  expect(rows).toEqual(["/run", "/workflows", "/tasks", "/compute", "/library", "/status"]);
+  expect(bare).not.toContain("/acquisition");
+  expect(bare).not.toContain("detail pane");
+  tui.send("statu");
+  // `/status` first and highlighted; `/statusline` was the row Enter ran.
+  const typed = await tui.waitFor("▸ /status ", 10_000);
+  expect(typed.indexOf("/status ")).toBeLessThan(typed.indexOf("/statusline"));
+  tui.send(KEYS.enter);
+  expect(await tui.waitFor("› Status", 15_000)).not.toContain("no status line set");
+};
+
+const workflowsTypoJourney = async (tui: TuiProcess): Promise<void> => {
+  tui.send("/workflws");
+  const list = await tui.waitFor("not a command", 10_000);
+  expect(list).toContain("/workflows");
+  expect(list).not.toContain("▸");
+  expect(list).not.toContain("→ Tasks");
+  tui.send(KEYS.enter);
+  const frame = await tui.waitFor("no command /workflws", 15_000);
+  expect(frame).toContain("did you mean /workflows?");
+  expect(frame).toContain("› /workflws");
+  tui.send(KEYS.tab);
+  await tui.waitFor("› /workflows", 10_000);
+  tui.send(KEYS.enter);
+  // The word `workflows` leads to the list of workflows, not to Tasks.
+  expect(await tui.waitFor("› Workflows", 15_000)).toContain("› Workflows");
 };
 
 const aliasJourney = async (tui: TuiProcess): Promise<void> => {
@@ -99,20 +148,31 @@ d("shell2 slash commands (fixture bridge, lane L2)", () => {
     [120, 40],
     [80, 24],
   ] as const) {
-    it(`1. a typo runs as typed: Unknown slash command, never /sweep (${cols}x${rows})`, () => journey(cols, rows, typoJourney), JOURNEY_MS);
+    it(`1. a typo runs nothing: the nearest command is named, the draft stays, Tab completes it (${cols}x${rows})`, () => journey(cols, rows, typoJourney), JOURNEY_MS);
+    it(`1b. bare / lists the first actions; /statu runs /status (${cols}x${rows})`, () => journey(cols, rows, firstRowsJourney), JOURNEY_MS);
+    it(`1c. /workflws names /workflows, which opens the Workflows page (${cols}x${rows})`, () => journey(cols, rows, workflowsTypoJourney), JOURNEY_MS);
     it(`2. /model and /models open the same Models page; /model <x> is handled (${cols}x${rows})`, () => journey(cols, rows, aliasJourney), JOURNEY_MS);
     it(`3. a /login token is never on screen after Enter (${cols}x${rows})`, () => journey(cols, rows, tokenJourney), JOURNEY_MS);
   }
 
   it(
-    "4. /login + Enter asks for the token in the composer: no output page",
+    "4. bare /login + Enter lists the ways to sign in; `/login ` waits for the token with a hint that fits",
     () =>
       journey(120, 40, async (tui) => {
+        // 2026-12-30 (UX review, rubric-11): Enter put `/login ` in the
+        // composer under one usage line, which named neither where a token
+        // comes from nor the guided way.
         await run(tui, "/login");
-        const frames = await watch(tui, 2500);
-        const last = (frames.at(-1) ?? "").split("\n");
-        expect(last[38]).toMatch(/^ › \/login ?$/u);
-        for (const seen of frames) expect(seen.split("\n")[0]).not.toContain("› /login");
+        const steps = await tui.waitFor("To sign in you need a login token", 15_000);
+        expect(steps.split("\n")[0]).toContain("› /login");
+        expect(steps).toContain("/connect");
+        expect(steps).toContain("/login <token>");
+        tui.send("\x1b");
+        await tui.waitFor("Message R4…", 10_000);
+        tui.send("/login ");
+        const hint = await tui.waitFor("/login <token> — your login token", 10_000);
+        expect(hint.split("\n")[38]).toMatch(/^ › \/login ?$/u);
+        expect(hint.split("\n")[0]).not.toContain("› /login");
       }),
     JOURNEY_MS,
   );
@@ -207,7 +267,9 @@ d("shell2 slash commands (fixture bridge, lane L2)", () => {
         await tui.waitFor("FIXTURE-REPLY", 15_000);
         await tui.pump(500);
         await run(tui, "/tab");
-        expect(await tui.waitFor("Sessions", 10_000)).toContain("Sessions");
+        // The page's own crumb and list: the slash popup's hint for `/tab`
+        // also says "Sessions" (2026-12-25), before the page is open.
+        expect(await tui.waitFor("RECENT (", 10_000)).toContain(" › Sessions");
         await back(tui);
         await tui.pump(500);
         const thread = tui.screen.dump();

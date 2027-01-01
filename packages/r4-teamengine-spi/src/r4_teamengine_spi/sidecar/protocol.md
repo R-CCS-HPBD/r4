@@ -35,4 +35,4 @@ the client for engine methods — symmetric, single socket.
 
 Sidecars are the mandatory home for Untrusted-tier engines: separate
 container, no network beside the SPI socket, filesystem read-only except
-attempt scratch (mini-RiVault mount model).
+attempt-scoped sidecar scratch storage.

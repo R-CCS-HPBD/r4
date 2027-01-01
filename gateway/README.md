@@ -58,7 +58,7 @@ module `umrs.a2l` (ADR-034). The Python gateway package was removed on
 ```
 gateway/
 ├── nginx/           # nginx.conf, conf.d/server.conf (route table), Dockerfile, entrypoint
-├── sidecar/         # main.py (FastAPI: /validate, /validate-optional, /audit, /health), site_tokens.py, Dockerfile
+├── sidecar/         # main.py (FastAPI: /validate, /validate-optional, /audit, /health), site_tokens.py, console_login.py, Dockerfile
 ├── tests/           # sidecar contract + security tests (30)
 └── k8s/             # Kubernetes manifests
 ```
@@ -94,7 +94,7 @@ misspelt value stops the start.
 | `JWT_SITE_KEYS_FILE` | unset | Public Ed25519 keys of this site: `{"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "…", "x": "…"}]}`. A private key in the file stops the start |
 | `JWT_SITE_NAME` | unset | The site's configured name, compared with the token's `aud`; a comma-separated list for one server with several venues |
 | `JWT_SITE_ISSUER` | unset | The token's `iss`. Set key file, name and issuer together or not at all |
-| `JWT_SITE_MAX_TTL_SEC` | `2678400` (31 days) | Longest accepted lifetime (`exp - iat`) |
+| `JWT_SITE_MAX_TTL_SEC` | `2678400` (31 days) | Longest accepted lifetime (`exp - iat`) in seconds: above 0, at most ten digits |
 | `JWT_LEGACY_HS256` | `accept` | Tokens checked with `JWT_SECRET`: `accept`, `report` or `refuse`. SAML browser sessions are of this class |
 | `JWT_IDP_DIRECT` | `accept` | Identity provider tokens presented here: `accept`, `report` or `refuse` |
 | `JWT_IDP_CLIENT_IDS` | unset | Comma-separated client ids whose provider tokens are taken here |
@@ -102,9 +102,10 @@ misspelt value stops the start.
 
 - **Site tokens** (ADR-137):
   a token whose header has `typ: umrs-site+jwt` is judged by the `JWT_SITE_*`
-  settings alone. A refusal is a 401 with the reason (for example
-  `wrong_site`, `expired`, `site_tokens_disabled`): in `X-Auth-Error` from the
-  sidecar, as `code` in the JSON body from nginx.
+  settings alone. Each of its three parts must be unpadded base64url in its one
+  canonical spelling, else `bad_signature`. A refusal is a 401 with the reason
+  (for example `wrong_site`, `expired`, `site_tokens_disabled`): in
+  `X-Auth-Error` from the sidecar, as `code` in the JSON body from nginx.
 - **Key rotation:** put the next key beside the present one. The file is read
   again when a token names an unknown `kid` and the file has changed, at most
   once every 30 seconds. Restart the sidecar to drop a removed key. Mount the
@@ -118,6 +119,49 @@ misspelt value stops the start.
   with `GATEWAY_PROJECT_MEMBERSHIP=enforce`, for a caller without any live
   project (`live` and `enforce` read the live record). When UMRS cannot be
   reached the cookie is set, and each request asks again.
+
+### Console login at the login issuer
+
+By default the web console signs in with a pasted token. With these two
+settings it signs in at the login issuer of the institution instead (ADR-137);
+the form is then gone and a posted token gets a 403 `paste_login_off`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `CONSOLE_LOGIN_ISSUER_URL` | unset | The issuer's login path, for example `https://login.example.org/umrs`. The person's browser and this sidecar must both reach it |
+| `CONSOLE_LOGIN_CALLBACK_URL` | unset | This gateway's `https://…/auth/web-login/callback`, letter by letter as `console_callback` of the site in the issuer's settings |
+
+Set both or none, together with the `JWT_SITE_*` settings and one
+`JWT_SITE_NAME`; both are https addresses, and the callback has no path before
+`/auth/web-login/callback`. SAML cannot be on beside it. Anything else stops the
+start.
+
+**Give the console a host name of its own**, for this one site and nothing else.
+A page can read the address of another page of its host, and the way back has the
+code in its address. The issuer refuses two consoles on one host, and a console
+on the host of the login path when it serves several sites. What else is served
+on the host only the operator can see.
+
+- The browser goes to the issuer from `/auth/web-login/start` and comes back to
+  `/auth/web-login/callback` with a code for one use. Its secret stays in the
+  cookie `__Host-r4-console-login` for at most ten minutes; without it the code
+  is refused, and used up at the issuer. `/auth/web-login/start` begins a login
+  only from a page of the console itself; opened in another way (a link on
+  another site, a typed address) it shows the login page with its link. The
+  code is the only secret in an address. The logs of NGINX and
+  of the sidecar leave it out, also when NGINX answers itself (429, 5xx), and the
+  path has no trace span. NGINX writes no error line for this path. A web server
+  in front of the gateway has to leave the query out of its own logs.
+- NGINX limits these pages per client address to 90 a minute after a burst of 90
+  (a login takes three requests), apart from the limit for posted tokens (6 a
+  minute after a burst of 10).
+- The sidecar redeems the code for a site token, checks it like any site token,
+  asks for the live record as below, and sets the session cookie (`Secure`,
+  `HttpOnly`, `SameSite=Strict`). The cookie ends with the token, at most an
+  hour later; then the console asks the person to sign in again.
+- A refusal is a page with the reason in `X-Auth-Error` (for example
+  `second_factor_required`, `account_absent`, `not_started`) and an
+  `auth.failed` audit row.
 
 ## Tests
 

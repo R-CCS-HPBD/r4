@@ -1,6 +1,6 @@
 # Administrator Guide
 
-This guide covers deployment, configuration, and administration of the R4 Platform for system administrators and service operators.
+This guide covers deployment, configuration, and administration of the UMRS platform for system administrators and service operators.
 
 End users should use the [Basic User Quick Start](../quickstart.md) and [R4 documentation index](../index.md). This repo does not ship a separate user-guide tree beyond those user-facing docs.
 
@@ -300,9 +300,13 @@ The following `r4` commands are available to **all users** (not admin-only). The
 
 ### Authentication
 
-The platform supports two authentication methods:
+The platform supports three authentication methods:
 
-**OIDC (preferred for shared deployments):**
+**Login issuer (one login for every site of an institution):** people log in in the
+browser or with a security key, and r4 gets a short token for each site. See the
+admin guide.
+
+**OIDC (the gateway takes the provider's tokens directly):**
 ```bash
 # Users authenticate via OIDC browser login (Authorization Code + PKCE).
 # This is NOT the Device Authorization Grant — the CLI opens the browser directly.
@@ -332,10 +336,10 @@ JWT_ISSUER=https://auth.example.com
 JWT_AUDIENCE=rivault-api
 ```
 
-The Gateway does not initiate an OAuth or OIDC flow itself. It validates JWTs that were issued elsewhere and presented in the `Authorization: Bearer ...` header.
+For `r4` and API clients the Gateway validates JWTs that were issued elsewhere and presented in the `Authorization: Bearer ...` header.
 
-For human users who switch projects often, the preferred long-term model is OIDC
-login plus server-side project authorization checks, not one manually generated
+For human users who switch projects often, the preferred long-term model is a
+browser login plus server-side project authorization checks, not one manually generated
 JWT per project. Keep `generate-jwt` as a current dev/testing tool and as a way
 to mint deliberately narrow automation credentials.
 

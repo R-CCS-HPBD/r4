@@ -10,7 +10,7 @@
     "ctxPct": 7,
     "detail": "full"
   },
-  "lastSeq": 13,
+  "lastSeq": 14,
   "stale": false,
   "dropped": 0,
   "turns": {
@@ -28,7 +28,7 @@
             "state": "ok",
             "startedAt": 1795478400000,
             "summary": "skills code, residual-report · 31/125 tools",
-            "body": "125 tool schemas in request (~18.9k tokens), 31 callable (family)"
+            "body": "125 tool schemas in request (~18.9k tokens), 31 callable (family)\nmodel: fixture-model"
           },
           {
             "id": "t1:b2",
@@ -75,7 +75,17 @@
         "usage": {
           "tokIn": 9160,
           "tokOut": 0,
-          "cost": 0.0031
+          "cost": 0.0031,
+          "rounds": [
+            {
+              "tokIn": 9160,
+              "tokOut": 0
+            },
+            {
+              "tokIn": 0,
+              "tokOut": 0
+            }
+          ]
         }
       }
     },

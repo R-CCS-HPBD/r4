@@ -1,4 +1,4 @@
-# R4 Platform — Troubleshooting Guide
+# UMRS Platform — Troubleshooting Guide
 
 > **Audience:** End users, operators, administrators
 > **Status:** Command examples and container/topology notes refreshed 2026-12-03; verify site-specific names and ports against your deployment
@@ -83,18 +83,19 @@ r4 --version
 **Symptoms:** Every request returns 401.
 
 **Causes:**
-- Token expired
+- Login or token expired
 - Invalid API key
 - Wrong gateway URL (authenticated against different gateway)
 - Gateway rejecting the token
 
 **Solutions:**
 ```bash
-# 1. Re-authenticate
-r4 auth login --gateway-url <correct-url>
-
-# 2. Inspect token/account and project status
+# 1. See what is wrong; with one login for every site, renew the site tokens
 r4 auth status
+r4 auth refresh
+
+# 2. Log in again and check the project
+r4 auth login --gateway-url <correct-url>
 r4 project current
 
 # 3. Inspect saved contexts; choose one explicitly for a command
@@ -132,18 +133,26 @@ r4 model list
 # Contact admin for access
 ```
 
-### OIDC login opens browser but fails
+### The login in the browser succeeds, but r4 keeps waiting
 
-**Symptoms:** Browser opens, login succeeds, but CLI doesn't receive token.
+**Symptoms:** Browser opens, login succeeds, but CLI doesn't receive the answer.
+
+**Cause:** The answer goes to `http://127.0.0.1:18338` on the computer where the browser runs. r4 has to run on the same computer.
 
 **Solutions:**
 ```bash
-# Use API key instead
-r4 auth login --api-key sk-xxxx
+# On a computer without a browser: a security key, where the login service takes one
+r4 auth login --key --gateway-url <url>
 
-# Or check callback URL reachability
-# OIDC callback must be reachable from the browser
+# Or a token from your administrator
+printf '%s' "$TOKEN" | r4 auth login --api-key-stdin
 ```
+
+### r4 says that a site has no account for you
+
+**Symptoms:** After the login in the browser, r4 says "you have no account at this site", "is disabled" or "is not linked to your login".
+
+**Solutions:** Ask the administrator of that site. Then run `r4 auth refresh`. Your other sites work in the meantime. See [Authentication](../user-manual/03-authentication.md#your-sites).
 
 ---
 

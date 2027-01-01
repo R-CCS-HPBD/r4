@@ -201,6 +201,60 @@ def _teardown(proxy: EgressProxy | None, finalizer: weakref.finalize[..., Any] |
         finalizer()
 
 
+class _DetachedLease:
+    """A sandbox-session reservation owned by the detached-shell registry.
+
+    The reservation is taken before wrapping, so closing a session cannot
+    remove its temporary directory between wrapper construction and spawn.
+    The detach path attaches ``proc`` and consumes its initial spill files
+    under this lease's read lock, so a concurrent reaper cannot release the
+    session while those files are still being read.
+    """
+
+    __slots__ = ("context", "proc", "released", "_lock", "_read_spills", "_read_done")
+
+    def __init__(self, context: SandboxContext) -> None:
+        self.context = context
+        self.proc: Any = None
+        self.released = False
+        self._lock = threading.RLock()
+        self._read_spills: Callable[[], Any] | None = None
+        self._read_done = False
+
+    def attach(self, proc: Any, read_spills: Callable[[], Any] | None = None) -> None:
+        with self._lock:
+            if not self.released:
+                self.proc = proc
+                self._read_spills = read_spills
+
+    def release(self) -> None:
+        with self._lock:
+            self.context._release_detached(self)
+
+    @contextlib.contextmanager
+    def reading(self, *, final: bool = True) -> Iterator[bool]:
+        """Serialize spill reads; only final reaper reads mark consumption done."""
+        with self._lock:
+            active = not self.released and (not final or not self._read_done)
+            try:
+                yield active
+            finally:
+                if active and final:
+                    self._read_done = True
+
+    def release_if_exited(self) -> None:
+        """Let close reclaim an exited child unless the reaper owns the lease."""
+        with self._lock:
+            if self.released or self.proc is None or self.proc.poll() is None:
+                return
+            try:
+                if self._read_spills is not None and not self._read_done:
+                    self._read_spills()
+                    self._read_done = True
+            finally:
+                self.context._release_detached(self)
+
+
 class SandboxContext:
     """Per-session sandbox state: setting and web getters, dirs, proxy, backend.
 
@@ -239,6 +293,8 @@ class SandboxContext:
         self._finalizer: weakref.finalize[..., Any] | None = None
         self._proxy: EgressProxy | None = None
         self._failure = ""
+        self._detached_leases: set[_DetachedLease] = set()
+        self._close_requested = False
 
     # ── parts ──
 
@@ -434,8 +490,44 @@ class SandboxContext:
         }
 
     def close(self) -> None:
-        """Stop the proxy and remove the per-session directory (idempotent)."""
+        """Stop the proxy and remove the per-session directory (idempotent).
+
+        A detached child still owns its session TMPDIR and spill files.  Its
+        lease is released by ``shell_detach`` when the existing registry
+        observes the exit; closing the session only requests teardown then.
+        """
         with self._lock:
+            self._close_requested = True
+            leases = tuple(self._detached_leases)
+        for lease in leases:
+            lease.release_if_exited()
+        with self._lock:
+            if self._detached_leases:
+                return
+            detached = self._detach_locked()
+        _teardown(*detached)
+
+    def reserve_detached(self) -> _DetachedLease:
+        """Reserve this session for one detachable wrapped shell.
+
+        This is deliberately a lifetime lease, not a process supervisor:
+        ``shell_detach`` remains responsible for polling, termination and
+        reaping.  Reservations are harmless for off-mode calls because the
+        caller releases them as soon as the wrapper says it is unwrapped.
+        """
+        lease = _DetachedLease(self)
+        with self._lock:
+            self._detached_leases.add(lease)
+        return lease
+
+    def _release_detached(self, lease: _DetachedLease) -> None:
+        with self._lock:
+            if lease.released:
+                return
+            lease.released = True
+            self._detached_leases.discard(lease)
+            if self._detached_leases or not self._close_requested:
+                return
             detached = self._detach_locked()
         _teardown(*detached)
 

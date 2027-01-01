@@ -14,6 +14,8 @@ import { ulid } from "ulid";
 import { setWorkspaceOverride } from "../lib/resolve-python";
 import { companionUnavailableReply, generateLocalReply, isGatewayNetworkFailure } from "../lib/chat-reply";
 import { WELCOME_MESSAGE_ID, welcomeChatContent } from "../lib/chat-welcome";
+import { turnFailed, turnTailText } from "../lib/turn-outcome";
+import { BRIDGE_STOPPED_TEXT, TEXT_RETURNED_NOTICE, noteBridgeExit } from "../lib/bridge-exit";
 import { mapVerifyResponse } from "../lib/knowledge-verify";
 import {
   formatShellForAgent,
@@ -108,6 +110,7 @@ import type {
 } from "../types";
 import type { PlatformAdapter } from "../types/platform";
 import { approvalOptionsOf, type ApprovalOption } from "../lib/approval-options";
+import type { BackendResult } from "../lib/backend-outcome";
 
 // ── Chat Types ──────────────────────────────────────────────────────────
 
@@ -239,6 +242,8 @@ export interface WorkspaceState {
     onHighlight?: (item: { key: string; label: string; modelName?: string }) => void;
     /** Fired on Esc/close-without-Enter — e.g. restore a previewed theme. */
     onCancel?: () => void;
+    /** The words of the picker's one key legend (lib/picker-legend.ts). */
+    legend?: { move?: string; enter?: string; esc?: string };
   } | null;
   /** Highlight index of the open slash picker (store-held for remount survival). */
   slashPickerSelection: number;
@@ -305,6 +310,9 @@ export interface WorkspaceState {
   selectedApprovalId: string | null;
   /** Ephemeral hint on the current space (e.g. Infra shortcut feedback). */
   spaceFeedback: string | null;
+  /** The pane confirmation waiting for its answer (lib/confirm-action.ts;
+   * D5, UX review 2026-12-30). In the store so a workspace reset drops it. */
+  paneConfirm: import("../lib/confirm-action").ArmedConfirm | null;
   chatMessages: ChatMessage[];
   isTyping: boolean;
   chatStreaming: boolean;
@@ -516,6 +524,8 @@ export interface WorkspaceState {
   // ── Platform / Connection ──
   connection: ConnectionStatus;
   currentModel: string | null;
+  /** ADR-129: the reasoning effort the next request sends; "" for none. */
+  reasoningEffort: string;
   endpoints: UiEndpoint[];
   models: UiModel[];
   jobs: UiJob[];
@@ -572,10 +582,10 @@ const initialNavTreeTemplate: NavNode = {
     { id: "dashboard", label: "Dashboard", icon: "▣", route: "dashboard" },
     { id: "research", label: "Research", icon: "🔬", route: "research" },
     { id: "tasks", label: "Tasks", icon: "▤", route: "tasks" },
-    { id: "work", label: "Workflows (UMRS)", icon: "▶", route: "work" },
+    { id: "work", label: "Work", icon: "▶", route: "work" },
     { id: "knowledge", label: "Knowledge", icon: "✦", route: "knowledge" },
     { id: "infrastructure", label: "Infrastructure", icon: "⬢", route: "infrastructure" },
-    { id: "loop", label: "Workflow builder", icon: "⟳", route: "loop" },
+    { id: "loop", label: "Workflow builder (local demo)", icon: "⟳", route: "loop" },
     { id: "settings", label: "Settings", icon: "⚙", route: "settings" },
   ],
 };
@@ -625,6 +635,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     researchFocus: "graph",
     selectedApprovalId: null,
     spaceFeedback: null,
+    paneConfirm: null,
     notificationCenterOpen: false,
     helpOpen: false,
     quitPending: false,
@@ -646,6 +657,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     unreadNotifications: 0,
     connection: { gateway: "connecting", umrs: "connecting", hpc: "connecting" },
     currentModel: null,
+    reasoningEffort: "",
     endpoints: [],
     models: [],
     jobs: [],
@@ -888,7 +900,7 @@ const aggressiveRenamedSessions = new Set<string>();
 
 /**
  * Build a one-shot project-context message prepended to each chat turn so the
- * Companion answers about the ACTIVE project instead of describing the AI4S
+ * Companion answers about the ACTIVE project instead of describing the UMRS
  * platform. F4/verify lists the local project store; lab_catalog_search is the
  * governed Gateway catalog (may or may not contain the same files).
  */
@@ -902,7 +914,7 @@ function buildProjectChatContext(): string | null {
     `Local project-store files (F4 / r4 project verify): ${fileList}.`,
     "Answer questions about THIS project.",
     "If lab_catalog_search returns no hits, do not retry the same query — that tool is the governed Gateway catalog, a different store. Use knowledge_show or r4 project verify for local RC1 artifacts.",
-    "Do not describe the AI4S platform unless the user asks.",
+    "Do not describe the UMRS platform unless the user asks.",
   ].join(" ");
 }
 
@@ -928,6 +940,7 @@ function ensureKnowledgeSelection(): void {
 type ChatStreamProgress = {
   transcript?: ChatMessage[];
   assistantId: string | null;
+  assistantIndex: number | null;
   modelName: string | undefined;
   fallback: boolean;
   citations: (typeof workspace.chatMessages)[number]["citations"];
@@ -999,16 +1012,17 @@ function handleStreamRoundBreak(progress: ChatStreamProgress): void {
   setScopedField("chatMessages", (m: ChatMessage) => m.id === id, "streaming", false);
   pinTurnToolActivityTo(id);
   progress.assistantId = null;
+  progress.assistantIndex = null;
 }
 
 function appendStreamDelta(progress: ChatStreamProgress, chunk: ChatStreamChunk): void {
-  if (progress.assistantId) {
-    const id = progress.assistantId;
-    setScopedField("chatMessages", (m: ChatMessage) => m.id === id, "content", (c: string) => c + chunk.delta);
+  if (progress.assistantId && progress.assistantIndex !== null) {
+    setScopedField("chatMessages", progress.assistantIndex, "content", (c: string) => c + chunk.delta);
     return;
   }
   const id = ulid();
   progress.assistantId = id;
+  progress.assistantIndex = workspace.chatMessages.length;
   progress.segmentIds.push(id);
   setScopedField("chatMessages", (list: ChatMessage[]) => [
     ...list,
@@ -1131,6 +1145,32 @@ function rollBackQueuedAppend(queuedMsg: ChatMessage, error: unknown): void {
       : "Message was not queued; retry when connected.";
     actions.sendErrorCard({ what: `queue append failed${back}`, action: "dropped", detail });
   });
+}
+
+/** One blank between a command and its first argument: a draft seeded as
+ * "/project " and continued with " list" was sent as "/project  list". And
+ * one command: "/job logs" typed after the seeded "/job " was sent as
+ * "/job /job logs", which looked up a job named "/job". */
+function tidySlashLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^([/]\S+)\s+/, "$1 ")
+    .replace(/^([/]\S+) \1(?=\s|$)/, "$1");
+}
+
+/** The dispatcher leg of dispatchSlashFromChat (after the pickers): echo,
+ * run, then the prompt for missing input or the error notice. */
+async function runSlashLine(command: string, typed: boolean) {
+  const { dispatchSlashCommand } = await import("../commands/slash");
+  actions.recordUserSlashCommand(command);
+  const result = await dispatchSlashCommand(command);
+  if (result.kind === "insert") {
+    actions.retractLastUserSlashCommand(command);
+    await actions.promptSlashArgs(result.text);
+    return { kind: "handled" as const };
+  }
+  if (result.kind === "error") await actions.reportSlashError(command, result, typed);
+  return result;
 }
 
 function applyStreamChunk(progress: ChatStreamProgress, chunk: ChatStreamChunk): void {
@@ -1297,13 +1337,15 @@ function popQueuedTurn(): void {
 /** T5 topic-12: completion tail — fired only when the turn actually ran
  * tool work (capability-detected: never a banner on text-only turns,
  * which keeps transcript rows honest over steady conversations). */
-function sendTurnCompletionTail(turnId: string, actionsCount: number, elapsedMs: number): void {
+function sendTurnCompletionTail(turnId: string, actionsCount: number, elapsedMs: number, failed = false): void {
   if (actionsCount <= 0) return;
   const summaryParts: string[] = [
     `${actionsCount} action${actionsCount === 1 ? "" : "s"}`,
     elapsedMs > 1000 ? `${(elapsedMs / 1000).toFixed(1)}s` : "",
   ];
-  actions.sendTurnComplete(turnId, summaryParts.filter(Boolean).join(" · "));
+  // A turn whose reply is the failure text did not finish: "turn failed",
+  // never a green "done" under it (tui-classic-rubric-16).
+  actions.sendTurnComplete(turnId, summaryParts.filter(Boolean).join(" · "), failed);
 }
 
 /** T5 topic-19 tail: ghost-update gate — completion claims without a
@@ -1339,6 +1381,7 @@ async function runChatStream(
 ): Promise<void> {
   const progress: ChatStreamProgress = {
     assistantId: null,
+    assistantIndex: null,
     modelName: undefined,
     fallback: false,
     citations: undefined,
@@ -1522,6 +1565,34 @@ export function returnHeld(open: WebAccessPrompt, toComposer = true): void {
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────
+
+/** One backend operation as a result: an unsupported operation and a
+ * thrown error are failures with their text, never a silent return. */
+async function settleBackendOp(
+  op: (source: DataSource) => Promise<{ ok: boolean; message: string }> | undefined,
+  source: DataSource,
+): Promise<BackendResult> {
+  try {
+    return (await op(source)) ?? { ok: false, message: "Not supported by the active backend." };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** The Activity log's copy of a backend result (Output and Notices tabs). */
+function logBackendResult(label: string, result: BackendResult): void {
+  actions.appendTerminalLine(`${label}: ${result.message}`);
+  actions.addEvent({
+    id: ulid(),
+    timestamp: new Date().toISOString(),
+    type: "tool",
+    actor: "console",
+    action: result.ok ? "ok" : "error",
+    detail: result.message,
+  });
+  actions.notify(result.ok ? "success" : "error", label, result.message);
+  actions.setMascotState(result.ok ? "success" : "error");
+}
 
 export const actions = {
   resetWorkspace() {
@@ -2016,8 +2087,39 @@ export const actions = {
     setScopedField("chatFallbackDetail", label);
   },
 
-  async dispatchSlashFromChat(line: string) {
-    let command = line.trim();
+  /**
+   * A command that needs more input goes back to the composer WITH a line
+   * saying what is missing and the choices (it used to return silently, so
+   * Enter read as a dead key: tui-classic-rubric-20). Keyed: a repeated
+   * Enter updates the one row.
+   */
+  async promptSlashArgs(seed: string) {
+    const { argPromptDraft, argPromptKey, argPromptNotice } = await import("../lib/slash-arg-prompt");
+    const { cachedSlashCatalog, PROJECT_SUBCOMMANDS } = await import("../commands/slash");
+    actions.setPendingChatDraft(argPromptDraft(seed));
+    const notice = argPromptNotice(seed, cachedSlashCatalog(), { project: PROJECT_SUBCOMMANDS });
+    if (notice) actions.upsertExchangeNotice(argPromptKey(seed), notice);
+  },
+
+  /** A slash line that failed. A line the user typed (classic composer or
+   * palette) that names no command returns to the composer to be
+   * corrected, and the notice always has a next step (decision D2/D3). */
+  async reportSlashError(command: string, result: { message: string; keepLine?: boolean }, typed: boolean) {
+    if (!(typed && result.keepLine)) {
+      actions.sendSystemNotice(result.message);
+      return;
+    }
+    const { withHelpPointer } = await import("../lib/slash-suggest");
+    actions.sendSystemNotice(`${withHelpPointer(result.message)} Your line is back in the composer.`);
+    actions.retractLastUserSlashCommand(command);
+    // A bare "/name" in the composer opens the palette: keep it a draft.
+    actions.setPendingChatDraft(command.includes(" ") ? command : `${command} `);
+  },
+
+  /** `options.typed`: the user typed this line (classic composer or
+   * palette); a row, a picker or a shortcut built the others. */
+  async dispatchSlashFromChat(line: string, options?: { typed?: boolean }) {
+    let command = tidySlashLine(line);
     if (!command.startsWith("/")) {
       return { kind: "error" as const, message: "Slash commands must start with /" };
     }
@@ -2062,19 +2164,7 @@ export const actions = {
       return { kind: "handled" as const };
     }
 
-    const { dispatchSlashCommand } = await import("../commands/slash");
-    actions.recordUserSlashCommand(command);
-    const result = await dispatchSlashCommand(command);
-    if (result.kind === "insert") {
-      actions.retractLastUserSlashCommand(command);
-      actions.setPendingChatDraft(result.text);
-      return { kind: "handled" as const };
-    }
-
-    if (result.kind === "error") {
-      actions.sendSystemNotice(result.message);
-    }
-    return result;
+    return runSlashLine(command, Boolean(options?.typed));
   },
 
   openNotificationCenter() {
@@ -2503,8 +2593,8 @@ export const actions = {
    * proseAssistant-tinted ✓ glyph so pass rows decode visually). `summary`
    * is the bare counts ("2 actions · 1.5s"): this action owns the one "done"
    * (UX-Q1, 2026-11-24; the row used to read "✓ done — done (…)"). */
-  sendTurnComplete(turnId: string, summary: string): void {
-    actions.upsertSystemNotice(`turn-done:${turnId}`, summary ? `✓ done (${summary})` : "✓ done");
+  sendTurnComplete(turnId: string, summary: string, failed = false): void {
+    actions.upsertSystemNotice(`turn-done:${turnId}`, turnTailText(failed, summary));
   },
 
   setResources(resources: HostResources | null) {
@@ -2799,8 +2889,8 @@ export const actions = {
    *  chat composer keeps the keys (user report 2026-10-06: a docked pane
    *  must not disable the chat). Focus moves into the pane explicitly:
    *  Tab (views without a Tab consumer — research/knowledge own Tab),
-   *  or a click on the pane. The terminal view additionally keeps its
-   *  click-only contract (no key ever moves its focus, 2026-10-03). */
+   *  F8 in every view (keymap `pane.focus.key`), or a click on the pane.
+   *  The terminal's shell takes Tab, so there F8 or a click moves focus. */
   openPane(view: Exclude<WorkspaceState["paneView"], null>) {
     setWorkspace("paneView", view);
     setWorkspace("paneFocus", false);
@@ -2829,7 +2919,7 @@ export const actions = {
   },
 
   /** Toggle focus into/out of the detail pane. The terminal view never uses
-   *  this (click-only focus, 2026-10-03). */
+   *  this: a click or the pane-focus chord F8 moves its focus. */
   togglePaneFocus() {
     if (workspace.paneView === null) return;
     if (workspace.paneView === "term") return;
@@ -3018,6 +3108,10 @@ export const actions = {
     setScopedField("currentModel", model);
   },
 
+  setReasoningEffort(effort: string) {
+    setScopedField("reasoningEffort", effort);
+  },
+
   setChatBackend(backend: ChatBackend | null) {
     setWorkspace("chatBackend", backend);
   },
@@ -3124,7 +3218,9 @@ export const actions = {
       return;
     }
     if (trimmed.startsWith("/")) {
-      await actions.dispatchSlashFromChat(trimmed);
+      // Text the user typed (the title screen): an unknown name is answered
+      // as in the composer, with a next step and the line handed back.
+      await actions.dispatchSlashFromChat(trimmed, { typed: true });
       return;
     }
     if (!(await actions.rewindForResend())) return;
@@ -3255,9 +3351,11 @@ export const actions = {
 
     const turn = workspace.chatMessages.filter((m) => m.role === "user").length;
     // Omit welcome banner from model history — it is UI chrome, not conversation.
-    const history: ChatHistoryItem[] = workspace.chatMessages
-      .filter((m) => m.id !== WELCOME_MESSAGE_ID && (m.role === "user" || m.role === "assistant"))
-      .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+    const history: ChatHistoryItem[] = keepsCompanionSession()
+      ? []
+      : workspace.chatMessages
+        .filter((m) => m.id !== WELCOME_MESSAGE_ID && (m.role === "user" || m.role === "assistant"))
+        .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
     // Make chat project-aware. The Companion bridge IGNORES history (it keeps
     // its own session), so the context must ride on the outgoing message text.
     // Prepend it to the wire content (visible bubble stays clean) AND to history
@@ -3271,6 +3369,7 @@ export const actions = {
     const model = workspace.currentModel ?? undefined;
     const remoteTurn = workspace.sessionVenue === "frontend";
 
+    const typed = opts?.relay !== true;
     const finish = (finalText: string, opts?: { holdQueue?: boolean }) => {
       // Read before the queue pop below starts the next turn.
       const turnLines = turnToolLines(turnId);
@@ -3299,10 +3398,12 @@ export const actions = {
         action: "chat-reply",
         detail: finalText.slice(0, 60),
       });
-      sendTurnCompletionTail(turnId, turnLines.length, Date.now() - turnStartedAtMs);
+      const outcome = turnFailed(finalText) ? "error" : "success";
+      if (typed) returnUnansweredText(outcome, content, userMsg.id, turnLines.length);
+      sendTurnCompletionTail(turnId, turnLines.length, Date.now() - turnStartedAtMs, outcome === "error");
       flagGhostUpdate(turnId, turnLines, finalText);
 
-      actions.setMascotState("success");
+      actions.setMascotState(outcome);
       setTimeout(() => actions.setMascotState("idle"), 1500);
     };
 
@@ -3398,14 +3499,17 @@ export const actions = {
 
   // ── Backend Actions ────────────────────────────────────────────────
 
+  /** Run one backend operation. The result is RETURNED as well as logged,
+   * so the pane that started it can say how it ended (lib/backend-outcome.ts;
+   * UX review 2026-12-30, tui-classic-rubric-06). */
   async runBackendAction(
     label: string,
     op: (source: DataSource) => Promise<{ ok: boolean; message: string }> | undefined,
-  ): Promise<void> {
+  ): Promise<BackendResult> {
     const source = workspace.dataSource;
     if (!source) {
       actions.notify("warning", label, "No backend connected.");
-      return;
+      return { ok: false, message: "No backend connected." };
     }
     actions.addEvent({
       id: ulid(),
@@ -3415,32 +3519,10 @@ export const actions = {
       action: label,
     });
     actions.setMascotState("running");
-    try {
-      const result = await op(source);
-      if (!result) {
-        const msg = "Not supported by the active backend.";
-        actions.appendTerminalLine(`${label}: ${msg}`);
-        actions.notify("warning", label, msg);
-        actions.setMascotState("idle");
-        return;
-      }
-      actions.appendTerminalLine(`${label}: ${result.message}`);
-      actions.addEvent({
-        id: ulid(),
-        timestamp: new Date().toISOString(),
-        type: "tool",
-        actor: "console",
-        action: result.ok ? "ok" : "error",
-        detail: result.message,
-      });
-      actions.notify(result.ok ? "success" : "error", label, result.message);
-      actions.setMascotState(result.ok ? "success" : "error");
-    } catch (err) {
-      actions.notify("error", label, err instanceof Error ? err.message : String(err));
-      actions.setMascotState("error");
-    } finally {
-      setTimeout(() => actions.setMascotState("idle"), 1500);
-    }
+    const result = await settleBackendOp(op, source);
+    logBackendResult(label, result);
+    setTimeout(() => actions.setMascotState("idle"), 1500);
+    return result;
   },
 
   provisionEndpoint(model: string, tier?: string) {
@@ -3459,39 +3541,13 @@ export const actions = {
     return actions.runBackendAction(`Retry job ${id}`, (s) => s.retryJob?.(id));
   },
 
+  /** Job details open IN PLACE, in the job overlay (the one Enter opens in
+   * the Work pane), which loads them and says so when the load fails. They
+   * used to go to the F9 tray under a "loaded" message that was printed
+   * for a failed load too (UX review 2026-12-30, tui-classic-rubric-19). */
   showJobLogs(id: string) {
-    const source = workspace.dataSource;
-    if (!source?.getJobLogs) {
-      actions.notify("warning", "Job logs", "Not supported by the active backend.");
-      actions.setSpaceFeedback("Job details not supported by the active backend.");
-      actions.sendSystemNotice("Job details not supported by the active backend.");
-      return Promise.resolve();
-    }
-    if (!workspace.activityOpen) actions.toggleActivityConsole();
-    actions.setActivityTab("terminal");
-    actions.setMascotState("running");
-    actions.setSpaceFeedback(`Loading job details for ${id.slice(0, 8)}…`);
-    return source
-      .getJobLogs(id, 40)
-      .then((logs) => {
-        for (const line of logs.split("\n").slice(-40)) {
-          if (line.trim()) actions.appendTerminalLine(line);
-        }
-        actions.appendTerminalLine(`— end of job details for ${id}`);
-        actions.notify("success", "Job details", `Loaded details for ${id}`);
-        actions.setSpaceFeedback(`Job details loaded — Activity Terminal (F9)`);
-        actions.sendSystemNotice(`Loaded job details for ${id} — Activity Terminal (F9)`);
-        actions.setMascotState("success");
-      })
-      .catch((err) => {
-        const message = err instanceof Error ? err.message : String(err);
-        actions.notify("error", "Job details", message);
-        actions.setSpaceFeedback(`Job details failed: ${message}`);
-        actions.setMascotState("error");
-      })
-      .finally(() => {
-        setTimeout(() => actions.setMascotState("idle"), 1500);
-      });
+    actions.openListOverlay("jobgraph", id);
+    return Promise.resolve();
   },
 
   async verifyKnowledge(question: string) {
@@ -3940,6 +3996,31 @@ function defaultScopedChatFields(): Record<string, unknown> {
   return out;
 }
 
+/** The backend process of a tab stopped: say so in that tab's transcript
+ * (the only sign was a "!" in the tab strip, tui-classic-rubric-17). */
+function announceBridgeStopped(tabId: string): void {
+  const meta = workspace.chatTabs.find((t) => t.id === tabId);
+  if (!meta) return;
+  noteBridgeExit(tabId, meta.sessionId ?? "");
+  applyOnTab(tabId, () => actions.sendSystemNotice(BRIDGE_STOPPED_TEXT));
+}
+
+/** True when the composer holds a draft or messages wait behind the turn. */
+function composerBusy(): boolean {
+  return (activeTab().chatDraft ?? "").trim() !== "" || workspace.pendingChatQueue.length > 0;
+}
+
+/** A typed message whose turn failed before anything came back (no reply
+ * text, no tool) returns to an empty composer (wave decision D3). */
+function returnUnansweredText(outcome: "error" | "success", content: string, userMsgId: string, toolCount: number): void {
+  if (outcome !== "error" || toolCount > 0 || composerBusy()) return;
+  const rows = workspace.chatMessages;
+  const after = rows.slice(rows.findIndex((m) => m.id === userMsgId) + 1);
+  if (after.some((m) => m.role === "assistant" && !m.fallback)) return;
+  actions.setPendingChatDraft(content);
+  actions.sendSystemNotice(TEXT_RETURNED_NOTICE);
+}
+
 /** The same defaults, typed as one tab's ChatTabState (H-7 stage 1). */
 function initialChatTabState(): ChatTabState {
   return defaultScopedChatFields() as unknown as ChatTabState;
@@ -3977,6 +4058,7 @@ bindTabsStoreHooks({
   onTurnSettled: (tabId) => settleBackgroundTabTurn(tabId),
   onTabBridgeExit: (tabId, _message) => {
     actions.setTabMeta(tabId, { busy: false, needsAttention: true });
+    announceBridgeStopped(tabId);
     if (workspace.activeChatTabId === tabId) {
       actions.setChatFallback(true, "companion bridge exited");
     }

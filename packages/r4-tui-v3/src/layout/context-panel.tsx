@@ -2,6 +2,8 @@
  * Right detail / context panel — selection inspector + space overviews.
  */
 
+import { armConfirm } from "../lib/confirm-action";
+import { cancelJobConfirm, stopEndpointConfirm } from "../lib/space-shortcuts";
 import { For, Show, createMemo } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { workspace, actions, activeTab } from "../stores";
@@ -58,7 +60,7 @@ function LoopOverview() {
   return (
     <box flexDirection="column" gap={1}>
       <text children={t`${bold("Workflow builder")}`} />
-      <text fg={palette.fgDim}>Local compositional demo (not RC1)</text>
+      <text fg={palette.fgDim}>Local demo: a sample workflow, nothing is submitted</text>
       <Show
         when={liveRedirect()}
         fallback={
@@ -81,7 +83,7 @@ function LoopOverview() {
         }
       >
         <text fg={palette.statusWarn}>Live console — redirect only</text>
-        <text fg={palette.fgDim}>RC1 runs from Research (F2), not this panel.</text>
+        <text fg={palette.fgDim}>Research loops run from Research (F2), not this panel.</text>
         <text fg={palette.accent} marginTop={1}>
           Enter or F2 → Research · [A] then Run
         </text>
@@ -360,7 +362,7 @@ function EndpointDetails(props: { ep: UiEndpoint }) {
       <text children={t`${dim("Status:")} ${endpointStateText(ep)}`} />
       <text children={t`${dim("Host:")} ${endpointHostText(ep)}`} />
       <Show when={ep.status === "ready" || ep.status === "provisioning"}>
-        <text fg={palette.statusWarn} onMouseDown={() => void actions.stopEndpoint(ep.id)}>
+        <text fg={palette.statusWarn} onMouseDown={() => armConfirm(stopEndpointConfirm(ep, "control"))}>
           [Stop endpoint]
         </text>
       </Show>
@@ -377,7 +379,7 @@ function JobDetails(props: { job: UiJob }) {
       <text children={t`${dim("Status:")} ${job.status}`} />
       <box flexDirection="row" gap={2}>
         <Show when={job.status === "running" || job.status === "queued"}>
-          <text fg={palette.statusWarn} onMouseDown={() => void actions.cancelJob(job.id)}>
+          <text fg={palette.statusWarn} onMouseDown={() => armConfirm(cancelJobConfirm(job, "control"))}>
             [Cancel]
           </text>
         </Show>

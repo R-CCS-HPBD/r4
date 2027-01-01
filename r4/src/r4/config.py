@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from ._atomic import atomic_write_text
 
@@ -48,9 +49,6 @@ OPERATION_ZMQ_ELIGIBLE = {
     "job_list",
     "job_submit",
     "job_cancel",
-    "workflow_list",
-    "workflow_run",
-    "workflow_upload",
     "export_embeddings",
     "file_upload",
     "file_download",
@@ -294,15 +292,34 @@ def _resolve_enum(stored: dict[str, object], env_key: str, stored_key: str, mapp
     return mapping.get(raw, default)
 
 
+def _stored_platform_chat_model(gateway_url: Optional[str]) -> Optional[str]:
+    """Read the selected platform source's stored chat alias, never the network."""
+    try:
+        from types import SimpleNamespace
+
+        from .service_roles import platform_source
+
+        source = platform_source(SimpleNamespace(gateway_url=gateway_url))
+        default_models = getattr(source, "default_models", None)
+        if not isinstance(default_models, dict):
+            return None
+        chat = default_models.get("chat")
+        return chat.strip() if isinstance(chat, str) and chat.strip() else None
+    except Exception:  # noqa: BLE001 - a source-store problem must not stop config loading
+        return None
+
+
 def _resolve_model(
     stored: dict[str, object],
     project_defaults: dict[str, object],
     layers: list[dict] | None = None,
+    gateway_url: Optional[str] = None,
 ) -> str:
     """Model with the endpoint-configured stored-model special case.
 
     When a public endpoint is configured in the store, the stored model is
     the explicit choice for that endpoint and beats project TOML defaults.
+    The platform's stored chat role is the last fallback before the built-in.
     """
     if stored.get("endpoint_url") or stored.get("endpoint_provider"):
         explicit = _first_non_empty(
@@ -312,27 +329,49 @@ def _resolve_model(
         )
         if explicit:
             return explicit
-    return _first_non_empty(
+    resolved = _first_non_empty(
         os.getenv("R4_MODEL"),
         _layer_lookup(layers or [], "model"),
         project_defaults.get("model"),
         stored.get("model"),
-        "rivault-gpt-oss-static",
     )
+    if resolved is not None:
+        return resolved
+    return _stored_platform_chat_model(gateway_url) or "svc-chat"
 
 
-def _resolve_endpoint_api_key(stored: dict[str, object]) -> Optional[str]:
-    """Endpoint-only key with the pre-split backward-compat fallback."""
-    explicit = os.getenv("R4_ENDPOINT_API_KEY") or _as_optional_str(stored.get("endpoint_api_key"))
-    if explicit:
+def _is_stored_endpoint(stored: dict[str, object], url: Any) -> bool:
+    """Whether a key the profile stores for its public endpoint may go to ``url``:
+    only to the endpoint it was stored for. The URL in use may be another one,
+    named by an environment variable or a checked-out repository."""
+    from .source_context import login_may_go
+
+    home = stored.get("endpoint_url")
+    if not home and stored.get("endpoint_provider"):  # the provider's key, for no URL
+        return not url
+    return login_may_go(home, url, named=False)
+
+
+def _resolve_endpoint_api_key(stored: dict[str, object], url: Any) -> Optional[str]:
+    """The key for the public endpoint ``url``: ``R4_ENDPOINT_API_KEY``, else the
+    stored one (:func:`_is_stored_endpoint`), with the pre-split
+    backward-compat fallback: the profile's key, unless it records that it was
+    made for a gateway other than ``url`` (r4.source_context.login_may_go)."""
+    given = os.getenv("R4_ENDPOINT_API_KEY")
+    if given or not _is_stored_endpoint(stored, url):
+        return given or None
+    explicit = _as_optional_str(stored.get("endpoint_api_key"))
+    if explicit or not stored.get("endpoint_url") or stored.get("endpoint_provider"):
         return explicit
-    if (
-        stored.get("endpoint_url")
-        and not stored.get("endpoint_provider")
-        and not stored.get("endpoint_api_key")
-    ):
-        return stored.get("api_key")
-    return None
+    from .source_context import login_may_go, proven_login_home
+
+    key = _as_optional_str(stored.get("api_key"))
+    return key if login_may_go(proven_login_home(stored, key), url, named=False) else None
+
+
+def endpoint_key_for(profile: str, url: Any) -> Optional[str]:
+    """The key ``profile`` has for the public endpoint ``url``, None = none."""
+    return _resolve_endpoint_api_key(ProfileConfigStore().load(profile), url)
 
 
 def _resolve_verify_ssl(stored: dict[str, object], layers: list[dict] | None = None) -> bool:
@@ -550,7 +589,7 @@ class Config:
     gateway_url: str = "http://localhost:8080"
     api_key: Optional[str] = None
     project_id: Optional[str] = None
-    model: str = "rivault-gpt-oss-static"
+    model: str = "svc-chat"
     timeout: int = 300  # 5 minutes
     max_retries: int = 3
 
@@ -590,6 +629,27 @@ class Config:
     # profile's stored login (HTTPCore, the ZMQ session). None = the
     # profile's own deployment (the normal single-source case).
     bound_source: Optional[str] = None
+    # The stored OIDC login api_key was read from (its profile name), else
+    # None. Requests send that login's newest token from tokens.json
+    # (r4.source_context.current_credential), not the value read here.
+    login_profile: Optional[str] = None
+    # That login's stored token (a TokenInfo, an expired one included) when
+    # this config was built; with none, the first one it sent. A later token is
+    # sent only when it provably names the same user, and a later key not at
+    # all (r4.source_context.kept_login, profile_header).
+    started_login: Any = field(default=None, repr=False)
+    # The deployment that token was made for, read with it (None = unknown): it
+    # is sent to no other one (r4.source_context.login_may_go).
+    started_login_home: Optional[str] = field(default=None, repr=False)
+    # (api_key, the deployment or deployments it was stored for) when api_key was
+    # read from r4's files and records one, else None: it is sent to no other one
+    # (r4.source_context.held_key_fields). A key given by the caller or an
+    # environment variable goes where this config points.
+    held_key: Any = field(default=None, repr=False)
+    # api_key when r4 itself put it beside an ended login (login_profile), else
+    # None: that login, once renewed, is sent before it. Any other api_key is
+    # the caller's choice and wins (r4.source_context.current_credential).
+    fallback_key: Optional[str] = field(default=None, repr=False)
     # The deployment the profile's own login (or R4_API_KEY) belongs to, as
     # Config.from_env resolved it (_login_home); None = unknown. A source on
     # this deployment gets the profile's login back even while the process
@@ -672,8 +732,13 @@ class Config:
         """
         from dataclasses import replace as _dc_replace
 
+        _drop_login_token_copies()
         config, stored = cls._profile_config(profile)
-        config = _dc_replace(config, login_home=_login_home(config, stored))
+        config = _dc_replace(
+            config,
+            login_home=_login_home(config, stored),
+            **_started_login(config.profile),
+        )
         if os.getenv("R4_SOURCE") or not os.getenv("R4_GATEWAY_URL"):
             return _apply_active_source_overlay(config, stored)
         return _apply_env_gateway_binding(config, stored)
@@ -703,10 +768,15 @@ class Config:
             values[spec.attr] = _apply_field_spec(spec, raw)
 
         values.update(
-            model=_resolve_model(stored, project_defaults, layers),
+            model=_resolve_model(
+                stored,
+                project_defaults,
+                layers,
+                gateway_url=_as_optional_str(values["gateway_url"]),
+            ),
             verify_ssl=_resolve_verify_ssl(stored, layers),
             aws_region=_resolve_aws_region(stored, layers),
-            endpoint_api_key=_resolve_endpoint_api_key(stored),
+            endpoint_api_key=_resolve_endpoint_api_key(stored, values["endpoint_url"]),
             use_umrs_transport=_env_bool("R4_USE_UMRS_TRANSPORT", True),
             umrs_tunnel_mode=_env_bool("UMRS_TUNNEL_MODE", False),
             deploy_mode=_resolve_enum(
@@ -735,6 +805,7 @@ class Config:
             model_routes=_as_str_dict(stored.get("model_routes")),
         )
         values.update(_stored_web_access(stored))
+        values.update(_profile_key(profile_name, values["api_key"], stored))
 
         return cls(**values), stored
 
@@ -814,6 +885,18 @@ def set_config(config: Config):
     _config = config
 
 
+@contextmanager
+def using_config(config: Config) -> Iterator[None]:
+    """Use ``config`` as the global configuration inside the block only."""
+    global _config
+    before = _config
+    _config = config
+    try:
+        yield
+    finally:
+        _config = before
+
+
 def reload_config(profile: Optional[str] = None) -> Config:
     """Reload the global configuration from env, profile, and active project state."""
     config = Config.from_env(profile=profile)
@@ -849,23 +932,27 @@ def _umrs_port_is_default_env(config: "Config", stored: dict[str, object]) -> bo
     return getattr(config, "umrs_control_port", _DEFAULT_UMRS_PORT) == _DEFAULT_UMRS_PORT
 
 
-def _resolve_active_source_api_key(active_src: object, config: "Config") -> object:
-    """Best-effort api_key fill from the active source (or its auth profile).
+def _active_source_key(active_src: Any, config: "Config") -> dict[str, object]:
+    """Best-effort fill of a config without a key from the active source's auth
+    profile, {} = none.
 
-    Returns None on any failure — auth lookup is opportunistic and must not
+    Also {} on any failure — auth lookup is opportunistic and must not
     break Config resolution.
     """
-    if getattr(active_src, "api_key", None):
-        return active_src.api_key
     if config.api_key:
-        return None
+        return {}
     try:
         from .auth import get_auth_manager
+        from .source_context import held_key_fields, late_key_homes, login_may_go
 
-        mgr = get_auth_manager(active_src.name)
-        return mgr.api_key_manager.get_api_key(active_src.name)
+        name = active_src.name
+        key = get_auth_manager(name).api_key_manager.get_api_key(name)
+        homes = late_key_homes(name, key)
+        if not key or not login_may_go(homes, active_src.url, named=False):
+            return {}
+        return held_key_fields(name, key, homes)
     except Exception:
-        return None
+        return {}
 
 
 def _active_source_zmq_overrides(
@@ -892,6 +979,29 @@ def _active_source_zmq_overrides(
 
 #: The gateway a Config has when nothing configures one (not evidence of a login's home).
 _BUILTIN_GATEWAY_URL = "http://localhost:8080"
+
+
+def _drop_login_token_copies() -> None:
+    try:
+        from .source import drop_login_token_copies
+
+        drop_login_token_copies()
+    except Exception:  # noqa: BLE001 — Config.from_env never fails on the source system
+        pass
+
+
+def _profile_key(profile: str, key: Any, stored: dict[str, object]) -> dict[str, Any]:
+    """The profile's key, with the deployments the stored one may be sent to."""
+    from .source_context import held_key_fields, stored_key_homes
+
+    homes = stored_key_homes(stored, key) if key and key == stored.get("api_key") else ()
+    return held_key_fields(profile, key, homes)
+
+
+def _started_login(profile: str) -> dict[str, Any]:
+    from .source_context import started_login_fields
+
+    return started_login_fields(profile, named=False)
 
 
 def _jwt_gateway_claim(token: object) -> Optional[str]:
@@ -1027,10 +1137,10 @@ def _active_source_credential(active_src: object, config: "Config") -> dict[str,
     """
     if _binds_active_source(active_src, config.login_home):
         return _bound_active_source(active_src)
-    if getattr(active_src, "api_key", None):
-        return {"api_key": active_src.api_key}
-    api_key = _resolve_active_source_api_key(active_src, config)
-    return {"api_key": api_key} if api_key else {}
+    from .source_context import row_login_fields
+
+    own = row_login_fields(active_src, config.profile)
+    return own or _active_source_key(active_src, config)
 
 
 def _bound_active_source(active_src: object) -> dict[str, object]:
@@ -1043,14 +1153,22 @@ def _bound_active_source(active_src: object) -> dict[str, object]:
     ``project``, the user this process names (``UMRS_USERNAME``) or its own
     token names, and its own ZMQ endpoint unless an env variable names one.
     """
-    from .source_context import active_source_project, credential_for, identity_of, zmq_fields
+    from .source_context import (
+        active_source_project,
+        credential_for,
+        row_login,
+        row_user,
+        source_key_fields,
+        zmq_fields,
+    )
 
     key = credential_for(active_src)
     return {
-        "api_key": key,
+        **source_key_fields(active_src, key),
+        **row_login(active_src),
         "bound_source": active_src.name,
         "project_id": active_source_project(active_src, None),
-        "umrs_username": os.getenv("UMRS_USERNAME") or identity_of(key),
+        "umrs_username": os.getenv("UMRS_USERNAME") or row_user(active_src, key),
         **zmq_fields(active_src),
     }
 
@@ -1120,7 +1238,13 @@ def _apply_env_gateway_binding(config: "Config", stored: dict[str, object]) -> "
     kept.
     """
     try:
-        from .source_context import credential_for, identity_of, same_deployment
+        from .source_context import (
+            credential_for,
+            row_login,
+            row_user,
+            same_deployment,
+            source_key_fields,
+        )
 
         home = config.login_home
         if os.getenv("R4_API_KEY") or not home:
@@ -1133,10 +1257,11 @@ def _apply_env_gateway_binding(config: "Config", stored: dict[str, object]) -> "
 
         return _dc_replace(
             config,
-            api_key=key,
+            **source_key_fields(src, key),
+            **row_login(src),
             bound_source=getattr(src, "name", None) or config.gateway_url,
             project_id=os.getenv("R4_PROJECT_ID") or getattr(src, "project", None),
-            umrs_username=os.getenv("UMRS_USERNAME") or identity_of(key),
+            umrs_username=os.getenv("UMRS_USERNAME") or row_user(src, key),
         )
     except Exception:  # noqa: BLE001 — Config.from_env never fails on the source system
         return config
@@ -1153,17 +1278,23 @@ def home_source_config(source: object, base: "Config") -> "Config":
     """
     from dataclasses import replace as _dc_replace
 
-    from .source_context import source_model, source_project
+    from .source_context import row_login_fields, source_model, source_project
 
     own, stored = Config._profile_config(base.profile)
     zmq = _active_source_zmq_overrides(source, own, stored)
+    login = {
+        "api_key": own.api_key,
+        "held_key": own.held_key,
+        "login_profile": None,
+        **_started_login(base.profile),
+        "bound_source": None,
+    }
     return _dc_replace(
         base,
         gateway_url=source.url,
         endpoint_url=None,
         endpoint_provider=None,
-        api_key=source.api_key or own.api_key,
-        bound_source=None,
+        **{**login, **row_login_fields(source, base.profile)},
         project_id=source_project(source, own.project_id),
         umrs_username=own.umrs_username,
         model=source_model(source, base.model),

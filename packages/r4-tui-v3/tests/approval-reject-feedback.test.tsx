@@ -9,6 +9,7 @@ import { testRender } from "@opentui/solid";
 import { actions, resetWorkspace, setWorkspace, workspace } from "../src/stores";
 import { ToolApprovalOverlay } from "../src/components/tool-approval-overlay";
 import * as approvalBridge from "../src/bridge/approval-bridge";
+import { LETTER_WINDOW_MS, settleCardGuardForTests } from "../src/lib/card-guard";
 
 afterEach(() => {
   actions.closeToolApproval();
@@ -26,7 +27,13 @@ async function rejectWith(feedback: string) {
   const setup = await testRender(() => <ToolApprovalOverlay />, { width: 100, height: 40 });
   try {
     await setup.renderOnce();
+    // The person has read the card (lib/card-guard: a key in the first
+    // 600 ms after a card appears is not an answer).
+    settleCardGuardForTests();
     setup.mockInput.pressKey("n");
+    // 2027-01-01: `n` opens the stage when its letter window ends; text
+    // typed inside the window would be a sentence for the composer.
+    await new Promise((r) => setTimeout(r, LETTER_WINDOW_MS + 150));
     await setup.renderOnce();
     await setup.mockInput.typeText(feedback);
     await setup.renderOnce();

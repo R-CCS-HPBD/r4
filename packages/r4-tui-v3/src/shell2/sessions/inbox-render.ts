@@ -31,9 +31,17 @@
  * - With no rows: the core's state row (`stateRowSpans`, glyph plus word):
  *   `input.status` when it is given and `state.filter` is "" (` ⠋ loading…`,
  *   ` ✗ failed: <why> · f5 retry`); else ` · no sessions yet`, or
- *   ` · no session matches "<filter>"` under a filter.
+ *   ` · no session matches "<filter>" · esc clears` under a filter.
  * - With rows and an `input.status` of kind `stale` or `degraded`: that
  *   state row first, then the groups.
+ *
+ * 2026-12-24 (audit compute IC-19, IC-20): `input.detail` is what is known
+ * of the selected session (`entryFacts`); it stands in one row above the
+ * prompt (while the `.` menu is open: the menu, one verb a row with its
+ * letter, drawn as every other menu, 2026-12-25), more when it does not fit one (wrapped at its separators, never
+ * cut; two rows hold every fact at 80 columns), and the body has that much
+ * less room. With `input.more` the body
+ * ends with a row that says how to ask for the rest of the list.
  *
  * The room is `height - 1` rows. A body that is shorter is padded below
  * with blank rows (`{ region: "thread", spans: [] }`). A body that is
@@ -47,6 +55,8 @@
 
 import { type PaneState, fitTail, formatRelative, stateRowSpans } from "../../../../r4-console-core/src/render/index";
 import { KEY, escKey, footerKeys } from "../keys-vocab";
+import { menuRows } from "../menu/render";
+import type { MenuItem } from "../menu/types";
 import {
   MARK,
   SEP,
@@ -62,11 +72,13 @@ import {
   type Row,
   type Span,
 } from "./render-kit";
+import { wrapParts } from "./entry";
+import { selectedRow } from "./inbox-keys";
 import { GROUP_ORDER, GROUP_TITLES, type GroupKey, type InboxRow, type InboxState, SESSION_VERB_HINTS } from "./types";
 
 export const INBOX_MIN_WIDTH = 20;
-/** The title column is at least this wide, and at most `TITLE_MAX_WIDTH`
- * or a third of the width, whichever is smaller. */
+/** The title column is at least this wide. Up to `TITLE_MAX_WIDTH` (or a
+ * third of the width) it is given whatever the rest of the row needs. */
 export const TITLE_MIN_WIDTH = 8;
 export const TITLE_MAX_WIDTH = 28;
 /** The right-hand word of the session on screen. */
@@ -88,9 +100,20 @@ export interface InboxRenderInput {
    * and `error` take the place of `no sessions yet`; `stale` stands above
    * the rows of an older read. */
   status?: PaneState;
+  /** What is known of the selected session, part by part (IC-19); while
+   * the `.` menu is open its rows (`p pin`, a letter and a word). */
+  detail?: readonly string[];
+  /** The menu row Enter runs (counted over the rows with a letter). */
+  menuAt?: number;
+  /** The list holds as many rows as it asked for: there may be more. */
+  more?: boolean;
 }
 
 export const INBOX_EMPTY = "no sessions yet";
+/** The detail of the selected row takes at most this many rows. */
+export const DETAIL_ROWS_MAX = 3;
+/** The body's last row while the list may hold more sessions (IC-20). */
+export const MORE_HINT = "there may be more sessions: ↓ on the last row asks for them";
 
 export interface RowLineOptions {
   selected: boolean;
@@ -105,16 +128,24 @@ export interface RowLineOptions {
 
 /**
  * The width of the title column: the widest title (`displayWidth`), not
- * below `TITLE_MIN_WIDTH`, not above `min(TITLE_MAX_WIDTH, floor(width / 3))`.
- * When the two limits cross (a very narrow screen) the lower limit
- * `TITLE_MIN_WIDTH` wins. No rows: `TITLE_MIN_WIDTH`.
+ * below `TITLE_MIN_WIDTH`, not above the larger of
+ * `min(TITLE_MAX_WIDTH, floor(width / 3))` and the columns the rows leave
+ * free (2026-12-25: 28 columns cut a title in the middle of a word beside
+ * 40 blank ones). A detail or a question counts up to a third of the width.
+ * No rows: `TITLE_MIN_WIDTH`.
  */
-export function inboxTitleWidth(rows: readonly InboxRow[], width: number): number {
+export function inboxTitleWidth(rows: readonly InboxRow[], width: number, now = 0, tzOffsetMin = 0): number {
   if (rows.length === 0) return TITLE_MIN_WIDTH;
+  const third = Math.floor(width / 3);
   const widest = Math.max(...rows.map((row) => displayWidth(row.title)));
-  const upper = Math.min(TITLE_MAX_WIDTH, Math.floor(width / 3));
+  const rest = Math.max(...rows.map((row) => Math.min(third, displayWidth(row.question || row.detail)) + displayWidth(inboxRightText(row, now, tzOffsetMin))));
+  const upper = Math.max(Math.min(TITLE_MAX_WIDTH, third), width - ROW_FIXED - rest);
   return Math.max(TITLE_MIN_WIDTH, Math.min(widest, upper));
 }
+
+/** Columns of a row that no text has: the lead and the glyph (5), the gap
+ * after the title (2) and before the right side (2). */
+const ROW_FIXED = 9;
 
 /** What stands at the right end of a row, parts joined with the core's
  * `SEP`; a part that is "" is left out:
@@ -200,6 +231,9 @@ export function inboxPrompt(state: InboxState, width: number): Row {
 }
 
 export interface InboxKeysContext {
+  /** The `.` menu's hints for the selected row (`./verbs.ts` `verbHints`);
+   * absent: `SESSION_VERB_HINTS`. */
+  verbs?: readonly string[];
   /** Rows on screen: Enter and Ctrl+R need one. Default: some. */
   rows?: number;
   /** The last read of the list failed: F5 asks again. */
@@ -210,22 +244,26 @@ export interface InboxKeysContext {
  * The keys the page footer names (`../keys-vocab.ts`), at most three:
  *
  * - a rename is open: `["enter rename", "esc cancel"]`;
- * - else `enter open` and `^R rename` (only with a row to act on), then
+ * - else `enter open` and `. actions` (only with a row to act on), then
  *   what Esc does: `esc clear` while the filter has text, else `esc close`.
- *   After a read that failed `f5 retry` stands in the place of the rename.
+ *   After a read that failed `f5 retry` stands in the place of the actions.
  *
- * - the `.` verb menu is open: `SESSION_VERB_HINTS`.
+ * - the `.` verb menu is open: `SESSION_VERB_HINTS`; while it asks before
+ *   a verb: `["enter run", "esc close"]`, as every other question.
  *
- * Ctrl+N (a new session) and Ctrl+E (the project) are not named (the
- * footer holds three keys). Ctrl+E still answers with a "not yet" toast;
- * Ctrl+N starts a new session since 2026-12-04 (gap C4).
+ * Ctrl+N (a new session) and Ctrl+E (the project list, since 2026-12-24)
+ * are not named: the footer holds three keys; the help page names them.
  */
 export function inboxFooterKeys(state: InboxState, context: InboxKeysContext = {}): string[] {
   if (state.rename !== null) return [KEY.rename, KEY.cancel];
-  if (state.menu) return [...SESSION_VERB_HINTS];
+  if (state.menu) return menuKeys(state, context);
   const open = (context.rows ?? 1) > 0 ? KEY.open : "";
-  const second = context.failed ? KEY.retry : open === "" ? "" : KEY.renameSession;
+  const second = context.failed ? KEY.retry : open === "" ? "" : KEY.actions;
   return footerKeys([open, second, escKey({ filter: state.filter })]);
+}
+
+function menuKeys(state: InboxState, context: InboxKeysContext): string[] {
+  return state.confirm === undefined ? [...(context.verbs ?? SESSION_VERB_HINTS)] : [KEY.run, KEY.close];
 }
 
 /** The page: `height` rows (the rules are at the top of this file). */
@@ -234,9 +272,43 @@ export function inboxLines(input: InboxRenderInput): Row[] {
   const width = Math.max(INBOX_MIN_WIDTH, input.width);
   const prompt = inboxPrompt(input.state, width);
   if (input.height === 1) return [prompt];
-  const selected = input.rows.find((row) => row.id === input.state.selectedId) ?? input.rows[0];
+  const selected = selectedRow(input.state, input.rows);
   const body = buildBody(input, width, selected);
-  return [...windowBody(body, input.height - 1), prompt];
+  const detail = detailRows(input, width, input.height - 2);
+  return [...windowBody(body, input.height - 1 - detail.length), ...detail, prompt];
+}
+
+/** The selected session's facts, dim, under the list: as many rows as they
+ * need, at most `DETAIL_ROWS_MAX` and never the list's last row of room. */
+function detailRows(input: InboxRenderInput, width: number, room: number): Row[] {
+  if (input.rows.length === 0 || !input.detail || input.detail.length === 0) return [];
+  if (input.state.menu) return menuDetail(input, input.detail, width, room);
+  const lines = wrapParts(input.detail, width - 2).slice(0, Math.max(0, Math.min(DETAIL_ROWS_MAX, room)));
+  return lines.map((line): Row => ({ region: "thread", spans: truncateSpans([pad(1), span(line, "dim")], width) }));
+}
+
+/** `p pin` as the menu item it is; undefined for a row that only says
+ * something (`no verb for this session`, a question). */
+function menuItemOf(hint: string): MenuItem | undefined {
+  const found = /^([a-z]) (.+)$/u.exec(hint);
+  return found === null ? undefined : { id: found[1] as string, key: found[1] as string, label: found[2] as string };
+}
+
+/** The rows of the `.` menu that can be chosen. */
+export function menuItemsOf(hints: readonly string[]): MenuItem[] {
+  return hints.flatMap((hint) => menuItemOf(hint) ?? []);
+}
+
+/** The `.` menu of the selected row, one hint a row, as `../menu/render.ts`
+ * draws every menu. The rows without a letter stand under the title. */
+function menuDetail(input: InboxRenderInput, hints: readonly string[], width: number, room: number): Row[] {
+  const items = menuItemsOf(hints);
+  const said = hints.filter((hint) => menuItemOf(hint) === undefined);
+  const title = input.rows.find((row) => row.id === input.state.selectedId)?.title ?? "";
+  const rows = menuRows({ title, items, selected: Math.min(input.menuAt ?? 0, items.length - 1) }, width, { ascii: input.glyphs?.ascii });
+  const notes = said.map((text): Row => ({ region: "thread", spans: truncateSpans([pad(3), span(text)], width) }));
+  const all = [rows[0] as Row, ...notes, ...rows.slice(1)].map((row): Row => ({ ...row, region: "thread" }));
+  return all.slice(0, Math.max(0, room));
 }
 
 interface InboxBody {
@@ -255,7 +327,7 @@ function stateRow(state: PaneState, input: InboxRenderInput, width: number): Row
 
 function emptyBodyRow(input: InboxRenderInput, width: number): Row {
   const filter = input.state.filter;
-  if (filter !== "") return stateRow({ kind: "empty", text: `no session matches "${filter}"` }, input, width);
+  if (filter !== "") return stateRow({ kind: "empty", text: `no session matches "${filter}"${SEP}esc clears` }, input, width);
   return stateRow(input.status ?? { kind: "empty", text: INBOX_EMPTY }, input, width);
 }
 
@@ -268,7 +340,7 @@ function noticeRows(input: InboxRenderInput, width: number): Row[] {
 
 function buildBody(input: InboxRenderInput, width: number, selected: InboxRow | undefined): InboxBody {
   if (input.rows.length === 0) return { lines: [emptyBodyRow(input, width)], selectedLine: 0 };
-  const titleWidth = inboxTitleWidth(input.rows, width);
+  const titleWidth = inboxTitleWidth(input.rows, width, input.now, input.tzOffsetMin);
   const lines: Row[] = noticeRows(input, width);
   let selectedLine = 0;
   for (const key of GROUP_ORDER) {
@@ -289,6 +361,7 @@ function buildBody(input: InboxRenderInput, width: number, selected: InboxRow | 
       );
     }
   }
+  if (input.more) lines.push({ region: "thread", spans: truncateSpans([pad(3), span(MORE_HINT, "dim")], width) });
   return { lines, selectedLine };
 }
 

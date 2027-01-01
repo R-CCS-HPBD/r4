@@ -70,10 +70,15 @@ def _ranking_entries(review: Mapping[str, Any]) -> Iterable[Any]:
 
 
 def _evidence_item(
-    run_id: str, winner_index: int, score: float, result_path: str
+    run_id: str,
+    winner_index: int,
+    score: float,
+    result_path: str,
+    content_uri: str,
+    job_id: str,
 ) -> Dict[str, Any]:
     """Build one evidence item without sharing any input container."""
-    return {
+    item = {
         "kind": EVIDENCE_REVIEW_SCORE,
         "ref": f"team_run:{run_id}#review/design-{winner_index}",
         "run_id": run_id,
@@ -81,16 +86,33 @@ def _evidence_item(
         "score": score,
         "result_path": result_path,
     }
+    if content_uri:
+        item["content_uri"] = content_uri
+    if job_id:
+        item["job_ids"] = [job_id]
+    return item
 
 
-def claim_evidence(doc: Mapping[str, Any], review: Mapping[str, Any]) -> List[Dict[str, Any]]:
+def _recorded_job_id(doc: Mapping[str, Any]) -> str:
+    """Return only the durable UMRS job id recorded in the run document."""
+    durable = doc.get("durable")
+    if not isinstance(durable, Mapping):
+        return ""
+    job_id = durable.get("job_id")
+    return str(job_id) if job_id else ""
+
+
+def claim_evidence(
+    doc: Mapping[str, Any], review: Mapping[str, Any], *, content_uri: str = ""
+) -> List[Dict[str, Any]]:
     """The evidence items of a round's pick; ``[]`` when it has none.
 
-    ``doc`` is the team run's result document (``run_id``, ``result_path``);
-    ``review`` is the reviewers' verdict (a plan ``rank`` result:
-    ``winner_index`` and ``ranking``, a list of ``{"index", "score"}``).
+    ``doc`` is the team run's result document (``run_id``, ``result_path``,
+    and optionally ``durable.job_id``); ``review`` is the reviewers' verdict
+    (a plan ``rank`` result: ``winner_index`` and ``ranking``, a list of
+    ``{"index", "score"}``).
 
-    Rules (each one pinned by ``r4/tests/test_loop_publication.py``):
+    Rules (pinned by the loop evidence tests):
 
     - ``run_id`` is ``str(doc.get("run_id") or "").strip()``; when it is
       empty, return ``[]`` (a judgement linked to no run is no evidence).
@@ -102,15 +124,21 @@ def claim_evidence(doc: Mapping[str, Any], review: Mapping[str, Any]) -> List[Di
       ``int``, not a ``bool``, equal to ``winner_index``), or whose
       ``score`` is not a finite number (``int``/``float``, not ``bool``,
       not NaN or infinite).
-    - Each kept entry gives one item, exactly these keys::
+    - Each kept entry gives one item with these keys::
 
           {"kind": EVIDENCE_REVIEW_SCORE,
            "ref": f"team_run:{run_id}#review/design-{winner_index}",
            "run_id": run_id,
            "design": winner_index,
            "score": float(score),
-           "result_path": str(doc.get("result_path") or "")}
+           "result_path": str(doc.get("result_path") or ""),
+           **({"content_uri": content_uri} if content_uri else {}),
+           **({"job_ids": [durable.job_id]} if the run recorded one else {})}
 
+    ``content_uri`` is the caller-supplied URI of the stored result.
+    ``job_ids`` comes only from the run document's ``durable.job_id``; no id
+    is derived from the run id or another field. Empty optional values are
+    omitted.
     - The inputs are never mutated.
     """
     run_id = _run_id(doc)
@@ -119,11 +147,21 @@ def claim_evidence(doc: Mapping[str, Any], review: Mapping[str, Any]) -> List[Di
         return []
 
     items: List[Dict[str, Any]] = []
+    job_id = _recorded_job_id(doc)
     for entry in _ranking_entries(review):
         score = _winning_score(entry, winner_index)
         if score is None:
             continue
-        items.append(_evidence_item(run_id, winner_index, score, str(doc.get("result_path") or "")))
+        items.append(
+            _evidence_item(
+                run_id,
+                winner_index,
+                score,
+                str(doc.get("result_path") or ""),
+                content_uri,
+                job_id,
+            )
+        )
     return items
 
 

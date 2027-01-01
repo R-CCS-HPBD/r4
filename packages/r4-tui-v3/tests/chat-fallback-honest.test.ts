@@ -75,10 +75,10 @@ describe("chat fallback copy", () => {
     expect(reply).not.toContain("LLM provider returned a server error");
   });
 
-  it("offline hey reply mentions Companion, not CLI install", () => {
+  it("offline hey reply says no model is connected, not CLI install", () => {
     const reply = generateLocalReply("hey", 0, "offline");
     expect(reply.startsWith("[Offline]")).toBe(true);
-    expect(reply).toMatch(/Companion|demo\/fixture/i);
+    expect(reply).toMatch(/no model is connected/i);
     expect(reply.toLowerCase()).not.toContain("connect the r4 cli backend");
   });
 

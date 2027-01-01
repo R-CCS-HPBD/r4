@@ -14,7 +14,7 @@ export interface A11ySettings {
   /** False under `NO_COLOR` (any non-empty value, no-color.org) or
    * `--no-color`: rows carry attributes, never a colour of their own. */
   color: boolean;
-  /** The ASCII state set `* ? + x ! # o`: `--ascii`, `R4_TUI_ASCII=1`, or
+  /** The ASCII set (states `* ? + x ! # o`, marks and lines): `--ascii`, `R4_TUI_ASCII=1`, or
    * implied when `color` is false. */
   ascii: boolean;
   /** The static running mark in place of the spinner: `--reduced-motion`,

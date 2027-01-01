@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 0deff0c3e70efbf589833f3c87a7bea69c9842923fea60d2a9f4accacd201584 -->
+<!-- r4-source-sha256: 01f2b94494b2ac60e70432a36f36133523b4525837446a1dae03dec3d69e4a65 -->
 
 # 17. Docker/Compose デプロイ
 
@@ -18,7 +18,10 @@ cd r4
 これにより `deploy/standalone/standalone.sh quickstart` が実行され、事前確認、モデルと
 エンジンの選択、スタックのブートストラップ、クライアント登録、スモークテストが行われます。
 スタックには、NGINX + auth-sidecar エッジ、UMRS、PostgreSQL、SeaweedFS、
-ローカルモデルサービスが含まれます。16 GB のメモリー下限、OS ごとの要件、プロファイルの選択、
+ローカルモデルサービスが含まれます。スタンドアロンスタックは、ローカルモデルサービスの
+エンドポイントを採用（adopt）します。別個の mini-RiVault モデルサンドボックスは
+プロビジョニングしません。`model-server` は、自分でデプロイする HPC モデルサーバー向けの
+mini-RiVault プロファイルです。16 GB のメモリー下限、OS ごとの要件、プロファイルの選択、
 検証履歴、制限事項については[第 29 章](29-standalone-deployment.md)を参照してください。
 特に、Linux のワンコマンドパスには日付のある実稼働確認記録があり、GPU オーバーレイと
 macOS/WSL2 のワンコマンドパスには、それぞれ明示された検証範囲があります。

@@ -41,7 +41,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, TypeGuard
 
 import yaml
 
@@ -163,6 +163,21 @@ def list_templates(template_dir: Optional[Path] = None) -> List[SweepTemplate]:
     return templates
 
 
+def _grid_size(grid: Dict[str, Iterable[Any]]) -> int:
+    """Validate grid axes and return their product without expanding them."""
+    axes: List[List[Any]] = []
+    for key, axis in grid.items():
+        if not isinstance(axis, list):
+            raise ValueError(f"grid parameter '{key}' must be a list, got {type(axis).__name__}")
+        axes.append(axis)
+    if any(len(axis) == 0 for axis in axes):
+        raise ValueError("grid values must be non-empty")
+    size = 1
+    for axis in axes:
+        size *= len(axis)
+    return size
+
+
 def _cartesian_combos(grid: Dict[str, Iterable[Any]]) -> List[Dict[str, Any]]:
     """Build the cartesian product of grid values."""
     keys = list(grid.keys())
@@ -192,7 +207,14 @@ def expand_grid(
                 )
             expanded.append(dict(combo))
     elif grid:
-        expanded = _cartesian_combos(grid)
+        normalized_grid = {
+            key: _unique_axis_values(axis) if isinstance(axis, list) else axis
+            for key, axis in grid.items()
+        }
+        size = _grid_size(normalized_grid)
+        if size > max_jobs:
+            raise ValueError(f"sweep too large: {size} combos > max_jobs={max_jobs}")
+        expanded = _cartesian_combos(normalized_grid)
     else:
         raise ValueError("either --combo or a params grid is required")
     if len(expanded) > max_jobs:
@@ -203,7 +225,7 @@ def expand_grid(
 def _sampling_axes(
     grid: Mapping[str, Iterable[Any]],
 ) -> tuple[List[str], List[List[Any]], int]:
-    """Validate sampling axes and return their Cartesian product size."""
+    """Validate and deduplicate sampling axes and return their distinct product size."""
     if not grid:
         raise ValueError("either --combo or a params grid is required")
     keys = list(grid.keys())
@@ -215,9 +237,22 @@ def _sampling_axes(
             raise ValueError(f"grid parameter '{key}' must be a list, got {type(axis).__name__}")
         if not axis:
             raise ValueError("grid values must be non-empty")
-        axes.append(list(axis))
-        total *= len(axis)
+        unique_axis = _unique_axis_values(axis)
+        axes.append(unique_axis)
+        total *= len(unique_axis)
     return keys, axes, total
+
+
+def _unique_axis_values(axis: List[Any]) -> List[Any]:
+    """Deduplicate an axis while retaining its original values and order."""
+    try:
+        return list(dict.fromkeys(axis))
+    except TypeError:
+        unique_axis: List[Any] = []
+        for value in axis:
+            if value not in unique_axis:
+                unique_axis.append(value)
+        return unique_axis
 
 
 def _validate_sample_request(count: int, total: int, max_jobs: int) -> None:
@@ -236,9 +271,12 @@ def _decode_grid_index(keys: List[str], axes: List[List[Any]], index: int) -> Di
     """Decode one mixed-radix Cartesian index in grid insertion order."""
     remainder = index
     combo: Dict[str, Any] = {}
-    for key, values in zip(keys, axes):
-        remainder, axis_index = divmod(remainder, len(values))
-        combo[key] = values[axis_index]
+    for position, (key, values) in enumerate(zip(keys, axes)):
+        stride = 1
+        for remaining_axis in axes[position + 1 :]:
+            stride *= len(remaining_axis)
+        combo[key] = values[remainder // stride]
+        remainder %= stride
     return combo
 
 
@@ -258,7 +296,7 @@ def _sample_indices(total: int, count: int, rng: random.Random) -> List[int]:
 def sample_grid(
     grid: Mapping[str, Iterable[Any]], count: int, seed: int, max_jobs: int = 256
 ) -> List[Dict[str, Any]]:
-    """Sample distinct grid indices without expanding the Cartesian product.
+    """Sample distinct parameter combinations without expanding the Cartesian product.
 
     The returned order is deterministic for a given grid, count and seed.
     ``max_jobs`` bounds the requested sample, rather than the full grid size.
@@ -291,17 +329,19 @@ def _merge_combo(template: SweepTemplate, combo: Dict[str, Any], index: int) -> 
 
 
 def _render_one_script(template: SweepTemplate, merged: Dict[str, Any]) -> str:
-    """Substitute ``{{placeholder}}`` references in the template script."""
-    body = template.script
-    for key, value in merged.items():
-        body = _PLACEHOLDER.sub(
-            lambda m, k=key, v=value: str(v) if m.group(1) == k else m.group(0),
-            body,
-        )
-    leftover = _PLACEHOLDER.findall(body)
+    """Substitute ``{{placeholder}}`` references in one pass over the script."""
+    leftover = [name for name in _PLACEHOLDER.findall(template.script) if name not in merged]
     if leftover:
         raise ValueError(f"template '{template.name}' has unresolved placeholders: {leftover}")
+    body = _PLACEHOLDER.sub(lambda match: _render_value(merged[match.group(1)]), template.script)
     return _EMPTY_SBATCH_OPTION.sub("", body)
+
+
+def _render_value(value: Any) -> str:
+    """Render JSON arrays and objects as JSON, retaining scalar formatting."""
+    if isinstance(value, (list, dict)):
+        return json.dumps(value)
+    return str(value)
 
 
 def render_plan(
@@ -324,7 +364,7 @@ def render_plan(
     return rendered
 
 
-def _is_direct_sbatch_name(name: Any) -> bool:
+def _is_direct_sbatch_name(name: Any) -> TypeGuard[str]:
     """Return whether a manifest script name is a direct sbatch child."""
     return (
         isinstance(name, str)
@@ -335,19 +375,49 @@ def _is_direct_sbatch_name(name: Any) -> bool:
     )
 
 
-def _recorded_script_names(manifest: Path) -> set[str]:
-    """Read safe script names from a previous bundle manifest, if available."""
+_MISSING_MANIFEST = object()
+
+
+def _read_existing_manifest(manifest: Path) -> Any:
+    """Decode an existing manifest without repairing or replacing it."""
     try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return json.loads(manifest.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return _MISSING_MANIFEST
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid sweep manifest {manifest}: malformed JSON ({exc})") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"invalid sweep manifest {manifest}: manifest is not valid UTF-8") from exc
+    except OSError as exc:
+        raise ValueError(
+            f"invalid sweep manifest {manifest}: cannot read manifest ({exc})"
+        ) from exc
+
+
+def _recorded_script_names(manifest: Path) -> set[str]:
+    """Read and validate prior script names before any bundle mutation."""
+    data = _read_existing_manifest(manifest)
+    if data is _MISSING_MANIFEST:
         return set()
-    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
-        return set()
-    return {
-        entry["script"]
-        for entry in data["jobs"]
-        if isinstance(entry, dict) and _is_direct_sbatch_name(entry.get("script"))
-    }
+    if not isinstance(data, dict):
+        raise ValueError(f"invalid sweep manifest {manifest}: top-level value must be an object")
+    jobs = data.get("jobs", [])
+    if not isinstance(jobs, list):
+        raise ValueError(f"invalid sweep manifest {manifest}: 'jobs' must be a list")
+    names: set[str] = set()
+    for index, entry in enumerate(jobs):
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"invalid sweep manifest {manifest}: jobs entry {index} must be an object"
+            )
+        script = entry.get("script")
+        if not _is_direct_sbatch_name(script):
+            raise ValueError(
+                f"invalid sweep manifest {manifest}: jobs[{index}].script "
+                "must be a direct .sbatch filename"
+            )
+        names.add(script)
+    return names
 
 
 def _validate_bundle_destination(path: Path, label: str) -> None:
@@ -451,9 +521,16 @@ def _remove_stale_scripts_with_rollback(
 
 
 def write_bundle(
-    plan: List[RenderedJob], out_dir: Path, template: Optional[SweepTemplate] = None
+    plan: List[RenderedJob],
+    out_dir: Path,
+    template: Optional[SweepTemplate] = None,
+    metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Path]:
-    """Write per-job sbatch files + a manifest, removing recorded stale scripts."""
+    """Write per-job sbatch files + a manifest, removing recorded stale scripts.
+
+    Optional render metadata is kept in a separate manifest block so callers
+    that do not provide it retain the original manifest shape.
+    """
     for job in plan:
         _validate_job_name(job.job_name, label="job_name")
 
@@ -496,5 +573,7 @@ def write_bundle(
             "script": template.script,
             "script_sha256": hashlib.sha256(template.script.encode("utf-8")).hexdigest(),
         }
+    if metadata is not None:
+        manifest_data["render"] = metadata
     _write_manifest_with_rollback(manifest, manifest_data, previous_contents)
     return {"jobs_dir": jobs_dir, "manifest": manifest}

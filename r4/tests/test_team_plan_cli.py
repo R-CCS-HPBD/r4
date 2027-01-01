@@ -302,6 +302,65 @@ def test_run_streams_progress_and_exits_0_on_success(env, broker, capsys) -> Non
     assert len(used.calls) == 3
 
 
+def test_run_forwards_start_time_scope_grants(env, monkeypatch, capsys) -> None:
+    from r4._cli import team_plan
+
+    seen: dict[str, Any] = {}
+
+    class _Service:
+        async def submit(self, spec, **kwargs):
+            seen["spec"] = spec
+            seen["kwargs"] = kwargs
+            raise RuntimeError("stop before launch")
+
+    monkeypatch.setattr(team_plan, "_local_service", lambda *_args: _Service())
+    code, _out, _err = _r4(
+        capsys,
+        "run",
+        str(env.plan),
+        "--arg",
+        "topic=x",
+        "--grant",
+        "ingest",
+        "--grant",
+        "workflow:demo",
+    )
+
+    assert code == 1
+    assert seen["spec"].context["scope_grants"] == ("ingest", "workflow:demo")
+    assert seen["kwargs"] == {"durable": None}
+
+
+def test_run_refuses_an_unknown_scope_grant_before_launch(env, monkeypatch, capsys) -> None:
+    from r4._cli import team_plan
+
+    monkeypatch.setattr(
+        team_plan, "_local_service", lambda *_args: pytest.fail("an agent service was created")
+    )
+    code, out, err = _r4(
+        capsys, "run", str(env.plan), "--arg", "topic=x", "--grant", "delete-everything"
+    )
+
+    assert code == 2
+    assert "unknown grant 'delete-everything'" in out + err
+
+
+def test_run_without_scope_grants_leaves_the_context_undeclared(env, monkeypatch, capsys) -> None:
+    from r4._cli import team_plan
+
+    seen: dict[str, Any] = {}
+
+    class _Service:
+        async def submit(self, spec, **kwargs):
+            seen["spec"] = spec
+            raise RuntimeError("stop before launch")
+
+    monkeypatch.setattr(team_plan, "_local_service", lambda *_args: _Service())
+    _r4(capsys, "run", str(env.plan), "--arg", "topic=x")
+
+    assert "scope_grants" not in seen["spec"].context
+
+
 def test_a_run_writes_its_result_under_the_run_root_with_the_project(env, broker, capsys) -> None:
     broker({"gatherer": {"facts": ["a", "b"]}, "checker": {"ok": True}})
     _code, out, _err = _r4(capsys, "run", str(env.plan), "--arg", "topic=x")

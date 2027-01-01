@@ -78,6 +78,16 @@ ROUTE_BASELINE = REPO_ROOT / "tools" / "route_inventory.base.json"
 #: identical so one web client talks to either; lane UX-W3, 2026-11-27): a
 #: server route table, not a client call.
 EXEMPT_FILES = frozenset({"venue_rail.py", "web_local/seam.py"})
+#: ADR-088's admin label/precision CLI intentionally reaches UMRS directly:
+#: the edge has no /gw/admin/ location, and a 404 there is reported to the
+#: operator. Only that missing edge location is expected; direct-mode route
+#: and method validation still applies to both paths.
+DIRECT_ONLY_EDGE_PATHS = frozenset(
+    {
+        "{@api}/admin/security/incidents/{incident}/actions/{action}/label",
+        "{@api}/admin/security/precision",
+    }
+)
 #: (file, top-level function) whose path literals are not HTTP calls.
 NOT_HTTP: dict[tuple[str, str], str] = {
     ("_cli/doctor.py", "_check_gateway_auth_middleware"): "searches server.conf text",
@@ -999,6 +1009,8 @@ def check_edge(
         return None
     res = _resolve_open(locations, path, cp.open_tail)
     if res.kind == "no_location":
+        if cp.template in DIRECT_ONLY_EDGE_PATHS:
+            return None
         return _finding(cp, "EDGE_NO_LOCATION", "edge", f"no nginx location serves {path}")
     if res.kind == "blocked":
         return _finding(cp, "EDGE_BLOCKED", "edge", f"{res.location} returns {res.upstream}")

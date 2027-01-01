@@ -21,6 +21,7 @@ import { agentActions } from "../src/stores/agent-runtime";
 import { stopBackendPoller } from "../src/hooks/useBackend";
 import { stopKnowledgePoller } from "../src/hooks/useKnowledge";
 import { setCompanionBridgeForTests } from "../src/bridge/jsonl-client";
+import { LETTER_WINDOW_MS, settleCardGuardForTests } from "../src/lib/card-guard";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 
@@ -87,9 +88,16 @@ const PRESS: Record<Key, (setup: Setup) => void> = {
   y: (s) => s.mockInput.pressKey("y"),
 };
 
+/** A lone letter answers when its window ends (2027-01-01, lib/card-guard). */
+const LETTER_WAIT_MS = LETTER_WINDOW_MS + 150;
+
 async function press(ctx: Ctx, key: Key): Promise<void> {
+  // The person has read the layer on screen: a key in the first 600 ms
+  // after a card appears is not an answer (lib/card-guard, 2026-12-30).
+  settleCardGuardForTests();
+  const atCard = workspace.toolApproval !== null && key.length === 1;
   PRESS[key](ctx.setup);
-  await settle(ctx.setup, 120);
+  await settle(ctx.setup, atCard ? LETTER_WAIT_MS : 120);
 }
 
 /** A bridge that records approval decisions and answers every request. */
@@ -282,13 +290,14 @@ const APPROVAL: Layer = {
   },
   cells: [
     { key: "y", then: "allow once", check: (ctx) => expect(ctx.decisions).toEqual([["t1", "once"]]) },
+    // Enter answers the marked row, which starts on "once" (D1).
     { key: "enter", then: "allow once", check: (ctx) => expect(ctx.decisions).toEqual([["t1", "once"]]) },
     {
       key: "n",
       then: "the feedback stage opens, nothing rejected yet",
       check: (ctx) => {
         expect(ctx.decisions).toEqual([]);
-        expect(frame(ctx)).toContain("Reject with feedback");
+        expect(frame(ctx)).toContain("Rejecting");
       },
     },
     {

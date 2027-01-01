@@ -18,18 +18,22 @@ import {
   type TeamRunSource,
   type TeamSource,
   type WorkflowSource,
+  PLAN_AGENT_PREFIX,
+  PLAN_STEP_PREFIX,
   changedUpserts,
   projectJob,
   projectLoop,
+  projectPlanRun,
+  projectRecord,
   projectTasks,
   projectTeam,
-  projectTeamRun,
   projectWorkflow,
   taskEnded,
   taskIds,
   taskUpsertOps,
 } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type TaskUpsertOp, tableGet } from "../../../../r4-console-core/src/view/index";
+import { isSessionJobRow } from "./session-job";
 import { POLL_DETAIL_MAX, POLL_TIMEOUT_MS, type PollRequest as StringPollRequest } from "./types";
 
 type Rec = Record<string, unknown>;
@@ -67,15 +71,25 @@ function liveRoot(id: string, tasks: readonly TaskUpsert[]): boolean {
   return root?.state !== undefined && !taskEnded(root.state);
 }
 
+/** `rows` with those `focus` names first, in its order; the rest as they
+ * were. (2026-12-25, audit WJ-22: with more live rows than
+ * `POLL_DETAIL_MAX` the row on screen could be one never read.) */
+function focusFirst<T>(rows: readonly T[], idOfRow: (row: T) => string, focus: readonly string[]): T[] {
+  const rank = new Map(focus.map((id, index) => [id, index]));
+  const at = (row: T): number => rank.get(idOfRow(row)) ?? focus.length;
+  return [...rows].sort((a, b) => at(a) - at(b));
+}
+
 function detailOf<T extends SourceRows>(
   rows: readonly T[] | undefined,
   method: string,
   idKey: IdKey,
   project: (row: T) => TaskUpsert[],
   rootId: (id: string) => string,
+  focus: readonly string[],
 ): PollRequest[] {
-  return (rows ?? [])
-    .filter((row) => liveRoot(rootId(idOf(row, idKey)), project(row)))
+  const live = (rows ?? []).filter((row) => liveRoot(rootId(idOf(row, idKey)), project(row)));
+  return focusFirst(live, (row) => rootId(idOf(row, idKey)), focus)
     .slice(0, POLL_DETAIL_MAX)
     .map((row) => request(method, { [idKey]: idOf(row, idKey) }));
 }
@@ -199,9 +213,12 @@ export function foldDurableJobs(sources: TaskSources, result: unknown): TaskSour
 }
 
 /** `get_job` is an existing bridge detail RPC; its durable fallback answers
- * `{job}` after the session-local job manager misses. */
+ * `{job}` after the session-local job manager misses. The job manager's own
+ * row is left out: until 2026-12-31 it became a Task whose `stop` sent the
+ * durable `/job cancel` and stopped nothing. */
 function foldDurableJob(sources: TaskSources, result: Rec): TaskSources {
-  if (!isRec(result.job)) return sources;
+  // 2026-12-31: a job of this session is not a Task (`session-job.ts`).
+  if (!isRec(result.job) || isSessionJobRow(result.job)) return sources;
   const job = jobSource(result.job);
   return job ? { ...sources, jobs: mergeJob(sources.jobs, job) } : sources;
 }
@@ -213,16 +230,66 @@ function planRow(row: unknown): TeamRunSource | undefined {
   return typeof row.run_id === "string" && row.run_id !== "" ? (row as unknown as TeamRunSource) : undefined;
 }
 
+/** A run the events named may miss this many lists in a row before it is
+ * dropped: `plan_started` reaches the console before `team.runs` has the
+ * run, and a row dropped at once would read `no longer listed`. */
+export const PLAN_UNLISTED_MAX = 2;
+
+/** The runs the events named that this list lacks, each with one more miss. */
+function unlistedPlans(old: readonly TeamRunSource[] | undefined, listed: ReadonlyMap<string, TeamRunSource>): TeamRunSource[] {
+  return (old ?? []).flatMap((run) => {
+    const seen = run.fromEvents;
+    const misses = (seen?.unlisted ?? 0) + 1;
+    if (listed.has(run.run_id) || seen === undefined || misses > PLAN_UNLISTED_MAX) return [];
+    return [{ ...run, fromEvents: { ...seen, unlisted: misses } }];
+  });
+}
+
+/** A listed row with what the events said about the run (2026-12-24, audit
+ * PRUN-2: the agents of a run are in no reply). */
+function withEvents(row: TeamRunSource, old: TeamRunSource | undefined): TeamRunSource {
+  const seen = old?.fromEvents;
+  return seen === undefined ? row : { ...row, fromEvents: { ...seen, unlisted: 0 } };
+}
+
 /** Fold `team.runs` (ADR-092, shell2 parity G8 2026-12-04): the rows replace
  * the plan runs; `runs` not an array leaves them. */
 function foldPlans(sources: TaskSources, result: Rec): TaskSources {
   if (!Array.isArray(result.runs)) return sources;
+  const old = new Map((sources.plans ?? []).map((run) => [run.run_id, run]));
   const plans = new Map<string, TeamRunSource>();
   for (const row of result.runs) {
     const plan = planRow(row);
-    if (plan && !plans.has(plan.run_id)) plans.set(plan.run_id, plan);
+    if (plan && !plans.has(plan.run_id)) plans.set(plan.run_id, withEvents(plan, old.get(plan.run_id)));
   }
-  return { ...sources, plans: [...plans.values()] };
+  return { ...sources, plans: [...plans.values(), ...unlistedPlans(sources.plans, plans)] };
+}
+
+/** What `research_loop.status` adds to a loop (2026-12-24, audit LOOP-2:
+ * `loops.status` has no iterations and no tracks, so a loop never had a
+ * child row). A null is "not said", never a value. */
+const LOOP_DETAIL_KEYS = ["status", "phase", "research_goal", "current_iteration", "max_iterations", "project_id", "tracks", "max_tracks", "recent_iterations"] as const;
+
+function foldLoopDetail(sources: TaskSources, result: Rec): TaskSources {
+  if (result.found === false || !hasId(result, "loop_id")) return sources;
+  const row: Rec = { loop_id: result.loop_id };
+  for (const key of LOOP_DETAIL_KEYS) {
+    if (result[key] !== null && result[key] !== undefined) row[key] = result[key];
+  }
+  const known = (sources.loops ?? []).some((loop) => loop.loop_id === result.loop_id);
+  // A loop nobody listed needs a status to be a row at all.
+  if (!known && typeof row.status !== "string") return sources;
+  return { ...sources, loops: mergeRow(sources.loops, row as unknown as LoopSource, "loop_id") };
+}
+
+/** `get_session_plan` (2026-12-24, audit TODO-2): the steps that have an
+ * id become `record`. The same steps as before change nothing, so a read
+ * after every turn does not redraw. A reply without `steps` is not a plan. */
+function foldRecord(sources: TaskSources, result: Rec): TaskSources {
+  if (!Array.isArray(result.steps)) return sources;
+  const record = result.steps.filter((step): step is Rec & { id: string } => isRec(step) && typeof step.id === "string" && step.id !== "");
+  if (sources.record !== undefined && JSON.stringify(sources.record) === JSON.stringify(record)) return sources;
+  return { ...sources, record };
 }
 
 const FOLDERS: Readonly<Record<string, (sources: TaskSources, result: Rec) => TaskSources>> = {
@@ -231,10 +298,12 @@ const FOLDERS: Readonly<Record<string, (sources: TaskSources, result: Rec) => Ta
   "loops.list": (sources, result) => foldList(sources, "loops", "loops", "loop_id", result),
   "teamup.status": (sources, result) => foldRow(sources, "teams", "session_id", result),
   "loops.status": (sources, result) => foldRow(sources, "loops", "loop_id", result),
+  "research_loop.status": foldLoopDetail,
   "workflow.executions.list": foldWorkflowExecutions,
   "jobs.durable.list": foldDurableJobs,
   "workflow.detail": foldWorkflow,
   "get_job": foldDurableJob,
+  get_session_plan: foldRecord,
 };
 
 /** The first fetch on launch, and the start of every poll: the two live
@@ -255,36 +324,44 @@ export function listRequests(): PollRequest[] {
 
 /**
  * The detail requests of one poll: one per row whose root Task has not
- * ended, at most `POLL_DETAIL_MAX` per kind (the first ones in the order of
- * the sources), teams first, then loops, workflow runs and durable jobs:
+ * ended, at most `POLL_DETAIL_MAX` per kind (those `focus` names first,
+ * `side.ts` `pollFocus`, then the order of the sources), teams first, then loops, workflow runs and durable jobs:
  *
  * | Kind | Live when | Request |
  * |---|---|---|
  * | team | the Task `taskIds.teamup(session_id)` of `projectTeam(team)` has a state for which `taskEnded` is false | `teamup.status { session_id }` |
- * | loop | the Task `taskIds.loop(loop_id)` of `projectLoop(loop)` likewise | `loops.status { loop_id }` |
+ * | loop | the Task `taskIds.loop(loop_id)` of `projectLoop(loop)` likewise | `loops.status { loop_id }`, then `research_loop.status { loop_id }` for the same loops (its iterations and tracks, 2026-12-24) |
  * | workflow run | the Task `taskIds.workflow(execution_id)` of `projectWorkflow(run)` likewise | `workflow.detail { execution_id }` |
  * | durable job | the Task of `projectJob(job)` likewise | `get_job { job_id }` |
  *
  * Every request has `timeoutMs: POLL_TIMEOUT_MS`. Agents of the sources are
  * ignored. `get_job` is an existing bridge RPC with a durable-job fallback.
  */
-function jobDetails(rows: readonly JobSource[] | undefined): PollRequest[] {
-  return (rows ?? [])
-    .filter((job) => !taskEnded(projectJob(job).state ?? "stopped"))
+function jobDetails(rows: readonly JobSource[] | undefined, focus: readonly string[]): PollRequest[] {
+  const live = (rows ?? []).filter((job) => !taskEnded(projectJob(job).state ?? "stopped"));
+  return focusFirst(live, (job) => taskIds.job(job.id), focus)
     .slice(0, POLL_DETAIL_MAX)
     .map((job) => request("get_job", { job_id: job.id }));
 }
 
-export function detailRequests(sources: TaskSources): PollRequest[] {
+export function detailRequests(sources: TaskSources, focus: readonly string[] = []): PollRequest[] {
   return [
-    ...detailOf(sources.teams, "teamup.status", "session_id", projectTeam, taskIds.teamup),
-    ...detailOf(sources.loops, "loops.status", "loop_id", projectLoop, taskIds.loop),
-    ...detailOf(sources.workflows, "workflow.detail", "execution_id", projectWorkflow, taskIds.workflow),
-    ...jobDetails(sources.jobs),
+    ...detailOf(sources.teams, "teamup.status", "session_id", projectTeam, taskIds.teamup, focus),
+    ...detailOf(sources.loops, "loops.status", "loop_id", projectLoop, taskIds.loop, focus),
+    ...detailOf(sources.loops, "research_loop.status", "loop_id", projectLoop, taskIds.loop, focus),
+    ...detailOf(sources.workflows, "workflow.detail", "execution_id", projectWorkflow, taskIds.workflow, focus),
+    ...jobDetails(sources.jobs, focus),
   ];
 }
 
 const POLLED_KINDS = new Set(["teamup", "role", "loop", "iteration"]);
+
+/** Whether the poll owns `task`: its kind, or an agent of a plan run (an
+ * `agent` Task the wire projection does not make, 2026-12-24). */
+function polled(task: { kind: string; id: string }, kinds: ReadonlySet<string>): boolean {
+  if (task.id.startsWith(PLAN_STEP_PREFIX)) return kinds.has(PLAN_STEP_PREFIX);
+  return kinds.has(task.kind) || task.id.startsWith(PLAN_AGENT_PREFIX);
+}
 
 /** Mark work retired only by an owner list that actually completed. An
  * unrelated old wire workflow/job must not be stopped by a team/loop poll or
@@ -295,15 +372,18 @@ function retireMissing(
   at: number,
   includeWorkflows: boolean,
   includeJobs: boolean,
+  includeRecord = false,
 ): TaskUpsert[] {
   if (!view) return [...current];
   const kinds = new Set(POLLED_KINDS);
   if (includeWorkflows) kinds.add("workflow").add("step");
   if (includeJobs) kinds.add("job");
+  // A step taken out of the plan of record, once the plan was read.
+  if (includeRecord) kinds.add(PLAN_STEP_PREFIX);
   const present = new Set(current.map((task) => task.id));
   const retired = view.tasks.order.flatMap((id) => {
     const task = tableGet(view.tasks, id);
-    if (!task || !kinds.has(task.kind) || present.has(id) || taskEnded(task.state)) return [];
+    if (!task || !polled(task, kinds) || present.has(id) || taskEnded(task.state)) return [];
     return [{ ...task, state: "stopped" as const, activity: `no longer listed by the server (${task.activity ?? task.title})`, endedAt: at }];
   });
   return [...current, ...retired];
@@ -320,18 +400,19 @@ function jobParents(workflows: readonly WorkflowSource[] | undefined): ReadonlyM
   return parents;
 }
 
-function polledTasks(sources: TaskSources): TaskUpsert[] {
+function polledTasks(sources: TaskSources, sid: string): TaskUpsert[] {
   const { teams, loops, workflows, jobs } = sources;
   const parents = jobParents(workflows);
   const jobTasks = (jobs ?? []).map((job) => projectJob(job, parents.get(job.id)));
-  const planTasks = (sources.plans ?? []).map(projectTeamRun);
-  return [...projectTasks({ teams, loops, workflows }), ...jobTasks, ...planTasks];
+  const planTasks = (sources.plans ?? []).flatMap(projectPlanRun);
+  // The plan of record first: it is the first row of the session's tree.
+  return [...projectRecord(sid, sources.record ?? []), ...projectTasks({ teams, loops, workflows }), ...jobTasks, ...planTasks];
 }
 
 /**
  * `sources` with the reply to `request` folded in. Never changes its
  * arguments. Returns the SAME `sources` object when the method is not one
- * of the nine below, when `result` is not a plain object, or when the
+ * of the ten below, when `result` is not a plain object, or when the
  * reply lacks what its row says.
  *
  * | Method | Reply | Effect |
@@ -343,8 +424,9 @@ function polledTasks(sources: TaskSources): TaskUpsert[] {
  * | `workflow.executions.list` | a complete raw `{ executions }` page | Replaces `workflows`, deduplicated by `execution_id`; a non-empty cursor leaves them unchanged. |
  * | `jobs.durable.list` | a complete raw `{ jobs }` page | Replaces and normalizes `jobs`, retaining raw fields; a non-empty cursor leaves them unchanged. |
  * | `workflow.detail` | `{ execution: run }` | `execution` merged over the run with the same `execution_id` in `workflows`, or appended. `execution` not an object, or without a non-empty string `execution_id`: unchanged. |
- * | `get_job` | `{ job: row }` | The durable or session-local job is normalized and merged by `job_id`/`id`. Invalid or id-less rows are unchanged. |
- * | `team.runs` | `{ runs: row[] }` | `plans` becomes the rows with a non-empty string `run_id` whose `kind` is not `team` (a team-up is `teamup.list`'s), the first of a repeated id. Each is a `teamup` Task `teamrun:<run_id>` with `external.runId` (2026-12-04, G8). `runs` not an array: unchanged. |
+ * | `get_job` | `{ job: row }` | The durable job is normalized and merged by `job_id`/`id`. Invalid or id-less rows are unchanged, and so is the row of a job the agent started in this session (`session-job.ts`, 2026-12-31): it is not a Task. |
+ * | `team.runs` | `{ runs: row[] }` | `plans` becomes the rows with a non-empty string `run_id` whose `kind` is not `team` (a team-up is `teamup.list`'s), the first of a repeated id. Each is a `teamup` Task `teamrun:<run_id>` with `external.runId` (2026-12-04, G8). A row keeps what the `team_event` lines said about its run (`fromEvents`); a run only the events named stays for `PLAN_UNLISTED_MAX` lists (2026-12-24). `runs` not an array: unchanged. |
+ * | `research_loop.status` | a loop detail with `loop_id` | Its non-null `status`, `phase`, goal, iteration counts, `tracks`, `max_tracks` and `recent_iterations` merged over the loop with that id; appended only when it has a `status`. `found: false`: unchanged (2026-12-24). |
  *
  * `agents` are never touched here; the wire projection owns them.
  */
@@ -364,7 +446,7 @@ export function foldReply(sources: TaskSources, request: Pick<PollRequest, "meth
  * that changes nothing gives `[]`.
  */
 export function pollOps(view: SessionView | undefined, sid: string, sources: TaskSources, at: number): TaskUpsertOp[] {
-  const current = polledTasks(sources);
-  const changed = changedUpserts(view, retireMissing(view, current, at, sources.workflows !== undefined, sources.jobs !== undefined));
+  const current = polledTasks(sources, sid);
+  const changed = changedUpserts(view, retireMissing(view, current, at, sources.workflows !== undefined, sources.jobs !== undefined, sources.record !== undefined));
   return taskUpsertOps(sid, changed, view?.lastSeq ?? 0, at);
 }

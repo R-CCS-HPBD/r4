@@ -35,4 +35,6 @@ def test_human_show_displays_redaction_rules(capsys):
         "  redaction rules:",
         "    contributors: hash",
         "    raw: drop",
+        "Provenance pins:",
+        "  No provenance pins.",
     ]

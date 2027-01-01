@@ -114,8 +114,9 @@ describe("shell2 runtime: sending, queueing, stopping", () => {
     await offline.start();
     expect(offline.status).toBe("offline");
     expect(offline.submit("hello")).toBe("refused");
-    expect(offline.exceptions()).toEqual(["offline: no bridge"]);
-    await expect(offline.request("skills.list")).rejects.toThrow("no bridge");
+    // 2026-12-30 (rubric-12): one word for the state, on every screen.
+    expect(offline.exceptions()).toEqual(["offline"]);
+    await expect(offline.request("skills.list")).rejects.toThrow("not available offline");
   });
 
   it("stop writes cancel_turn only while a turn runs", async () => {
@@ -150,7 +151,8 @@ describe("shell2 runtime: a bridge that is not there", () => {
     const errors = lastBlocks(runtime).filter((block) => block.kind === "error");
     expect(errors.map((block) => block.error?.kind)).toEqual(["bridge_exit"]);
     expect(runtime.status).toBe("down");
-    expect(runtime.exceptions()).toEqual(["✗ bridge down"]);
+    // 2026-12-30 (rubric-13): plain words, not `bridge down`.
+    expect(runtime.exceptions()).toEqual(["✗ agent stopped"]);
     expect(runtime.busy()).toBe(false);
   });
 
@@ -253,6 +255,42 @@ describe("shell2 runtime: a bridge that is not there", () => {
     expect(runtime.status).toBe("up");
   });
 
+  // 2026-12-24 (parity row G17): the registry remediation of an error row,
+  // asked for as the classic error card asks (`explain.match { message }`).
+  it("an error row gets its registry remediation as one more hint line", async () => {
+    const { bridge, runtime } = await started();
+    runtime.submit("limited");
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t1" } } });
+    bridge.last().reject(new BridgeRequestError("Rate limit exceeded: 429 (R4-E-012)", "check /quota", "RateLimitError"));
+    await settle();
+    const lookup = bridge.last();
+    expect(lookup.method).toBe("explain.match");
+    expect(lookup.params).toEqual({ message: "Rate limit exceeded: 429 (R4-E-012) check /quota" });
+    lookup.resolve({ found: true, error_id: "R4-E-012", remediation: "raise the quota in /settings" });
+    await settle();
+    const error = lastBlocks(runtime).find((block) => block.kind === "error");
+    expect(error?.body).toBe("check /quota\n? R4-E-012: raise the quota in /settings (/explain)");
+    expect(runtime.view().dropped).toBe(0);
+    // The next line of the wire still folds: the added op took a number.
+    expect(runtime.submit("again")).toBe("sent");
+    bridge.last().resolve({ response: "ok" });
+    await settle();
+    expect(turnsOf(runtime.view()).at(-1)?.status).toBe("done");
+    expect(runtime.view().dropped).toBe(0);
+  });
+
+  it("a lookup that fails, or matches nothing, leaves the error row as it is", async () => {
+    const { bridge, runtime } = await started();
+    runtime.submit("limited");
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t1" } } });
+    bridge.last().reject(new BridgeRequestError("boom", "try again", "APIError"));
+    await settle();
+    bridge.last().reject(new Error("unknown method explain.match"));
+    await settle();
+    expect(lastBlocks(runtime).find((block) => block.kind === "error")?.body).toBe("try again");
+    expect(runtime.status).toBe("up");
+  });
+
   it("shutdown detaches from the bridge and stops it", async () => {
     const { bridge, runtime } = await started();
     await runtime.shutdown();
@@ -333,6 +371,26 @@ describe("shell2 runtime: rewind and undo (C5)", () => {
     bridge.last().resolve({ ok: true, removed: 2, messages: 2, state: CUT_STATE });
     expect(await prompt).toBe("second");
     expect(runtime.userTurns()).toEqual([{ id: "t1", text: "first" }]);
+  });
+
+  it("2026-12-25: a rewind keeps the tools and the end of the turns before the cut", async () => {
+    const { bridge, runtime } = await started();
+    runtime.submit("first");
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t1" } } });
+    bridge.deliver({ event: { type: "tool_call", message: "", data: { name: "file_read", tool_call_id: "c1", primary_arg: "a.csv" } } });
+    bridge.deliver({ event: { type: "tool_result", message: "", data: { name: "file_read", tool_call_id: "c1", result: "x" } } });
+    bridge.last().reject(new Error("quota exceeded"));
+    await settle();
+    runtime.submit("second");
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t2" } } });
+    bridge.last().resolve({ response: "done" });
+    await settle();
+    const kept = turnsOf(runtime.view())[0];
+    expect(kept?.blocks.some((block) => block.kind === "tool")).toBe(true);
+    const cut = runtime.undoLast();
+    bridge.last().resolve({ ok: true, removed: 2, messages: 1, state: { ...CUT_STATE, messages: CUT_STATE.messages.slice(0, 1) } });
+    await cut;
+    expect(turnsOf(runtime.view())).toEqual([kept!]);
   });
 
   it("undoLast cuts the last prompt; nothing to undo is undefined; an unknown turn rejects", async () => {

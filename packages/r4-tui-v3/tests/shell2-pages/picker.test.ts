@@ -1,7 +1,7 @@
 /** The generic picker's keys (task ux-s6a-01, src/shell2/pages/picker.ts). */
 
 import { describe, expect, it } from "bun:test";
-import { applyPickerKey, initialPicker, pickerMatches, pickerRows, selectedItem } from "../../src/shell2/pages/picker";
+import { applyPickerKey, initialPicker, keepPlace, pickerMatches, pickerRows, selectedItem } from "../../src/shell2/pages/picker";
 import { type PickerItem, type PickerKeyResult, type PickerState, PICKER_PAGE, PICKER_TEXT_MAX } from "../../src/shell2/pages/types";
 
 
@@ -32,6 +32,26 @@ function many(count: number): PickerItem[] {
 describe("initialPicker", () => {
   it("is empty", () => {
     expect(initialPicker()).toEqual({ filter: "", selectedId: "" });
+  });
+});
+
+describe("the row the cursor is on (2026-12-25)", () => {
+  const rows = [item("m1", { title: "Model" }), item("m2", { title: "Mode", detail: "model" }), item("m3", { title: "Moderation" })];
+
+  it("a filter that is a whole title picks that row, not the first match", () => {
+    expect(selectedItem({ filter: "mode", selectedId: "" }, rows)?.id).toBe("m2");
+    expect(press({ filter: "Mode ", selectedId: "" }, ["enter"], rows).effect).toEqual({ kind: "choose", id: "m2" });
+    expect(selectedItem({ filter: "mod", selectedId: "" }, rows)?.id).toBe("m1");
+    expect(selectedItem({ filter: "mode", selectedId: "m3" }, rows)?.id).toBe("m3");
+  });
+
+  it("a row that is gone gives its place to the next one; the last one to the row above", () => {
+    const at = (selectedId: string): PickerState => ({ filter: "", selectedId });
+    expect(keepPlace(at("m2"), rows, [rows[0]!, rows[2]!]).selectedId).toBe("m3");
+    expect(keepPlace(at("m3"), rows, rows.slice(0, 2)).selectedId).toBe("m2");
+    const same = at("m1");
+    expect(keepPlace(same, rows, rows.slice(0, 2))).toBe(same);
+    expect(keepPlace(same, rows, [])).toBe(same);
   });
 });
 

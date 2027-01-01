@@ -12,6 +12,7 @@ import { isOfflineBackend } from "../lib/console-mode";
 import { formatWorkflowProgress } from "../lib/workflow-activity";
 import { projectWorkflowExecutionOntoGraph } from "../lib/workflow-graph-projection";
 import { parseWorkflowRef, runDefinitionKey } from "../lib/workflow-versions";
+import type { WorkflowChunk } from "../bridge/rpc-types.gen";
 
 export interface UmrsWorkflowCatalogItem {
   workflow_name: string;
@@ -41,6 +42,8 @@ export interface UmrsWorkflowExecution {
    * show it through `executionRowDetail` / `formatWorkflowProgress`. */
   progress?: number | null;
   error?: string | null;
+  /** Child runs of a chunked parent; absent from older servers. */
+  chunks?: WorkflowChunk[];
   artifacts?: unknown;
   outputs?: unknown;
   ok?: boolean;
@@ -98,6 +101,9 @@ export interface UmrsWorkflowStoreState {
   definitions: Record<string, WorkflowDefinitionDetail>;
   definitionErrors: Record<string, string>;
   lastError: string | null;
+  /** Why the last catalog read failed (lastError is shared with run/cancel);
+   *  the Work pane tells "could not read" from "none yet" by it. */
+  catalogError: string | null;
   loading: boolean;
 }
 
@@ -107,6 +113,7 @@ const initialState: UmrsWorkflowStoreState = {
   definitions: {},
   definitionErrors: {},
   lastError: null,
+  catalogError: null,
   loading: false,
 };
 
@@ -292,7 +299,7 @@ export const umrsWorkflowActions = {
 
   async loadCatalog(): Promise<void> {
     if (isOfflineBackend()) return;
-    setUmrsWorkflowStore({ loading: true, lastError: null });
+    setUmrsWorkflowStore({ loading: true, lastError: null, catalogError: null });
     try {
       const result = await bridgeRequest("workflow.list", {});
       setUmrsWorkflowStore({
@@ -300,10 +307,8 @@ export const umrsWorkflowActions = {
         loading: false,
       });
     } catch (err) {
-      setUmrsWorkflowStore({
-        loading: false,
-        lastError: err instanceof Error ? err.message : String(err),
-      });
+      const message = err instanceof Error ? err.message : String(err);
+      setUmrsWorkflowStore({ loading: false, lastError: message, catalogError: message });
     }
   },
 
@@ -364,7 +369,9 @@ export const umrsWorkflowActions = {
     return result;
   },
 
-  async cancel(executionId: string): Promise<UmrsWorkflowExecution> {
+  /** `cancel_state` (ADR-139 D-5): how far the cancel got; the status alone
+   * does not say the run ended. Absent from an older server. */
+  async cancel(executionId: string): Promise<UmrsWorkflowExecution & { cancel_state?: string }> {
     setUmrsWorkflowStore("lastError", null);
     const result = await bridgeRequest("workflow.cancel", {
       execution_id: executionId,

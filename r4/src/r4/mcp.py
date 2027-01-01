@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import httpx
@@ -31,6 +32,9 @@ if TYPE_CHECKING:
     from .client import Client
 
 logger = logging.getLogger(__name__)
+
+# Tool metadata is small; never let registration buffer an unbounded response.
+MCP_DISCOVERY_MAX_BYTES = 1024 * 1024  # 1 MiB
 
 
 def _cancel_check(turn_cancel: Any) -> Optional[Callable[[], None]]:
@@ -240,6 +244,53 @@ def _auth_headers(auth_config: Optional[Dict[str, str]]) -> Dict[str, str]:
     return {cfg["header"]: token} if cfg.get("header") else {"Authorization": f"Bearer {token}"}
 
 
+def _discovery_content_length(response: httpx.Response) -> Optional[int]:
+    """Return a safe declared wire length, or raise for an invalid one."""
+    declared = response.headers.get("content-length")
+    if declared is None:
+        return None
+    try:
+        declared_length = int(declared)
+    except ValueError as exc:
+        raise ValueError("invalid MCP discovery Content-Length") from exc
+    if declared_length < 0 or declared_length > MCP_DISCOVERY_MAX_BYTES:
+        raise ValueError("MCP discovery Content-Length exceeds the byte bound")
+    return declared_length
+
+
+def _discovery_body_complete(
+    body: bytes, declared_length: Optional[int], downloaded: int, encoded: bool
+) -> bool:
+    """Compare Content-Length with wire bytes when HTTPX exposes them."""
+    if declared_length is None or (encoded and not downloaded):
+        # An eager response has decoded bytes but no raw-byte counter.
+        return True
+    return (downloaded or len(body)) == declared_length
+
+
+def _read_discovery_body(response: httpx.Response) -> Optional[bytes]:
+    """Read at most ``MCP_DISCOVERY_MAX_BYTES`` and reject truncated bodies."""
+    declared_length = _discovery_content_length(response)
+
+    body = bytearray()
+    for chunk in response.iter_bytes():
+        downloaded = getattr(response, "num_bytes_downloaded", 0)
+        if len(body) + len(chunk) > MCP_DISCOVERY_MAX_BYTES or downloaded > MCP_DISCOVERY_MAX_BYTES:
+            return None
+        body.extend(chunk)
+    # iter_bytes() is decoded, whereas Content-Length counts wire bytes.
+    # HTTPX's raw counter handles compressed streams; in-memory responses
+    # and small test doubles expose only the decoded byte count.
+    downloaded = getattr(response, "num_bytes_downloaded", 0)
+    if downloaded > MCP_DISCOVERY_MAX_BYTES:
+        return None
+    complete_body = bytes(body)
+    encoded = bool(response.headers.get("content-encoding"))
+    if not _discovery_body_complete(complete_body, declared_length, downloaded, encoded):
+        return None
+    return complete_body
+
+
 def discover_tools(
     url: str, auth_config: Optional[Dict[str, str]] = None, *, timeout: float = 5.0
 ) -> List[Dict[str, Any]]:
@@ -248,17 +299,24 @@ def discover_tools(
     Registration used to send no tools and nothing discovered them, so the agent
     saw a server it could not call (defect-wave 2026-10-08 #5). The registering
     client discovers, not UMRS: server-side discovery would make UMRS dial a
-    caller-supplied URL.
+    caller-supplied URL. Responses larger than ``MCP_DISCOVERY_MAX_BYTES`` and
+    truncated responses also yield no tools.
     """
     if not url.startswith(("http://", "https://")):
         return []
     try:
-        response = httpx.get(
-            f"{url.rstrip('/')}/tools", headers=_auth_headers(auth_config), timeout=timeout
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except (httpx.HTTPError, ValueError):
+        with httpx.stream(
+            "GET",
+            f"{url.rstrip('/')}/tools",
+            headers=_auth_headers(auth_config),
+            timeout=timeout,
+        ) as response:
+            response.raise_for_status()
+            body = _read_discovery_body(response)
+        if body is None:
+            return []
+        payload = json.loads(body)
+    except (httpx.HTTPError, httpx.StreamError, ValueError):
         return []
     tools = payload.get("tools", []) if isinstance(payload, dict) else payload
     return [t for t in tools if isinstance(t, dict)] if isinstance(tools, list) else []
@@ -437,6 +495,8 @@ class MCPClient:
         auth_config: Optional[Dict[str, str]] = None,
         description: str = "",
         metadata: Optional[Dict[str, Any]] = None,
+        placement: Optional[str] = None,
+        trust_class: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Register a user-managed MCP server (X-206).
@@ -449,6 +509,8 @@ class MCPClient:
             auth_config: Auth configuration (e.g., {"token": "..."})
             description: Server description
             metadata: Additional metadata
+            placement: Optional declared placement using the UMRS venue grammar
+            trust_class: Optional trust class (local-safe, front-end, trusted-host-only)
 
         Returns:
             Registration result with server_id
@@ -473,6 +535,10 @@ class MCPClient:
             "description": description,
             "metadata": metadata or {},
         }
+        if placement:
+            body["placement"] = placement
+        if trust_class:
+            body["trust_class"] = trust_class
         # The registry changed: the next list_tools reads it again instead of
         # hiding the new server's tools (2026-11-23 hunt #28).
         self._tools_cache = None
@@ -494,6 +560,43 @@ class MCPClient:
             raise
         except Exception as e:
             raise R4Error(f"Failed to unregister MCP server: {e}")
+
+    def list_instances(self) -> List[Dict[str, Any]]:
+        """List the caller's project's front-end MCP instances."""
+        url = self._url("instances")
+        try:
+            payload = self._parent.http.get(url, timeout=30)
+            return self._unwrap_list_payload(payload, "instances")
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to list MCP instances: {e}")
+
+    def stop_instance(self, instance_id: str) -> Dict[str, Any]:
+        """Stop one front-end MCP instance, including an already-ended one."""
+        url = self._url(f"instances/{quote(instance_id, safe='')}")
+        try:
+            response = self._parent.http.delete(url, timeout=30)
+            if isinstance(response, dict):
+                return response
+            return {"status": "stopped", "instance_id": instance_id}
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to stop MCP instance: {e}")
+
+    def restart_instance(self, instance_id: str) -> Dict[str, Any]:
+        """Restart one front-end MCP instance through its authorized route."""
+        url = self._url(f"instances/{quote(instance_id, safe='')}/restart")
+        try:
+            response = self._parent.http.post(url, timeout=30)
+            if isinstance(response, dict):
+                return response
+            return {"status": "restarting", "instance_id": instance_id}
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to restart MCP instance: {e}")
 
     def get_server_info(self, server_id: str) -> Dict[str, Any]:
         """Get MCP server details."""

@@ -82,15 +82,14 @@ describe("companion project selection and gateway requests", () => {
     restoreGlobal("localStorage", originalStorage);
   });
 
-  test("uses the default project and the cookie bearer token", async () => {
+  test("uses the default project and leaves the session cookie to the browser", async () => {
     cookie = "r4_jwt=cookie-token";
-    storage.setItem("r4_jwt_token", "storage-token");
 
     await gatewayFetch("/gw/models");
 
     expect(calls).toHaveLength(1);
     const headers = headersFor(calls[0]);
-    expect(headers.get("Authorization")).toBe("Bearer cookie-token");
+    expect(headers.has("Authorization")).toBe(false);
     expect(headers.get("X-Project-ID")).toBe(DEFAULT_PROJECT_ID);
   });
 

@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { VERB_IDS, taskVerbIds } from "../../../r4-console-core/src/tasks/index";
+import { GATE_ACTIVITY, VERB_IDS, taskVerbIds } from "../../../r4-console-core/src/tasks/index";
 import type { Task } from "../../../r4-console-core/src/view/index";
 import { idTail, verbCommand } from "../../src/shell2/menu/actions";
 
@@ -170,7 +170,10 @@ describe("verbCommand: copy and the rest", () => {
       for (const state of states) {
         for (const steerable of [false, true]) {
           for (const external of [undefined, { jobId: "9" }, { runId: "r" }]) {
-            const one = task({ id: `${kind}:x`, kind, state, steerable, external });
+            // A role Task is `role:<team id>:<role>` (the core's `taskIds.role`); a
+            // step is named by its run and its name (`step:<run>:<name>`).
+            const ids: Record<string, string> = { role: "role:t1:x", step: "step:r:x" };
+            const one = task({ id: ids[kind] ?? `${kind}:x`, ...(kind === "step" ? { parentId: "workflow:r" } : {}), kind, state, steerable, external });
             for (const verb of taskVerbIds(one)) {
               const command = verbCommand(one, verb);
               expect(`${kind}/${state}/${verb}: ${command.kind}`).not.toBe(`${kind}/${state}/${verb}: refused`);
@@ -185,5 +188,40 @@ describe("verbCommand: copy and the rest", () => {
     const frozen = Object.freeze({ ...JOB, external: Object.freeze({ jobId: "468124" }) });
     for (const verb of VERB_IDS) verbCommand(frozen, verb);
     expect(frozen.external.jobId).toBe("468124");
+  });
+});
+
+describe("verbCommand: a run's results and a step's gate (lane runs, 2026-12-24)", () => {
+  test("WJ-03: results of a run is a view", () => {
+    expect(verbCommand(RUN, "results")).toEqual({ kind: "view", view: "results", taskId: "workflow:ex-3" });
+  });
+
+  test("WJ-04: approve and reject name the run and the step, and carry a real boolean", () => {
+    const step = task({ id: "step:ex-3:train", parentId: "workflow:ex-3", kind: "step", state: "waiting", title: "train", activity: GATE_ACTIVITY });
+    expect(verbCommand(step, "approve")).toEqual({
+      kind: "rpc",
+      method: "workflow.approve_gate",
+      params: { execution_id: "ex-3", step_name: "train" },
+      flags: { approved: true },
+      done: "approved train: the run goes on",
+    });
+    expect(verbCommand(step, "reject")).toEqual({
+      kind: "rpc",
+      method: "workflow.approve_gate",
+      params: { execution_id: "ex-3", step_name: "train" },
+      flags: { approved: false },
+      done: "rejected train",
+    });
+    // A step name with a colon is kept whole; the run comes from `external` when the Task carries it.
+    const odd = task({ id: "step:ex-3:a:b", parentId: "workflow:other", kind: "step", state: "waiting", external: { runId: "ex-3" }, activity: GATE_ACTIVITY });
+    expect(verbCommand(odd, "approve")).toMatchObject({ params: { execution_id: "ex-3", step_name: "a:b" } });
+    // 2026-12-25: the run's own row answers for the step it names, and for no other.
+    const run = task({ id: "workflow:ex-3", kind: "workflow", state: "waiting", external: { runId: "ex-3" }, activity: `${GATE_ACTIVITY} at train: big` });
+    expect(verbCommand(run, "approve")).toEqual({ kind: "rpc", method: "workflow.approve_gate", params: { execution_id: "ex-3", step_name: "train: big" }, flags: { approved: true }, done: "approved train: big: the run goes on" });
+    expect(verbCommand({ ...run, activity: "train" }, "reject")).toEqual({ kind: "refused", reason: "reject is not available for this task" });
+    // A step that names no run cannot be answered: said, not sent.
+    expect(verbCommand(task({ id: "step:x", kind: "step", state: "waiting", title: "", activity: GATE_ACTIVITY }), "approve")).toEqual({ kind: "refused", reason: "approve needs a step that waits at a gate" });
+    // A step that does not wait at a gate has no such verb.
+    expect(verbCommand(task({ id: "step:ex-3:train", parentId: "workflow:ex-3", kind: "step", state: "running" }), "approve")).toEqual({ kind: "refused", reason: "approve is not available for this task" });
   });
 });

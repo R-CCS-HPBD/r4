@@ -1,4 +1,4 @@
-// /usage and /grants are read-only host verbs over usage.me and grants.mine.
+// /usage, /grants and bare /governance are read-only host verbs.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -121,6 +121,20 @@ const GRANT = {
   created_by: "admin",
   created_at: "2026-10-18T00:00:00+00:00",
 };
+const OVERVIEW = {
+  ownership: {
+    records: [{ resource_type: "dataset", resource_id: "d1", owner_id: "u1", tier: "project" }],
+    count: 1,
+  },
+  quotas: {
+    quotas: [{ project_id: "p1", resource_type: "dataset", resource_id: "d1", max_count: 5, warn_count: 4 }],
+    count: 1,
+  },
+  audit: {
+    rows: [{ timestamp: "2026-10-18T00:00:00Z", actor: "admin", action: "ownership.grant", detail: "d1" }],
+    count: 1,
+  },
+};
 
 async function card(replies, line) {
   const ctx = makeHost(replies);
@@ -168,6 +182,93 @@ test("empty results say so", async () => {
   assert.deepEqual(usage.lines, [{ kind: "info", text: "usage — caller: no rows in range" }]);
   const grants = await card({ "grants.mine": { grants: [], count: null } }, "/grants");
   assert.deepEqual(grants.lines, [{ kind: "info", text: "grants — none received by the caller" }]);
+});
+
+test("bare /governance claims the host verb", async () => {
+  const { ctx, lines } = await card({ get_governance_overview: OVERVIEW }, "/governance");
+  assert.deepEqual(ctx.calls("get_governance_overview"), [
+    { method: "get_governance_overview", params: {}, timeoutMs: 20_000 },
+  ]);
+  assert.equal(ctx.calls("dispatch_slash_command").length, 0);
+  assert.equal(ctx.calls("send_message").length, 0);
+  assert.equal(ctx.calls("confirm_plan").length, 0);
+  assert.equal(ctx.of("slashOutput").length, 1);
+  assert.equal(ctx.card().command, "/governance");
+  assert.deepEqual(lines, [
+    { kind: "info", text: "Ownership (1)" },
+    { kind: "info", text: "  resource_type=dataset · resource_id=d1 · owner_id=u1 · tier=project" },
+    { kind: "info", text: "Quotas (1)" },
+    { kind: "info", text: "  project_id=p1 · resource_type=dataset · resource_id=d1 · max_count=5 · warn_count=4" },
+    { kind: "info", text: "Recent audit (1)" },
+    { kind: "info", text: "  timestamp=2026-10-18T00:00:00Z · actor=admin · action=ownership.grant · detail=d1" },
+  ]);
+});
+
+test("/governance renders empty sections as empty", async () => {
+  const { lines } = await card({
+    get_governance_overview: { ownership: [], quotas: { quotas: [] }, audit: { rows: [] } },
+  }, "/governance");
+  assert.deepEqual(lines, [
+    { kind: "info", text: "Ownership: empty" },
+    { kind: "info", text: "Quotas: empty" },
+    { kind: "info", text: "Recent audit: empty" },
+  ]);
+});
+
+test("/governance keeps per-section errors visible beside readable sections", async () => {
+  const { lines } = await card({
+    get_governance_overview: {
+      ownership: { error: "ownership read denied" },
+      quotas: { quotas: [] },
+      audit: { error: "audit read denied" },
+    },
+  }, "/governance");
+  assert.deepEqual(lines, [
+    { kind: "error", text: "Ownership: ownership read denied" },
+    { kind: "info", text: "Quotas: empty" },
+    { kind: "error", text: "Recent audit: audit read denied" },
+  ]);
+});
+
+test("/governance reports a wholly malformed reply instead of empty data", async () => {
+  for (const reply of [null, {}, { ownership: "bad", quotas: null, audit: 42 }]) {
+    const { lines } = await card({ get_governance_overview: reply }, "/governance");
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].kind, "error");
+    assert.match(lines[0].text, /^governance: governance overview: malformed reply/);
+    assert.doesNotMatch(lines[0].text, /Ownership: empty|Quotas: empty|Recent audit: empty/);
+  }
+});
+
+test("/governance preserves bridge authentication recovery", async () => {
+  const { lines } = await card({
+    get_governance_overview: new BridgeRequestError("Authentication failed", "/connect"),
+  }, "/governance");
+  assert.deepEqual(lines, [{ kind: "error", text: "governance: Authentication failed\n  → /connect" }]);
+});
+
+test("non-bare /governance retains generic bridge dispatch", async () => {
+  const ctx = makeHost({
+    dispatch_slash_command: { handled: true, output: [{ kind: "info", text: "legacy governance quotas" }] },
+  });
+  await ctx.host.initialize();
+  await ctx.host.send("/governance quotas");
+  assert.deepEqual(ctx.calls("dispatch_slash_command"), [{
+    method: "dispatch_slash_command",
+    params: { command: "/governance quotas" },
+    timeoutMs: Number.POSITIVE_INFINITY,
+  }]);
+  assert.equal(ctx.calls("get_governance_overview").length, 0);
+  assert.equal(ctx.calls("send_message").length, 0);
+  assert.equal(ctx.calls("confirm_plan").length, 0);
+  assert.deepEqual(ctx.card().lines, [{ kind: "info", text: "legacy governance quotas" }]);
+});
+
+test("/help governance lists the read-only host overview", async () => {
+  const entry = HOST_VERBS.find((row) => row.name === "governance");
+  assert.equal(entry?.help, "read-only ownership, quotas, and recent audit overview");
+  const { lines } = await card({}, "/help governance");
+  assert.deepEqual(lines, [{ kind: "info", text: `/governance — ${entry?.help}` }]);
 });
 
 for (const [verb, method, missing] of [

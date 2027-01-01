@@ -5,6 +5,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
+import pytest
+
 from r4.companion.cancellation import TurnCancellation
 from r4.companion.permissions import PermissionManager, PermissionMode
 from r4.companion.session_models import SessionMessage, UsageSummary
@@ -72,13 +74,17 @@ def _fake_session() -> SimpleNamespace:
         ),
     )
     messages: list[SessionMessage] = []
+    session_ref: list[SimpleNamespace] = []
 
     def send(text: str, **_kwargs: Any) -> str:
+        from r4.companion.model_resolution import ensure_model_ready
+
+        ensure_model_ready(session_ref[0])
         messages.append(SessionMessage(role="user", content=text))
         messages.append(SessionMessage(role="assistant", content="answer"))
         return "answer"
 
-    return SimpleNamespace(
+    session = SimpleNamespace(
         session_id="session-1",
         name="Demo",
         client=client,
@@ -98,6 +104,8 @@ def _fake_session() -> SimpleNamespace:
         usage_report=MagicMock(return_value={"total_tokens": 0}),
         export_markdown=MagicMock(return_value="# Demo"),
     )
+    session_ref.append(session)
+    return session
 
 
 def test_bridge_initialize_returns_bounded_state() -> None:
@@ -117,7 +125,7 @@ def test_bridge_initialize_returns_bounded_state() -> None:
     assert any(skill["name"] == "research" for skill in state["skills"])
 
 
-def test_bridge_initialize_auto_selects_ready_endpoint_when_unset() -> None:
+def test_bridge_defers_model_selection_to_the_first_turn() -> None:
     session = _fake_session()
     session.agent.model = None
     session.client.list_endpoints = MagicMock(
@@ -130,9 +138,14 @@ def test_bridge_initialize_auto_selects_ready_endpoint_when_unset() -> None:
     bridge = CompanionBridgeServer(client=session.client, store=FakeStore(session))
 
     state = bridge.initialize({})
+    assert state["session"]["model"] is None
+    assert state["session"]["needs_model_selection"] is True
+    session.client.list_endpoints.assert_not_called()
 
-    assert state["session"]["model"] == "live-model"
-    assert state["session"]["model_provisioned"] is True
+    result = bridge.send_message({"text": "hello"})
+    assert session.agent.model == "live-model"
+    assert result["state"]["session"]["model"] == "live-model"
+    assert result["state"]["session"]["model_provisioned"] is True
 
 
 def test_bridge_send_message_blocks_without_model() -> None:
@@ -1093,6 +1106,127 @@ def test_bridge_knowledge_graph_content() -> None:
         assert "graph_id" in str(exc)
     else:
         raise AssertionError("missing graph_id must raise")
+
+
+def test_bridge_knowledge_graph_discovery_reads() -> None:
+    session = _fake_session()
+    neighbors_page = {"neighbors": [{"id": "n-2"}], "offset": 20, "limit": 10}
+    find_page = {"rows": [{"id": "n-1"}], "more": True, "next_cursor": "20"}
+    knowledge = SimpleNamespace(
+        graph_neighbors=MagicMock(return_value=neighbors_page),
+        graph_find=MagicMock(return_value=find_page),
+    )
+    client = SimpleNamespace(knowledge=knowledge)
+    session.client = client
+    bridge = CompanionBridgeServer(client=client, store=FakeStore(session))
+    bridge._session = session
+
+    assert {"knowledge_graph_neighbors", "knowledge_graph_find"} <= BRIDGE_RPC_NAMES
+    assert (
+        bridge._dispatch(
+            "knowledge_graph_neighbors",
+            {
+                "graph_id": "g-abc",
+                "node_id": "n-1",
+                "rel": "r4:relatedTo",
+                "direction": "outgoing",
+                "node_type": "concept",
+                "collapse": "edge",
+                "offset": 20,
+                "limit": 10,
+            },
+        )
+        is neighbors_page
+    )
+    knowledge.graph_neighbors.assert_called_once_with(
+        "g-abc",
+        "n-1",
+        rel="r4:relatedTo",
+        direction="outgoing",
+        node_type="concept",
+        collapse="edge",
+        offset=20,
+        limit=10,
+    )
+
+    knowledge.graph_neighbors.reset_mock()
+    bridge._dispatch("knowledge_graph_neighbors", {"graph_id": "g-abc", "node_id": "n-1"})
+    knowledge.graph_neighbors.assert_called_once_with("g-abc", "n-1")
+
+    where = [{"attribute": "r4:score", "op": "ge", "value": 0.5}]
+    related = {"node": "n-0", "rel": "r4:relatedTo", "direction": "both"}
+    assert (
+        bridge._dispatch(
+            "knowledge_graph_find",
+            {
+                "graph_id": "g-abc",
+                "class_name": "r4:Dataset",
+                "q": "needle",
+                "node_type": "concept",
+                "where": where,
+                "related": related,
+                "cols": ["id", "label"],
+                "sort": "-r4:score",
+                "limit": 5,
+                "cursor": "20",
+            },
+        )
+        is find_page
+    )
+    knowledge.graph_find.assert_called_once_with(
+        "g-abc",
+        class_name="r4:Dataset",
+        q="needle",
+        node_type="concept",
+        where=where,
+        related=related,
+        cols=["id", "label"],
+        sort="-r4:score",
+        limit=5,
+        cursor="20",
+    )
+
+    knowledge.graph_find.reset_mock()
+    bridge._dispatch("knowledge_graph_find", {"graph_id": "g-abc"})
+    knowledge.graph_find.assert_called_once_with("g-abc")
+
+    knowledge.graph_neighbors.reset_mock()
+    knowledge.graph_find.reset_mock()
+    invalid_calls = (
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "limit": 0},
+        ),
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "limit": 101},
+        ),
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "offset": -1},
+        ),
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "offset": 10_001},
+        ),
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "include_invalidated": True},
+        ),
+        (
+            "knowledge_graph_neighbors",
+            {"graph_id": "g-abc", "node_id": "n-1", "include_invalidated": False},
+        ),
+        ("knowledge_graph_find", {"graph_id": "g-abc", "limit": 0}),
+        ("knowledge_graph_find", {"graph_id": "g-abc", "limit": 51}),
+        ("knowledge_graph_find", {"graph_id": "g-abc", "include_invalidated": True}),
+        ("knowledge_graph_find", {"graph_id": "g-abc", "include_invalidated": False}),
+    )
+    for method, params in invalid_calls:
+        with pytest.raises(ValueError):
+            bridge._dispatch(method, params)
+    knowledge.graph_neighbors.assert_not_called()
+    knowledge.graph_find.assert_not_called()
 
 
 def test_bridge_workflow_describe() -> None:

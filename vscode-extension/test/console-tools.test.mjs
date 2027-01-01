@@ -85,7 +85,7 @@ test("/help lists commands by category with the keys; /help <command> shows its 
   const text = ctx.card().lines[0].text;
   assert.match(text, /^companion:\n(?: {2}\/.*\n)* {2}\/sandbox — /m);
   assert.match(text, /hpc:\n {2}\/workflow — UMRS workflows/);
-  assert.match(text, /Esc Esc on an empty composer rewinds/);
+  assert.match(text, /Esc Esc on an empty composer asks whether to rewind \(Enter confirms\)/);
   await ctx.host.send("/help /workflow");
   assert.equal(ctx.card().lines[0].text, "/workflow — UMRS workflows\n  subcommands: list, run");
   await ctx.host.send("/help nope");
@@ -142,12 +142,12 @@ test("/worktree (ADR-108): list with the mode, enter, a refusal, mode; the agent
   assert.ok(!notices.some((t) => t.includes("not repeated")));
 });
 
-test("the Esc ladder: stop while running; Esc Esc within the window on an empty composer rewinds", () => {
+test("the Esc ladder: stop while running; Esc Esc within the window on an empty composer offers a rewind", () => {
   const base = { running: false, empty: true, canRewind: true, armedAt: 0, now: 10_000 };
   assert.deepEqual(escStep({ ...base, running: true, empty: false }), { action: "stop", armedAt: 0 });
   const first = escStep(base);
   assert.deepEqual(first, { action: "arm", armedAt: 10_000 });
-  assert.deepEqual(escStep({ ...base, armedAt: first.armedAt, now: 10_000 + ESC_DOUBLE_MS }), { action: "rewind", armedAt: 0 });
+  assert.deepEqual(escStep({ ...base, armedAt: first.armedAt, now: 10_000 + ESC_DOUBLE_MS }), { action: "offer-rewind", armedAt: 0 });
   assert.equal(escStep({ ...base, armedAt: first.armedAt, now: 10_001 + ESC_DOUBLE_MS }).action, "arm", "too slow re-arms");
   assert.equal(escStep({ ...base, empty: false }).action, "none", "a draft is never rewound over");
   assert.equal(escStep({ ...base, canRewind: false }).action, "none", "the ACP backend has no rewind");

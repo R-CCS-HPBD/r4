@@ -25,7 +25,9 @@ export type ActivityTab =
   | "notifications"
   | "todos";
 
-export type ConnectionState = "connecting" | "connected" | "degraded" | "disconnected";
+/** "demo": the offline adapter's sample data: nothing is connected (UX
+ * review 2026-12-30, tui-classic-rubric-07: it read "connected"). */
+export type ConnectionState = "connecting" | "connected" | "degraded" | "disconnected" | "demo";
 
 export interface ConnectionStatus {
   gateway: ConnectionState;

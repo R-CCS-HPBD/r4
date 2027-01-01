@@ -21,6 +21,7 @@ class _FakeSession:
         self.metadata: dict = {}
         self.permissions = PermissionManager(mode=PermissionMode.AUTO_SAFE)
         self.seen: dict = {}
+        self.agent = SimpleNamespace()
 
     def send(self, prompt: str) -> str:
         self.seen["mode"] = self.metadata.get("interaction_mode")

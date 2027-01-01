@@ -57,7 +57,10 @@ class DashboardCommand(CommandHandler):
         try:
             overview = client.dashboard.overview()
         except Exception as exc:  # noqa: BLE001
-            print(f"Error: dashboard unreachable: {exc}", file=sys.stderr)
+            if args.as_json:
+                print(json.dumps({"error": str(exc)}), file=sys.stderr)
+            else:
+                print(f"Error: dashboard unreachable: {exc}", file=sys.stderr)
             return 1
 
         if args.as_json:

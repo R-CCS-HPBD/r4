@@ -107,5 +107,6 @@ The platform supports three deployment tiers:
 ## Next Steps
 
 - **Install and authenticate:** [Chapter 2 — Quick Start](02-quickstart.md)
+- **Log in once for every site:** [Chapter 3 — Authentication](03-authentication.md#one-login-for-every-site)
 - **Deploy infrastructure:** [Chapter 16 — Deployment Overview](16-deployment.md)
 - **Explore demos:** [Chapter 22 — Demo Suite](22-demos.md)

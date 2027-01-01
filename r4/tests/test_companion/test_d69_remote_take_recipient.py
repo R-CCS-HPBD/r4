@@ -72,5 +72,4 @@ def test_remote_inbox_accepts_the_requested_recipient() -> None:
 
     assert remote.unread("sess-local01") == [expected]
     assert remote.take("sess-local01") == [expected]
-    assert [request["body"]["action"] for request in requests] == ["peek", "take", "ack"]
-    assert requests[-1]["body"]["acked_message_ids"] == [expected.message_id]
+    assert [request["body"]["action"] for request in requests] == ["peek", "take"]

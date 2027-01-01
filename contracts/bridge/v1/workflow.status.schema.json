@@ -6,6 +6,45 @@
   "x-bridge-protocol": 1,
   "$ref": "#/$defs/WorkflowStatusResult",
   "$defs": {
+    "WorkflowChunk": {
+      "type": "object",
+      "description": "One child run of a chunked workflow parent (UMRS ``WorkflowChunk``).",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "execution_id": {
+          "type": "string"
+        },
+        "durable_job_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "items": {
+          "type": "integer"
+        },
+        "input_manifest_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "execution_id",
+        "durable_job_id",
+        "status",
+        "items"
+      ],
+      "additionalProperties": true
+    },
     "WorkflowStatusResult": {
       "type": "object",
       "description": "workflow.status (``_serialize_workflow_status``).",
@@ -51,6 +90,12 @@
         },
         "source_sha256": {
           "type": "string"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkflowChunk"
+          }
         }
       },
       "required": [

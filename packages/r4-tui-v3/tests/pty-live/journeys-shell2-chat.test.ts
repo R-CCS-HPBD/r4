@@ -113,14 +113,14 @@ d("shell2 chat parity (fixture bridge)", () => {
   );
 
   it(
-    "a remote tool approval is a dock card; y sends venue_decide once (C3)",
+    "a remote tool approval is a dock card; 1 sends venue_decide once (C3)",
     async () => {
       await withLog(async (log) => {
         const tui = await spawnShell2(120, 40, { ...FRONTEND, R4_PTY_FIXTURE_ASK: "remote-approval", R4_PTY_FIXTURE_LOG: log });
         try {
           await idle(tui);
           await expectScreen(tui, "write results/remote.csv on the remote worker");
-          tui.send("y");
+          tui.send("1");
           const line = await traced(log, '"session.venue_decide"');
           expect(line).toContain('"decision":"once"');
           expect(line).toContain('"approval_id":"a-fx-1"');

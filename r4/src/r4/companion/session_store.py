@@ -125,6 +125,10 @@ class SessionExistsError(ValueError):
         self.session_id = session_id
 
 
+class _MalformedSnapshotError(ValueError):
+    """The remote journal returned a snapshot that cannot be loaded safely."""
+
+
 # The row columns load() decodes, with the JSON type each must hold.
 _ROW_JSON_TYPES: dict[str, type] = {
     "messages": list,
@@ -135,6 +139,55 @@ _ROW_JSON_TYPES: dict[str, type] = {
 
 
 _JSON_NAMES: dict[type, str] = {list: "array", dict: "object"}
+
+
+def _snapshot_json_field(value: Any, expected: type) -> Any | None:
+    """Decode a legacy JSON-text field and check its decoded container type."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return value if isinstance(value, expected) else None
+
+
+def _valid_snapshot_messages(value: Any) -> bool:
+    """Messages must have the fields load() reads, not just a list container."""
+    messages = _snapshot_json_field(value, list)
+    if messages is None:
+        return False
+    return all(
+        isinstance(message, dict)
+        and isinstance(message.get("role"), str)
+        and isinstance(message.get("content"), str)
+        and isinstance(message.get("timestamp", ""), str)
+        and isinstance(message.get("metadata", {}), dict)
+        for message in messages
+    )
+
+
+def _valid_snapshot_skills(value: Any) -> bool:
+    """Active skills are persisted as their string registry names."""
+    skills = _snapshot_json_field(value, list)
+    return skills is not None and all(isinstance(name, str) for name in skills)
+
+
+def _valid_snapshot_payload(payload: Any) -> bool:
+    """Validate nested snapshot fields before any local row is written."""
+    if not isinstance(payload, dict):
+        return False
+    for column, expected in _ROW_JSON_TYPES.items():
+        if column not in payload:
+            continue
+        if column == "messages":
+            if not _valid_snapshot_messages(payload[column]):
+                return False
+        elif column == "active_skills":
+            if not _valid_snapshot_skills(payload[column]):
+                return False
+        elif _snapshot_json_field(payload[column], expected) is None:
+            return False
+    return True
 
 
 def _decode_row_column(session_id: str, column: str, raw: Any) -> Any:
@@ -604,6 +657,8 @@ def _summary_lineage_accepted(
 class CompanionSessionStore:
     """Persist and retrieve sessions from sqlite."""
 
+    _REMOTE_SNAPSHOT_DEFAULT_LIMIT = 50
+
     def __init__(self, db_path: Path | None = None):
         self.db_path = Path(db_path) if db_path is not None else self._default_db_path()
         ensure_private_db(self.db_path)  # owner-only: it holds raw conversations
@@ -724,14 +779,19 @@ class CompanionSessionStore:
         # user-owned fields another command stored (archive, conclude,
         # rename) merge into THIS live copy inside the write transaction,
         # BEFORE the row is built, so a live save never stomps them.
-        with self._save_lock:
-            row, copy_id = self._write_row(session)
-        if copy_id is not None:
-            raise SessionConflictError(session.session_id, copy_id=copy_id)
+        row = self._save_local_row(session)
         # ADR-036 F2 (WP-04 first leg): mirror the save to the server journal
         self._mirror_snapshot(
             session, row["messages"], row["active_skills"], row["memory"], row["metadata"]
         )
+
+    def _save_local_row(self, session: CompanionSession) -> dict[str, Any]:
+        """Durably write the local row without contacting the journal."""
+        with self._save_lock:
+            row, copy_id = self._write_row(session)
+        if copy_id is not None:
+            raise SessionConflictError(session.session_id, copy_id=copy_id)
+        return row
 
     def save_subagent(
         self,
@@ -1232,6 +1292,7 @@ class CompanionSessionStore:
           * local moved only → re-mirror local row up
           * both moved → CONFLICT, newest timestamp wins, entry recorded
           * server-archived adoption → local archived_at stamped (clean only)
+          * never-mirrored local-only ids → uploaded, except child/conflict rows
         Local-only ids are NEVER deleted (creator-side content stays).
 
         Returns counters, or None when the journal is unavailable (the
@@ -1241,7 +1302,15 @@ class CompanionSessionStore:
             summaries = self._remote_snapshot_summaries(client)
         except Exception:  # noqa: BLE001 — journal optional
             summaries = None
-        if summaries is None:
+        # Trust boundary: the request omits ``limit``, so UMRS applies its
+        # 50-row default (maximum 200) and returns no continuation token. A
+        # full default page may omit remote rows; fail closed rather than
+        # clearing tombstones for sessions the page did not include.
+        if (
+            summaries is None
+            or len(summaries) >= self._REMOTE_SNAPSHOT_DEFAULT_LIMIT
+            or not self._valid_snapshot_summary_ids(summaries)
+        ):
             self._sync_errors += 1
             self._last_sync = {"mode": "degraded", "error": "journal unreachable"}
             return None
@@ -1249,14 +1318,18 @@ class CompanionSessionStore:
             "restored": 0,
             "adopted": 0,
             "reuploaded": 0,
+            "failed": 0,
             "archives_adopted": 0,
             "conflicts": 0,
             "skipped": 0,
         }
         with self._conn() as conn:
             local = self._local_row_markers(conn)
+            remote_ids = {str(snap.get("session_id") or "") for snap in summaries}
+            self._reconcile_local_only(conn, client, local, remote_ids, counters)
             for snap in summaries:
                 self._reconcile_row(conn, client, snap, local, counters)
+            self._reconcile_absent_tombstones(conn, remote_ids, counters)
         self._reconcile_last = {
             **counters,
             "at": datetime.now(timezone.utc).isoformat(),
@@ -1275,6 +1348,25 @@ class CompanionSessionStore:
                 metadata = {}
             markers[str(sid)] = (str(updated or ""), metadata)
         return markers
+
+    def _reconcile_local_only(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        local: dict[str, tuple[str, dict[str, Any]]],
+        remote_ids: set[str],
+        counters: dict[str, int],
+    ) -> None:
+        """Upload local rows that have no journal row or mirror base."""
+        for sid, (_updated, metadata) in local.items():
+            if sid in remote_ids or metadata.get("_mirror_marker"):
+                continue
+            if metadata.get("session_kind") == "subagent" or metadata.get("conflict_copy_of"):
+                continue
+            if self._mirror_row_up(conn, client, sid):
+                counters["reuploaded"] += 1
+            else:
+                counters["failed"] += 1
 
     def _reconcile_row(
         self,
@@ -1322,14 +1414,35 @@ class CompanionSessionStore:
             return
         self._reconcile_clean(conn, client, sid, moved_remote, moved_local, counters)
 
+    def _reconcile_absent_tombstones(
+        self,
+        conn: sqlite3.Connection,
+        remote_ids: set[str],
+        counters: dict[str, int],
+    ) -> None:
+        """Clear delete tombstones whose rows are absent from a valid listing."""
+        for sid in self._tombstoned_ids(conn) - remote_ids:
+            conn.execute(
+                "DELETE FROM session_delete_tombstones WHERE session_id = ?",
+                (sid,),
+            )
+            counters["tombstones_resolved"] = counters.get("tombstones_resolved", 0) + 1
+
     def _reconcile_absent(
         self, conn: sqlite3.Connection, client: "Client", sid: str, counters: dict[str, int]
     ) -> None:
         """A journal row with no local row: restore it, unless tombstoned."""
         # WP-04 G-P6-1 round 2: tombstoned deletes never resurrect.
         if sid not in self._tombstoned_ids(conn):
-            counters["restored"] += self._restore_snapshot_row(conn, client, sid)
+            restored = self._restore_snapshot_row_status(conn, client, sid)
+            if restored is None:
+                return
+            if restored:
+                counters["restored"] += 1
+            else:
+                counters["failed"] += 1
             return
+        counters["tombstones_retried"] = counters.get("tombstones_retried", 0) + 1
         try:
             self._delete_journal_row(client, sid)
             conn.execute(
@@ -1338,6 +1451,7 @@ class CompanionSessionStore:
             )
             counters["tombstones_resolved"] = counters.get("tombstones_resolved", 0) + 1
         except Exception:  # noqa: BLE001 — journal optional, retry next pass
+            counters["failed"] += 1
             conn.execute(
                 "UPDATE session_delete_tombstones SET retries = retries + 1 WHERE session_id = ?",
                 (sid,),
@@ -1375,15 +1489,18 @@ class CompanionSessionStore:
         kept as a loser copy first, so neither side's turns are lost.
         """
         if action == journal_reconcile.CONFLICT_COPY:
-            self._reconcile_revision_conflict(conn, client, sid, counters, markers)
+            self._adopt_with_loser_copy(conn, client, sid, counters, markers)
         elif action == journal_reconcile.ADOPT:
-            counters["adopted"] += self._apply_snapshot_row(conn, client, sid)
+            self._adopt_snapshot(conn, client, sid, counters)
         elif action == journal_reconcile.REUPLOAD:
-            counters["reuploaded"] += self._mirror_row_up(conn, client, sid)
+            if self._mirror_row_up(conn, client, sid):
+                counters["reuploaded"] += 1
+            else:
+                counters["failed"] += 1
         else:
             counters["skipped"] += 1
 
-    def _reconcile_revision_conflict(
+    def _adopt_with_loser_copy(
         self,
         conn: sqlite3.Connection,
         client: "Client",
@@ -1401,19 +1518,30 @@ class CompanionSessionStore:
             copy_id = self._insert_journal_loser(conn, sid)
         except Exception:  # noqa: BLE001 — never adopt over an uncopied row
             _logger.warning("reconcile: conflict copy of %s failed", sid, exc_info=True)
-            counters["skipped"] += 1
+            counters["failed"] += 1
             return
         counters["conflict_copies"] = counters.get("conflict_copies", 0) + 1
         try:
-            adopted = self._apply_snapshot_row(conn, client, sid)
+            adopted = self._adopt_snapshot(conn, client, sid, counters)
         except Exception:  # noqa: BLE001 — copy kept; the next pass adopts
             _logger.warning("reconcile: adopting %s failed", sid, exc_info=True)
-            adopted = 0
-        if not adopted:
-            counters["skipped"] += 1
+            counters["failed"] += 1
             return
-        counters["adopted"] += adopted
+        if not adopted:
+            return
         self._record_conflict_entry(conn, sid, *markers, "server", copy_id=copy_id)
+
+    def _adopt_snapshot(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        sid: str,
+        counters: dict[str, int],
+    ) -> int:
+        """Count an adoption only when its snapshot was applied."""
+        adopted = self._apply_snapshot_row(conn, client, sid)
+        counters["adopted" if adopted else "failed"] += 1
+        return adopted
 
     def _reconcile_clean(
         self,
@@ -1428,9 +1556,12 @@ class CompanionSessionStore:
         if not moved_remote and not moved_local:
             counters["skipped"] += 1
         elif moved_remote:
-            counters["adopted"] += self._apply_snapshot_row(conn, client, sid)
+            self._adopt_snapshot(conn, client, sid, counters)
         else:
-            counters["reuploaded"] += self._mirror_row_up(conn, client, sid)
+            if self._mirror_row_up(conn, client, sid):
+                counters["reuploaded"] += 1
+            else:
+                counters["failed"] += 1
 
     def _try_archive_adoption(
         self,
@@ -1475,10 +1606,13 @@ class CompanionSessionStore:
     ) -> None:
         """Both moved: newest timestamp wins; the entry is RECORDED (never silent)."""
         if self._ts_newer(remote_marker, local_updated):
-            counters["adopted"] += self._apply_snapshot_row(conn, client, sid)
-            winner = "server"
+            self._adopt_with_loser_copy(conn, client, sid, counters, (local_updated, remote_marker))
+            return
         else:
-            counters["reuploaded"] += self._mirror_row_up(conn, client, sid)
+            if self._mirror_row_up(conn, client, sid):
+                counters["reuploaded"] += 1
+            else:
+                counters["failed"] += 1
             winner = "local"
         counters["conflicts"] += 1
         self._record_conflict_entry(conn, sid, local_updated, remote_marker, winner)
@@ -1508,14 +1642,34 @@ class CompanionSessionStore:
         )
 
     def _remote_snapshot_summaries(self, client: "Client") -> list[dict[str, Any]] | None:
-        """Fetch the summary list; None means mirroring is off/unavailable."""
+        """Fetch a valid summary list; None means off, unavailable, or malformed."""
         if not _snapshot_enabled():
             return None
         sync = getattr(client, "get", None)
         if sync is None:
             return None
-        listing = sync(f"{journal_prefix(client)}/companion/sessions") or {}
-        return listing.get("snapshots") or []
+        listing = sync(
+            f"{journal_prefix(client)}/companion/sessions",
+            params={"include_archived": "true"},
+        )
+        return self._validated_snapshot_summaries(listing)
+
+    @staticmethod
+    def _validated_snapshot_summaries(listing: Any) -> list[dict[str, Any]] | None:
+        """Reject malformed listings instead of treating them as an empty journal."""
+        if not isinstance(listing, dict):
+            return None
+        snapshots = listing.get("snapshots")
+        if not isinstance(snapshots, list):
+            return None
+        if not all(isinstance(summary, dict) for summary in snapshots):
+            return None
+        return snapshots
+
+    @staticmethod
+    def _valid_snapshot_summary_ids(summaries: list[dict[str, Any]]) -> bool:
+        """Require an ID on every row before absence can be authoritative."""
+        return all(str(summary.get("session_id") or "") for summary in summaries)
 
     @classmethod
     def _adopt_journal_fields(cls, payload: dict[str, Any], detail: dict[str, Any]) -> None:
@@ -1572,32 +1726,74 @@ class CompanionSessionStore:
                     return "not-found"
                 if _payload_is_subagent(snapshot[0]):
                     return "subagent"
+            except Exception:  # noqa: BLE001 — journal optional
+                return "unavailable"
+            try:
                 self._insert_journal_snapshot(conn, session_id, *snapshot)
+            except (OSError, sqlite3.Error):
+                raise
             except Exception:  # noqa: BLE001 — journal optional
                 return "unavailable"
         return "pulled"
 
     def _restore_snapshot_row(self, conn, client: "Client", sid: str) -> int:
         """Insert one absent local row from its snapshot; 0 if present/skipped."""
+        try:
+            restored = self._restore_snapshot_row_status(
+                conn,
+                client,
+                sid,
+                tolerate_failures=False,
+            )
+            return restored or 0
+        except _MalformedSnapshotError:
+            return 0
+
+    def _restore_snapshot_row_status(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        sid: str,
+        *,
+        tolerate_failures: bool = True,
+    ) -> int | None:
+        """Restore a row; None distinguishes an intentional subagent skip."""
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sid,)).fetchone():
             return 0
-        snapshot = self._journal_snapshot(client, sid)
-        if snapshot is None or _payload_is_subagent(snapshot[0]):
+        try:
+            snapshot = self._journal_snapshot(client, sid)
+        except Exception:  # noqa: BLE001 — journal optional, retry next pass
+            if not tolerate_failures:
+                raise
             return 0
-        self._insert_journal_snapshot(conn, sid, *snapshot)
+        if snapshot is None:
+            return 0
+        if _payload_is_subagent(snapshot[0]):
+            return None
+        try:
+            self._insert_journal_snapshot(conn, sid, *snapshot)
+        except (OSError, sqlite3.Error):
+            raise
+        except Exception:  # noqa: BLE001 — journal optional, retry next pass
+            if not tolerate_failures:
+                raise
+            return 0
         return 1
 
     @staticmethod
     def _journal_snapshot(client: "Client", sid: str) -> tuple[Any, dict[str, Any]] | None:
-        """GET one journal row as (payload, detail); None when absent or unreadable."""
+        """GET one journal row; malformed nested fields raise for the unavailable path."""
         detail = client.get(f"{journal_prefix(client)}/companion/sessions/{sid}") or {}
         # Absent rows (404-shaped empty dict) never insert an empty shell.
         if str(detail.get("session_id") or "") != sid:
             return None
         try:
-            return json.loads(detail.get("payload") or "{}"), detail
+            payload = json.loads(detail.get("payload") or "{}")
         except json.JSONDecodeError:
             return None
+        if not _valid_snapshot_payload(payload):
+            raise _MalformedSnapshotError("malformed journal snapshot payload")
+        return payload, detail
 
     def _insert_journal_snapshot(
         self, conn: sqlite3.Connection, sid: str, payload: Any, detail: dict[str, Any]
@@ -1664,7 +1860,7 @@ class CompanionSessionStore:
             payload = json.loads(detail.get("payload") or "{}")
         except (TypeError, json.JSONDecodeError):
             return False
-        if not isinstance(payload, dict):
+        if not _valid_snapshot_payload(payload):
             return False
         self._adopt_journal_fields(payload, detail)
         with self._conn() as conn:
@@ -1673,14 +1869,28 @@ class CompanionSessionStore:
             )
         return True
 
+    @staticmethod
+    def _snapshot_payload(detail: dict[str, Any]) -> dict[str, Any] | None:
+        """Decode a journal payload and reject malformed nested session fields."""
+        raw = detail.get("payload")
+        if raw is None or raw == "":
+            return None
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        return payload if _valid_snapshot_payload(payload) else None
+
     def _apply_snapshot_row(self, conn, client: "Client", sid: str) -> int:
         """Server-wins overwrite of an EXISTING row (reconcile adoptions)."""
-        detail = client.get(f"{journal_prefix(client)}/companion/sessions/{sid}") or {}
-        if str(detail.get("session_id") or "") != sid:
-            return 0
         try:
-            payload = json.loads(detail.get("payload") or "{}")
-        except json.JSONDecodeError:
+            detail = client.get(f"{journal_prefix(client)}/companion/sessions/{sid}") or {}
+        except Exception:  # noqa: BLE001 — journal optional; retry next pass
+            return 0
+        if not isinstance(detail, dict) or str(detail.get("session_id") or "") != sid:
+            return 0
+        payload = self._snapshot_payload(detail)
+        if payload is None:
             return 0
         self._adopt_journal_fields(payload, detail)
         self._insert_snapshot_row(conn, sid, payload, fallback_name=str(detail.get("name") or ""))
@@ -1697,6 +1907,8 @@ class CompanionSessionStore:
             return 0
         name, created_at, updated_at, messages, skills, memory, metadata, model = row
         meta_obj = self._decode_json_object(metadata)
+        if meta_obj.get("session_kind") == "subagent" or meta_obj.get("conflict_copy_of"):
+            return 0
         blob = json.dumps(
             {
                 "id": sid,
@@ -1858,6 +2070,20 @@ class CompanionSessionStore:
                 (session_id,),
             ).fetchone()
         return dict(found) if found is not None else None
+
+    def subagent_recovery_rows(self, parent_session_id: str) -> list[dict[str, Any]]:
+        """Metadata-only descendants for orphan recovery; transcript blobs stay unread."""
+        out: list[dict[str, Any]] = []
+        with self._conn() as conn:
+            rows = conn.execute("SELECT id, metadata FROM sessions").fetchall()
+        for session_id, raw in rows:
+            metadata = self._decode_json_object(raw)
+            if metadata.get("session_kind") != "subagent":
+                continue
+            if str(metadata.get("parent_session_id") or "") != parent_session_id:
+                continue
+            out.append({"id": session_id, "metadata": metadata})
+        return out
 
     def list_sessions(
         self,
@@ -2563,6 +2789,31 @@ class CompanionSessionStore:
         silently re-written by later saves. Defaults to ``local`` — the
         honest venue for every client-created session.
         """
+        session = self._new_session(client, name, model=model, venue=venue)
+        self.save(session)
+        return session
+
+    def create_session_local(
+        self,
+        client: "Client",
+        name: str | None = None,
+        *,
+        model: str | None = None,
+        venue: str = DEFAULT_VENUE,
+    ) -> CompanionSession:
+        """Create durably without making bridge startup wait for the journal."""
+        session = self._new_session(client, name, model=model, venue=venue)
+        self._save_local_row(session)
+        return session
+
+    def _new_session(
+        self,
+        client: "Client",
+        name: str | None,
+        *,
+        model: str | None,
+        venue: str,
+    ) -> CompanionSession:
         validate_venue(venue)
         session_id = str(uuid.uuid4())
         session_name = name or f"Session {datetime.now().strftime('%Y-%m-%d %H:%M')}"
@@ -2571,7 +2822,6 @@ class CompanionSessionStore:
         )
         session.metadata.setdefault("venue", venue)
         self._bind_subagent_recorder(session)
-        self.save(session)
         return session
 
     def set_state(self, session_id: str, state: str) -> bool:

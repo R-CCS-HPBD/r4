@@ -548,6 +548,7 @@ test("concurrent send in the same session is rejected without forwarding another
 
   assert.equal(client.requests.filter((request) => request.method === "chat/send").length, 1);
   assert.equal(messagesOfType(harness.posted, "error")[0].message, "This chat is already responding.");
+  assert.equal(messagesOfType(harness.posted, "error")[0].turn, undefined, "a refused send is not a failed turn");
   assert.equal(harness.supervisors[0].disposed, 0);
   harness.send({ type: "cancel", sessionId: "session-new" });
   chat.reject(abortError());
@@ -670,7 +671,10 @@ test("crash resets transport and restart creates a clean supervisor", async () =
 
   harness.send({ type: "send", text: "Crash" });
   await waitFor(() => messagesOfType(harness.posted, "error").length === 1, "crash handling");
-  assert.equal(messagesOfType(harness.posted, "error")[0].message, "ACP crashed transport closed");
+  assert.equal(
+    messagesOfType(harness.posted, "error")[0].message,
+    "The R4 agent is not running (ACP crashed transport closed). Press Restart agent in the status line at the bottom, then send again.",
+  );
   assert.equal(harness.supervisors[0].disposed, 1);
   assert.equal(crashedClient.removals.notification, 1);
 
@@ -849,6 +853,74 @@ test("runWorkflow forwards parameters, inputFiles, and wait to the agent", async
   assert.deepEqual(trigger.parameters, { threshold: 0.8 });
   assert.deepEqual(trigger.input_files, ["s3://bucket/scan.tif"]);
   assert.equal(trigger.wait, true);
+});
+
+// ADR-139: `r4 acp` says how far a cancel got and names a start refused for want of a plan.
+function studioClient(answer) {
+  return createClient({
+    request: async (method, params) => {
+      if (method === "sessions/list") return { sessions: [] };
+      if (method === "projects/list") return { projects: [], current: null };
+      if (method === "workflows/list") return { workflows: [], count: 0 };
+      if (method === "knowledge/graph" || method === "research/loops") throw new Error("unconfigured");
+      return answer(method, params);
+    },
+  });
+}
+
+async function cancelRunWith(answer) {
+  const vscodeStub = require(vscodeStubPath);
+  const infos = [];
+  const requests = [];
+  vscodeStub.window.showInformationMessage = async (message) => void infos.push(message);
+  try {
+    const client = studioClient((method, params) => {
+      requests.push(method);
+      assert.equal(method, "workflows/cancel");
+      assert.deepEqual(params, { execution_id: "exec-9" });
+      return answer;
+    });
+    const harness = createHarness({ clients: [client] });
+    harness.send({ type: "cancelExecution", executionId: "exec-9" });
+    await waitFor(() => requests.length === 1, "workflows/cancel");
+    await waitFor(() => messagesOfType(harness.posted, "studioState").length >= 1, "Studio read again");
+    return infos;
+  } finally {
+    delete vscodeStub.window.showInformationMessage;
+  }
+}
+
+test("cancelExecution shows the sentence the cancel answered", async () => {
+  const message = "The scheduler accepted the cancel; the end of the work is not confirmed yet, so it may still be running.";
+  assert.deepEqual(await cancelRunWith({ ok: true, status: "cancelled", cancel_state: "cancel_acknowledged", message }), [`R4: Run exec-9: ${message}`]);
+});
+
+test("cancelExecution says nothing more when the answer carries no sentence", async () => {
+  assert.deepEqual(await cancelRunWith({ ok: true, status: "cancelled" }), []);
+});
+
+test("runWorkflow refused for want of a plan: Studio shows the answer whole, with its commands", async () => {
+  const text = `Internal error: nothing was started. This project starts a workflow only from a plan: \`r4 workflow plan NAME ... --output plan.json\`, read the plan, then \`r4 workflow commit NAME --plan plan.json\`. ${"A run definition has no plan of its own. ".repeat(12)}End`;
+  assert.ok(text.length > 500, "longer than the cut of an ordinary failure");
+  const failing = (data) =>
+    studioClient((method) => {
+      assert.equal(method, "workflows/trigger");
+      throw Object.assign(acpRequestError(text), { code: -32603, data });
+    });
+  const refused = createHarness({ clients: [failing({ code: "workflows.plan_required" })] });
+  refused.send({ type: "runWorkflow", workflowName: "relax" });
+  await waitFor(() => messagesOfType(refused.posted, "paneError").length === 1, "pane error");
+  assert.deepEqual({ ...messagesOfType(refused.posted, "paneError")[0] }, { type: "paneError", pane: "studio", message: `${text}.`, action: true });
+  assert.equal(messagesOfType(refused.posted, "error").at(-1).message, `${text}.`);
+  assert.equal(messagesOfType(refused.posted, "status").some(({ status }) => status === "disconnected"), false);
+
+  // Any other refusal keeps the pane's own sentence and its cut.
+  const other = createHarness({ clients: [failing({ code: "workflows.not_found" })] });
+  other.send({ type: "runWorkflow", workflowName: "relax" });
+  await waitFor(() => messagesOfType(other.posted, "paneError").length === 1, "pane error");
+  const said = messagesOfType(other.posted, "paneError")[0].message;
+  assert.match(said, /^Studio could not do that: Internal error: nothing was started\./);
+  assert.ok(!said.endsWith("End."), "cut at the usual length");
 });
 
 test("refreshKnowledge posts a knowledgeState snapshot for the current project", async () => {
@@ -1325,4 +1397,575 @@ test("bridge backend without a Python that has r4: says so once, no repeated pro
   } finally {
     vscodeStub.workspace.getConfiguration = original;
   }
+});
+
+// Review 2026-12-30, D3 (vscode-acp-rubric-01): nothing typed is lost.
+test("ACP: a first message sent while the agent cannot start comes back with the reason and the next step", async () => {
+  const harness = createHarness({ clients: [] });
+  // No client to hand out: the supervisor's start() fails like a missing r4.
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw new Error("spawn /nowhere/r4 ENOENT");
+    },
+    dispose() {},
+  });
+  harness.send({ type: "send", text: "my long question that I do not want to lose" });
+  await waitFor(() => messagesOfType(harness.posted, "restoreDraft").length === 1, "text back");
+  const draft = messagesOfType(harness.posted, "restoreDraft")[0];
+  assert.equal(draft.text, "my long question that I do not want to lose");
+  assert.equal("sessionId" in draft, false, "no session existed yet");
+  const error = messagesOfType(harness.posted, "error").at(-1).message;
+  assert.match(error, /^The R4 agent is not running \(spawn \/nowhere\/r4 ENOENT\)\. Press Restart agent in the status line at the bottom, then send again\.$/);
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "disconnected");
+});
+
+test("ACP: the agent going away under a message hands the message back; an application error does not", async () => {
+  const chat = deferred();
+  const client = createClient({
+    request: async (method) => {
+      if (method === "sessions/create") return { session: { id: "session-new", name: "New", model: null, messages: [] } };
+      if (method === "chat/send") return chat.promise;
+      if (method === "sessions/list") return { sessions: [{ id: "session-new", name: "New" }] };
+      throw new Error(`Unexpected request: ${method}`);
+    },
+  });
+  const harness = createHarness({ clients: [client] });
+  harness.send({ type: "send", text: "hello after kill" });
+  await waitFor(() => client.requests.some((r) => r.method === "chat/send"), "chat request");
+  chat.reject(new Error("R4 ACP output closed"));
+  await waitFor(() => messagesOfType(harness.posted, "restoreDraft").length === 1, "text back");
+  assert.deepEqual(
+    { ...messagesOfType(harness.posted, "restoreDraft")[0] },
+    { type: "restoreDraft", sessionId: "session-new", text: "hello after kill" },
+  );
+  assert.match(messagesOfType(harness.posted, "error").at(-1).message, /not running \(R4 ACP output closed\)\. Press Restart agent/);
+});
+
+function acpRequestError(message) {
+  const error = new Error(message);
+  error.name = "AcpRequestError";
+  return error;
+}
+
+test("ACP: an application error on a message leaves the draft and the status alone", async () => {
+  const client = createClient({
+    request: async (method) => {
+      if (method === "sessions/create") return { session: { id: "session-new", name: "New", model: null, messages: [] } };
+      if (method === "chat/send") throw acpRequestError("Model quota exceeded");
+      if (method === "sessions/list") return { sessions: [{ id: "session-new", name: "New" }] };
+      return {};
+    },
+  });
+  const harness = createHarness({ clients: [client] });
+  harness.send({ type: "send", text: "a question the model refused" });
+  await waitFor(() => messagesOfType(harness.posted, "error").length === 1, "the error");
+  await waitFor(() => messagesOfType(harness.posted, "sessionState").at(-1)?.state === "error", "turn closed");
+  assert.equal(messagesOfType(harness.posted, "error")[0].message, "Model quota exceeded", "the plain message, no restart advice");
+  // Repair round 1 (vscode-bridge-rubric-17): a failed turn is flagged as one on this backend too,
+  // so the cut reply is marked and the row offers "Edit and send again".
+  assert.equal(messagesOfType(harness.posted, "error")[0].turn, true);
+  assert.equal(messagesOfType(harness.posted, "restoreDraft").length, 0, "the message is in the transcript, not handed back");
+  assert.equal(messagesOfType(harness.posted, "status").some(({ status }) => status === "disconnected"), false);
+});
+
+// Repair round 1: the composer does not send while the status reads
+// "connecting", so no failure of the opening request may leave it there.
+test("ACP: a sessions list that answers with an error does not leave the status at connecting", async () => {
+  const client = createClient({
+    request: async (method) => {
+      if (method === "sessions/list") throw acpRequestError("sessions store is locked");
+      return {};
+    },
+  });
+  const harness = createHarness({ clients: [client] });
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "error").length === 1, "the error");
+  assert.equal(messagesOfType(harness.posted, "error")[0].message, "sessions store is locked");
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "ready", "the agent process is up");
+});
+
+test("ACP: ready is said when the agent is up, before the model inventory answers", async () => {
+  const harness = createHarness({ clients: [createClient()] });
+  const inventory = deferred();
+  let asked = 0;
+  harness.provider.refreshInventory = () => {
+    asked += 1;
+    return inventory.promise;
+  };
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "status").at(-1)?.status === "ready", "ready while the inventory is out");
+  assert.equal(asked, 1, "asked once, and not waited for");
+  inventory.resolve();
+});
+
+test("ACP: an opening request refused before the agent client exists reads disconnected", async () => {
+  const harness = createHarness({ clients: [] });
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw acpRequestError("initialize refused");
+    },
+    dispose() {},
+  });
+  harness.send({ type: "restart" });
+  await waitFor(() => messagesOfType(harness.posted, "error").length === 1, "the error");
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "disconnected");
+});
+
+test("ACP: the advice to send again is given only for a message", async () => {
+  const harness = createHarness({ clients: [] });
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw new Error("R4 ACP output closed");
+    },
+    dispose() {},
+  });
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "error").length === 1, "the error");
+  assert.equal(messagesOfType(harness.posted, "error")[0].message, "The R4 agent is not running (R4 ACP output closed). Press Restart agent in the status line at the bottom.");
+});
+
+test("ACP: Refresh that brings the agent back says ready, so the composer is not left off", async () => {
+  const harness = createHarness({ clients: [createClient()] });
+  harness.send({ type: "refresh" });
+  await waitFor(() => messagesOfType(harness.posted, "status").some(({ status }) => status === "ready"), "ready");
+});
+
+// Review 2026-12-30, H8 (vscode-acp-rubric-19).
+test("the editor chip names workspace files only", async () => {
+  const vscodeStub = require(vscodeStubPath);
+  const original = { editor: vscodeStub.window.activeTextEditor, rel: vscodeStub.workspace.asRelativePath };
+  const chipFor = (uri, selection = { isEmpty: true }) => {
+    vscodeStub.window.activeTextEditor = { document: { uri }, selection };
+    const harness = createHarness();
+    harness.posted.length = 0;
+    harness.provider.postEditorContext();
+    return messagesOfType(harness.posted, "editorContext").at(-1).chip;
+  };
+  // Like VS Code: a path under the folder becomes relative, anything else stays as it is.
+  vscodeStub.workspace.asRelativePath = (uri) => (uri.fsPath.startsWith("/ws/") ? uri.fsPath.slice(4) : uri.fsPath);
+  try {
+    assert.equal(chipFor({ scheme: "file", fsPath: "/ws/src/app.ts", path: "/ws/src/app.ts" }), "src/app.ts");
+    assert.equal(
+      chipFor({ scheme: "file", fsPath: "/ws/src/app.ts", path: "/ws/src/app.ts" }, { isEmpty: false, start: { line: 2 }, end: { line: 8 } }),
+      "src/app.ts#3-9",
+    );
+    assert.equal(chipFor({ scheme: "vscode", fsPath: "/keybindings.json", path: "/keybindings.json" }), null, "Default Keybindings");
+    assert.equal(chipFor({ scheme: "untitled", fsPath: "Untitled-1", path: "Untitled-1" }), null);
+    assert.equal(chipFor({ scheme: "output", fsPath: "/ws/log", path: "/ws/log" }), null);
+    assert.equal(chipFor({ scheme: "file", fsPath: "/elsewhere/notes.md", path: "/elsewhere/notes.md" }), null, "outside the workspace");
+  } finally {
+    vscodeStub.window.activeTextEditor = original.editor;
+    vscodeStub.workspace.asRelativePath = original.rel;
+  }
+});
+
+test("Focus Agent before the webview is ready is held, then posted once when it says ready", async () => {
+  const harness = createHarness();
+  harness.provider.focusComposer();
+  assert.equal(messagesOfType(harness.posted, "focusComposer").length, 0, "nothing listens yet: a post now would be dropped");
+  // A message without this view's token does not release it.
+  harness.rawSend({ type: "ready" });
+  assert.equal(messagesOfType(harness.posted, "focusComposer").length, 0);
+  harness.send({ type: "ready" });
+  assert.equal(messagesOfType(harness.posted, "focusComposer").length, 1);
+  harness.send({ type: "ready" });
+  assert.equal(messagesOfType(harness.posted, "focusComposer").length, 1, "not repeated on a later ready");
+  // A mounted view gets it at once.
+  harness.provider.focusComposer();
+  assert.equal(messagesOfType(harness.posted, "focusComposer").length, 2);
+});
+
+test("a Research Companion row offers its opening line to the composer, then the caret; never over a draft", async () => {
+  const harness = createHarness();
+  harness.provider.focusComposer("Find and summarize research papers on: ");
+  assert.equal(messagesOfType(harness.posted, "restoreDraft").length, 0, "held with the focus request");
+  harness.send({ type: "ready" });
+  const sent = harness.posted.filter((message) => message.type === "restoreDraft" || message.type === "focusComposer");
+  assert.deepEqual(sent, [{ type: "restoreDraft", text: "Find and summarize research papers on: " }, { type: "focusComposer" }]);
+  // No `force`: the webview puts it into an empty composer only (D3).
+  assert.equal("force" in sent[0], false);
+});
+
+// ── Review 2026-12-30, slice 4: honest status ───────────────────────────────
+
+function withBackend(backend, run) {
+  const vscodeStub = require(vscodeStubPath);
+  const original = { config: vscodeStub.workspace.getConfiguration, run: vscodeStub.commands.executeCommand };
+  const executed = [];
+  vscodeStub.workspace.getConfiguration = () => ({ get: (key, fallback) => (key === "agent.backend" ? backend : fallback) });
+  vscodeStub.commands.executeCommand = async (...args) => void executed.push(args);
+  return Promise.resolve(run(executed)).finally(() => {
+    vscodeStub.workspace.getConfiguration = original.config;
+    vscodeStub.commands.executeCommand = original.run;
+  });
+}
+
+/** A bridge whose chat works; `r4 acp` (the supervisor) does not start. */
+function bridgeHarnessWithoutAcp() {
+  const harness = createHarness({ clients: [] });
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw new Error("R4 ACP output closed");
+    },
+    dispose() {},
+  });
+  const calls = [];
+  harness.provider.setBridgeFactory(() => ({
+    async request(method) {
+      calls.push(method);
+      if (method === "get_event_log") return { events: [{ id: "e1", message: "turn done" }] };
+      if (method === "get_backend_dashboard") return { dashboard: { readiness: { ready: true } } };
+      throw new Error(`no ${method} in this test`);
+    },
+    onNotification: () => () => undefined,
+    onEvent: () => () => undefined,
+    async shutdown() {},
+  }));
+  // The chat's own host is not under test: the view has one already.
+  harness.provider.bridgeHost = { dispose() {} };
+  harness.provider.bridge = harness.provider.bridgeFactory();
+  return { harness, calls };
+}
+
+for (const message of [
+  { type: "refreshSystem" },
+  { type: "setSkillActive", sessionId: "s-1", name: "plot", active: true },
+  { type: "checkMcpHealth", serverId: "srv" },
+  { type: "describeWorkflow", workflowName: "align" },
+]) {
+  test(`${message.type} is a request the view can make: no "invalid request" in the footer`, async () => {
+    const requests = [];
+    const client = createClient({
+      request: async (method) => {
+        requests.push(method);
+        if (method === "skills/set_active") return { skills: [], session_id: "s-1" };
+        return {};
+      },
+    });
+    const harness = createHarness({ clients: [client] });
+    harness.send(message);
+    await waitFor(() => requests.length > 0, "the request reached the agent");
+    await tick();
+    assert.deepEqual(messagesOfType(harness.posted, "error").filter((e) => /invalid request/i.test(e.message)), []);
+  });
+}
+
+test("a view message the host cannot read is logged, never shown as an error in the footer", async () => {
+  const harness = createHarness();
+  const warned = [];
+  const original = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  try {
+    harness.send({ type: "noSuchRequest" });
+    harness.send({ type: "setSkillActive" });
+    await tick();
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(messagesOfType(harness.posted, "error"), []);
+  assert.equal(warned.length, 2);
+  assert.match(warned[0], /noSuchRequest/);
+});
+
+test("a message too long to send is said and handed back, not dropped", async () => {
+  const harness = createHarness();
+  const text = "x".repeat(100_001);
+  harness.send({ type: "send", text });
+  await waitFor(() => messagesOfType(harness.posted, "restoreDraft").length === 1, "text back");
+  assert.equal(messagesOfType(harness.posted, "restoreDraft")[0].text, text);
+  assert.match(messagesOfType(harness.posted, "error")[0].message, /could not be sent/);
+});
+
+test("bridge backend: Studio failing to read r4 acp is said in Studio and leaves the chat's status alone", async () => {
+  await withBackend("bridge", async () => {
+    const { harness } = bridgeHarnessWithoutAcp();
+    harness.send({ type: "refreshStudio" });
+    await waitFor(() => messagesOfType(harness.posted, "paneError").length === 1, "pane error");
+    const pane = messagesOfType(harness.posted, "paneError")[0];
+    assert.equal(pane.pane, "studio");
+    assert.match(pane.message, /^Studio could not load: .*r4 acp.*R4 ACP output closed\. .*Retry\.$/);
+    assert.deepEqual(messagesOfType(harness.posted, "status"), [], "the chat is not disconnected");
+    assert.deepEqual(messagesOfType(harness.posted, "error"), [], "and the footer shows no error");
+  });
+});
+
+test("bridge backend: System loads its overview and logs when r4 acp does not start; the cards that need it say so", async () => {
+  await withBackend("bridge", async () => {
+    const { harness, calls } = bridgeHarnessWithoutAcp();
+    harness.send({ type: "refreshSystem" });
+    await waitFor(() => messagesOfType(harness.posted, "systemState").length === 1, "system state");
+    const state = messagesOfType(harness.posted, "systemState")[0];
+    assert.deepEqual(calls, ["get_event_log", "get_backend_dashboard"]);
+    assert.equal(state.logs.length, 1);
+    assert.equal(state.overview.dashboard.readiness.ready, true);
+    assert.match(state.errors.skills, /r4 acp/);
+    assert.match(state.errors.commands, /r4 acp/);
+    assert.equal(state.errors.overview, undefined);
+    assert.deepEqual(messagesOfType(harness.posted, "status"), []);
+    assert.deepEqual(messagesOfType(harness.posted, "error"), []);
+  });
+});
+
+test("ACP: System failing is said in the pane too, and the agent's status is the true one", async () => {
+  const harness = createHarness({ clients: [] });
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw new Error("spawn r4 ENOENT");
+    },
+    dispose() {},
+  });
+  harness.send({ type: "refreshSystem" });
+  await waitFor(() => messagesOfType(harness.posted, "paneError").length === 1, "pane error");
+  assert.equal(messagesOfType(harness.posted, "paneError")[0].pane, "system");
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "disconnected");
+});
+
+test("ACP: the backend is named and the models are listed even when the agent does not start", async () => {
+  const gatewayClient = {
+    async listEndpoints() {
+      return [{ job_id: "j1", model: "m", served_model_name: "ready-model", status: "ready", backend: "slurm" }];
+    },
+  };
+  const harness = createHarness({ clients: [], gatewayClient });
+  harness.provider.createSupervisor = () => ({
+    async start() {
+      throw new Error("spawn r4 ENOENT");
+    },
+    dispose() {},
+  });
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "inventory").length === 1, "inventory without an agent");
+  assert.deepEqual(messagesOfType(harness.posted, "inventory")[0].endpoints.map((e) => e.id), ["ready-model"]);
+  assert.deepEqual(messagesOfType(harness.posted, "backendInfo"), [{ type: "backendInfo", backend: "acp" }]);
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "disconnected");
+  assert.deepEqual(await harness.provider.modelChoices(), [{ id: "ready-model", label: "ready-model" }]);
+});
+
+test("bridge backend that cannot start still names itself and lists the models", async () => {
+  await withBackend("bridge", async () => {
+    const harness = createHarness({ gatewayClient: { listEndpoints: async () => [{ job_id: "j", model: "m1", status: "ready", backend: "slurm" }] } });
+    harness.provider.setBridgeFactory(() => {
+      throw new Error("No Python that can import r4 (tried python3). Set r4.pythonPath.");
+    });
+    harness.send({ type: "ready" });
+    await waitFor(() => messagesOfType(harness.posted, "inventory").length === 1, "inventory");
+    assert.deepEqual(messagesOfType(harness.posted, "backendInfo").at(-1), { type: "backendInfo", backend: "bridge" });
+  });
+});
+
+test("the footer's backend label opens the backend setting; other keys are refused", async () => {
+  await withBackend("acp", async (executed) => {
+    const harness = createHarness();
+    harness.send({ type: "openSetting", key: "r4.agent.backend" });
+    harness.send({ type: "openSetting", key: "editor.fontSize" });
+    harness.rawSend({ type: "openSetting", key: "r4.cliPath", messageToken: "wrong" });
+    await tick();
+    await tick();
+    assert.deepEqual(executed.filter(([command]) => command === "workbench.action.openSettings"), [["workbench.action.openSettings", "r4.agent.backend"]]);
+    assert.equal(harness.supervisors.length, 0, "no agent is started for it");
+  });
+});
+
+test("R4: Restart Agent takes the view's own Restart path; R4: Show Help waits for the view", async () => {
+  const harness = createHarness({ clients: [createClient(), createClient()] });
+  harness.provider.showHelp();
+  assert.deepEqual(messagesOfType(harness.posted, "showHelp"), [], "held until the webview says ready");
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "status").at(-1)?.status === "ready", "ready");
+  assert.equal(messagesOfType(harness.posted, "showHelp").length, 1);
+  assert.equal(await harness.provider.restartFromCommand(), true);
+  assert.equal(harness.supervisors.length, 2, "a new agent process");
+  assert.equal(messagesOfType(harness.posted, "status").at(-1).status, "ready");
+});
+
+// ── Repair after review (slice 4, round 1) ──────────────────────────────────
+
+/** A loopback gateway for one platform source: `answer(res)` writes the reply. */
+async function withSourceGateway(answer, run) {
+  const http = await import("node:http");
+  const server = http.createServer((_req, res) => answer(res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const source = { name: "site", url: `http://127.0.0.1:${server.address().port}`, token: "t", kind: "platform" };
+  try {
+    return await run(source);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+const json = (status, body) => (res) => {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+};
+
+async function inventoryWith(sourceConfigs) {
+  const harness = createHarness({ sourceConfigs });
+  harness.send({ type: "ready" });
+  await waitFor(() => messagesOfType(harness.posted, "inventory").length === 1, "inventory");
+  return messagesOfType(harness.posted, "inventory")[0];
+}
+
+/** The footer the view draws for what the host sent. */
+async function footerFor(inventory) {
+  const { bundleWebviewRenderer } = await import("./webview-render.mjs");
+  footerFor.ui ??= bundleWebviewRenderer();
+  const ui = footerFor.ui;
+  const events = [{ type: "status", status: "ready" }, { type: "backendInfo", backend: "bridge" }, inventory];
+  return ui.renderStatusBar(events.reduce((s, e) => ui.applyEventForTest(s, e), ui.initialStateForTest()));
+}
+
+test("signed in to a source with no ready endpoint: 'no model', and no advice to sign in", async () => {
+  const inventory = await withSourceGateway(json(200, { endpoints: [{ job_id: "j", model: "m", status: "stopped", backend: "slurm" }] }), (source) => inventoryWith([source]));
+  assert.equal(inventory.platform, "no-model");
+  assert.equal(inventory.connected, true);
+  assert.deepEqual(inventory.endpoints, []);
+  const footer = await footerFor(inventory);
+  assert.match(footer, />Platform: no model</);
+  assert.ok(!footer.includes("not signed in") && !footer.includes(">Sign in<"));
+});
+
+test("a source that does not answer: 'not reachable' with Reload, not 'not signed in'", async () => {
+  const inventory = await inventoryWith([{ name: "site", url: "http://127.0.0.1:1", token: "t", kind: "platform" }]);
+  assert.equal(inventory.platform, "unreachable");
+  const footer = await footerFor(inventory);
+  assert.match(footer, />Platform: not reachable</);
+  assert.match(footer, />Reload<\/button>/);
+  assert.ok(!footer.includes(">Sign in<"));
+
+  const failing = await withSourceGateway(json(500, { detail: "boom" }), (source) => inventoryWith([source]));
+  assert.equal(failing.platform, "unreachable");
+});
+
+test("a source that refuses the saved sign-in: 'sign in again'; no source at all: 'not signed in'", async () => {
+  const refused = await withSourceGateway(json(401, { detail: "token expired" }), (source) => inventoryWith([source]));
+  assert.equal(refused.platform, "expired");
+  assert.match(await footerFor(refused), />Platform: sign in again<.*>Sign in<\/button>/s);
+
+  const none = await inventoryWith([]);
+  assert.equal(none.platform, "signed-out");
+  assert.match(await footerFor(none), />Platform: not signed in<.*>Sign in<\/button>/s);
+});
+
+test("two sources, one refusing the sign-in: the other's answer is kept and the refused sign-in is still said", async () => {
+  const model = { job_id: "j", model: "m", status: "ready", backend: "slurm" };
+  const both = (answer) =>
+    withSourceGateway(json(401, { detail: "token expired" }), (refusing) =>
+      withSourceGateway(answer, (answering) => inventoryWith([{ ...refusing, name: "old" }, { ...answering, name: "new" }])),
+    );
+  const ready = await both(json(200, { endpoints: [model] }));
+  assert.equal(ready.platform, "ready");
+  assert.equal(ready.reauth, 1);
+  assert.match(await footerFor(ready), />Platform: 1 model · 1 source: sign in again<.*>Sign in<\/button>/s);
+
+  const none = await both(json(200, { endpoints: [] }));
+  assert.equal(none.platform, "no-model");
+  assert.equal(none.reauth, 1);
+  assert.match(await footerFor(none), />Platform: no model · 1 source: sign in again<.*>Sign in<\/button>/s);
+
+  // Every source refusing is the "expired" state itself: no second count.
+  const refused = await withSourceGateway(json(401, { detail: "token expired" }), (source) => inventoryWith([source]));
+  assert.equal(refused.reauth, 0);
+});
+
+test("the env-only gateway says the same states", async () => {
+  const run = async (gatewayClient) => {
+    const harness = createHarness({ gatewayClient });
+    harness.send({ type: "ready" });
+    await waitFor(() => messagesOfType(harness.posted, "inventory").length === 1, "inventory");
+    return messagesOfType(harness.posted, "inventory")[0].platform;
+  };
+  assert.equal(await run({ listEndpoints: async () => [] }), "no-model");
+  assert.equal(await run({ listEndpoints: async () => { throw new Error("ECONNREFUSED"); } }), "unreachable");
+  assert.equal(await run({ listEndpoints: async () => { throw Object.assign(new Error("401"), { status: 401 }); } }), "expired");
+  assert.equal(await run({ listEndpoints: async () => [{ job_id: "j", model: "m", status: "ready", backend: "slurm" }] }), "ready");
+});
+
+/** `r4.agent.backend` that the test can change while the view is open. */
+function withChangingBackend(first, run) {
+  const vscodeStub = require(vscodeStubPath);
+  const original = vscodeStub.workspace.getConfiguration;
+  const setting = { backend: first };
+  vscodeStub.workspace.getConfiguration = () => ({ get: (key, fallback) => (key === "agent.backend" ? setting.backend : fallback) });
+  return Promise.resolve(run(setting)).finally(() => {
+    vscodeStub.workspace.getConfiguration = original;
+  });
+}
+
+test("after the backend setting changes, Restart names the program that now answers", async () => {
+  await withChangingBackend("acp", async (setting) => {
+    const harness = createHarness({ clients: [createClient(), createClient()] });
+    const bridgeCalls = [];
+    harness.provider.setBridgeFactory(() => ({ async shutdown() { bridgeCalls.push("shutdown"); } }));
+    harness.send({ type: "ready" });
+    await waitFor(() => messagesOfType(harness.posted, "status").at(-1)?.status === "ready", "acp ready");
+    assert.equal(messagesOfType(harness.posted, "backendInfo").at(-1).backend, "acp");
+
+    // "R4: Choose Agent Backend" writes the setting, then restarts.
+    setting.backend = "bridge";
+    harness.provider.bridgeHost = { restart: async () => void bridgeCalls.push("restart"), dispose: () => void bridgeCalls.push("dispose") };
+    harness.provider.bridge = harness.provider.bridgeFactory();
+    assert.equal(await harness.provider.restartFromCommand(), true);
+    assert.deepEqual(bridgeCalls, ["restart"]);
+    assert.equal(messagesOfType(harness.posted, "backendInfo").at(-1).backend, "bridge");
+
+    // And back: the bridge that ran the chat is stopped, acp is named.
+    setting.backend = "acp";
+    assert.equal(await harness.provider.restartFromCommand(), true);
+    assert.equal(messagesOfType(harness.posted, "backendInfo").at(-1).backend, "acp");
+    assert.deepEqual(bridgeCalls, ["restart", "dispose", "shutdown"]);
+    assert.equal(harness.provider.bridgeHost, undefined);
+  });
+});
+
+test("a change of the backend setting waits for Restart: the next message still goes to the program the status line names", async () => {
+  await withChangingBackend("acp", async (setting) => {
+    const client = createClient();
+    const harness = createHarness({ clients: [client] });
+    const made = [];
+    harness.provider.setBridgeFactory(() => {
+      made.push("bridge");
+      throw new Error("the bridge must not be started by a setting alone");
+    });
+    harness.send({ type: "ready" });
+    await waitFor(() => messagesOfType(harness.posted, "status").at(-1)?.status === "ready", "acp ready");
+
+    // The user changes r4.agent.backend in Settings and does not restart.
+    setting.backend = "bridge";
+    harness.send({ type: "refresh" });
+    await waitFor(() => client.requests.filter((r) => r.method === "sessions/list").length >= 2, "the refresh reached r4 acp");
+    assert.deepEqual(made, [], "the other program is not started");
+    assert.deepEqual(messagesOfType(harness.posted, "backendInfo").map((m) => m.backend), ["acp"], "and the status line still names acp");
+    assert.deepEqual(messagesOfType(harness.posted, "error"), []);
+  });
+});
+
+test("bridge backend: a project that cannot be created is said on screen with its id, and the chat's status is left alone", async () => {
+  await withBackend("bridge", async () => {
+    const { harness } = bridgeHarnessWithoutAcp();
+    harness.send({ type: "createProject", projectId: "uxproj" });
+    await waitFor(() => messagesOfType(harness.posted, "projectFailed").length === 1, "project failure");
+    const failed = messagesOfType(harness.posted, "projectFailed")[0];
+    assert.equal(failed.action, "create");
+    assert.equal(failed.projectId, "uxproj");
+    assert.match(failed.message, /^Project "uxproj" was not created: .*r4 acp.*R4 ACP output closed\. Check the setting r4\.cliPath, then try again\.$/);
+    assert.deepEqual(messagesOfType(harness.posted, "error").map((e) => e.message), [failed.message], "a visible error, wherever the request was made");
+    assert.deepEqual(messagesOfType(harness.posted, "paneError"), [], "not a line in the Studio pane, which may not be on screen");
+    assert.deepEqual(messagesOfType(harness.posted, "status"), [], "the chat is not disconnected");
+  });
+});
+
+test("ACP: a project id the agent refuses comes back with the reason; the agent stays ready", async () => {
+  const client = createClient({
+    request: async (method) => {
+      if (method === "projects/create") throw acpRequestError("project 'uxproj' already exists");
+      return {};
+    },
+  });
+  const harness = createHarness({ clients: [client] });
+  harness.send({ type: "createProject", projectId: "uxproj" });
+  await waitFor(() => messagesOfType(harness.posted, "projectFailed").length === 1, "project failure");
+  const failed = messagesOfType(harness.posted, "projectFailed")[0];
+  assert.match(failed.message, /^Project "uxproj" was not created: project 'uxproj' already exists\. Try again, or choose another id\.$/);
+  assert.equal(messagesOfType(harness.posted, "error").at(-1).message, failed.message);
+  assert.notEqual(messagesOfType(harness.posted, "status").at(-1)?.status, "disconnected");
 });

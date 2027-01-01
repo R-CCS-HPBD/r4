@@ -79,6 +79,8 @@ from r4_contracts.team_engine.services import (
 from r4_teamengine_spi.context import AgentBroker, BudgetMeter
 from r4_teamengine_spi.errors import BudgetExhausted
 
+from .. import plan_approval
+from ..actor import acting_as_agent
 from ..companion import tools as companion_tools
 from ..companion.agent_workspace import AgentWorkspace, agent_workspace
 from ..companion.cancellation import TurnCancellation, TurnCancelledError
@@ -89,7 +91,8 @@ from ..companion.permissions import (
     take_permission_notes,
 )
 from ..companion.session_models import BudgetLimitExceededError
-from ..errors import ModelRouteRefusedError, R4Error
+from ..errors import APIError, ModelRouteRefusedError, R4Error
+from ..model_effort import Catalog, EffortRefused, for_agent, rejected_by_server
 from ..teamup import role_agent
 from .brokers import usage_tokens
 from .project_knowledge import KNOWLEDGE_TOOL, project_knowledge_tool
@@ -130,6 +133,14 @@ _LADDER_NOTE = "refused by the permission ladder (ADR-092 D-6)"
 
 class WorkspaceUnavailable(RuntimeError):
     """The workspace the engine named for a turn is not a directory (slice 5)."""
+
+
+# A refusal that names itself in the turn's null reason (D-5).
+_NAMED_FAILURES: tuple[tuple[type[Exception], str], ...] = (
+    (ModelRouteRefusedError, "model_refused"),  # the ADR-062 route gate
+    (EffortRefused, "effort_refused"),  # ADR-129 D-3, D-5
+    (WorkspaceUnavailable, "workspace_unavailable"),
+)
 
 
 class RoundRefused(BudgetExhausted):
@@ -215,6 +226,9 @@ class _Turn:
     """
 
     model: str = ""
+    effort: str | None = None  # the reasoning effort sent (ADR-129)
+    replay: bool = True  # False: the effort is not the one the call key names
+    companion: Any = None
     fork: Any = None
     fail_closed: bool = False
     cancel: TurnCancellation = field(default_factory=TurnCancellation)
@@ -371,7 +385,19 @@ class RoleTurnAgentBroker(AgentBroker):
     python tools resolve relative paths and their working directory there
     and refuse paths outside it. With no root at all (a test double) tools
     run uncontained, as before.
+
+    ``lead_effort`` is the reasoning effort the lead was asked for: every
+    agent whose profile names none inherits it (ADR-129 D-4).
+    ``effort_entries`` are catalog entries to judge efforts by, per model,
+    in place of the client's (a server run's ``model@site`` models).
     """
+
+    #: The plan's workflow steps commit inside it (ADR-118 D-7): a team's run
+    #: is an agent's, also when a person approved it. The engine imports no r4.
+    acting_as_agent = staticmethod(acting_as_agent)
+    #: How a workflow step's plan is committed (ADR-139 D-4): the plan engine
+    #: imports no r4 module, so it takes this from its broker.
+    commit_plan = staticmethod(plan_approval.commit)
 
     def __init__(
         self,
@@ -391,8 +417,13 @@ class RoleTurnAgentBroker(AgentBroker):
         gate_lane: Any = None,
         observer: Callable[[str, str, dict[str, Any]], None] | None = None,
         project_root: str | None = None,
+        lead_effort: str | None = None,
+        effort_entries: dict[str, Any] | None = None,
     ) -> None:
         self._client = client
+        self._lead_effort = lead_effort
+        self._effort_entries = effort_entries
+        self._efforts: dict[tuple[str, str | None], str | None] = {}
         self._observer = observer
         self._project_root = str(project_root) if project_root else None
         self._run_grants = frozenset(run_grants or ())
@@ -516,6 +547,26 @@ class RoleTurnAgentBroker(AgentBroker):
         for model in sorted({str(m) for m in models if m}):
             preflight(model)
 
+    def preflight_efforts(self, asked: Iterable[tuple[str, str]]) -> None:
+        """Refuse, before any spend, a profile's reasoning effort its model or
+        route does not take (ADR-129 D-3, D-5): ``EffortRefused``."""
+        for model, effort in asked:
+            self._effort_for(model, effort)
+
+    def _effort_for(self, model: str, own: str | None) -> tuple[str | None, bool]:
+        """The effort of an agent on ``model``, asked of the catalog once per run,
+        and whether it is settled: False when the lead's was left out only
+        because the catalog did not answer. The next turn asks again."""
+        key = (model, own)
+        if key in self._efforts:
+            return self._efforts[key], True
+        catalog = Catalog(lambda name: self._client.model_entry(name), self._effort_entries)
+        effort = for_agent(self._client, model, own, self._lead_effort, catalog)
+        if catalog.failed:
+            return effort, effort is not None
+        self._efforts[key] = effort
+        return effort, True
+
     # ── one turn ────────────────────────────────────────────────────────────
 
     def _run_sync(self, req: AgentTurnRequest) -> AgentTurnResult:
@@ -563,6 +614,7 @@ class RoleTurnAgentBroker(AgentBroker):
         return req.model or self._session_model or client_default_model(self._client)
 
     def _attempt(self, req: AgentTurnRequest, turn: _Turn) -> AgentTurnResult:
+        turn.effort, turn.replay = self._effort_for(turn.model, req.reasoning_effort)
         turn.fork = self._fork(req, turn)
         final_text, _activities = role_agent.run_agent_turn(
             self._client,
@@ -577,9 +629,11 @@ class RoleTurnAgentBroker(AgentBroker):
             pre_llm_call=functools.partial(self._round_guard, turn),
             cancel=turn.cancel,
             on_activity=turn.on_activity,
-            factory=self._companion_factory(turn.fork, req.taint_in),
+            factory=self._companion_factory(turn, req),
+            reasoning_effort=turn.effort,
         )
         turn.cancel.check()  # a stopped turn's partial text is never an answer
+        turn.effort = _sent_effort(turn)
         text = str(final_text or "")
         if req.schema is None:
             return _plain_result(turn, text)
@@ -670,21 +724,23 @@ class RoleTurnAgentBroker(AgentBroker):
             logger.warning("plan agent tool discovery unavailable (%s); running tool-free", exc)
             return []
 
-    def _companion_factory(self, fork: Any, taint_in: Iterable[Any]) -> Callable[..., Any]:
+    def _companion_factory(self, turn: _Turn, req: AgentTurnRequest) -> Callable[..., Any]:
         """The role-turn factory, with plan-agent settings and upstream taint.
 
         The companion attaches a NEW registry to its manager when it is
         built, so upstream excerpts are imported right after construction,
-        into the registry the companion's fence will consult (D-6).
+        into the registry the companion's fence will consult (D-6). The plan
+        gave the agent its tools by name, so none is left out of a request.
         """
         base = self._factory or role_agent._default_factory
-        segments = tuple(taint_in or ())
+        segments = tuple(req.taint_in or ())
 
         def build(client: Any, **kwargs: Any) -> Any:
             kwargs["temperature"] = PLAN_AGENT_TEMPERATURE
-            companion = base(client, **kwargs)
+            companion = turn.companion = base(client, **kwargs)
+            companion.needed_tools = frozenset(req.tools)
             if segments:
-                fork.taint_registry.import_segments(segments)
+                turn.fork.taint_registry.import_segments(segments)
             return companion
 
         return build
@@ -778,10 +834,9 @@ class RoleTurnAgentBroker(AgentBroker):
             return f"budget_exhausted:{getattr(exc, 'kind', 'tokens')}"
         if isinstance(exc, BudgetLimitExceededError):
             return "budget_exhausted:session_llm_calls"
-        if isinstance(exc, ModelRouteRefusedError):  # the ADR-062 route gate
-            return f"model_refused:{_clip(str(exc))}"
-        if isinstance(exc, WorkspaceUnavailable):
-            return f"workspace_unavailable:{_clip(str(exc))}"
+        for kind, name in _NAMED_FAILURES:
+            if isinstance(exc, kind):
+                return f"{name}:{_clip(str(exc))}"
         if isinstance(exc, R4Error):
             return f"error:{type(exc).__name__}:{_clip(str(exc))}"
         return f"error:{type(exc).__name__}"
@@ -842,16 +897,27 @@ class RoleTurnAgentBroker(AgentBroker):
     def _repair_chat(
         self, prompt: str, model: str | None, turn: _Turn, fmt: dict[str, Any] | None
     ) -> Any:
-        extra = {"response_format": fmt} if fmt is not None else {}
-        return self._client.chat(
-            message=prompt,
-            system=_REPAIR_SYSTEM,
-            model=model,
-            temperature=0.0,
-            max_tokens=REPAIR_MAX_TOKENS,
-            _turn_cancel=turn.cancel,
-            **extra,
-        )
+        """One repair request; an effort the server rejects is dropped and the
+        request sent once more without it (ADR-129 D-6)."""
+        extra: dict[str, Any] = {"response_format": fmt} if fmt is not None else {}
+        if turn.effort:
+            extra["reasoning_effort"] = turn.effort
+        try:
+            return self._client.chat(
+                message=prompt,
+                system=_REPAIR_SYSTEM,
+                model=model,
+                temperature=0.0,
+                max_tokens=REPAIR_MAX_TOKENS,
+                _turn_cancel=turn.cancel,
+                **extra,
+            )
+        except APIError as exc:
+            if not turn.effort or not rejected_by_server(exc):
+                raise
+            logger.warning("The server rejected a repair's reasoning effort; sending none")
+            turn.effort = None
+            return self._repair_chat(prompt, model, turn, fmt)
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -1121,6 +1187,13 @@ def _plain_result(turn: _Turn, text: str) -> AgentTurnResult:
     return _failed(turn, "empty_output")
 
 
+def _sent_effort(turn: _Turn) -> str | None:
+    """The effort the turn's requests carried: its model's default when none was
+    asked, None once the server refused it. The repair call sends the same."""
+    sent = getattr(turn.companion, "sent_reasoning_effort", None)
+    return sent() if callable(sent) else turn.effort
+
+
 def _ok(turn: _Turn, output: Any, text: str, *, repaired: bool = False) -> AgentTurnResult:
     return AgentTurnResult(
         ok=True,
@@ -1131,6 +1204,7 @@ def _ok(turn: _Turn, output: Any, text: str, *, repaired: bool = False) -> Agent
         taint_out=turn.taint_out(),
         repaired=repaired,
         retrieval=tuple(turn.retrieval),
+        replay=turn.replay,
     )
 
 
@@ -1186,10 +1260,23 @@ def plan_models(
     return sorted(found)
 
 
+def plan_efforts(program: dict[str, Any], default_model: str | None) -> list[tuple[str, str]]:
+    """Every distinct ``(model, reasoning effort)`` the plan's profiles name."""
+    profiles = [profile_for(program, part.part) for part in iter_agent_parts(program)]
+    return sorted(
+        {
+            (str(profile["model"] or default_model or ""), profile.get("reasoning_effort"))
+            for profile in profiles
+            if profile.get("reasoning_effort")
+        }
+    )
+
+
 __all__ = [
     "RoleTurnAgentBroker",
     "RoundRefused",
     "client_default_model",
+    "plan_efforts",
     "plan_models",
     "session_hook_lock",
 ]

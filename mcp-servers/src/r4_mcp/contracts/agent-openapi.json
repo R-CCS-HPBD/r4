@@ -217,6 +217,84 @@
         "title": "BriefSection",
         "type": "object"
       },
+      "BuildReceipt": {
+        "description": "A native build's receipt (ADR-141 slice 4). Three classes of statement\nunder three keys: ``signed`` is what the person signed, ``recorded_by_umrs``\nis what this server did or received (its ``gate_reported`` is what the\nperson's gate answered), and ``reported_by_job`` is the job's own report,\nwhich UMRS did not observe. A job that left no report has none.",
+        "properties": {
+          "artefact_note": {
+            "title": "Artefact Note",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "built, failed or no_report",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "recorded_by_umrs": {
+            "additionalProperties": true,
+            "title": "Recorded By Umrs",
+            "type": "object"
+          },
+          "reported_by_job": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported By Job"
+          },
+          "signed": {
+            "additionalProperties": true,
+            "title": "Signed",
+            "type": "object"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "artefact_note",
+          "signed",
+          "recorded_by_umrs"
+        ],
+        "title": "BuildReceipt",
+        "type": "object"
+      },
+      "Checksum": {
+        "description": "A recorded hash and whether the stored object was checked against it.",
+        "properties": {
+          "algorithm": {
+            "default": "sha256",
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "state"
+        ],
+        "title": "Checksum",
+        "type": "object"
+      },
       "DocumentInfo": {
         "description": "Document information.",
         "properties": {
@@ -704,12 +782,115 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InputReference": {
+        "description": "An object, or a prefix of objects, that the run was given.",
+        "properties": {
+          "bucket": {
+            "title": "Bucket",
+            "type": "string"
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "parameter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefix"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "bucket"
+        ],
+        "title": "InputReference",
+        "type": "object"
+      },
       "JobActionResponse": {
         "description": "Response for job actions (cancel, retry).",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "cancel_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a cancel (ADR-139 D-5), what is known at answer time: cancel_requested (the work may still run), cancel_acknowledged (the scheduler accepted the cancel; the end is not confirmed) or cancelled (the scheduler's accounting reports the job cancelled, or the work never reached a scheduler). Of several jobs cancelled together, the one furthest from the end.",
+            "title": "Cancel State"
           },
           "job_id": {
             "title": "Job Id",
@@ -731,6 +912,81 @@
           "message"
         ],
         "title": "JobActionResponse",
+        "type": "object"
+      },
+      "JobCommitRequest": {
+        "description": "``POST /umrs/jobs/commit`` body: a plan's ``signed`` and ``digest``.",
+        "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanApproval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Human approval of this exact digest, expiry and scope (agent plans)"
+          },
+          "auto": {
+            "default": false,
+            "description": "True when no person approved this commit: the project's threshold decides",
+            "title": "Auto",
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "The plan's digest (64 lowercase hex characters)",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "signed": {
+            "additionalProperties": true,
+            "description": "The plan's signed dict, unchanged",
+            "title": "Signed",
+            "type": "object"
+          }
+        },
+        "required": [
+          "signed",
+          "digest"
+        ],
+        "title": "JobCommitRequest",
+        "type": "object"
+      },
+      "JobCommitResponse": {
+        "description": "``POST /umrs/jobs/commit`` (operation ``job_commit``).",
+        "properties": {
+          "existing_job": {
+            "description": "True when this plan was already committed: that job",
+            "title": "Existing Job",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "message",
+          "plan_id",
+          "existing_job"
+        ],
+        "title": "JobCommitResponse",
         "type": "object"
       },
       "JobEvent": {
@@ -876,6 +1132,239 @@
         "title": "JobListResponse",
         "type": "object"
       },
+      "JobPlanRequest": {
+        "additionalProperties": false,
+        "description": "``POST /umrs/jobs/plan`` body.",
+        "properties": {
+          "job_type": {
+            "const": "hpc_script",
+            "default": "hpc_script",
+            "description": "The kind of job; only script jobs have plans",
+            "title": "Job Type",
+            "type": "string"
+          },
+          "max_attempts": {
+            "default": 1,
+            "description": "How often the script may run; all are quoted",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "priority": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "restart_policy": {
+            "default": "on_crash",
+            "enum": [
+              "on_crash",
+              "on_failure",
+              "never"
+            ],
+            "title": "Restart Policy",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/JobPlanSpec"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "JobPlanRequest",
+        "type": "object"
+      },
+      "JobPlanResponse": {
+        "description": "``POST /umrs/jobs/plan`` (operation ``job_plan``). Send ``signed`` and\n``digest`` back unchanged to ``/umrs/jobs/commit`` before ``expires_at``.\nThe plan covers the script's path and arguments, not its content.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Slurm account the arguments name; null = the script or Slurm decides",
+            "title": "Account"
+          },
+          "attempt_seconds": {
+            "description": "Wall bound of one attempt (--time; 0 = not named)",
+            "title": "Attempt Seconds",
+            "type": "integer"
+          },
+          "auto_commit_allowed": {
+            "description": "estimate_complete, threshold set and max_gpu_hours <= threshold",
+            "title": "Auto Commit Allowed",
+            "type": "boolean"
+          },
+          "auto_commit_max_gpu_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's auto-commit threshold (null = none)",
+            "title": "Auto Commit Max Gpu Hours"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CPUs of one attempt: --cpus-per-task x --ntasks, at least one task per node; null = the arguments do not determine them",
+            "title": "Cpus"
+          },
+          "digest": {
+            "description": "Server HMAC-SHA256 over the canonical `signed`",
+            "title": "Digest",
+            "type": "string"
+          },
+          "estimate_complete": {
+            "description": "Whether the arguments bound the GPU hours: they name --time, a --partition the site has a profile of, one GPU request with its count (--gpus=0 for none) and, on a partition that allocates whole nodes, --nodes. False: max_gpu_hours may be too low and an `auto` commit is refused. UMRS never reads the script's own #SBATCH lines",
+            "title": "Estimate Complete",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "UTC ISO-8601; commit refuses after it",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "gpus": {
+            "description": "GPUs of one attempt; every GPU of its nodes where the partition allocates whole nodes",
+            "title": "Gpus",
+            "type": "integer"
+          },
+          "job_type": {
+            "title": "Job Type",
+            "type": "string"
+          },
+          "lane": {
+            "description": "'hpc_script'",
+            "title": "Lane",
+            "type": "string"
+          },
+          "max_attempts": {
+            "description": "How often the script may run",
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "max_gpu_hours": {
+            "description": "max_wall_seconds x gpus / 3600; signed, re-checked on commit",
+            "title": "Max Gpu Hours",
+            "type": "number"
+          },
+          "max_wall_seconds": {
+            "description": "attempt_seconds x max_attempts",
+            "title": "Max Wall Seconds",
+            "type": "integer"
+          },
+          "partition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Slurm partition the arguments name; null = the script or Slurm decides",
+            "title": "Partition"
+          },
+          "plan_id": {
+            "description": "'plan-' + digest[:24]; the job's idempotency key",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/WorkflowPlanQuota"
+          },
+          "require_plan": {
+            "description": "Whether the project refuses script jobs without a plan",
+            "title": "Require Plan",
+            "type": "boolean"
+          },
+          "signed": {
+            "additionalProperties": true,
+            "description": "The exact dict the digest covers",
+            "title": "Signed",
+            "type": "object"
+          },
+          "site": {
+            "description": "The site the script runs at",
+            "title": "Site",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/JobPlanSpec"
+          },
+          "status": {
+            "description": "'ok'",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "plan_id",
+          "digest",
+          "expires_at",
+          "signed",
+          "job_type",
+          "spec",
+          "site",
+          "lane",
+          "cpus",
+          "gpus",
+          "max_attempts",
+          "attempt_seconds",
+          "max_wall_seconds",
+          "max_gpu_hours",
+          "estimate_complete",
+          "quota",
+          "require_plan",
+          "auto_commit_allowed"
+        ],
+        "title": "JobPlanResponse",
+        "type": "object"
+      },
+      "JobPlanSpec": {
+        "additionalProperties": false,
+        "description": "The script a job runs. Unknown fields are refused, never dropped.",
+        "properties": {
+          "sbatch_args": {
+            "description": "Arguments given to sbatch",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sbatch Args",
+            "type": "array"
+          },
+          "script_path": {
+            "description": "Path at the site",
+            "minLength": 1,
+            "title": "Script Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "script_path"
+        ],
+        "title": "JobPlanSpec",
+        "type": "object"
+      },
       "JobReceiptResponse": {
         "description": "A job's results as references (ADR-105 D-10).",
         "properties": {
@@ -892,6 +1381,31 @@
             },
             "title": "Artifacts",
             "type": "array"
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/ReceiptAttribution"
+          },
+          "build": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a native_build job that has ended"
+          },
+          "cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptCancellation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when the job is not cancelled or kept no record"
           },
           "commit_attempt": {
             "anyOf": [
@@ -947,9 +1461,27 @@
             "title": "Project Id",
             "type": "string"
           },
+          "result_manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "step_cancellations": {
+            "description": "Only for a cancelled workflow run: the cancel record of each Slurm job of a step the step lane sent a scancel for, at most 50; a warning under cancellation says when they cannot be read",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptStepCancellation"
+            },
+            "title": "Step Cancellations",
+            "type": "array"
           },
           "warnings": {
             "items": {
@@ -1035,6 +1567,18 @@
               }
             ],
             "title": "Attempts"
+          },
+          "cancel_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a cancelled job (ADR-139 D-5), how far its cancel got: cancel_requested (the work may still run), cancel_acknowledged (the scheduler accepted the cancel; the end is not confirmed) or cancelled (the scheduler's accounting reports the job cancelled, or the work never reached a scheduler). Null for a job that was not cancelled and when it is not known. Only the read of one job fills it; the rows of a job list leave it null.",
+            "title": "Cancel State"
           },
           "commit_attempt_id": {
             "anyOf": [
@@ -1167,6 +1711,50 @@
           "last_state_change_at"
         ],
         "title": "JobResponse",
+        "type": "object"
+      },
+      "ManifestWarning": {
+        "description": "A part of the manifest that is incomplete, and why.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "reason"
+        ],
+        "title": "ManifestWarning",
+        "type": "object"
+      },
+      "ModelIdentity": {
+        "description": "A model the run used.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ModelIdentity",
         "type": "object"
       },
       "ModelListResponse": {
@@ -1397,6 +1985,151 @@
         ],
         "title": "ModelType",
         "type": "string"
+      },
+      "OutputEntry": {
+        "description": "One result object in its native place.",
+        "properties": {
+          "bucket": {
+            "title": "Bucket",
+            "type": "string"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Checksum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "partial": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial"
+          },
+          "role": {
+            "default": "step_output",
+            "title": "Role",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "bucket",
+          "key"
+        ],
+        "title": "OutputEntry",
+        "type": "object"
+      },
+      "PlanApproval": {
+        "additionalProperties": false,
+        "description": "Evidence that a person approved one exact agent-originated plan.\n\nThe approver is the verified request identity, never a body field.  No\napproval id or durable approval record is involved.",
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "expires_at": {
+            "minLength": 1,
+            "title": "Expires At",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          }
+        },
+        "required": [
+          "digest",
+          "expires_at"
+        ],
+        "title": "PlanApproval",
+        "type": "object"
       },
       "RAGQueryRequest": {
         "description": "RAG query request.",
@@ -1710,6 +2443,174 @@
         "title": "ReceiptAttempt",
         "type": "object"
       },
+      "ReceiptAttribution": {
+        "description": "Who started the job, as the server recorded it (ADR-139 D-6).",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "agent: the server recorded an agent marker. user: a plan commit or a job type the server stamps, with no agent marker. null: nothing was recorded",
+            "title": "Actor"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person whose approval a plan commit verified; null without one, and for a job no plan commit provably started",
+            "title": "Approved By"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan whose commit started the job; null otherwise",
+            "title": "Plan Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session that named this job as its own",
+            "title": "Session Id"
+          }
+        },
+        "title": "ReceiptAttribution",
+        "type": "object"
+      },
+      "ReceiptCancellation": {
+        "description": "The job's cancel record, as stored (ADR-139 D-5).",
+        "properties": {
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's reason, at most 500 characters",
+            "title": "Reason"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "scheduler_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Job Id"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cancel_requested, cancel_acknowledged or cancelled",
+            "title": "State"
+          },
+          "witness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What confirmed the end; null while nothing has",
+            "title": "Witness"
+          }
+        },
+        "title": "ReceiptCancellation",
+        "type": "object"
+      },
       "ReceiptKnowledgeJob": {
         "description": "A knowledge ingest or understand job the run chained.",
         "properties": {
@@ -1773,6 +2674,99 @@
         "title": "ReceiptOutput",
         "type": "object"
       },
+      "ReceiptStepCancellation": {
+        "description": "The cancel record of one Slurm job of a run's step (ADR-139 D-5).",
+        "properties": {
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "run_cancelled",
+                  "lane"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "run_cancelled: the scancel was sent for the run's cancel. lane: the step lane sent it on its own (a step deadline, a newer attempt). null: not recorded",
+            "title": "Cause"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "scheduler_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Job Id"
+          },
+          "state": {
+            "description": "cancel_requested, cancel_acknowledged or cancelled",
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step's name, at most 200 characters",
+            "title": "Step",
+            "type": "string"
+          },
+          "witness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The scheduler state that confirmed the end; null while nothing has",
+            "title": "Witness"
+          }
+        },
+        "required": [
+          "step",
+          "state"
+        ],
+        "title": "ReceiptStepCancellation",
+        "type": "object"
+      },
       "ReceiptWarning": {
         "description": "A section that could not be read, and why.",
         "properties": {
@@ -1790,6 +2784,190 @@
           "reason"
         ],
         "title": "ReceiptWarning",
+        "type": "object"
+      },
+      "ResultManifest": {
+        "description": "The results of one run.\n\n``outputs`` is one page: ``outputs_total`` counts them all, and\n``next_cursor`` (None on the last page) reads the next page. ``truncated``\nnames any other list that was cut.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "attempt_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt No"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "execution_manifest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Manifest"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/InputReference"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kind": {
+            "default": "workflow_run",
+            "title": "Kind",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelIdentity"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/OutputEntry"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "outputs_total": {
+            "default": 0,
+            "title": "Outputs Total",
+            "type": "integer"
+          },
+          "partial": {
+            "default": true,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceIdentity"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepOutcome"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "truncated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "execution_id",
+          "status"
+        ],
+        "title": "ResultManifest",
         "type": "object"
       },
       "ServingEndpoint": {
@@ -2009,6 +3187,104 @@
         "title": "ServingEndpoint",
         "type": "object"
       },
+      "SourceIdentity": {
+        "description": "The code that ran: the workflow's name, version and file digest.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "SourceIdentity",
+        "type": "object"
+      },
+      "StepOutcome": {
+        "description": "How one step ended, or where it is now.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "StepOutcome",
+        "type": "object"
+      },
       "StepServing": {
         "additionalProperties": true,
         "description": "Where one serving step stands (slice 5a).",
@@ -2145,9 +3421,70 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WorkflowChunk": {
+        "additionalProperties": true,
+        "description": "One run of a chunked selection (ADR-115 D-7).",
+        "properties": {
+          "durable_job_id": {
+            "title": "Durable Job Id",
+            "type": "string"
+          },
+          "execution_id": {
+            "description": "The chunk's own run",
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "index": {
+            "description": "0-based place in the selection",
+            "title": "Index",
+            "type": "integer"
+          },
+          "input_manifest_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of this chunk's own input manifest",
+            "title": "Input Manifest Digest"
+          },
+          "items": {
+            "description": "Objects this chunk takes",
+            "title": "Items",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "execution_id",
+          "durable_job_id",
+          "status",
+          "items"
+        ],
+        "title": "WorkflowChunk",
+        "type": "object"
+      },
       "WorkflowCommitRequest": {
         "description": "``POST /umrs/workflows/{name}/commit`` body: a plan's ``signed`` dict\nand ``digest`` exactly as ``.../plan`` returned them.",
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanApproval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Human approval of this exact digest, expiry and scope (agent plans)"
+          },
           "auto": {
             "default": false,
             "description": "An unattended commit: refused unless the project's auto-commit threshold is set and the re-resolved max_gpu_hours is within it",
@@ -2188,6 +3525,21 @@
               }
             ],
             "title": "Action"
+          },
+          "chunks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkflowChunk"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runs of a chunked selection (ADR-115 D-7); `execution_id` then names their parent. Absent for one run",
+            "title": "Chunks"
           },
           "durable_job": {
             "anyOf": [
@@ -2246,6 +3598,18 @@
             ],
             "description": "The standing grant the run executes under (ADR-112 wave C)",
             "title": "Grant Id"
+          },
+          "input_manifest_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the input manifest the run is pinned to (ADR-115 D-7); the manifest itself is params._input_manifest",
+            "title": "Input Manifest Digest"
           },
           "intent_id": {
             "anyOf": [
@@ -2521,6 +3885,33 @@
             ],
             "title": "Cancel Requested"
           },
+          "cancel_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the answer to a cancel and in the status of a run whose cancel was requested (ADR-139 D-5), what is known at answer time: cancel_requested (work of the run may still run), cancel_acknowledged (the scheduler accepted the cancel; the end is not confirmed) or cancelled (the scheduler reports the jobs cancelled, or none reached a scheduler). Absent from the status of a run that only its durable job still describes",
+            "title": "Cancel State"
+          },
+          "chunks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkflowChunk"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runs of a chunked selection's parent; `progress` is the share that succeeded (status route only)",
+            "title": "Chunks"
+          },
           "durable_job": {
             "anyOf": [
               {
@@ -2594,6 +3985,18 @@
               }
             ],
             "title": "Identity Provenance"
+          },
+          "input_manifest_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the input manifest the server froze for the run's selection (ADR-115 D-7); null when the run selected nothing",
+            "title": "Input Manifest Digest"
           },
           "params": {
             "anyOf": [
@@ -2885,6 +4288,20 @@
       "WorkflowPlanRequest": {
         "description": "``POST /umrs/workflows/{name}/plan`` body (ADR-105 D-4): the trigger's\ninputs; nothing runs and nothing is stored.",
         "properties": {
+          "graph_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The knowledge graph (id or name) the run's outputs are added to; the project's default graph when absent. You must be able to write it, now and when the run ends",
+            "title": "Graph Id"
+          },
           "input_files": {
             "anyOf": [
               {
@@ -3007,18 +4424,43 @@
             "description": "The one standing grant of yours that covers this run (ADR-112 wave C), else null; a grant is not a per-run approval: plan and commit still apply",
             "title": "Grant Id"
           },
+          "input_manifest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The objects the run is pinned to, read by the server: {version, param, form, digest, items: [{bucket, key, etag, sha256, bytes}]}; a chunked selection adds `chunks`, how many consecutive items each of its runs takes",
+            "title": "Input Manifest"
+          },
+          "input_manifest_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of `input_manifest`, signed with the plan (ADR-115 D-7); null when the run selects nothing",
+            "title": "Input Manifest Digest"
+          },
           "lane": {
             "description": "The run's lane (the uploaded-code lane when any)",
             "title": "Lane",
             "type": "string"
           },
           "max_gpu_hours": {
-            "description": "Upper bound: sum over GPU steps of max_wall_seconds x gpus / 3600; signed, and re-checked on commit",
+            "description": "Upper bound: sum over GPU steps of max_wall_seconds x gpus / 3600; signed, and re-checked on commit. A chunked selection: of all its runs together",
             "title": "Max Gpu Hours",
             "type": "number"
           },
           "max_wall_seconds": {
-            "description": "Upper bound: the sum of every step's attempt bound x attempts, as if the steps ran one after another; queue wait and a crash re-dispatch of the whole run are not counted",
+            "description": "Upper bound: the sum of every step's attempt bound x attempts, as if the steps ran one after another; queue wait and a crash re-dispatch of the whole run are not counted. A chunked selection: of all its runs together",
             "title": "Max Wall Seconds",
             "type": "integer"
           },
@@ -3108,7 +4550,7 @@
             "type": "integer"
           },
           "attempts": {
-            "description": "1 + the step's max_retries",
+            "description": "1 + the step's max_retries. On an HPC lane each attempt is a new allocation: the bounds below and the project budget check count the step this many times",
             "title": "Attempts",
             "type": "integer"
           },
@@ -3127,6 +4569,19 @@
             "title": "Gpus",
             "type": "integer"
           },
+          "image": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container image the step runs in (ADR-139 D-3): `ref`, the reference as resolved (the step's routing_hints.image, else the site's platform step image), and `digest`, what the site records for it by node architecture ({arch: {image_id, archive_sha256}}), null when it records none; absent for a step the server resolves no image for. Signed in `signed.step_images`: a commit resolves both again and is refused as stale when either differs. A step the run starts as a staged Slurm job under the service account runs only when the image its node loaded has the signed `image_id` for that node's architecture; with a null `digest` the image is bound by its reference only",
+            "title": "Image"
+          },
           "lane": {
             "description": "Executor lane the step runs on",
             "title": "Lane",
@@ -3141,6 +4596,19 @@
             "description": "Step name",
             "title": "Name",
             "type": "string"
+          },
+          "topology": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step's typed resources as resolved (ADR-139 D-3): node_count, gpus_per_node, ranks_per_node, cpus_per_task, launcher, parallelism and the calculated total_gpus and world_size; absent for a single-node request. Signed in `signed.step_topology`",
+            "title": "Topology"
           }
         },
         "required": [
@@ -3368,6 +4836,20 @@
       "WorkflowTriggerRequest": {
         "description": "Workflow trigger request body (UMRS + public Gateway contract).",
         "properties": {
+          "graph_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The knowledge graph (id or name) the run's outputs are added to; the project's default graph when absent. You must be able to write it, now and when the run ends",
+            "title": "Graph Id"
+          },
           "input_files": {
             "anyOf": [
               {
@@ -3458,6 +4940,21 @@
             ],
             "title": "Action"
           },
+          "chunks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkflowChunk"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runs of a chunked selection (ADR-115 D-7); `execution_id` then names their parent. Absent for one run",
+            "title": "Chunks"
+          },
           "durable_job": {
             "anyOf": [
               {
@@ -3503,6 +5000,18 @@
             ],
             "description": "The standing grant the run executes under (ADR-112 wave C)",
             "title": "Grant Id"
+          },
+          "input_manifest_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the input manifest the run is pinned to (ADR-115 D-7); the manifest itself is params._input_manifest",
+            "title": "Input Manifest Digest"
           },
           "intent_id": {
             "anyOf": [
@@ -3977,6 +5486,49 @@
         ]
       }
     },
+    "/umrs/jobs/commit": {
+      "post": {
+        "description": "Start the job a plan describes (ADR-105 D-4): verify the plan,\nresolve and check again, then enqueue with the plan id as the\nidempotency key. A second commit answers the job already started.\n# auth: verified",
+        "operationId": "job_commit",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCommitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a planned script job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/umrs/jobs/events": {
       "get": {
         "description": "ADR-105 D-5: durable job.succeeded|failed|cancelled|lost events for the verified caller in the verified project, ascending by id. Pass the returned cursor as the next `after`; `tail=true` returns no events and the current newest id, so a new watcher starts at now.",
@@ -4082,6 +5634,49 @@
         ]
       }
     },
+    "/umrs/jobs/plan": {
+      "post": {
+        "description": "Resolve and sign what a script job would use (ADR-105 D-4).\nNothing is written. Commit before ``expires_at``.\n# auth: verified",
+        "operationId": "job_plan",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan a script job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/umrs/jobs/{job_id}": {
       "get": {
         "description": "Get detailed information about a job including all attempts.",
@@ -4139,7 +5734,7 @@
     },
     "/umrs/jobs/{job_id}/cancel": {
       "post": {
-        "description": "Cancel a job. Stops scheduling further attempts but does not kill running backend jobs.",
+        "description": "Cancel a job and stop scheduling further attempts. A script job that runs on Slurm is cancelled there too; the message says when it may still run. Work on other backends is asked to stop; an endpoint is stopped with its own stop call. The answer means the cancel was requested: `cancel_state` says whether the scheduler confirmed the end.",
         "operationId": "job_cancel",
         "parameters": [
           {
@@ -4194,7 +5789,7 @@
     },
     "/umrs/jobs/{job_id}/receipt": {
       "get": {
-        "description": "ADR-105 D-10: the job, its commit attempt's stored outputs (and whether each is ingested), its artifact-registry and a2l rows, and the knowledge ingest and understand jobs it chained, joined at read time. References only (ids, URIs, hashes), never content; a section that cannot be read is named in warnings. Another user's job answers 404 like an unknown id.",
+        "description": "ADR-105 D-10: the job, its commit attempt's stored outputs (and whether each is ingested), its artifact-registry and a2l rows, and the knowledge ingest and understand jobs it chained, joined at read time. References only (ids, URIs, hashes), never content; a section that cannot be read is named in warnings. A native build adds `build`: what was signed, what UMRS recorded and what the job itself reported, kept apart; the last is the job's own word. ADR-139 D-6: who started the job (an approver and plan id only for a job a plan commit provably started and no retry or reproduce started again; a warning says why one is not shown) and the stored cancel record; a cancelled workflow run adds `step_cancellations`, the cancel record of each Slurm job of its steps. Another user's job answers 404 like an unknown id.",
         "operationId": "job_receipt",
         "parameters": [
           {
@@ -4910,7 +6505,7 @@
     },
     "/umrs/workflows/executions/{execution_id}/cancel": {
       "post": {
-        "description": "Request cancellation of a workflow execution.",
+        "description": "Request cancellation of a workflow execution. The answer means the\ncancel was requested; ``execution.cancel_state`` says how far it is.",
         "operationId": "workflow_cancel",
         "parameters": [
           {
@@ -5057,7 +6652,7 @@
     },
     "/umrs/workflows/{workflow_name}/commit": {
       "post": {
-        "description": "Start the run a plan describes (ADR-105 D-4): verify the signature,\nexpiry and caller, re-resolve (a changed target is ``plan_stale``), check\n``auto`` against the project's threshold, then trigger with the plan id\nas the idempotency key: a second commit answers the run already started.\nThe project's ``require_plan`` does not apply here.\n# auth: verified",
+        "description": "Start the run a plan describes (ADR-105 D-4): verify the signature,\nexpiry, caller and work level (as trigger does), re-resolve (a changed\ntarget is ``plan_stale``), check ``auto`` against the project's threshold,\nthen trigger with the plan id as the idempotency key: a second commit\nanswers the run already started.\nThe project's ``require_plan`` does not apply here.\n# auth: verified",
         "operationId": "workflow_commit",
         "parameters": [
           {
@@ -5110,7 +6705,7 @@
     },
     "/umrs/workflows/{workflow_name}/plan": {
       "post": {
-        "description": "Resolve and sign a run plan (ADR-105 D-4). The same identity,\nauthorization, resolution and parameter validation as trigger; nothing\nis written (no job, no catalog change). Commit before ``expires_at``.\n# auth: verified",
+        "description": "Resolve and sign a run plan (ADR-105 D-4). The same identity,\nauthorization, resolution, parameter validation and scope check as\ntrigger; nothing is written (no job, no catalog change). Commit before\n``expires_at``.\n# auth: verified",
         "operationId": "workflow_plan",
         "parameters": [
           {

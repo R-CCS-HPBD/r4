@@ -7,6 +7,7 @@ import { getCompanionBridge } from "../bridge/jsonl-client";
 import { dispatchSlashCommand, tokenizeSlashArgs } from "../commands/slash";
 import { isOfflineBackend } from "./console-mode";
 import { actions, workspace, activeTab } from "../stores";
+import { plainErrorText } from "./error-words";
 
 export type StartResearchKind = "create" | "import" | "plan";
 
@@ -155,9 +156,7 @@ export async function openSwitchPicker(): Promise<void> {
       mode: "slash",
     });
   } catch (err) {
-    actions.sendSystemNotice(
-      err instanceof Error ? err.message : `project_list failed: ${String(err)}`,
-    );
+    actions.sendSystemNotice(plainErrorText(err, "Listing your projects"));
     actions.openStartResearch("create");
   }
 }

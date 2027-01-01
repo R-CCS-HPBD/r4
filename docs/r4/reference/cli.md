@@ -61,6 +61,7 @@ Inside any companion UI, type `/` to see available commands:
 | `/workflow list` | | List registered workflows |
 | `/mode chat\|plan\|autopilot` | | Cycle the interaction mode |
 | `/models` | `/model` | Show/switch provisioned model (picker on bare `/models`) |
+| `/effort [level\|default\|unset]` | | Show or set the model's reasoning effort for this session (2026-12-25) |
 | `/skills` | `/skill` | Manage skill bundles |
 | `/usage` | | Billing usage view: calls, tokens, node-hours |
 | `/context` | | Graphical context-window popup: turn-initial request usage and composition plus session totals. It works mid-turn; `r` refreshes and `Esc`/`q` closes without interrupting the turn |
@@ -86,11 +87,11 @@ For the full TUI reference including mode cycling, session persistence, and JS c
 | Group | Purpose |
 |---|---|
 | `r4 config` | Profiles, gateway URL, project context |
-| `r4 auth` | Login, logout, token status |
+| `r4 auth` | Login (browser, security key, token), logout, status, refresh, security keys; see [User Manual ch. 3](../../user-manual/03-authentication.md) |
 | `r4 health` | Fast and full readiness checks (config, auth, gateway, umrs, umrs_profile) |
 | `r4 chat` | One-shot and streaming chat |
 | `r4 project` | Project selection and project-scoped workflows |
-| `r4 model` | Model listing, staging, registration, download status; size class for retrieval (`r4 model scale [MODEL]`, `scale set/unset/list`; added 2026-10-10, ADR-093 D-14; see [User Manual ch. 13](../../user-manual/13-cli-reference.md#model-scale)) |
+| `r4 model` | Model listing, staging, registration, download status; size class for retrieval (`r4 model scale [MODEL]`, `scale set/unset/list`; added 2026-10-10, ADR-093 D-14; see [User Manual ch. 13](../../user-manual/13-cli-reference.md#model-scale)); default reasoning effort (`r4 model effort set/unset/list`; added 2026-12-24, ADR-129) |
 | `r4 endpoint` | Provision, list, inspect, and stop model endpoints |
 | `r4 rag` | Upload, inspect, search, and query project data |
 | `r4 job` | Durable job inspection and control |
@@ -161,7 +162,7 @@ r4 endpoint list
 r4 chat "hello"
 ```
 
-If `r4 health` passes but authenticated commands fail, run `r4 health account` and refresh the token with `r4 auth login --api-key <token>`.
+If `r4 health` passes but authenticated commands fail, run `r4 health account` and `r4 auth status`, then log in again with `r4 auth login`.
 
 ## `r4 auth login` — Auto-Discovery
 

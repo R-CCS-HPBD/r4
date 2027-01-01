@@ -8,11 +8,16 @@ import {
   parseDeclaredOutputs,
   parseDefinition,
   parseExecution,
+  parseExecutionErrors,
+  parseExecutionLogs,
+  parseExecutionPage,
   parseImmutableRef,
   parseJsonBody,
   parseOwnedBuckets,
   parsePlan,
+  parseResultManifest,
   parseResults,
+  parseWorkflowList,
   parseCommit,
   selectOwnedBucket,
 } from "./parse";
@@ -22,6 +27,7 @@ import type {
   DeclaredOutputs,
   GateDecisionOptions,
   JsonRecord,
+  NativeResultManifest,
   OutputDownloadReference,
   PlanRunOptions,
   PollOptions,
@@ -29,6 +35,13 @@ import type {
   WorkflowCommit,
   WorkflowDefinition,
   WorkflowExecution,
+  WorkflowExecutionErrors,
+  WorkflowExecutionErrorsOptions,
+  WorkflowExecutionListOptions,
+  WorkflowExecutionLogs,
+  WorkflowExecutionLogsOptions,
+  WorkflowExecutionPage,
+  WorkflowListRow,
   WorkflowPlan,
   WorkflowRequestOptions,
   WorkflowResults,
@@ -88,13 +101,18 @@ function pathId(value: string, label: string): string {
 }
 
 export interface WorkflowClient {
+  /** The workflows the caller may run (own, shared and the platform's). Read only. */
+  listWorkflows(options?: WorkflowRequestOptions): Promise<WorkflowListRow[]>;
   describe(ref: string): Promise<WorkflowDefinition>;
   listBuckets(): Promise<BucketPair[]>;
   createBucket(alias: string): Promise<BucketPair>;
   plan(definition: WorkflowDefinition, options?: PlanRunOptions): Promise<WorkflowPlan>;
   commit(plan: WorkflowPlan): Promise<WorkflowCommit>;
   recommit(plan: WorkflowPlan): Promise<WorkflowCommit>;
+  executions(options?: WorkflowExecutionListOptions): Promise<WorkflowExecutionPage>;
   status(executionId: string, options?: WorkflowRequestOptions): Promise<WorkflowExecution>;
+  errors(executionId: string, options?: WorkflowExecutionErrorsOptions): Promise<WorkflowExecutionErrors>;
+  logs(executionId: string, options?: WorkflowExecutionLogsOptions): Promise<WorkflowExecutionLogs>;
   poll(executionId: string, options?: PollOptions): Promise<WorkflowExecution>;
   decideGate(executionId: string, stepName: string, decision: GateDecisionOptions): Promise<WorkflowExecution>;
   results(executionId: string): Promise<WorkflowResults>;
@@ -123,6 +141,14 @@ function requestOwner(
     (signal) => ownerJson(session.transport, { method, path, headers, body, query, signal }),
     options,
   );
+}
+
+async function listWorkflowsWith(
+  session: WorkflowClientOptions,
+  options: WorkflowRequestOptions = {},
+): Promise<WorkflowListRow[]> {
+  const body = await requestOwner(session, "GET", "/gw/workflows", undefined, undefined, options);
+  return parseWorkflowList(body);
 }
 
 async function describeWith(session: WorkflowClientOptions, ref: string): Promise<WorkflowDefinition> {
@@ -243,6 +269,65 @@ async function statusWith(
   return parseExecution(body, executionId);
 }
 
+async function errorsWith(
+  session: WorkflowClientOptions,
+  executionId: string,
+  options: WorkflowExecutionErrorsOptions = {},
+): Promise<WorkflowExecutionErrors> {
+  const query: Record<string, string> = {};
+  if (options.tail !== undefined) {
+    if (!Number.isInteger(options.tail) || options.tail < 1) {
+      throw new WorkflowClientError("invalid_error_tail", "Error-log tail must be a positive integer");
+    }
+    query.tail = String(options.tail);
+  }
+  const body = await requestOwner(
+    session,
+    "GET",
+    `/gw/workflows/executions/${pathId(executionId, "execution id")}/errors`,
+    undefined,
+    query,
+    options,
+  );
+  return parseExecutionErrors(body, executionId);
+}
+
+async function logsWith(
+  session: WorkflowClientOptions,
+  executionId: string,
+  options: WorkflowExecutionLogsOptions = {},
+): Promise<WorkflowExecutionLogs> {
+  const query: Record<string, string> = {};
+  if (options.tail !== undefined) {
+    if (!Number.isInteger(options.tail) || options.tail < 1) {
+      throw new WorkflowClientError("invalid_log_tail", "Log tail must be a positive integer");
+    }
+    query.tail = String(options.tail);
+  }
+  const body = await requestOwner(
+    session,
+    "GET",
+    `/gw/workflows/executions/${pathId(executionId, "execution id")}/logs`,
+    undefined,
+    query,
+    options,
+  );
+  return parseExecutionLogs(body, executionId);
+}
+
+async function executionsWith(
+  session: WorkflowClientOptions,
+  options: WorkflowExecutionListOptions,
+): Promise<WorkflowExecutionPage> {
+  const query: Record<string, string> = {};
+  if (options.userId !== undefined) query.user_id = options.userId;
+  if (options.status !== undefined) query.status = options.status;
+  if (options.limit !== undefined) query.limit = String(options.limit);
+  if (options.cursor !== undefined) query.cursor = options.cursor;
+  const body = await requestOwner(session, "GET", "/gw/workflows/executions", undefined, query, options);
+  return parseExecutionPage(body);
+}
+
 async function gateWith(
   session: WorkflowClientOptions,
   executionId: string,
@@ -260,9 +345,63 @@ async function gateWith(
   return parseExecution(body, executionId);
 }
 
+async function optionalResultManifest(
+  session: WorkflowClientOptions,
+  executionId: string,
+  id: string,
+): Promise<NativeResultManifest | null> {
+  let body: unknown;
+  try {
+    body = await requestOwner(session, "GET", `/gw/workflows/executions/${id}/manifest`);
+  } catch (error) {
+    if (error instanceof WorkflowOwnerRefusal && error.status === 404) return null;
+    throw error;
+  }
+  const first = parseResultManifest(body, executionId);
+  return completeResultManifest(session, executionId, id, first);
+}
+
+async function completeResultManifest(
+  session: WorkflowClientOptions,
+  executionId: string,
+  id: string,
+  first: NativeResultManifest,
+): Promise<NativeResultManifest> {
+  let cursor = first.nextCursor;
+  if (cursor === null) return first;
+  const outputs = [...first.outputs];
+  const rawOutputs = first.outputs.map((output) => output.raw);
+  const seenCursors = new Set([cursor]);
+  while (cursor !== null) {
+    const body = await requestOwner(
+      session,
+      "GET",
+      `/gw/workflows/executions/${id}/manifest`,
+      undefined,
+      { cursor },
+    );
+    const page = parseResultManifest(body, executionId);
+    if (page.nextCursor !== null && seenCursors.has(page.nextCursor)) {
+      throw new WorkflowClientError("invalid_owner_response", "Result manifest next_cursor does not advance");
+    }
+    if (page.nextCursor !== null) seenCursors.add(page.nextCursor);
+    outputs.push(...page.outputs);
+    rawOutputs.push(...page.outputs.map((output) => output.raw));
+    cursor = page.nextCursor;
+  }
+  return {
+    ...first,
+    nextCursor: null,
+    outputs,
+    raw: { ...first.raw, outputs: rawOutputs, next_cursor: null },
+  };
+}
+
 async function resultsWith(session: WorkflowClientOptions, executionId: string): Promise<WorkflowResults> {
-  const body = await requestOwner(session, "GET", `/gw/workflows/executions/${pathId(executionId, "execution id")}/results`);
-  return parseResults(body, executionId);
+  const id = pathId(executionId, "execution id");
+  const manifest = await optionalResultManifest(session, executionId, id);
+  const body = await requestOwner(session, "GET", `/gw/workflows/executions/${id}/results`);
+  return parseResults(body, executionId, manifest);
 }
 
 async function outputsWith(session: WorkflowClientOptions, executionId: string): Promise<DeclaredOutputs> {
@@ -274,13 +413,17 @@ async function outputsWith(session: WorkflowClientOptions, executionId: string):
 export function createWorkflowClient(options: WorkflowClientOptions): WorkflowClient {
   const session = sessionBinding(options);
   return {
+    listWorkflows: (requestOptions = {}) => listWorkflowsWith(session, requestOptions),
     describe: (ref) => describeWith(session, ref),
     listBuckets: () => listBucketsWith(session),
     createBucket: (alias) => createBucketWith(session, alias),
     plan: (definition, planOptions = {}) => planWith(session, definition, planOptions),
     commit: (plan) => commitWith(session, plan),
     recommit: (plan) => recommitWith(session, plan),
+    executions: (options = {}) => executionsWith(session, options),
     status: (executionId, requestOptions = {}) => statusWith(session, executionId, requestOptions),
+    errors: (executionId, requestOptions = {}) => errorsWith(session, executionId, requestOptions),
+    logs: (executionId, requestOptions = {}) => logsWith(session, executionId, requestOptions),
     poll: (executionId, pollOptions = {}) =>
       pollWorkflowExecution((requestOptions) => statusWith(session, executionId, requestOptions), pollOptions),
     decideGate: (executionId, stepName, decision) => gateWith(session, executionId, stepName, decision),

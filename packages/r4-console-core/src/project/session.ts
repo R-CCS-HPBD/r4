@@ -6,7 +6,11 @@
 
 import type { TurnUsage } from "../view/types";
 import { type Rec, isId, isRecord } from "../view/fields";
+import { RETRIEVED_SUFFIX, citationBody } from "../lib/citation-mark";
+import { timingOf } from "./closing";
+import { flushEdits } from "./edits";
 import { classifyError } from "./errors";
+import { historyTurns, queuedTurn, replayWindowTurn } from "./history";
 import {
   type ChildLog,
   type Projection,
@@ -156,48 +160,6 @@ function settlePlan(p: Projection, at: number, result: Rec): void {
 
 // ── Snapshot ────────────────────────────────────────────────────────────────
 
-interface HistoryTurn {
-  id: string;
-  user: string;
-  status: string;
-  startedAt: number;
-  endedAt: number;
-  blocks: Rec[];
-}
-
-function historyTurn(id: string, user: string, at: number): HistoryTurn {
-  return { id, user, status: "done", startedAt: at, endedAt: at, blocks: [] };
-}
-
-function historyBlock(turn: HistoryTurn, body: string, at: number): Rec {
-  const id = `${turn.id}:b${turn.blocks.length + 1}`;
-  return { id, kind: "text", state: "ok", body, startedAt: at, endedAt: at };
-}
-
-/** Earlier messages as closed turns: a user message starts one, an
- * assistant message is a text block of it. The journal keeps no tool rows. */
-function historyTurns(messages: unknown, at: number): HistoryTurn[] {
-  const turns: HistoryTurn[] = [];
-  for (const message of Array.isArray(messages) ? messages.filter(isRecord) : []) {
-    const body = text(message.content);
-    if (message.role === "user") {
-      const id = text(rec(message.metadata).turn_id) || `history-${turns.length + 1}`;
-      turns.push(historyTurn(id, body, at));
-    } else if (message.role === "assistant" && body) {
-      const turn = lastTurn(turns, at);
-      turn.blocks.push(historyBlock(turn, body, at));
-    }
-  }
-  return turns;
-}
-
-/** The turn an assistant message belongs to; one with no user line when
- * the history starts with the assistant. */
-function lastTurn(turns: HistoryTurn[], at: number): HistoryTurn {
-  if (turns.length === 0) turns.push(historyTurn("history-1", "", at));
-  return turns[turns.length - 1] as HistoryTurn;
-}
-
 function usageSummary(result: Rec): { tokIn: number; tokOut: number } | null {
   const summary = rec(rec(result.usage).summary);
   if (typeof summary.prompt_tokens !== "number") return null;
@@ -253,9 +215,10 @@ export function sessionReply(p: Projection, at: number, result: Rec): void {
     ...p.sent,
     detail: venue === "local" ? "full" : "limited",
   };
+  const turns = historyTurns(result.messages, at);
   emit(p, at, "session.snapshot", {
     session,
-    turns: historyTurns(result.messages, at),
+    turns: [...replayWindowTurn(result, turns, at), ...turns, ...queuedTurn(state, at)],
     tasks: [],
     asks,
     artifacts: [],
@@ -355,6 +318,7 @@ export function costEnvelope(p: Projection, at: number, payload: Rec): void {
   patchSession(p, at, { ctxPct: ctxPct(payload), model: model || undefined });
   const main = p.main;
   if (main.turnId === null) return;
+  if (model) main.facts.model = model;
   const total = count(payload.total_tokens);
   const costTotal = count(payload.cost_usd_total);
   main.usage ??= {
@@ -386,13 +350,21 @@ function usageOfTurn(p: Projection, result: Rec, cited: number): TurnUsage | und
   const track = p.main.usage;
   const split = splitOf(p, result) ?? (track && track.tokens > 0 ? { tokIn: track.tokens, tokOut: 0 } : null);
   if (!split) return undefined;
-  const usage: TurnUsage = { ...split };
-  if (track?.priced) usage.cost = Math.round(track.cost * 1e6) / 1e6;
+  const usage: TurnUsage = { ...split, ...timingOf(p.main) };
+  // Only an actual positive charge is useful beside the token count. Free
+  // and unpriced calls carry no synthetic cost field.
+  if (track?.priced && track.cost > 0) usage.cost = Math.round(track.cost * 1e6) / 1e6;
   if (cited > 0) usage.cited = cited;
   return usage;
 }
 
 // ── Turn replies ────────────────────────────────────────────────────────────
+
+/** The passage was shown to the model and the answer did not cite it
+ * (wire `Citation.kind`, the classic `lib/citation-preview.ts`). */
+function isRetrieved(cite: Rec): boolean {
+  return cite.kind === "retrieved";
+}
 
 function addCitations(p: Projection, at: number, turnId: string, citations: Rec[]): void {
   for (const cite of citations) {
@@ -400,7 +372,12 @@ function addCitations(p: Projection, at: number, turnId: string, citations: Rec[
     const id = `cite:${text(cite.artifact_id) || sid}`;
     const artifact = { id, kind: "citation", title: text(cite.title) || sid, ref: sid, producedBy: { turnId } };
     emit(p, at, "artifact.add", { artifact });
-    const block = { id: blockId(p.main, "cite"), turnId, kind: "artifact", state: "ok", summary: artifact.title, ref: { artifactId: id } };
+    const summary = isRetrieved(cite) ? `${artifact.title}${RETRIEVED_SUFFIX}` : artifact.title;
+    const block: Rec = { id: blockId(p.main, "cite"), turnId, kind: "artifact", state: "ok", summary, ref: { artifactId: id } };
+    // Ci1, Ci3 (2026-12-24): the preview and the source id the wire gave
+    // were dropped; they are the block's body (`lib/citation-mark.ts`).
+    const body = citationBody({ preview: text(cite.preview), sourceId: text(cite.source_id), projectId: text(cite.project_id) });
+    if (body !== "") block.body = body;
     emit(p, at, "block.add", { block });
   }
 }
@@ -437,10 +414,15 @@ export function turnDone(p: Projection, at: number, result: Rec): void {
     return;
   }
   const turnId = mainTurn(p, at);
-  if (!p.main.spoke) appendText(p, p.main, at, response);
+  if (!p.main.spoke) appendText(p, p.main, at, response, true);
   const citations = Array.isArray(result.citations) ? result.citations.filter(isRecord) : [];
+  // The files the turn edited come before its sources (G01).
+  flushEdits(p, p.main, at);
   addCitations(p, at, turnId, citations);
-  closeTurn(p, p.main, at, "done", usageOfTurn(p, result, citations.length));
+  // Ci2 (2026-12-24): `cited` counts what the answer cited, not what its
+  // turn was shown; every row used to count.
+  const cited = citations.filter((cite) => !isRetrieved(cite)).length;
+  closeTurn(p, p.main, at, "done", usageOfTurn(p, result, cited));
   patchFromReply(p, at, result);
   settlePlan(p, at, result);
 }

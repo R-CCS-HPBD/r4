@@ -213,6 +213,11 @@ def test_runtime_gets_the_connecting_clients_gateway():
     }
 
 
-def test_runtime_gateway_env_empty_without_credentials():
+def test_runtime_without_credentials_is_told_so():
+    """The packages must not fall back to a key in sources.json (ADR-137)."""
     client = SimpleNamespace(config=SimpleNamespace(gateway_url="http://x", api_key=None))
-    assert hatchling._runtime_gateway_env(client) == {}
+    assert hatchling._runtime_gateway_env(client) == {
+        "R4_GATEWAY_URL": "http://x",
+        "R4_GATEWAY_TOKEN": hatchling._NO_CREDENTIAL,
+    }
+    assert hatchling._runtime_gateway_env(None) == {}

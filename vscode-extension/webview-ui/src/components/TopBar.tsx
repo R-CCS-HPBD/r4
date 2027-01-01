@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { createProject, newSession, refresh, restart, setMode, switchProject } from '@/lib/actions';
+import { newSession, refresh, restartAgent, setMode } from '@/lib/actions';
+import { sendBlock } from '@/lib/send-gate';
 import { useApp, useAppDispatch, type SessionMode, type ToolCallCard, type ViewTab } from '@/state/store';
+import { TOPBAR_ACTIONS, topbarActionSpec, type TopBarActionSpec, type TopBarLayout } from '@/lib/topbar-layout';
 import Mascot from './Mascot';
 import HelpOverlay from './HelpOverlay';
+import ProjectFailure, { useProjectAsks } from './ProjectFailure';
+import TopBarMore, { TopBarActionButton, useTopBarLayout } from './TopBarMore';
 
 const MODE_CHOICES: Array<{ id: SessionMode; label: string; title: string }> = [
   { id: 'agent', label: 'Auto', title: 'Agent mode — auto-approve every tool call' },
@@ -16,32 +20,61 @@ const TAB_CHOICES: Array<{ id: ViewTab; label: string }> = [
   { id: 'system', label: 'System' },
 ];
 
-/** Chat-side project picker: switch active project or create one in place. */
-function ProjectPicker(): ReactElement {
-  const { studio } = useApp();
+/** The "new project" row's state. It lives in the bar, not in the picker:
+ * the picker moves between the bar's two lines when the view is resized, and
+ * a project id being typed must survive the move (D3). */
+interface ProjectDraft {
+  creating: boolean;
+  setCreating: (creating: boolean) => void;
+  draft: string;
+  setDraft: (draft: string) => void;
+}
+
+function useProjectDraft(): ProjectDraft {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState('');
+  return { creating, setCreating, draft, setDraft };
+}
+
+/** Chat-side project picker: switch active project or create one in place. */
+function ProjectPicker({ creating, setCreating, draft, setDraft }: ProjectDraft): ReactElement {
+  const { studio, status } = useApp();
+  // D4: creating a project needs the agent; say so instead of doing nothing.
+  const blocked = sendBlock(status)?.reason;
   const active = studio.currentProjectId ?? '';
   const known = studio.projects.some((project) => project.project_id === active);
+  // D3: a project that was not created comes back into the form, with the
+  // reason beside it (it used to be said only in the Studio pane).
+  const asks = useProjectAsks('bar', (projectId) => {
+    setDraft(projectId);
+    setCreating(true);
+  });
 
   const onSelect = (value: string): void => {
     if (value === '__create__') {
       setCreating(true);
       return;
     }
-    if (value && value !== active) switchProject(value);
+    if (value && value !== active) asks.switchTo(value);
   };
 
   const closeCreate = (): void => {
     setDraft('');
     setCreating(false);
+    asks.seen();
   };
 
   const submitCreate = (): void => {
     const projectId = draft.trim();
-    if (!projectId) return;
-    createProject(projectId);
-    closeCreate();
+    if (!projectId || blocked) return;
+    asks.create(projectId);
+    setDraft('');
+    setCreating(false);
+  };
+
+  const onDraft = (value: string): void => {
+    setDraft(value);
+    asks.seen();
   };
 
   return (
@@ -73,7 +106,7 @@ function ProjectPicker(): ReactElement {
             placeholder="new project id"
             value={draft}
             autoFocus
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => onDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submitCreate();
               if (event.key === 'Escape') closeCreate();
@@ -83,8 +116,8 @@ function ProjectPicker(): ReactElement {
             type="button"
             className="r4-btn r4-btn-primary"
             onClick={submitCreate}
-            disabled={!draft.trim()}
-            title="Create project and make it active"
+            disabled={!draft.trim() || Boolean(blocked)}
+            title={blocked ?? 'Create project and make it active'}
           >
             Create
           </button>
@@ -93,6 +126,7 @@ function ProjectPicker(): ReactElement {
           </button>
         </span>
       )}
+      <ProjectFailure failure={asks.failure} />
     </div>
   );
 }
@@ -182,21 +216,78 @@ function KnowledgeGraphChip(): ReactElement | null {
   );
 }
 
-export default function TopBar() {
-  const { status, runStates, currentId, modes, tab, studio } = useApp();
+/** Interaction mode (Auto | Plan | Ask): the chosen one is `aria-pressed`
+ * and carries a mark, not only a colour. */
+function ModeSegment(): ReactElement {
+  const { currentId, modes } = useApp();
+  const dispatch = useAppDispatch();
+  const currentMode: SessionMode = (currentId && modes[currentId]) || 'ask';
+  const pick = (mode: SessionMode): void => {
+    if (!currentId) return;
+    dispatch({ type: 'ui/mode', sessionId: currentId, mode });
+    setMode(currentId, mode);
+  };
+  return (
+    <div
+      className="r4-mode-segment"
+      role="group"
+      aria-label="Interaction mode"
+      title={
+        currentId
+          ? 'Interaction mode: pick how agent tool calls get approved'
+          : 'Start a chat to choose an interaction mode'
+      }
+    >
+      {MODE_CHOICES.map((choice) => (
+        <button
+          key={choice.id}
+          type="button"
+          className={`r4-mode-btn${currentMode === choice.id ? ' r4-mode-btn-active' : ''}`}
+          disabled={!currentId}
+          aria-pressed={currentMode === choice.id}
+          title={choice.title}
+          onClick={() => pick(choice.id)}
+        >
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** "LOOP ×n": research loops that are running; opens Knowledge & Loops. */
+function LoopChip(): ReactElement | null {
+  const { studio } = useApp();
   const dispatch = useAppDispatch();
   const activeLoops = (studio.researchLoops ?? []).filter((l) =>
     ['running', 'paused', 'pending'].includes(String(l.status ?? '').toLowerCase()),
   );
+  if (activeLoops.length === 0) return null;
   const newestLoop = activeLoops[activeLoops.length - 1];
-  const busy = status === 'connecting';
-  const runState = currentId ? runStates[currentId] : undefined;
-  const currentMode: SessionMode = (currentId && modes[currentId]) || 'ask';
-  const [doneAt, setDoneAt] = useState(0);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const prevRunRef = useRef<string | undefined>(undefined);
+  return (
+    <button
+      type="button"
+      className="r4-btn r4-loop-chip"
+      title={
+        newestLoop?.research_goal
+          ? `Loop: ${newestLoop.research_goal} — click to open Knowledge & Loops`
+          : 'A research loop is running — click to open Knowledge & Loops'
+      }
+      onClick={() => {
+        dispatch({ type: 'ui/studioPanel', panel: 'knowledge' });
+        dispatch({ type: 'ui/tab', tab: 'studio' });
+      }}
+    >
+      <span className="r4-loop-pulse" aria-hidden="true" />
+      LOOP ×{activeLoops.length}
+    </button>
+  );
+}
 
-  // Completion celebration — brief ✓ sweep when a run goes running → idle.
+/** Completion celebration: a brief ✓ sweep when a run goes running → idle. */
+function useCelebration(runState: string | undefined): boolean {
+  const [doneAt, setDoneAt] = useState(0);
+  const prevRunRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     const prev = prevRunRef.current;
     prevRunRef.current = runState;
@@ -207,63 +298,49 @@ export default function TopBar() {
     }
     return undefined;
   }, [runState]);
+  return doneAt > 0;
+}
 
-  const celebrating = doneAt > 0;
-  const mascotState = celebrating
-    ? 'done'
-    : busy
-      ? 'thinking'
-      : status === 'error'
-        ? 'error'
-        : 'idle';
+function mascotStateFor(celebrating: boolean, status: string): 'done' | 'thinking' | 'error' | 'idle' {
+  if (celebrating) return 'done';
+  if (status === 'connecting') return 'thinking';
+  return status === 'error' ? 'error' : 'idle';
+}
 
+/** Help, Reload, Restart agent: on the bar with their words when there is
+ * room, in one labelled "More" menu when there is not (D7). In a pane too
+ * short for the bar's second line the menu also lists "Project and mode". */
+function SecondaryActions({ layout, onHelp, onContext }: { layout: TopBarLayout; onHelp: () => void; onContext: () => void }): ReactElement {
+  const dispatch = useAppDispatch();
+  const run = (spec: TopBarActionSpec): void => {
+    if (spec.id === 'help') onHelp();
+    else if (spec.id === 'context') onContext();
+    else if (spec.id === 'reload') refresh();
+    else restartAgent(dispatch);
+  };
+  if (layout.compact) return <TopBarMore actions={layout.overflow.map(topbarActionSpec)} word={layout.moreWord} onRun={run} />;
   return (
-    <header className={`r4-topbar${celebrating ? ' r4-topbar-celebrate' : ''}`}>
-      <Mascot state={mascotState} size={20} />
-      <div className="r4-tabbar" role="tablist" aria-label="View">
-        {TAB_CHOICES.map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === choice.id}
-            className={`r4-tab${tab === choice.id ? ' r4-tab-active' : ''}`}
-            onClick={() => dispatch({ type: 'ui/tab', tab: choice.id })}
-          >
-            {choice.label}
-          </button>
-        ))}
-      </div>
-      {/* V4: chat is primal — picker + mode controls stay visible even with a pane open. */}
-      <ProjectPicker />
-      {(
-        <div
-          className="r4-mode-segment"
-          role="group"
-          title={
-            currentId
-              ? 'Interaction mode: pick how agent tool calls get approved'
-              : 'Start a chat to choose an interaction mode'
-          }
-        >
-          {MODE_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              type="button"
-              className={`r4-mode-btn${currentMode === choice.id ? ' r4-mode-btn-active' : ''}`}
-              disabled={!currentId}
-              title={choice.title}
-              onClick={() => {
-                if (!currentId) return;
-                dispatch({ type: 'ui/mode', sessionId: currentId, mode: choice.id });
-                setMode(currentId, choice.id);
-              }}
-            >
-              {choice.label}
-            </button>
-          ))}
-        </div>
-      )}
+    <>
+      {TOPBAR_ACTIONS.map((spec) => (
+        <TopBarActionButton key={spec.id} spec={spec} onRun={() => run(spec)} />
+      ))}
+    </>
+  );
+}
+
+function topbarClass(celebrating: boolean, stacked: boolean, compact: boolean): string {
+  return ['r4-topbar', celebrating && 'r4-topbar-celebrate', stacked && 'r4-topbar-stacked', compact && 'r4-topbar-compact']
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** What the chat works on and how: project, mode, live chips. V4: chat is
+ * primal — picker + mode controls stay visible even with a pane open. */
+function TopBarContext({ busy, project }: { busy: boolean; project: ProjectDraft }): ReactElement {
+  return (
+    <div className="r4-topbar-context">
+      <ProjectPicker {...project} />
+      <ModeSegment />
       {busy && (
         <span
           className="r4-thinking-shimmer"
@@ -271,63 +348,141 @@ export default function TopBar() {
           style={{ width: 56, height: 10, display: 'inline-block' }}
         />
       )}
-      {activeLoops.length > 0 && (
-        <button
-          type="button"
-          className="r4-btn r4-loop-chip"
-          title={
-            newestLoop?.research_goal
-              ? `Loop: ${newestLoop.research_goal} — click to open Knowledge & Loops`
-              : 'A research loop is running — click to open Knowledge & Loops'
-          }
-          onClick={() => {
-            dispatch({ type: 'ui/studioPanel', panel: 'knowledge' });
-            dispatch({ type: 'ui/tab', tab: 'studio' });
-          }}
-        >
-          <span className="r4-loop-pulse" aria-hidden="true" />
-          LOOP ×{activeLoops.length}
-        </button>
-      )}
+      <LoopChip />
       <KnowledgeGraphChip />
-      <span className="r4-topbar-spacer" />
-      <span className="r4-topbar-spacer" />
-      {tab === 'chat' && (
+    </div>
+  );
+}
+
+/** "Project and mode" from the More menu, in a pane too short for the bar's
+ * second line: the same controls, laid over the view under the bar until
+ * Escape, Close or a click elsewhere. */
+function ContextPopover({ top, onClose, children }: { top: number; onClose: () => void; children: ReactElement }): ReactElement {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>('select, button')?.focus();
+    const onOutside = (event: Event): void => {
+      if (!root.current?.contains(event.target as Node)) onClose();
+    };
+    // A click or the focus going elsewhere (Cmd+Escape puts the caret in
+    // the composer, which is under this) closes it.
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('focusin', onOutside);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('focusin', onOutside);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div
+      ref={root}
+      className="r4-topbar-context-popover"
+      role="dialog"
+      aria-label="Project and mode"
+      style={{ top }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      {children}
+      <button type="button" className="r4-btn r4-topbar-context-close" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  );
+}
+
+/** Project and mode when they are not part of line 1: the bar's second
+ * line, or (short pane) nothing until "Project and mode" is chosen. */
+function StackedContext(props: { layout: TopBarLayout; open: boolean; top: number; onClose: () => void; children: ReactElement }): ReactElement | null {
+  const { layout, open, top, onClose, children } = props;
+  if (!layout.stacked) return null;
+  if (!layout.contextInMenu) return children;
+  return open ? (
+    <ContextPopover top={top} onClose={onClose}>
+      {children}
+    </ContextPopover>
+  ) : null;
+}
+
+function ViewTabs(): ReactElement {
+  const { tab } = useApp();
+  const dispatch = useAppDispatch();
+  return (
+    <div className="r4-tabbar" role="tablist" aria-label="View">
+      {TAB_CHOICES.map((choice) => (
         <button
+          key={choice.id}
           type="button"
-          className="r4-btn r4-btn-primary"
-          onClick={() => newSession()}
-          disabled={busy}
-          title="Start a new chat"
+          role="tab"
+          aria-selected={tab === choice.id}
+          className={`r4-tab${tab === choice.id ? ' r4-tab-active' : ''}`}
+          onClick={() => dispatch({ type: 'ui/tab', tab: choice.id })}
         >
-          New chat
+          {choice.label}
         </button>
-      )}
-      <button
-        type="button"
-        className="r4-btn"
-        onClick={() => setHelpOpen(true)}
-        title="Help — what can I do from this UI?"
-        aria-label="Help"
+      ))}
+    </div>
+  );
+}
+
+/** Help is open: the "?" action, or "R4: Show Help" from the palette. */
+function useHelpOpen(): [boolean, (open: boolean) => void] {
+  const { extras } = useApp();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (extras.helpAsk > 0) setOpen(true);
+  }, [extras.helpAsk]);
+  return [open, setOpen];
+}
+
+export default function TopBar() {
+  const { status, runStates, currentId, tab } = useApp();
+  const busy = status === 'connecting';
+  const celebrating = useCelebration(currentId ? runStates[currentId] : undefined);
+  const [helpOpen, setHelpOpen] = useHelpOpen();
+  const [contextOpen, setContextOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const layout = useTopBarLayout();
+  const project = useProjectDraft();
+  // The context group is written where it is seen, so Tab and a screen reader
+  // follow the visual order: between the tabs and New chat on one line, after
+  // line 1 when stacked.
+  const context = <TopBarContext busy={busy} project={project} />;
+
+  return (
+    <header ref={header} className={topbarClass(celebrating, layout.stacked, layout.compact)}>
+      {/* Line 1: where you are and the main action. "New chat" is here at
+          every width; the bar wraps, it never clips (D7). */}
+      <div className="r4-topbar-main">
+        <Mascot state={mascotStateFor(celebrating, status)} size={20} />
+        <ViewTabs />
+        {layout.stacked ? null : context}
+        <span className="r4-topbar-spacer" />
+        {tab === 'chat' && (
+          <button
+            type="button"
+            className="r4-btn r4-btn-primary r4-topbar-new"
+            onClick={() => newSession()}
+            disabled={busy}
+            title="Start a new chat"
+          >
+            New chat
+          </button>
+        )}
+        <SecondaryActions layout={layout} onHelp={() => setHelpOpen(true)} onContext={() => setContextOpen((was) => !was)} />
+      </div>
+      <StackedContext
+        layout={layout}
+        open={contextOpen}
+        top={header.current?.getBoundingClientRect().bottom ?? 0}
+        onClose={() => setContextOpen(false)}
       >
-        ?
-      </button>
-      <button
-        type="button"
-        className="r4-btn"
-        onClick={refresh}
-        title="Reload sessions and endpoints"
-      >
-        ⟳
-      </button>
-      <button
-        type="button"
-        className="r4-btn"
-        onClick={restart}
-        title="Restart the agent process"
-      >
-        ↺
-      </button>
+        {context}
+      </StackedContext>
       {helpOpen && <HelpOverlay onClose={() => setHelpOpen(false)} />}
     </header>
   );

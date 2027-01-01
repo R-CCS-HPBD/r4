@@ -17,3 +17,20 @@ export function setTourShell(next: TourShell): void {
 export function tourShell(): TourShell {
   return shell;
 }
+
+/**
+ * The columns the tour's box may use (UX review 2026-12-30,
+ * tui-next-rubric-24): at 200 columns the box, placed by the terminal's
+ * width, was painted across the docked Tasks column. The next shell says
+ * how wide its chat column is; unset, the terminal's width.
+ */
+let column: (() => number) | null = null;
+
+export function setTourColumn(read: (() => number) | null): void {
+  column = read;
+}
+
+export function tourColumn(terminalColumns: number): number {
+  const own = column?.() ?? terminalColumns;
+  return own > 0 ? Math.min(own, terminalColumns) : terminalColumns;
+}

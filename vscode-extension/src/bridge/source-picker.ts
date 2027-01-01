@@ -10,6 +10,7 @@ import type { VenuePickerOption } from "../../../packages/r4-tui-v3/src/lib/sess
 import type { VenueChoice } from "../../../packages/r4-tui-v3/src/types";
 import type { PromptRow } from "./chat-verbs";
 import type { ModelRow } from "./model-mode";
+import { VENUE_PICK_TITLE, venueRows } from "./venue-choices";
 import type { SourcePick } from "./venue-host";
 
 /** `/models`: the session model; the current one is marked, failed sources named. */
@@ -30,16 +31,10 @@ export async function pickPrompt(rows: PromptRow[]): Promise<string | null> {
   return picked?.turnId ?? null;
 }
 
-/** Where a new session runs (the console's venue picker): a disabled row
- * stays listed with its reason; picking it says why (the host). */
+/** Where a new chat runs: only the places that work, in the researcher's
+ * words (venue-choices.ts); the host asks only when there is a choice. */
 export async function pickVenue(options: VenuePickerOption[]): Promise<VenueChoice | null> {
-  const items = options.map((o) => ({
-    label: o.label,
-    description: o.disabled ? o.disabledReason : "",
-    detail: o.consequence,
-    choice: o.choice,
-  }));
-  const picked = await vscode.window.showQuickPick(items, { title: "R4: where should this session run?", ignoreFocusOut: true });
+  const picked = await vscode.window.showQuickPick(venueRows(options), { title: VENUE_PICK_TITLE, ignoreFocusOut: true });
   return picked?.choice ?? null;
 }
 

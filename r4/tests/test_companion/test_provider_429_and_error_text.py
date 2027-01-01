@@ -59,7 +59,12 @@ def test_openai_error_body_detail_is_its_message() -> None:
 
 def test_rate_limit_error_gets_a_hint() -> None:
     error = _bridge_error_response(1, RateLimitError("Rate limit exceeded"))["error"]
-    assert "Rate limited" in error["hint"]
+    # 2027-01-01 (UX review 2026-12-30): the hint is a plain sentence now;
+    # it read "Rate limited — check /quota first (owner-scoped gauge), …".
+    assert error["hint"] == (
+        "Too many requests. Wait and send again, see your quota with /quota, "
+        "or pick another model with /models."
+    )
 
 
 # 2026-12-22: the endpoint's own count of parallel requests, as it says it.

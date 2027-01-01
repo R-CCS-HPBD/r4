@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { type VerbPort, firstOutputLine, runVerb } from "../../src/shell2/tasks/run-verb";
+import { type VerbPort, firstOutputLine, noViewer, runVerb } from "../../src/shell2/tasks/run-verb";
 
 function port(reply: Promise<unknown> = Promise.resolve({})) {
   const calls: string[] = [];
@@ -29,6 +29,14 @@ describe("runVerb", () => {
     expect(calls.at(-1)).toBe("toast stopping the team-up");
   });
 
+  test("2026-12-24: an RPC's flags are sent as booleans beside its parameters (workflow.approve_gate)", async () => {
+    const { p, calls } = port();
+    runVerb({ kind: "rpc", method: "workflow.approve_gate", params: { execution_id: "r", step_name: "train" }, flags: { approved: false }, done: "rejected train" }, p);
+    expect(calls).toEqual(['request workflow.approve_gate {"execution_id":"r","step_name":"train","approved":false}']);
+    await tick();
+    expect(calls.at(-1)).toBe("toast rejected train");
+  });
+
   test("a failed RPC says so in one line", async () => {
     const { p, calls } = port(Promise.reject(new Error("unknown session\ntraceback")));
     runVerb({ kind: "rpc", method: "loops.stop", params: { loop_id: "l" }, done: "stopping the loop" }, p);
@@ -47,8 +55,9 @@ describe("runVerb", () => {
       "copy 468124",
       "toast copied 468124",
       "enter job:468124",
-      "toast the DAG is not in this preview yet (lane UX-S6b)",
-      "toast traces is not in this preview yet (lane UX-S6b)",
+      // 2026-12-24: the toast named a lane (`not in this preview yet (lane UX-S6b)`).
+      `toast ${noViewer("dag")}`,
+      `toast ${noViewer("traces")}`,
       "toast pause is not wired for a job yet",
     ]);
   });
@@ -86,6 +95,9 @@ describe("runVerb: a durable job's stop and retry (shell2 parity J1, 2026-12-04)
     const { p, calls } = port();
     runVerb({ kind: "view", view: "report", taskId: "teamup:t" }, { ...p, view: (view, taskId) => (calls.push(`view ${view} ${taskId}`), true) });
     runVerb({ kind: "view", view: "report", taskId: "teamup:t" }, p);
-    expect(calls).toEqual(["view report teamup:t", "toast report is not in this preview yet (lane UX-S6b)"]);
+    expect(calls).toEqual(["view report teamup:t", `toast ${noViewer("report")}`]);
+    // No lane name, no plan id, no "preview" in what a user reads.
+    for (const view of ["dag", "traces", "report", "results"]) expect(noViewer(view)).not.toMatch(/lane|preview|UX-/u);
+    expect(noViewer("dag")).toBe("nothing to show for the graph of this task: Enter opens what it has");
   });
 });

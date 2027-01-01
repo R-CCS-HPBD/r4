@@ -35,19 +35,21 @@ function record(over: Partial<ToolSelectionRecord> = {}): ToolSelectionRecord {
 }
 
 describe("toolSelectionRollupLine (honesty)", () => {
-  test("passthrough+full catalog says 'no selection' verbatim", () => {
+  // Words since the UX review of 2026-12-30 (tui-classic-rubric-25): the
+  // strategy's code name is not shown; a policy limit is said in words.
+  test("passthrough+full catalog says all tools are available", () => {
     expect(toolSelectionRollupLine(record())).toBe(
-      "⚙ all 142 tools offered (no selection) · skills: code",
+      "⚙ all 142 tools available this turn · skills: code",
     );
   });
   test("no-claim language: never says optimized/cached", () => {
     const line = toolSelectionRollupLine(record({ candidate_tools: 78, strategy: "policy_filter" }));
-    expect(line).toBe("⚙ 78 of 142 tools offered (policy_filter) · skills: code");
+    expect(line).toBe("⚙ 78 of 142 tools available this turn (limited by policy) · skills: code");
     expect(line).not.toMatch(/optim/i);
   });
   test("skill suffix only when skills selected", () => {
     expect(toolSelectionRollupLine(record({ selected_skills: [] }))).toBe(
-      "⚙ all 142 tools offered (no selection)",
+      "⚙ all 142 tools available this turn",
     );
     expect(toolSelectionRollupLine(record({ selected_skills: ["a", "b"] }))).toContain("skills: a, b");
   });
@@ -78,7 +80,7 @@ describe("onToolSelection wiring", () => {
       (m) => (m as { noticeKey?: string }).noticeKey === "tool-selection-summary",
     );
     expect(notice).toBeTruthy();
-    expect(String((notice as { content?: string }).content)).toContain("no selection");
+    expect(String((notice as { content?: string }).content)).toContain("tools available this turn");
     const details = (workspace.noticeDetails ?? {})["tool-selection-summary"];
     expect(details?.some((d: string) => d.startsWith("schema ~"))).toBe(true);
     expect(details?.some((d: string) => d.includes("strategy passthrough"))).toBe(true);

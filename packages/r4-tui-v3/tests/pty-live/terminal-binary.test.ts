@@ -17,32 +17,32 @@ describe.skipIf(!LIVE || !BIN_PRESENT)("compiled-binary terminal pane receipt", 
     try {
       const first = await tui.waitFor("esc to skip", 30_000);
       if (first.includes("esc to skip")) tui.send(KEYS.esc);
-      await tui.waitFor("Chat with R4", 30_000);
+      await tui.waitFor("F12 help", 30_000);
       tui.send("/term");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const open = await tui.waitFor("Terminal · click to focus", 15_000);
-      expect(open).toContain("Terminal · click to focus");
+      const open = await tui.waitFor("Terminal · F8 to focus", 15_000);
+      expect(open).toContain("Terminal · F8 to focus");
       const lines = open.split("\n");
-      const row = lines.find((l) => l.includes("Terminal · click to focus"))!;
+      const row = lines.find((l) => l.includes("Terminal · F8 to focus"))!;
       const bar0 = row.lastIndexOf("┃", row.indexOf("Terminal") - 1);
       const rowIdx = lines.indexOf(row);
       // click inside pane
       for (const s of [`\x1b[<0;${bar0 + 9};${rowIdx + 4}M`, `\x1b[<0;${bar0 + 9};${rowIdx + 4}m`]) tui.send(s);
       const deadline = Date.now() + 8_000;
       let frame = tui.screen.dump();
-      while (frame.includes("Terminal · click") && Date.now() < deadline) {
+      while (frame.includes("Terminal · F8") && Date.now() < deadline) {
         await tui.pump(120);
         frame = tui.screen.dump();
       }
-      expect(frame).not.toContain("Terminal · click");
+      expect(frame).not.toContain("Terminal · F8");
       tui.send("clear"); tui.send(KEYS.enter); await tui.pump(300);
       tui.send("echo BIN_$((6*6))"); tui.send(KEYS.enter);
       const echoed = await tui.waitFor("BIN_36", 15_000);
       expect(echoed).toContain("BIN_36");
       // release + kill
       for (const s of ["\x1b[<0;6;6M", "\x1b[<0;6;6m"]) tui.send(s);
-      await tui.waitFor("Terminal · click to focus", 8_000);
+      await tui.waitFor("Terminal · F8 to focus", 8_000);
       tui.send("/term kill");
       await tui.pump(400);
       tui.send(KEYS.enter);

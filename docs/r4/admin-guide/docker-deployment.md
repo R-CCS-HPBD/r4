@@ -1,6 +1,6 @@
 # Docker / Podman Compose Deployment Guide
 
-Complete guide for deploying the R4 Platform using Docker Compose or Podman Compose.
+Complete guide for deploying the UMRS platform using Docker Compose or Podman Compose.
 
 ## Table of Contents
 

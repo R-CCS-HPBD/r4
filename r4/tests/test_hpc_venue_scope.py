@@ -4,7 +4,10 @@ its cluster-venue behavior while status uses durable UMRS."""
 from __future__ import annotations
 
 import shutil
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pytest
 
 from r4.companion import tools
 
@@ -65,6 +68,7 @@ def test_submit_prefers_durable_umrs_path(monkeypatch, tmp_path):
     class _Client:
         calls = []
         _api_prefix = "/gw"  # mode-aware since C-2(v) 2026-10-19
+        config = SimpleNamespace(project_id="proj-a")
 
         def post(self, path, json=None):
             self.calls.append((path, json))
@@ -93,7 +97,10 @@ def test_submit_surfaces_an_honest_error_when_umrs_down(monkeypatch, tmp_path):
     def boom(self, *a, **kw):
         raise RuntimeError("gateway down")
 
-    monkeypatch.setattr("r4.client.Client", type("C", (), {"post": boom, "_api_prefix": "/gw"}))
+    config = SimpleNamespace(project_id="p")
+    dead = type("C", (), {"post": boom, "_api_prefix": "/gw", "config": config})
+    monkeypatch.setattr("r4.client.Client", dead)
+    monkeypatch.setattr(tools_mod, "_WORKFLOW_ARMED", False)
     local = MagicMock()
     monkeypatch.setattr(tools_mod.subprocess, "run", local)
     out = tools_mod._hpc_submit(str(script))
@@ -165,3 +172,9 @@ def test_status_never_invokes_local_squeue(monkeypatch):
     assert tools_mod._hpc_job_status("77") == "durable status for 77"
     assert tools_mod._hpc_job_status("job-abc123") == "durable status for job-abc123"
     local.assert_not_called()
+
+
+@pytest.mark.parametrize("_turn", [1, 2])
+def test_the_workflow_arm_does_not_reach_the_next_test(_turn):
+    assert tools._workflow_armed_refusal("hpc_submit") is None
+    tools.set_workflow_armed_flag(True)

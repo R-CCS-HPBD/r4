@@ -458,8 +458,20 @@ class WorkflowListResult:
 
 
 @dataclass(frozen=True)
-class WorkflowStatusResult:
-    """workflow.status (``_serialize_workflow_status``)."""
+class WorkflowChunk:
+    """One child run of a chunked workflow parent (UMRS ``WorkflowChunk``)."""
+
+    index: int = 0
+    execution_id: str = ""
+    durable_job_id: str = ""
+    status: str = ""
+    items: int = 0
+    input_manifest_digest: Optional[str] = absent(None)
+
+
+@dataclass(frozen=True)
+class _WorkflowStatusFields:
+    """Fields shared by workflow status and acknowledgement results."""
 
     execution_id: str = ""
     workflow_name: Optional[str] = None
@@ -473,10 +485,28 @@ class WorkflowStatusResult:
 
 
 @dataclass(frozen=True)
-class WorkflowStatusAck(WorkflowStatusResult):
-    """workflow.cancel / workflow.approve_gate: the new status, acknowledged."""
+class WorkflowStatusResult(_WorkflowStatusFields):
+    """workflow.status (``_serialize_workflow_status``)."""
+
+    # D-77: absent from older bridges and from non-chunked executions.
+    chunks: List[WorkflowChunk] = absent(factory=list)
+
+
+@dataclass(frozen=True)
+class WorkflowStatusAck(_WorkflowStatusFields):
+    """workflow.approve_gate: the new status, acknowledged."""
 
     ok: bool = True
+
+
+@dataclass(frozen=True)
+class WorkflowCancelAck(WorkflowStatusAck):
+    """workflow.cancel: the status, and how far the cancel got."""
+
+    # ADR-139 D-5: cancel_requested, cancel_acknowledged or cancelled. Absent
+    # when UMRS named no state (an older server), and from bridges before
+    # 2026-12-30.
+    cancel_state: str = absent("")
 
 
 @dataclass(frozen=True)
@@ -567,6 +597,19 @@ class WorkflowPackage(WorkflowDescription):
     source_path: str = absent("")
     files: List[WorkflowPackageFile] = absent(factory=list)
     files_truncated: bool = absent(False)
+
+
+@dataclass(frozen=True)
+class WorkflowDeleteResult:
+    """workflow.delete: the deleted workflow identity and UMRS result."""
+
+    status: str = absent("")
+    workflow_name: str = ""
+    version: Optional[str] = absent(None)
+    removed: int = absent(0)
+    versions: List[str] = field(default_factory=list)
+    files_deferred: int = 0
+    message: str = ""
 
 
 @dataclass(frozen=True)
@@ -858,6 +901,14 @@ class ContextRequest:
 
 
 @dataclass(frozen=True)
+class ContextCurrent:
+    """Latest completed model-round prompt usage, shared with the ctx chip."""
+
+    used_tokens: int = 0
+    limit_tokens: int = 0
+
+
+@dataclass(frozen=True)
 class ContextStatus:
     """Current window metadata and composition, beside cumulative session usage."""
 
@@ -866,6 +917,7 @@ class ContextStatus:
     budget: int = 0
     compaction_threshold: Optional[float] = None
     last_request: Optional[ContextRequest] = None
+    current: Optional[ContextCurrent] = None
     turns: int = 0
     messages: int = 0
     prompt_tokens: int = 0
@@ -903,8 +955,8 @@ class ResourceSnapshot:
     """The resource monitor's live box read; section shapes vary by host."""
 
     gpu: List[Dict[str, Any]] = field(default_factory=list)
-    cpu: Dict[str, Any] = field(default_factory=dict)
-    memory: Dict[str, Any] = field(default_factory=dict)
+    cpu: Optional[Dict[str, Any]] = None
+    memory: Optional[Dict[str, Any]] = None
     slurm_jobs: List[Any] = field(default_factory=list)
     hostname: str = ""
 
@@ -1101,7 +1153,8 @@ CORE_RESULT_TYPES: Dict[str, type] = {
     "workflow.list": WorkflowListResult,
     "workflow.status": WorkflowStatusResult,
     "workflow.run": WorkflowRunResult,
-    "workflow.cancel": WorkflowStatusAck,
+    "workflow.delete": WorkflowDeleteResult,
+    "workflow.cancel": WorkflowCancelAck,
     "workflow.results": WorkflowRunResult,
     "workflow.detail": WorkflowDetailResult,
     "workflow.approve_gate": WorkflowStatusAck,

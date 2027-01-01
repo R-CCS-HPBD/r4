@@ -20,6 +20,11 @@
  * opens; a row whose pane is gone, an infrastructure row (it acts on a
  * classic store shell2 never fills) and a removed key are not shown.
  *
+ * 2026-12-30 (UX review, persona-08): the Workflows row opens the Workflows
+ * page (it was one more `Open Tasks`), and the slash rows of the verbs
+ * shell2 answers itself say where they go (`/workflows — Open detail pane →
+ * work` was the classic text).
+ *
  * This module imports the classic store and components: `overlays.tsx`
  * loads it only after the classic machinery is loaded (`classic.ts`).
  */
@@ -40,18 +45,27 @@ import { TourWizardOverlay } from "../../components/tour-wizard";
 import { VenuePickerOverlay } from "../../components/venue-picker-overlay";
 import { WebAccessOverlay } from "../../components/web-access-overlay";
 import { getCommands } from "../../commands";
-import { workspace } from "../../stores";
+import { loadSlashCatalog } from "../../commands/slash";
+import { routedHelp } from "../composer/slash-adapter";
+import { firstActionWords } from "../composer/slash-order";
+import { actions, workspace } from "../../stores";
 import type { Command } from "../../types";
 import { REMOVED_KEYS } from "../keymap/removed";
 import type { OverlayEntry } from "./overlays";
-import { PANE_ROUTES, paneRoute, routeWords } from "./routes";
+import { PANE_ROUTES, paneRoute, resolveRoute, routeWords } from "./routes";
 
 /** Palette rows that open a pane, by row id (the `ui:goto-<pane>` rows are read from the id). */
-const ROW_PANES: Readonly<Record<string, string>> = { "ui:goto-workflows": "work", "ui:terminal": "term", "ui:team-pane": "work" };
+const ROW_PANES: Readonly<Record<string, string>> = { "ui:terminal": "term", "ui:team-pane": "work" };
+/** Palette rows that run a line of shell2 instead of opening a classic
+ * pane: the classic Workflows row opened the Work pane, which is Tasks here. */
+const ROW_LINES: Readonly<Record<string, string>> = { "ui:goto-workflows": "/workflows" };
 /** Rows shell2 does not show: Esc closes an overlay; the research rows (its
  * tabs, the Knowledge space goal) and the infrastructure rows act on
- * classic panes and stores shell2 has not (review R8). */
-const HIDDEN_ROWS: ReadonlySet<string> = new Set(["ui:close-overlay"]);
+ * classic panes and stores shell2 has not (review R8). The palette does not
+ * list itself or the command list it already is (UX review 2026-12-30,
+ * rubric-08: its first two rows were `Open command palette` and `Open slash
+ * command surface`). */
+const HIDDEN_ROWS: ReadonlySet<string> = new Set(["ui:close-overlay", "ui:command-palette", "ui:slash-bar"]);
 const HIDDEN_PREFIXES: readonly string[] = ["infrastructure:", "research:"];
 /** Rows whose classic title names a removed key. */
 const RETITLED: Readonly<Record<string, string>> = { "ui:help": "Help (? or F1)", "ui:quit": "Quit (Ctrl+C twice, /quit)" };
@@ -74,9 +88,32 @@ export function shell2Shortcut(shortcut: string | undefined): string | undefined
   return shortcut !== undefined && Object.hasOwn(REMOVED_KEYS, shortcut.toLowerCase()) ? undefined : shortcut;
 }
 
+/** The id of a palette row with a `run` of its own. The palette runs a
+ * `slash:` row by the row's `run` and any other by its id in the classic
+ * registry, which holds the classic `run` (2026-12-31: Enter on `Open the
+ * workflows (/workflows)` opened Tasks, the classic Work pane). */
+function ownRunId(id: string): string {
+  return `slash:${id}`;
+}
+
+/** A row that runs a line (`ROW_LINES`): named by where the line goes. */
+function lineRow(row: Command, line: string): Command {
+  const route = resolveRoute(line);
+  const title = route ? `Open ${routeWords(route)}` : titleOf(row);
+  return { ...row, id: ownRunId(row.id), title, shortcut: shell2Shortcut(row.shortcut), run: () => void actions.dispatchSlashFromChat(line) };
+}
+
+/** The classic registry's group of a row (`ui`): the palette prints it
+ * after the title and no screen says what it is, so shell2's rows have
+ * none (rubric-08). The palette searches titles and ids, not this. */
+const NO_TAG = "";
+
 /** One classic palette row as shell2 shows it; null: not shown. */
-export function shell2PaletteRow(row: Command): Command | null {
-  if (hiddenRow(row.id)) return null;
+export function shell2PaletteRow(source: Command): Command | null {
+  if (hiddenRow(source.id)) return null;
+  const row = { ...source, namespace: NO_TAG };
+  const line = Object.hasOwn(ROW_LINES, row.id) ? ROW_LINES[row.id] : undefined;
+  if (line !== undefined) return lineRow(row, line);
   const pane = paneOfRow(row.id);
   const route = pane === undefined ? undefined : paneRoute(PANE_ROUTES, pane);
   if (route?.kind === "toast") return null;
@@ -94,7 +131,26 @@ export function shell2PaletteRows(list: readonly Command[]): Command[] {
     seen.add(row.title);
     rows.push(row);
   }
-  return rows;
+  return withRunRow(rows);
+}
+
+/** The palette's row for the run form. The classic list has none (`/run`
+ * is shell2's own verb, not in the classic catalog), so typing `run` in the
+ * palette offered no way to start a workflow (2026-12-31, review of the UX
+ * fix rubric-09). It reads as a slash row in the composer's words and
+ * follows the Workflows row. Its id is a slash row's (see `ownRunId`). */
+const RUN_ROW: Command = {
+  id: "slash:run",
+  namespace: NO_TAG,
+  title: `/run — ${firstActionWords("run") ?? "start a workflow"}`,
+  run: () => void actions.dispatchSlashFromChat("/run"),
+};
+
+function withRunRow(rows: Command[]): Command[] {
+  if (rows.length === 0 || rows.some((row) => row.id === RUN_ROW.id)) return rows;
+  const at = rows.findIndex((row) => row.id === ownRunId("ui:goto-workflows"));
+  const place = at < 0 ? rows.length : at + 1;
+  return [...rows.slice(0, place), RUN_ROW, ...rows.slice(place)];
 }
 
 /** Put shell2's rows in the classic registry list (in place: the palette
@@ -106,9 +162,36 @@ export function adaptPalette(list: Command[]): () => void {
   return () => void list.splice(0, list.length, ...saved);
 }
 
+/** The palette's slash rows read the catalog's help (`/name — help`). For
+ * a first action (`/tour`, `/help`: the composer list's own words) and for
+ * a verb shell2 answers itself the help is put in shell2's words, in place
+ * (the palette reads the cached catalog); the result puts the texts back. */
+export function adaptSlashHelp(entries: Array<{ name: string; help: string }>): () => void {
+  const saved: Array<[entry: { help: string }, help: string]> = [];
+  for (const entry of entries) {
+    const help = firstActionWords(entry.name) ?? routedHelp(entry.name);
+    if (help === undefined || help === entry.help) continue;
+    saved.push([entry, entry.help]);
+    entry.help = help;
+  }
+  return () => {
+    for (const [entry, help] of saved) entry.help = help;
+  };
+}
+
 /** The classic palette over shell2's rows, while it is open. */
 function Shell2Palette() {
   onCleanup(adaptPalette(getCommands()));
+  let restore: (() => void) | null = null;
+  let closed = false;
+  // Asked before the palette asks: its rows are built from the same list.
+  void loadSlashCatalog().then((entries) => {
+    if (!closed) restore = adaptSlashHelp(entries);
+  });
+  onCleanup(() => {
+    closed = true;
+    restore?.();
+  });
   return <CommandPaletteOverlay />;
 }
 

@@ -37,9 +37,13 @@ describe("paletteEnterAction", () => {
     expect(paletteEnterAction("session", CATALOG, ROWS, "slash:sessions")).toEqual({ line: "/session" });
   });
 
+  // The palette opened by typing "/" holds a command being typed ({ slash }).
   test("its args reach it", () => {
-    expect(paletteEnterAction("session fork", CATALOG, ROWS, "slash:fork")).toEqual({ line: "/session fork" });
-    expect(paletteEnterAction("compact help", CATALOG, ROWS, "slash:bg")).toEqual({ line: "/compact help" });
+    const typed = { slash: true };
+    expect(paletteEnterAction("session fork", CATALOG, ROWS, "slash:fork", typed)).toEqual({ line: "/session fork" });
+    expect(paletteEnterAction("compact help", CATALOG, ROWS, "slash:bg", typed)).toEqual({ line: "/compact help" });
+    expect(paletteEnterAction("graph zzbogus", CATALOG, [], undefined, typed)).toEqual({ line: "/graph zzbogus" });
+    // Ctrl+P search with no row left: the line still goes out as typed.
     expect(paletteEnterAction("graph zzbogus", CATALOG, [], undefined)).toEqual({ line: "/graph zzbogus" });
   });
 
@@ -52,8 +56,10 @@ describe("paletteEnterAction", () => {
     expect(paletteEnterAction("heal", CATALOG, ROWS, "slash:health")).toEqual({ id: "slash:health" });
   });
 
-  test("zero rows: the line goes to the dispatcher (it names the unknown command)", () => {
-    expect(paletteEnterAction("zzbogus", CATALOG, [], undefined)).toEqual({ line: "/zzbogus" });
+  // Was: the line went to the dispatcher and the typed text was gone. Now
+  // nothing runs and the palette keeps the text (UX review 2026-12-30, D2).
+  test("zero rows and no such command: nothing runs", () => {
+    expect(paletteEnterAction("zzbogus", CATALOG, [], undefined)).toEqual({ suggest: [], typed: "zzbogus" });
     expect(paletteEnterAction("   ", CATALOG, [], undefined)).toBeNull();
   });
 });
@@ -105,7 +111,7 @@ describe("CommandPaletteOverlay", () => {
       await setup.renderOnce();
       setup.mockInput.pressEnter();
       await setup.renderOnce();
-      expect(spy).toHaveBeenCalledWith("/undo");
+      expect(spy).toHaveBeenCalledWith("/undo", { typed: true });
     } finally {
       spy.mockRestore();
       setup.renderer.destroy();

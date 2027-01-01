@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/research_loop.start.schema.json",
+  "title": "research_loop.start",
+  "description": "Result union for research_loop.start (see branches).",
+  "x-bridge-protocol": 1,
+  "anyOf": [
+    {
+      "$ref": "#/$defs/ResearchLoopStartedResult"
+    },
+    {
+      "$ref": "#/$defs/ResearchLoopError"
+    }
+  ],
+  "$defs": {
+    "ResearchLoopError": {
+      "type": "object",
+      "description": "research_loop.publication error preserved from the research-loop tool.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "research_loop_error"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "details"
+      ],
+      "additionalProperties": true
+    },
+    "ResearchLoopStartedResult": {
+      "type": "object",
+      "description": "research_loop.start: the existing tool's started-loop payload.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "research_loop_started"
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "loop_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "research_goal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current_iteration": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_iterations": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tracks": {
+          "anyOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_tracks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "durable": {
+          "type": "boolean"
+        },
+        "distributed": {
+          "type": "boolean"
+        },
+        "backends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "iteration_plan": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "project_id",
+        "loop_id",
+        "status",
+        "phase",
+        "research_goal",
+        "current_iteration",
+        "max_iterations",
+        "runtime",
+        "durable",
+        "distributed",
+        "backends",
+        "model",
+        "next"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

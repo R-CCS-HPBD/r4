@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Stands in for podman and, inside a container, for umrs-issuer and psql.
+
+It keeps its state and a log of its calls in $FAKE_STATE. Paths of a container
+are mapped to the host by the --volume options of the call. $FAKE_FAIL and
+$FAKE_KILL name a command that fails, or during which the calling script dies.
+With $FAKE_SIGNAL the first `stop` gets the script a SIGTERM: `script` while the
+stop goes on, `group` with the end of this process too. The container needs a
+few seconds to stop in both cases.
+"""
+
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+STATE = Path(os.environ["FAKE_STATE"])
+CONTAINERS = STATE / "containers"
+IMAGE_ID = "sha256:" + "a1" * 32
+
+
+def host_path(args: list[str], path: str) -> Path:
+    for option in args:
+        source, _, target = option.removeprefix("--volume=").partition(":")
+        inside = target.rpartition(":")[0]
+        if option.startswith("--volume=") and path.startswith(inside):
+            return Path(source + path[len(inside) :])
+    raise SystemExit(f"{path} is in no volume")
+
+
+def key(args: list[str], path: str) -> dict:
+    return json.loads(host_path(args, path).read_text())
+
+
+def new_key(args: list[str]) -> None:
+    path = args[args.index("--out") + 1]
+    kid = Path(path).stem
+    target = host_path(args, path)
+    x = kid.encode().hex().ljust(42, "0")[:42] + "A"
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(descriptor, json.dumps({"kid": kid, "x": x}).encode())
+
+
+def check(args: list[str]) -> None:
+    config = json.loads(host_path(args, "/etc/umrs-issuer/issuer.json").read_text())
+    if "wrong" in config:
+        print("umrs-issuer: unknown setting: wrong", file=sys.stderr)
+        raise SystemExit(78)
+    print(f"issuer: {config['issuer']}")
+
+
+def public_keys(args: list[str]) -> None:
+    config = json.loads(host_path(args, "/etc/umrs-issuer/issuer.json").read_text())
+    site = config["sites"][args[-1]]
+    files = [site[name] for name in ("key_file", "other_key_file") if name in site]
+    keys = [{"kty": "OKP", "crv": "Ed25519", **key(args, path)} for path in files]
+    print(json.dumps({"keys": keys}))
+
+
+def containers() -> dict:
+    return json.loads(CONTAINERS.read_text()) if CONTAINERS.exists() else {}
+
+
+def keep(found: dict) -> None:
+    """The port is open while one runs that reaches its database (not port 1)."""
+    CONTAINERS.write_text(json.dumps(found))
+    listens = [c for c in found.values() if c["running"] and "--env=DB_PORT=1" not in c["options"]]
+    (STATE / "listening").unlink(missing_ok=True)
+    if listens:
+        (STATE / "listening").touch()
+
+
+def serve(args: list[str]) -> None:
+    found = containers()
+    options = args[1 : args.index("umrs-issuer")]
+    name = next(x for x in options if x.startswith("--name=")).removeprefix("--name=")
+    if name in found and "--replace" not in options:
+        raise SystemExit(f"the name {name} is in use")
+    keep(found | {name: {"running": True, "options": options}})
+
+
+def rename(args: list[str]) -> None:
+    found = containers()
+    keep({args[2] if name == args[1] else name: c for name, c in found.items()})
+
+
+def signal_during_the_stop() -> None:
+    way, until = os.environ.get("FAKE_SIGNAL"), STATE / "stopping_until"
+    if way and not until.exists():
+        until.write_text(str(time.time() + 3))
+        os.kill(os.getppid(), signal.SIGTERM)
+        if way == "group":
+            raise SystemExit(143)
+
+
+def still_stopping() -> float:
+    until = STATE / "stopping_until"
+    return float(until.read_text()) - time.time() if until.exists() else 0
+
+
+def stop(args: list[str]) -> None:
+    found = containers()
+    for name in set(found) & set(args[1:]):
+        found[name]["running"] = False
+    keep(found)  # it stops, whatever becomes of this process
+    signal_during_the_stop()
+    if still_stopping() > 0:  # podman's warnings end it when nobody reads them
+        print("the container is still stopping", file=sys.stderr, flush=True)
+    time.sleep(max(0, still_stopping()))
+
+
+def start(args: list[str]) -> None:
+    if still_stopping() > 0:
+        raise SystemExit("container state improper: must be in Created or Stopped state")
+    found = containers()
+    found[args[1]]["running"] = True
+    keep(found)
+
+
+def remove(args: list[str]) -> None:
+    keep({name: c for name, c in containers().items() if name not in args})
+
+
+def container(args: list[str]) -> None:
+    raise SystemExit(0 if args[2] in containers() else 1)
+
+
+def logs(_args: list[str]) -> None:
+    print("the issuer's own last words")
+
+
+def run(args: list[str]) -> None:
+    command = args[args.index("umrs-issuer") + 1]
+    {"new-key": new_key, "check": check, "public-keys": public_keys, "serve": serve}[command](args)
+
+
+def ps(args: list[str]) -> None:
+    label = next(x for x in args if x.startswith("--filter=label=")).removeprefix("--filter=")
+    found = containers().get("umrs-issuer")
+    if found and found["running"] and f"--{label}" in found["options"]:
+        print("c0ffee")
+
+
+def image(args: list[str]) -> None:
+    if args[1] == "inspect":
+        print(IMAGE_ID)
+    if args[1] == "exists":
+        raise SystemExit(0 if (STATE / "image").exists() else 1)
+
+
+def load(_args: list[str]) -> None:
+    (STATE / "image").write_bytes(sys.stdin.buffer.read())
+
+
+def save(_args: list[str]) -> None:
+    print("an image")
+
+
+def execute(_args: list[str]) -> None:
+    """psql: answers the three kinds of question issuer-database.sh asks."""
+    sql = sys.stdin.read()
+    with (STATE / "sql").open("a") as log:
+        log.write(sql)
+    if "FROM pg_tables" in sql:
+        print(os.environ.get("FAKE_TABLES", "login_grants"))
+    rights = STATE / "rights"
+    if "GRANT INSERT" in sql:
+        rights.write_text((STATE / "documented").read_text())
+    if "aclexplode" in sql and rights.exists():
+        print(rights.read_text(), end="")
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    with (STATE / "calls").open("a") as log:
+        log.write(json.dumps(args) + "\n")
+    step = "serve" if "serve" in args else args[0]
+    if step == os.environ.get("FAKE_KILL"):
+        os.kill(os.getppid(), signal.SIGKILL)
+    if step in (os.environ.get("FAKE_KILL"), os.environ.get("FAKE_FAIL")):
+        raise SystemExit(f"podman {step} failed")
+    actions = {"run": run, "ps": ps, "image": image, "load": load, "save": save, "exec": execute}
+    actions |= {"rename": rename, "stop": stop, "start": start, "rm": remove, "logs": logs}
+    actions["container"] = container
+    if args[0] in actions:
+        actions[args[0]](args)
+
+
+main()

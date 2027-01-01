@@ -26,6 +26,7 @@ function DetailPane() {
           type="button"
           className="r4-detail-close"
           title="Close detail pane (tab: Chat)"
+          aria-label={`Close ${label}`}
           onClick={() => dispatch({ type: 'ui/tab', tab: 'chat' })}
         >
           ×
@@ -39,9 +40,13 @@ function DetailPane() {
 }
 
 function MainContent() {
+  const { tab } = useApp();
+  // D7: with Studio/System open the body is laid out for the pane (index.css
+  // `.r4-body-detail`): no three columns at side-bar widths.
+  const detailOpen = tab === 'studio' || tab === 'system';
   return (
     <>
-      <div className="r4-body">
+      <div className={`r4-body${detailOpen ? ' r4-body-detail' : ''}`}>
         <SessionList />
         <Transcript />
         <ShellStreamsPanel />

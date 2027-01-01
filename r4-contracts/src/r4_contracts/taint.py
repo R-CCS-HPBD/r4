@@ -41,6 +41,12 @@ TOOL_TAINT_CLASSES: dict[str, str] = {
     # ADR-092: a plan's results carry what its agents read.
     "team_plan_run": "generic",
     "team_plan_result": "generic",
+    # ADR-141 D-5: a site's measured record is text the cluster chose
+    # (partition and module names), re-checked by R4 but not its own words.
+    "hpc_capabilities": "generic",
+    # ADR-141 slice 4 (gate v6): a native build's receipt carries what the
+    # job reported about itself (module names, versions, a CPU model).
+    "job_receipt": "generic",
     "knowledge_show": "rag_chunk",
     "lab_catalog_search": "lab_file",
     "lab_file_read": "lab_file",

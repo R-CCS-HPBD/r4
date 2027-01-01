@@ -57,9 +57,12 @@ function menuOn(state: ViewState, taskId: string): SideState {
 }
 
 describe("the logs verb of a job", () => {
-  test("hasJobLog: a job, or a step with a job id", () => {
+  test("hasJobLog: a job, a run, or a step with a job id or a run", () => {
     expect(hasJobLog({ kind: "job" })).toBe(true);
     expect(hasJobLog({ kind: "step", external: { jobId: "9" } })).toBe(true);
+    // 2026-12-25: a run's log and one step's log are viewers too.
+    expect(hasJobLog({ kind: "workflow" })).toBe(true);
+    expect(hasJobLog({ kind: "step", parentId: "workflow:fx-run-1" })).toBe(true);
     expect(hasJobLog({ kind: "step" })).toBe(false);
     expect(hasJobLog({ kind: "role", external: { jobId: "9" } })).toBe(false);
   });

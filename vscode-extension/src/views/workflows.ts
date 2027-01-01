@@ -13,6 +13,8 @@ import {
   type Workflow,
 } from "../gateway-client";
 import { versionRowSpecs, workflowRowSpec } from "../workflow-versions";
+import { applyRow, loadFailed, namedErrorRow, type LoadListener, type ServerNamer } from "./row-item";
+import { emptyRow, spokenRow, type RowSpec } from "./tree-rows";
 
 export class WorkflowTreeProvider
   implements vscode.TreeDataProvider<WorkflowItem>, vscode.Disposable
@@ -20,7 +22,13 @@ export class WorkflowTreeProvider
   private readonly _onDidChange = new vscode.EventEmitter<WorkflowItem | undefined>();
   readonly onDidChangeTreeData = this._onDidChange.event;
 
-  constructor(private readonly getClient: () => GatewayClient | undefined) {}
+  constructor(
+    private readonly getClient: () => GatewayClient | undefined,
+    /** Told how each load ended, so the status bar item follows the list. */
+    private readonly onLoad?: LoadListener,
+    /** Names the server in use for the row of a list that could not be loaded. */
+    private readonly where?: ServerNamer,
+  ) {}
 
   getTreeItem(element: WorkflowItem): vscode.TreeItem {
     return element;
@@ -30,9 +38,9 @@ export class WorkflowTreeProvider
     if (element) return element.workflow ? versionItems(element.workflow) : [];
     const client = this.getClient();
     if (!client) {
-      return [
-        new WorkflowItem("Not connected", "", "workflow-offline"),
-      ];
+      // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+      // viewsWelcome) is shown instead, with the button that signs in.
+      return [];
     }
 
     // Public sources have no workflow control plane. Show an intentional
@@ -51,16 +59,13 @@ export class WorkflowTreeProvider
     try {
       workflows = await client.listWorkflows();
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Check Gateway connection";
-      return [
-        new WorkflowItem("Error loading workflows", detail, "workflow-error"),
-      ];
+      this.onLoad?.(loadFailed(err));
+      return [placeholderItem(await namedErrorRow("workflow", "workflows", err, this.where))];
     }
+    this.onLoad?.({ ok: true });
 
     if (workflows.length === 0) {
-      return [
-        new WorkflowItem("No workflows", "", "workflow-empty"),
-      ];
+      return [placeholderItem(emptyRow("workflow", "No workflows registered", "This server lists no workflow yet"))];
     }
 
     return workflows.map(workflowItem);
@@ -84,9 +89,10 @@ function workflowItem(w: Workflow): WorkflowItem {
   item.workflow = w;
   item.iconPath = new vscode.ThemeIcon("symbol-event");
   if (spec.expandable) item.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
-  if (w.tags && w.tags.length > 0) {
-    item.tooltip = `Tags: ${w.tags.join(", ")}`;
-  }
+  const tags = w.tags && w.tags.length > 0 ? `Tags: ${w.tags.join(", ")}` : "";
+  item.tooltip = [w.name, spec.description, tags, "The play button runs it."].filter(Boolean).join("\n");
+  // Announced by its name, not by its tags.
+  item.accessibilityInformation = { label: spokenRow(w.name, "workflow", spec.description, tags) };
   return item;
 }
 
@@ -98,8 +104,18 @@ function versionItems(w: Workflow): WorkflowItem[] {
     item.workflowName = w.name;
     item.workflowVersion = spec.version;
     item.iconPath = new vscode.ThemeIcon("tag");
+    const ref = `${w.name}@${spec.version}`;
+    item.tooltip = `Run ${ref}${spec.description ? ` (${spec.description})` : ""}`;
+    item.accessibilityInformation = { label: spokenRow(ref, "workflow version", spec.description, "press Enter to run it") };
+    // A click on a version asks for its parameters and, once confirmed, runs it.
+    item.command = { command: "r4.triggerWorkflow", title: "Run Workflow", arguments: [item] };
     return item;
   });
+}
+
+/** A row that is not a workflow (could not load, nothing to list). */
+function placeholderItem(spec: RowSpec): WorkflowItem {
+  return applyRow(new WorkflowItem(spec.label, spec.description, spec.contextValue), spec);
 }
 
 export class WorkflowItem extends vscode.TreeItem {

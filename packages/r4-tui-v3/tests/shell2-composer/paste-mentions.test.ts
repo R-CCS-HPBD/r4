@@ -105,7 +105,8 @@ describe("@file mentions", () => {
     h.type("read @pick");
     const popup = h.model.view().popup;
     expect(popup?.kind).toBe("mention");
-    expect(popup?.rows.map((row) => row.label)).toEqual(["@data/picks.csv"]);
+    // 2026-12-24 (audit G36): the name is the label, the directory the detail.
+    expect(popup?.rows).toEqual([{ label: "@picks.csv", detail: "data/", path: "data/picks.csv" }]);
     h.press("tab");
     expect(h.text()).toBe("read @data/picks.csv ");
     expect(h.model.view().popup).toBeNull();

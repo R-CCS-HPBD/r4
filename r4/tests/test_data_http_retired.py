@@ -5,6 +5,7 @@ fallbacks used to produce opaque 404 trails (or silently no-op). The
 retirement error names the working alternatives (ZMQ transport / catalog).
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,6 +16,16 @@ from r4.errors import R4Error
 
 def _client():
     return DataClient(MagicMock())
+
+
+def test_data_client_has_no_presigned_url_api():
+    assert not hasattr(DataClient, "get_presigned_url")
+
+    source = (Path(__file__).resolve().parents[1] / "src" / "r4" / "data.py").read_text(
+        encoding="utf-8"
+    )
+    assert "presigned-url" not in source
+    assert "get_presigned_url" not in source
 
 
 @pytest.mark.parametrize(
@@ -93,3 +104,25 @@ def test_directory_upload_never_falls_back_to_retired_http(tmp_path):
     assert directory_error.value.message == single_error.value.message
     assert directory_error.value.message.startswith("[zmq_unavailable:auth_failed]")
     client._upload_via_http.assert_not_called()
+
+
+@pytest.mark.parametrize("force_http", [False, True])
+def test_download_never_falls_back_to_retired_http(tmp_path, force_http):
+    client = _client()
+    transport = MagicMock(is_connected=True)
+    transport.download_file.side_effect = RuntimeError("download failed")
+    client._umrs_transport = transport
+    client._download_via_http = MagicMock()
+
+    with pytest.raises(R4Error) as error:
+        client.download(
+            "file-1",
+            str(tmp_path / "downloaded.txt"),
+            project_id="proj",
+            force_http=force_http,
+        )
+
+    assert error.value.message.startswith("[zmq_unavailable:zmq_failed]")
+    assert "file download via ZeroMQ transport failed" in error.value.message
+    client._download_via_http.assert_not_called()
+    transport.download_file.assert_called_once()

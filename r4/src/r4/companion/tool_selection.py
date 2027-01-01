@@ -116,6 +116,22 @@ _CORE_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
+#: What a run told to change files and check them needs, whatever words its
+#: task uses. The code that writes such instructions declares it on the agent
+#: (``ResearchCompanion.needed_tools``); an interactive turn declares nothing.
+CODING_TOOLS: frozenset[str] = frozenset(
+    {
+        "shell_exec",
+        "file_read",
+        "file_write",
+        "file_edit",
+        "apply_patch",
+        "list_dir",
+        "grep_search",
+        "glob_search",
+    }
+)
+
 
 def classify_family(tool_name: str) -> str:
     """Prefix-extract the family: first ``_``-separated verb segment."""
@@ -142,19 +158,21 @@ def select_with_family(
     *,
     tools: list[dict[str, Any]],
     message_text: str,
+    needed: frozenset[str] = frozenset(),
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
-    """Strategy 'family': core + family-matched + utility floor.
+    """Strategy 'family': core + ``needed`` + family-matched + utility floor.
 
     Measurement first: a real dump (108 builtins today) splits 72 familied
-    vs 36 unfamilied. Filtering ONLY ever reaches tracked-family tools —
-    utilities (apply_patch / shell_exec / hpc_* — capabilities that drive
-    writes in normal mode) stay offered unconditionally: the family filter
-    must not kill recall on the unfamilied third of the catalog (measured
-    ``utility`` row, honest by construction).
+    vs 36 unfamilied. Filtering ONLY ever reaches tracked-family tools;
+    the others stay offered unconditionally: the family filter must not kill
+    recall on the unfamilied third of the catalog (measured ``utility`` row,
+    honest by construction). ``shell_exec`` and ``apply_patch`` have a family,
+    so a run that relies on them names them in ``needed``.
 
     Returns (offered, filtered_out_rows, observed utility stats).
     """
     matched = match_families_from_text(message_text, tools)
+    always = _CORE_TOOL_NAMES | needed
     offered: list[dict[str, Any]] = []
     family_off: dict[str, list[str]] = {}
     utility_names: list[str] = []
@@ -165,7 +183,7 @@ def select_with_family(
             # utility floor: never filter what we could not measure
             offered.append(tool)
             utility_names.append(name)
-        elif name in _CORE_TOOL_NAMES or family in matched:
+        elif name in always or family in matched:
             offered.append(tool)
         else:
             family_off.setdefault(family, []).append(name)

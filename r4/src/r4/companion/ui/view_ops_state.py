@@ -22,7 +22,17 @@ Module map (one TypeScript file each, same function names in snake_case):
 ``view_ops_subagent``       a sub-agent's event log
 ``view_ops_events``         the legacy event table (dispatch only)
 ``view_ops``                ``project()``, the emitter and the bridge mount
+``view_ops_closing``        what a closing turn still owes: warning, model, timing
+``view_ops_edits``          the files a turn edited, one row each
+``view_ops_todos``          the ``todo_write`` list as the turn's plan block
+``view_ops_history``        earlier messages of a loaded session as closed turns
+``view_ops_lib``            the ``src/lib/`` helpers ``project()`` reads
 ==========================  =================================================
+
+(2026-12-25: the last five rows follow the next-shell parity wave of
+2026-12-24, ``project/closing.ts``, ``edits.ts``, ``todos.ts`` and
+``history.ts``. ``project/remedy.ts`` has no row: ``projectRemedy`` is an
+entry point of the console runtime, which no Python host calls.)
 
 Rules that hold in every module:
 
@@ -85,6 +95,9 @@ class OpenTool:
     #: The arguments as display text (``args_text_of``); ``""`` when none
     #: was announced.
     args: str = ""
+    #: A ``todo_write`` call whose list became the turn's plan block
+    #: (``view_ops_todos``): it keeps no tool row of its own.
+    replaced: bool = False
 
 
 @dataclass
@@ -97,6 +110,60 @@ class UsageTrack:
 
 
 @dataclass
+class RoundTrack:
+    """One model round of the open turn (``response_start``): what the
+    turn's usage reports per round (view contract ``TurnRound``; parity row
+    G06). ``first_at`` is when the round's first token arrived, None before
+    it; ``tokens_at_start`` is the turn's token count when the round began."""
+
+    started_at: int
+    tokens_at_start: float
+    first_at: int | None = None
+
+
+@dataclass
+class EditTrack:
+    """A file the open turn edited (parity row G01): the unified diff the
+    write tool reported, two edits of one file joined."""
+
+    path: str
+    diff: str
+
+
+@dataclass
+class TurnFacts:
+    """What ``project()`` knows of the open turn beside its blocks
+    (2026-12-24, next-shell parity): reset by every ``open_turn``, read when
+    the turn closes.
+
+    * ``opened_at``: when the turn opened.
+    * ``first_token_at``: when its first token arrived (text or thinking);
+      None before it.
+    * ``edits``: the files it edited, in the order of their first edit.
+    * ``todo_id``: its to-do block (``view_ops_todos``); None without one.
+      ``todo_open``: that list still has an item that is not done.
+    * ``changed``: a tool that changes state ran (the ghost gate's evidence).
+    * ``answer``: the answer text so far, cut to ``ANSWER_KEEP`` UTF-16 units.
+    * ``model``: the model the ``cost`` envelopes of the turn named; ``""``
+      before one.
+    """
+
+    opened_at: int = 0
+    first_token_at: int | None = None
+    rounds: list[RoundTrack] = field(default_factory=list)
+    edits: list[EditTrack] = field(default_factory=list)
+    todo_id: str | None = None
+    todo_open: bool = False
+    changed: bool = False
+    answer: str = ""
+    model: str = ""
+
+
+def new_turn_facts(at: int = 0) -> TurnFacts:
+    return TurnFacts(opened_at=at)
+
+
+@dataclass
 class Thread:
     """One stream of turns: the session's own, or one sub-agent's event log.
 
@@ -104,7 +171,9 @@ class Thread:
     names none. ``task_id`` is set (non-empty) for a sub-agent's thread: its
     turns carry ``Turn.taskId``. ``streamed``: the current round streamed
     text (a later ``response_done`` repeats it). ``spoke``: the current turn
-    has a text block.
+    has a text block. ``context_body``: the body last sent for the context
+    block, ``""`` without one. ``facts``: the open turn's facts; those of
+    the last turn once it closed.
     """
 
     key: str
@@ -117,10 +186,12 @@ class Thread:
     context_id: str | None = None
     context_parts: dict[str, str] = field(default_factory=dict)
     context_summary: str = ""
+    context_body: str = ""
     streamed: bool = False
     spoke: bool = False
     tools: list[OpenTool] = field(default_factory=list)
     usage: UsageTrack | None = None
+    facts: TurnFacts = field(default_factory=TurnFacts)
 
 
 @dataclass
@@ -249,8 +320,10 @@ def wire_id(value: object) -> str:
 
 
 def first_line(value: str) -> str:
-    """The text before the first ``"\\n"``, stripped."""
-    return value.split("\n")[0].strip()
+    """The text before the first ``"\\n"``, trimmed as JS ``trim()`` does
+    (2026-12-25: it was ``str.strip()``, which also cuts ``\\x1c`` to
+    ``\\x1f`` and ``\\x85`` and keeps ``\\ufeff``)."""
+    return js_trim(value.split("\n")[0])
 
 
 def records(value: object) -> list[Rec]:
@@ -273,6 +346,45 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 def js_length(value: str) -> int:
     """``value.length`` in JS: UTF-16 code units (an emoji counts 2)."""
     return len(value.encode("utf-16-le", "surrogatepass")) // 2
+
+
+JS_SPACE_CHARS = (
+    "\t\n\x0b\x0c\r \xa0\u1680"
+    + "".join(chr(code) for code in range(0x2000, 0x200B))
+    + "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+"""The characters ``\\s`` matches in a JS regular expression and ``trim()``
+cuts: the inside of a character class (2026-12-25). Python's ``\\s`` and
+``str.strip()`` take another set (``\\x1c`` to ``\\x1f``, not ``\\ufeff``)."""
+
+_JS_SPACE_RUN = re.compile(f"[{JS_SPACE_CHARS}]+")
+
+
+def js_trim(value: str) -> str:
+    """``value.trim()`` in JS."""
+    return value.strip(JS_SPACE_CHARS)
+
+
+def js_one_line(value: str) -> str:
+    """``value.replace(/\\s+/g, " ").trim()`` in JS: every run of white
+    space is one space, none at either end."""
+    return js_trim(_JS_SPACE_RUN.sub(" ", value))
+
+
+def js_tail(value: str, units: int) -> str:
+    """``value.slice(-units)`` in JS: the last ``units`` UTF-16 code units
+    (a cut inside a surrogate pair keeps its second half, as JS does)."""
+    if len(value) * 2 <= units:
+        return value
+    encoded = value.encode("utf-16-le", "surrogatepass")
+    if len(encoded) <= units * 2:
+        return value
+    return encoded[-units * 2 :].decode("utf-16-le", "surrogatepass")
+
+
+def js_count(value: float) -> str:
+    """A count as a JS template literal prints it: ``1240.0`` is ``1240``."""
+    return str(value) if isinstance(value, int) else js_number(value)
 
 
 def _is_array_index(key: str) -> bool:

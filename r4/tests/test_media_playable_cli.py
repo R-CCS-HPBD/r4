@@ -180,6 +180,45 @@ def test_playable_human_output_identifies_requested_source(monkeypatch, capsys):
     assert captured.err == ""
 
 
+def test_playable_review_url_preserves_execution_identity(monkeypatch, capsys):
+    from r4.cli import _build_parser
+
+    execution_id = "run/execution 1?#"
+    argv = [
+        "media",
+        "playable",
+        "--bucket",
+        "project-output",
+        "--key",
+        "runs/run-1/source.hevc.mp4",
+        "--execution-id",
+        execution_id,
+    ]
+    expected_url = (
+        "/gw/files/download/runs/run-1/source.h264.mp4"
+        "?bucket=project-output&disposition=inline"
+        "&execution_id=run%2Fexecution%201%3F%23"
+    )
+    payload = _playable_payload()
+    client = _FakeClient(payload)
+    _wire(monkeypatch, client)
+
+    json_args = _build_parser().parse_args([*argv, "--json"])
+    assert cmd_media(json_args) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        **payload,
+        "review_url": expected_url,
+    }
+
+    human_args = _build_parser().parse_args(argv)
+    assert cmd_media(human_args) == 0
+    assert f"  review_url: {expected_url}\n" in capsys.readouterr().out
+    assert client.calls == [
+        ("/gw/media/playable", {"bucket": "project-output", "key": "runs/run-1/source.hevc.mp4"}),
+        ("/gw/media/playable", {"bucket": "project-output", "key": "runs/run-1/source.hevc.mp4"}),
+    ]
+
+
 def test_playable_review_url_escapes_key_and_bucket(monkeypatch, capsys):
     payload = _playable_payload()
     payload["derivative"]["bucket"] = "project output+review&draft"
@@ -271,6 +310,20 @@ def test_response_without_playable_status_is_a_concise_failure(monkeypatch, caps
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "Media playable lookup failed: response has no playable status.\n"
+
+
+def test_playable_json_rejects_missing_derivative(monkeypatch, capsys):
+    payload = _playable_payload()
+    del payload["derivative"]["key"]
+    client = _FakeClient(payload)
+    _wire(monkeypatch, client)
+
+    assert cmd_media(_args(as_json=True)) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "Media playable lookup failed: response has no derivative key.\n"
+    assert "review_url" not in captured.out
 
 
 def test_response_without_a_derivative_is_a_concise_failure(monkeypatch, capsys):

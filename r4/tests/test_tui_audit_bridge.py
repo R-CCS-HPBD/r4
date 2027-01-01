@@ -452,6 +452,24 @@ def test_get_job_falls_back_to_umrs_when_local_table_misses():
     assert job["attempts"][0]["detail"] == "oom"
 
 
+def test_get_job_passes_on_how_far_a_cancel_got():
+    """ADR-139 D-5: the job read's ``cancel_state`` reaches the job viewer;
+    a job that carries none (not cancelled, an older server) adds no key."""
+    server = _bridge()
+    server.session.client.jobs = MagicMock()
+    cancelled = Job.from_dict(
+        {"job_id": "j-umrs", "status": "cancelled", "cancel_state": "cancel_acknowledged"}
+    )
+    server.session.client.jobs.get.return_value = cancelled
+    assert server.get_job({"job_id": "j-umrs"})["job"]["cancel_state"] == "cancel_acknowledged"
+    server.session.client.jobs.get.return_value = Job.from_dict(
+        {"job_id": "j-umrs", "status": "cancelled", "cancel_state": None}
+    )
+    assert "cancel_state" not in server.get_job({"job_id": "j-umrs"})["job"]
+    server.session.client.jobs.get.return_value = _durable_job()
+    assert "cancel_state" not in server.get_job({"job_id": "j-umrs"})["job"]
+
+
 def test_get_job_keeps_local_rows_and_reports_a_double_miss():
     server = _bridge()
     server.session.client.jobs = MagicMock()

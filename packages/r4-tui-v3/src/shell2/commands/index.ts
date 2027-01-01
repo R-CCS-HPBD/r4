@@ -9,7 +9,8 @@ export { type Classic, type ClassicHost, type ClassicRail, OFFLINE_RAIL, OFFLINE
 export { type CommandPortOptions, type RouteHost, createCommandPort } from "./port";
 export { OutputCollector, type Shown, TOAST_MAX, cardLines, errorCardLines, showText } from "./output";
 export { type OverlayEntry, CommandOverlays, openOverlays } from "./overlays";
-export { type ActionsLike, BTW_FOLDED, type SinkHost, classicSinks, installSinks } from "./sinks";
+export { overlayFooter, overlayKeys } from "./overlay-footer";
+export { type ActionsLike, type SinkHost, classicSinks, installSinks } from "./sinks";
 export {
   LIST_ROUTES,
   PANE_ROUTES,

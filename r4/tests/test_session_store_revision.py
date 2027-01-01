@@ -203,6 +203,38 @@ def _row_metadata(store: CompanionSessionStore, sid: str) -> dict[str, Any]:
     return json.loads(row["metadata"])
 
 
+def _conflict_copy_count(store: CompanionSessionStore, sid: str) -> int:
+    with store._conn() as conn:
+        rows = conn.execute("SELECT metadata FROM sessions WHERE id <> ?", (sid,)).fetchall()
+    return sum(json.loads(raw).get("conflict_copy_of") == sid for (raw,) in rows)
+
+
+def _assert_failed_adoption(
+    store: CompanionSessionStore,
+    before: dict[str, Any] | None,
+    counters: dict[str, int] | None,
+    adoption_path: str,
+) -> None:
+    assert counters is not None
+    assert (counters["failed"], counters["adopted"], counters["skipped"]) == (1, 0, 0)
+    assert counters["conflicts"] == int(adoption_path == "conflict")
+    assert counters.get("conflict_copies", 0) == int(adoption_path == "conflict")
+    assert store.raw_row(SID) == before
+    assert _conflict_copy_count(store, SID) == int(adoption_path == "conflict")
+
+
+def _override_detail(client: FakeClient, detail: dict[str, Any]) -> Any:
+    original_get = client.get
+
+    def get(path: str, **kwargs: Any) -> Any:
+        if path == f"/umrs/companion/sessions/{SID}":
+            return detail
+        return original_get(path, **kwargs)
+
+    client.get = get
+    return original_get
+
+
 @pytest.fixture(autouse=True)
 def _mirror_on():
     store_mod.set_snapshot_enabled(True)
@@ -432,6 +464,36 @@ def test_reconcile_adopts_when_only_the_journal_moved(tmp_path: Path) -> None:
     assert counters is not None
     assert counters["adopted"] == 1
     assert counters["conflicts"] == 0
+    assert _row_texts(a, SID) == ["hello", "from B"]
+
+
+@pytest.mark.parametrize("adoption_path", ["clean", "revision", "conflict"])
+@pytest.mark.parametrize(
+    "bad_detail",
+    [{}, {"session_id": SID}, {"session_id": SID, "payload": "{"}],
+    ids=["missing", "missing-payload", "malformed"],
+)
+def test_reconcile_counts_failed_remote_adoption_and_preserves_local_row(
+    tmp_path: Path, adoption_path: str, bad_detail: dict[str, Any]
+) -> None:
+    journal = FakeJournal(revisions=adoption_path != "clean")
+    a, b, client = _seeded(tmp_path, journal)
+    if adoption_path == "conflict":
+        client.offline = True
+        a.save(_live(a, client, "offline A", "2026-11-27T10:15:00+00:00"))
+        client.offline = False
+    b.save(_live(b, client, "from B", "2026-11-27T10:30:00+00:00"))
+    before = a.raw_row(SID)
+    original_get = _override_detail(client, bad_detail)
+    first = a.reconcile(client)
+
+    _assert_failed_adoption(a, before, first, adoption_path)
+
+    client.get = original_get
+    retry = a.reconcile(client)
+
+    assert retry is not None
+    assert (retry["failed"], retry["adopted"]) == (0, 1)
     assert _row_texts(a, SID) == ["hello", "from B"]
 
 

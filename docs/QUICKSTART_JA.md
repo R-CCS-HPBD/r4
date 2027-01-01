@@ -50,7 +50,7 @@ uv pip install -e ./r4-contracts -e ./packages/r4-teamengine-spi -e ./science -e
 ## 2. セットアップ
 
 ```bash
-# プラットフォームへログイン（API キーまたは OIDC）
+# プラットフォームへログイン（ブラウザー、または管理者から受け取ったトークン）
 r4 login
 
 # プロジェクトの作成と選択

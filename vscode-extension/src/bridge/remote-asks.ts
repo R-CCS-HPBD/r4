@@ -139,7 +139,9 @@ export class RemoteAsks {
   /** The owner's answer; null (Esc) sets the question aside, still pending server-side. */
   async answer(questionId: string, answer: string | null): Promise<void> {
     if (questionId === this.openQuestion) this.openQuestion = null;
-    this.deps.post({ type: "askUserResolved", sessionId: this.deps.sessionId(), id: REMOTE_PREFIX + questionId });
+    // Esc on a remote question sets it aside (still pending, its notice says so): only an answer is recorded.
+    const outcome = answer === null ? {} : { outcome: "answered", answer };
+    this.deps.post({ type: "askUserResolved", sessionId: this.deps.sessionId(), id: REMOTE_PREFIX + questionId, ...outcome });
     if (answer === null) return this.setAside(questionId);
     this.answered.add(questionId);
     const params: Record<string, unknown> = { question_id: questionId, answer };

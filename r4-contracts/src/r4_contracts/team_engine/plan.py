@@ -269,7 +269,12 @@ _PARAM_TYPES: dict[str, Any] = {
     "array": list,
     "object": dict,
 }
-_PROFILE_KEYS = frozenset({"instructions", "tools", "model", "max_tool_rounds", "reviews"})
+_PROFILE_KEYS = frozenset(
+    {"instructions", "tools", "model", "reasoning_effort", "max_tool_rounds", "reviews"}
+)
+# A level as a model's catalog names it, or ``default`` (ADR-129 D-1): the
+# broker checks it against the model; only its shape is checked here.
+_EFFORT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 _BUDGET_KEYS = frozenset({"max_tokens", "max_agents", "max_wallclock_sec", "max_tool_calls"})
 _PHASE_KEYS = frozenset({"id", "title", "steps"})
 # A map stage has no id, and its log is not rendered per item (the map's own
@@ -748,6 +753,7 @@ def _profiles_problems(profiles: Any) -> list[PlanProblem]:
             profile.get("tools", list(DEFAULT_PROFILE_TOOLS)), f"{path}.tools"
         )
         problems += _model_problems(profile.get("model"), f"{path}.model")
+        problems += _effort_problems(profile.get("reasoning_effort"), f"{path}.reasoning_effort")
         problems += _reviews_problems(profile.get("reviews"), name, f"{path}.reviews", profiles)
         rounds = profile.get("max_tool_rounds", DEFAULT_TOOL_ROUNDS)
         if not _int_in(rounds, 1, MAX_TOOL_ROUNDS):
@@ -803,6 +809,13 @@ def _model_problems(model: Any, path: str) -> list[PlanProblem]:
             PlanProblem(path, "url_model", "models are named, never addressed by URL (ADR-068)")
         ]
     return []
+
+
+def _effort_problems(effort: Any, path: str) -> list[PlanProblem]:
+    if effort is None or (isinstance(effort, str) and _EFFORT_RE.fullmatch(effort)):
+        return []
+    message = "a reasoning effort is one level the model's catalog names, or 'default'"
+    return [PlanProblem(path, "bad_value", message)]
 
 
 def _budget_problems(program: dict[str, Any]) -> list[PlanProblem]:

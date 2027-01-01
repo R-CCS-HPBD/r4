@@ -55,7 +55,7 @@ class _FakeFiles:
         self.objects[bucket][key] = Path(path).stat().st_size
         return {"key": key, "bucket": bucket}
 
-    def download_file(self, key, *, dest=None, bucket=None) -> None:
+    def download_file(self, key, *, dest=None, bucket=None, transfer="auto") -> None:
         self.downloads.append((bucket, key))
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_bytes(b"x")

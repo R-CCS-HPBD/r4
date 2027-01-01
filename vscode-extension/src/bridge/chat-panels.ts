@@ -13,8 +13,10 @@ import { buildWebviewHtml, createWebviewNonce } from "../webview-html";
 import { appendPromptHistory } from "../prompt-history";
 import { BridgeAgentHost, type HostBridge } from "./bridge-agent-host";
 import { routeBridgeViewMessage } from "./bridge-view-router";
+import { openComposerDraftEditor, parseComposerEditorRequest } from "./editor-hooks";
 import { createHostHooks } from "./host-hooks";
 import { tabTitle, type TabMark } from "./tab-title";
+import { paneNotInTabText, paneOfMessage, projectNotInTab, runViewHostAction } from "../view-requests";
 
 export const MAX_CHAT_TABS = 8;
 
@@ -162,24 +164,62 @@ export class ChatPanels implements vscode.Disposable {
     const message = value as Record<string, unknown> | null;
     if (!message || typeof message !== "object" || message.messageToken !== tab.nonce) return;
     try {
-      const routed = await routeBridgeViewMessage(tab.host, message, {
-        afterReady: async () => {
-          for (const startup of await this.startupMessages()) void tab.panel.webview.postMessage(startup);
-        },
-      });
-      if (!routed) this.notInTab(tab, String(message.type ?? ""));
+      if (!(await this.route(tab, message))) this.notInTab(tab, message);
     } catch (error) {
       void tab.panel.webview.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) });
+      // Nothing typed is lost: a send that failed goes back to the composer.
+      const draft = failedSendDraft(message);
+      if (draft) void tab.panel.webview.postMessage(draft);
     }
   }
 
-  /** Studio, Knowledge and the management cards live in the sidebar agent view. */
-  private notInTab(tab: ChatTab, type: string): void {
-    if (!type || type === "editorContext") return;
-    void tab.panel.webview.postMessage({
-      type: "error",
-      message: "This part of R4 is in the sidebar's R4 Agent view; chat tabs carry the conversation.",
+  /** True when the message was answered: by the editor itself (open a
+   * setting or composer draft) or by the tab's bridge. */
+  private async route(tab: ChatTab, message: Record<string, unknown>): Promise<boolean> {
+    if (await runViewHostAction(message, (command, ...args) => vscode.commands.executeCommand(command, ...args))) return true;
+    // Editor tabs own their host and panel: Ctrl+E never goes through the
+    // sidebar provider or the tab's agent bridge.
+    if (message.type === "openExternalEditor") {
+      const request = parseComposerEditorRequest(message);
+      if (!request) return true;
+      const sessionId = request.sessionId;
+      await openComposerDraftEditor(request, (result) => {
+        const outcome = result.status === "saved"
+          ? { text: result.text }
+          : result.status === "cancelled"
+            ? { cancelled: true }
+            : { error: result.message };
+        void tab.panel.webview.postMessage({
+          type: "externalEditorResult",
+          requestId: result.requestId,
+          ...outcome,
+          ...(sessionId ? { sessionId } : {}),
+        });
+      });
+      return true;
+    }
+    return routeBridgeViewMessage(tab.host, message, {
+      afterReady: async () => {
+        for (const startup of await this.startupMessages()) void tab.panel.webview.postMessage(startup);
+      },
     });
+  }
+
+  /** Studio, Knowledge and System live in the side bar's Agent view. A tab
+   * that is asked for one says so inside that pane: it is not an error of
+   * the chat, and opening Help (which reads the System list) says nothing
+   * (review 2026-12-30, D6). A project the tab cannot make is said beside
+   * the picker with the id handed back, never dropped without a word (D3). */
+  private notInTab(tab: ChatTab, message: Record<string, unknown>): void {
+    const project = projectNotInTab(message);
+    if (project) {
+      this.post(tab, { type: "projectFailed", ...project });
+      this.post(tab, { type: "error", message: project.message });
+      return;
+    }
+    const pane = paneOfMessage(message.type);
+    if (!pane) return;
+    void tab.panel.webview.postMessage({ type: "paneError", pane, message: paneNotInTabText(pane), notHere: true });
   }
 
   private close(tab: ChatTab): void {
@@ -235,4 +275,11 @@ function sessionName(message: Record<string, unknown>, sessionId: string): strin
   const rows = Array.isArray(message.sessions) ? (message.sessions as { id?: unknown; name?: unknown }[]) : [];
   const row = rows.find((r) => r.id === sessionId);
   return typeof row?.name === "string" ? row.name : "";
+}
+
+/** The `restoreDraft` for a `send` that threw before its turn began. */
+function failedSendDraft(message: Record<string, unknown>): Record<string, unknown> | null {
+  if (message.type !== "send" || typeof message.text !== "string" || !message.text.trim()) return null;
+  const sessionId = typeof message.sessionId === "string" && message.sessionId ? { sessionId: message.sessionId } : {};
+  return { type: "restoreDraft", ...sessionId, text: message.text };
 }

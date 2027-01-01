@@ -11,6 +11,7 @@ import asyncio
 import base64
 import http.server
 import socket
+import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -267,23 +268,26 @@ def test_live_proxy_caps_the_header_block(live):
     assert reply.startswith(b"HTTP/1.1 431")
 
 
-def test_unix_socket_proxy_has_private_socket(tmp_path, upstream):
+def test_unix_socket_proxy_has_private_socket(upstream):
     resolver, connector = fake_network(upstream)
-    sock_path = str(tmp_path / "p.sock")
-    proxy = EgressProxy(lambda: PUBLIC, unix_path=sock_path, resolver=resolver, connector=connector)
-    endpoint = proxy.start()
-    try:
-        assert endpoint.url() == "http://127.0.0.1:3128" and endpoint.nonce == ""
-        import os
-        import stat
+    with tempfile.TemporaryDirectory(prefix="r4s-", dir="/tmp") as directory:
+        sock_path = f"{directory}/p.sock"
+        proxy = EgressProxy(
+            lambda: PUBLIC, unix_path=sock_path, resolver=resolver, connector=connector
+        )
+        endpoint = proxy.start()
+        try:
+            assert endpoint.url() == "http://127.0.0.1:3128" and endpoint.nonce == ""
+            import os
+            import stat
 
-        assert stat.S_IMODE(os.stat(sock_path).st_mode) == 0o600
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.connect(sock_path)
-            sock.sendall(b"GET http://allowed.example/u HTTP/1.1\r\n\r\n")
-            reply = b""
-            while data := sock.recv(65536):
-                reply += data
-        assert b"upstream saw /u" in reply
-    finally:
-        proxy.stop()
+            assert stat.S_IMODE(os.stat(sock_path).st_mode) == 0o600
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.connect(sock_path)
+                sock.sendall(b"GET http://allowed.example/u HTTP/1.1\r\n\r\n")
+                reply = b""
+                while data := sock.recv(65536):
+                    reply += data
+            assert b"upstream saw /u" in reply
+        finally:
+            proxy.stop()

@@ -131,7 +131,7 @@ def test_undeclared_non_home_site_is_refused(world):
 
 def test_undeclared_home_site_is_not_refused(world):
     out = _tools(world["rccs"])["job_cancel"](job_id="77")
-    assert out == "Job 77@rccs cancelled (status=running)"
+    assert out == "Job 77@rccs: Cancel requested. (status=running)"
 
 
 def test_undeclared_site_refused_for_workflow_run(world):
@@ -242,7 +242,9 @@ def test_printed_home_handles_resolve_home(monkeypatch, register_bdrt, bound):
     for args in ({"job_id": "77@home"}, {"job_id": "77", "site": "rccs-front"}):
         body = json.loads(tools["job_status"](**args))
         assert body["handle"] == "77@home", (args, body)
-    assert tools["job_cancel"](job_id="77@home") == "Job 77@home cancelled (status=running)"
+    assert (
+        tools["job_cancel"](job_id="77@home") == "Job 77@home: Cancel requested. (status=running)"
+    )
     clients["bdrt"].jobs.cancel.assert_not_called()
 
 
@@ -283,7 +285,7 @@ def test_bare_job_cancel_goes_to_the_gateway_of_the_jobs_venue(world):
     world["bdrt"].jobs.cancel.return_value = bdrt_job
     world["bdrt"].jobs.retry.return_value = bdrt_job
     tools = _tools(world["rccs"])
-    assert tools["job_cancel"](job_id="88") == "Job 88@bdrt cancelled (status=running)"
+    assert tools["job_cancel"](job_id="88") == "Job 88@bdrt: Cancel requested. (status=running)"
     assert tools["job_retry"](job_id="88") == "Job 88@bdrt retried (status=running)"
     world["bdrt"].jobs.cancel.assert_called_once_with("88")
     world["rccs"].jobs.cancel.assert_not_called()
@@ -378,3 +380,34 @@ def test_hpc_sites_is_a_safe_tool():
     from r4.companion.permissions import SAFE_TOOLS
 
     assert "hpc_sites" in SAFE_TOOLS
+
+
+# ── job_cancel says how far the cancel got (ADR-139 D-5) ─────────────────────
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        (
+            "cancel_requested",
+            "Cancel requested; the work may still be running. "
+            "(status=cancelled, cancel_state=cancel_requested)",
+        ),
+        (
+            "cancel_acknowledged",
+            "The scheduler accepted the cancel; the end of the work is not confirmed yet, "
+            "so it may still be running. (status=cancelled, cancel_state=cancel_acknowledged)",
+        ),
+        ("cancelled", "Cancelled. (status=cancelled, cancel_state=cancelled)"),
+        (None, "Cancel requested. (status=cancelled)"),
+    ],
+)
+def test_job_cancel_tool_says_what_the_server_knows(world, state, said):
+    """The answer means requested: only ``cancelled`` is reported as the end,
+    and the server's own message (the Slurm note) is kept beside it."""
+    note = "Job cancelled: user_cancelled. Slurm job 4242 may still run"
+    world["rccs"].jobs.cancel.return_value = MagicMock(
+        job_id="77", status="cancelled", cancel_state=state, cancel_message=note
+    )
+    out = _tools(world["rccs"])["job_cancel"](job_id="77")
+    assert out == f"Job 77@rccs: {said} Server message: {note}"

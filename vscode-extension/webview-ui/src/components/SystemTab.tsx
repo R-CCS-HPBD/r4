@@ -1,8 +1,9 @@
 /**
- * System tab — skills (loaded/not), MCP servers, slash-command catalog.
+ * System tab — backend overview, skills (loaded/not), MCP servers, slash-command catalog and session logs.
  *
  * Fetched through the ACP bridge (skills/list, mcp/servers+tools,
- * commands/list) — the same surfaces the companion terminal UI shows.
+ * commands/list), plus the companion bridge's get_backend_dashboard and get_event_log — the same
+ * surfaces the companion terminal UI shows.
  * Each slice fails independently: when the gateway has no MCP control
  * plane (public sources) the other cards still render.
  */
@@ -13,8 +14,132 @@ import {
   refreshSystem,
   setSkillActive,
 } from '@/lib/actions';
+import PaneError from './PaneError';
 import { useApp } from '@/state/store';
-import type { MCPServerInfo, SkillEntry } from '@/types/protocol';
+import type { MCPServerInfo, SkillEntry, SystemOverview, SystemOverviewEndpoint, SystemOverviewJob } from '@/types/protocol';
+
+const OVERVIEW_LIST_LIMIT = 8;
+
+function overviewText(value: unknown, fallback = 'not reported'): string {
+  return typeof value === 'string' && value.trim() ? value : fallback;
+}
+
+function OverviewJobs({ jobs }: { jobs: SystemOverviewJob[] }): ReactElement {
+  return (
+    <div>
+      <strong>Recent jobs</strong>
+      {jobs.length === 0 ? (
+        <div className="r4-studio-empty">No recent jobs.</div>
+      ) : (
+        <ul className="r4-studio-list" aria-label="Recent jobs">
+          {jobs.slice(0, OVERVIEW_LIST_LIMIT).map((job, index) => (
+            <li key={job.id ?? job.name ?? index} className="r4-studio-list-item">
+              <span>
+                <strong>{overviewText(job.name ?? job.id, 'unnamed job')}</strong>
+                <small>{overviewText(job.type ?? job.kind, 'job')}</small>
+              </span>
+              <span className="r4-system-pill">{overviewText(job.status, 'unknown')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function OverviewEndpoints({ endpoints }: { endpoints: SystemOverviewEndpoint[] }): ReactElement {
+  return (
+    <div>
+      <strong>Recent endpoints</strong>
+      {endpoints.length === 0 ? (
+        <div className="r4-studio-empty">No recent endpoints.</div>
+      ) : (
+        <ul className="r4-studio-list" aria-label="Recent endpoints">
+          {endpoints.slice(0, OVERVIEW_LIST_LIMIT).map((endpoint, index) => (
+            <li key={endpoint.id ?? index} className="r4-studio-list-item">
+              <span>
+                <strong>{overviewText(endpoint.id, 'unnamed endpoint')}</strong>
+                <small>{overviewText(endpoint.model)} · {overviewText(endpoint.location)}</small>
+              </span>
+              <span className="r4-system-pill">{overviewText(endpoint.status, 'unknown')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ReadinessPill({ ready }: { ready?: boolean }): ReactElement {
+  const label = ready === true ? 'ready' : ready === false ? 'not ready' : 'unknown';
+  return (
+    <span className={`r4-system-pill${ready === true ? ' r4-system-pill-active' : ''}`} aria-label="Readiness">
+      {label}
+    </span>
+  );
+}
+
+function OverviewReadinessError({ error }: { error?: string }): ReactElement | null {
+  if (!error) return null;
+  return <div className="r4-studio-error">{error}</div>;
+}
+
+function OverviewSession({ overview }: { overview: SystemOverview }): ReactElement {
+  const state = overview.state ?? {};
+  const session = state.session ?? {};
+  const config = state.config ?? {};
+  const dashboard = overview.dashboard ?? {};
+  return (
+    <div className="r4-studio-detail-body">
+      <div><span className="r4-studio-key">Session</span>{overviewText(session.name ?? session.id)}</div>
+      <div><span className="r4-studio-key">Model</span>{overviewText(session.model ?? dashboard.model)}</div>
+      <div><span className="r4-studio-key">Mode</span>{overviewText(session.interaction_mode ?? dashboard.mode)}</div>
+      <div><span className="r4-studio-key">Project</span>{overviewText(config.project_id ?? dashboard.project)}</div>
+    </div>
+  );
+}
+
+function OverviewDetails({ overview }: { overview: SystemOverview }): ReactElement {
+  const dashboard = overview.dashboard ?? {};
+  const jobs = Array.isArray(dashboard.jobs) ? dashboard.jobs : [];
+  const endpoints = Array.isArray(dashboard.endpoints) ? dashboard.endpoints : [];
+  return (
+    <>
+      <OverviewReadinessError error={dashboard.readiness?.error} />
+      <div className="r4-studio-hint">Session / model</div>
+      <OverviewSession overview={overview} />
+      <OverviewJobs jobs={jobs} />
+      <OverviewEndpoints endpoints={endpoints} />
+    </>
+  );
+}
+
+function OverviewBody({ overview, error, loadedOnce, failed }: {
+  overview?: SystemOverview;
+  error?: string;
+  loadedOnce: boolean;
+  failed: boolean;
+}): ReactElement {
+  if (error) return <div className="r4-studio-error" role="alert">Overview unavailable: {error}</div>;
+  if (!loadedOnce) return <div className="r4-studio-empty">{failed ? 'Not loaded.' : 'Loading system overview…'}</div>;
+  if (!overview) return <div className="r4-studio-empty">No backend overview available.</div>;
+  return <OverviewDetails overview={overview} />;
+}
+
+function OverviewCard(): ReactElement {
+  const { system, extras } = useApp();
+  const overview = system.overview;
+  const failed = Boolean(extras.paneErrors.system);
+  return (
+    <section className="r4-studio-card r4-system-overview" aria-label="System overview">
+      <div className="r4-studio-card-header">
+        <span>System overview</span>
+        {overview ? <ReadinessPill ready={overview.dashboard?.readiness?.ready} /> : null}
+      </div>
+      <OverviewBody overview={overview} error={system.errors.overview} loadedOnce={system.loadedOnce} failed={failed} />
+    </section>
+  );
+}
 
 // ── Skills ─────────────────────────────────────────────────────────────────
 
@@ -83,7 +208,7 @@ function SkillsCard(): ReactElement {
     <section className="r4-studio-card">
       <div className="r4-studio-card-header">
         <span>Skills ({system.skills.filter((s) => s.active).length}/{system.skills.length} loaded)</span>
-        <button type="button" className="r4-btn" title="Reload skills" onClick={refreshSystem}>
+        <button type="button" className="r4-btn" title="Reload skills" aria-label="Reload skills" onClick={refreshSystem}>
           ⟳
         </button>
       </div>
@@ -233,14 +358,12 @@ function McpCard(): ReactElement {
     <section className="r4-studio-card">
       <div className="r4-studio-card-header">
         <span>MCP servers ({system.mcpServers.length})</span>
-        <button type="button" className="r4-btn" title="Reload MCP servers" onClick={refreshSystem}>
+        <button type="button" className="r4-btn" title="Reload MCP servers" aria-label="Reload MCP servers" onClick={refreshSystem}>
           ⟳
         </button>
       </div>
       {system.errors.mcpServers && (
-        <div className="r4-studio-empty" title={system.errors.mcpServers}>
-          MCP server list unavailable (public sources have no MCP control plane).
-        </div>
+        <div className="r4-studio-empty">MCP server list unavailable: {system.errors.mcpServers}</div>
       )}
       {!system.errors.mcpServers && system.loadedOnce && system.mcpServers.length === 0 && (
         <div className="r4-studio-empty">No MCP servers registered</div>
@@ -264,8 +387,29 @@ function McpCard(): ReactElement {
 
 // ── Slash-command catalog ─────────────────────────────────────────────────
 
+/** What the list is, true for the program that runs the chat (review
+ * 2026-12-30: it said slash commands run only in the terminal, in a view
+ * that runs them). */
+function CommandsNote({ backend }: { backend: string }): ReactElement {
+  if (backend === 'bridge') {
+    return (
+      <div className="r4-studio-hint">
+        These are the commands of the R4 console. In this view type <code>/</code> in the message box: the list
+        there is the one that runs here.
+      </div>
+    );
+  }
+  return (
+    <div className="r4-studio-hint">
+      These are the commands of the R4 console (R4: Open Console in Editor). On the acp program this view answers
+      /workflow, /loop, /session, /knowledge, /graph, /undo and /compact; any other / line goes to the agent as plain
+      text. The bridge program runs them all here (setting r4.agent.backend).
+    </div>
+  );
+}
+
 function CommandsCard(): ReactElement {
-  const { system } = useApp();
+  const { system, extras } = useApp();
   const grouped = useMemo(() => {
     const map = new Map<string, typeof system.commands>();
     for (const command of system.commands) {
@@ -281,11 +425,7 @@ function CommandsCard(): ReactElement {
       <div className="r4-studio-card-header">
         <span>Commands</span>
       </div>
-      <div className="r4-studio-hint">
-        Slash commands run in the companion terminal UI (<code>r4 chat</code>); chat
-        here accepts them as natural text. Buttons in this panel and Studio drive the
-        same operations directly.
-      </div>
+      <CommandsNote backend={extras.backend} />
       {system.errors.commands && (
         <div className="r4-studio-error">commands: {system.errors.commands}</div>
       )}
@@ -306,10 +446,80 @@ function CommandsCard(): ReactElement {
   );
 }
 
+// ── Session logs ────────────────────────────────────────────────────────────
+
+/** The r4 acp program keeps no session log: the card says so in one
+ * sentence, with no Refresh that could only fail (Help on acp says nothing
+ * of session logs either). */
+function NoSessionLogsCard(): ReactElement {
+  return (
+    <section className="r4-studio-card r4-system-logs-card">
+      <div className="r4-studio-card-header">
+        <span>Session logs</span>
+      </div>
+      <div className="r4-studio-empty">
+        Session logs are kept by the bridge program only. To use it, run "R4: Choose Agent Backend" from the Command Palette.
+      </div>
+    </section>
+  );
+}
+
+function SessionLogsCard(): ReactElement {
+  const { extras } = useApp();
+  return extras.backend === 'acp' ? <NoSessionLogsCard /> : <BridgeSessionLogsCard />;
+}
+
+function BridgeSessionLogsCard(): ReactElement {
+  const { system, extras } = useApp();
+
+  return (
+    <section className="r4-studio-card r4-system-logs-card">
+      <div className="r4-studio-card-header">
+        <span>Session logs ({system.logs.length})</span>
+        <button
+          type="button"
+          className="r4-btn"
+          title="Refresh session logs"
+          aria-label="Refresh session logs"
+          onClick={refreshSystem}
+        >
+          ⟳
+        </button>
+      </div>
+      {system.errors.logs && (
+        <div className="r4-studio-error" role="alert">
+          logs: {system.errors.logs}
+        </div>
+      )}
+      {!system.loadedOnce && !system.errors.logs && (
+        <div className="r4-studio-empty">{extras.paneErrors.system ? 'Not loaded.' : 'Loading session logs…'}</div>
+      )}
+      {system.loadedOnce && !system.errors.logs && system.logs.length === 0 && (
+        <div className="r4-studio-empty">No session events yet.</div>
+      )}
+      {system.logs.length > 0 && (
+        <ul className="r4-system-tool-list r4-system-log-list">
+          {system.logs.map((event, index) => (
+            <li key={event.id ?? index} className="r4-system-log-event">
+              <time dateTime={event.timestamp}>{event.timestamp || 'unknown timestamp'}</time>
+              <span className="r4-system-pill">{event.event_type || 'event'}</span>
+              <span>{event.message || '(no message)'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 // ── Tab root ───────────────────────────────────────────────────────────────
 
 export default function SystemTab(): ReactElement {
-  const { system } = useApp();
+  const { system, extras } = useApp();
+  // Loading, failed and loaded are three displays (D4): a failure is said
+  // once, at the top, with Retry; the cards below then do not say "Loading".
+  const failed = Boolean(extras.paneErrors.system);
+  const loading = !system.loadedOnce && !failed;
 
   useEffect(() => {
     refreshSystem();
@@ -317,8 +527,10 @@ export default function SystemTab(): ReactElement {
 
   return (
     <div className="r4-studio r4-system-tab">
+      <PaneError pane="system" onRetry={refreshSystem} />
       <div className="r4-system-columns">
         <div className="r4-system-column">
+          <OverviewCard />
           <SkillsCard />
         </div>
         <div className="r4-system-column">
@@ -326,7 +538,8 @@ export default function SystemTab(): ReactElement {
           <CommandsCard />
         </div>
       </div>
-      {!system.loadedOnce && <div className="r4-studio-empty">Loading system state…</div>}
+      <SessionLogsCard />
+      {loading && <div className="r4-studio-empty">Loading system state…</div>}
     </div>
   );
 }

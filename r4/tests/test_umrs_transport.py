@@ -3,12 +3,17 @@ Tests for UMRS ZeroMQ Transport.
 """
 
 import os
+import socket
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 # Import config first since transport depends on it
-from r4.config import Config
+from r4.config import Config, ProfileConfigStore
 from r4.umrs_transport import (
     ZEROMQ_AVAILABLE,
     UMRSTransport,
@@ -201,21 +206,35 @@ class TestQuickUpload:
         assert result.success is False
 
 
+def _port_is_open(config: UMRSTransportConfig) -> bool:
+    """Known at once; ``connect()`` waits 16 s for a server that is not there."""
+    host = "127.0.0.1" if config.tunnel_mode else config.server_host
+    with socket.socket() as probe:
+        probe.settimeout(config.timeout_ms / 1000)
+        try:
+            return probe.connect_ex((host, config.control_port)) == 0
+        except OSError:  # an unknown host name
+            return False
+
+
 # Integration tests (require running UMRS server)
 @pytest.mark.integration
 class TestUMRSTransportIntegration:
     """Integration tests requiring a running UMRS server."""
 
+    no_server = False  # found out once, not per test
+
     @pytest.fixture
     def transport(self):
-        """Create connected transport."""
+        """Connected transport. Per test: a wider scope is set up before conftest
+        hides the outer r4 config, and would send that login to its gateway."""
         config = UMRSTransportConfig.from_env()
         transport = UMRSTransport(config)
-        if transport.connect():
-            yield transport
-            transport.disconnect()
-        else:
+        if self.no_server or not (_port_is_open(config) and transport.connect()):
+            type(self).no_server = True
             pytest.skip("UMRS server not available")
+        yield transport
+        transport.disconnect()
 
     def test_ping(self, transport):
         """Test ping to UMRS server."""
@@ -241,6 +260,45 @@ class TestUMRSTransportIntegration:
         """Test getting UMRS status."""
         status = transport.get_status("testuser")
         assert "status" in status or "summaries" in status
+
+
+def test_the_integration_tests_do_not_send_the_outer_login(tmp_path):
+    """The outer r4 config has a login, and the control port is open but silent."""
+    asked = []
+
+    class Gateway(BaseHTTPRequestHandler):
+        def do_POST(self):
+            asked.append((self.path, self.headers.get("Authorization")))
+            self.send_error(500)
+
+        do_GET = do_POST
+
+        def log_message(self, *args):
+            pass
+
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as gateway,
+        socket.create_server(("127.0.0.1", 0)) as silent,
+    ):
+        threading.Thread(target=gateway.serve_forever, daemon=True).start()
+        ProfileConfigStore(tmp_path).save(
+            gateway_url=f"http://127.0.0.1:{gateway.server_port}", api_key="outer.login.token"
+        )
+        env = {
+            **os.environ,
+            "R4_CONFIG_HOME": str(tmp_path),
+            "UMRS_SERVER_HOST": "127.0.0.1",
+            "UMRS_CONTROL_PORT": str(silent.getsockname()[1]),
+            "UMRS_TIMEOUT_MS": "300",
+        }
+        tests = f"{__file__}::{TestUMRSTransportIntegration.__name__}"
+        command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", tests]
+        command.append(f"--basetemp={tmp_path / 'inner'}")
+        inner = subprocess.run(command, env=env, capture_output=True, text=True, timeout=120)
+        gateway.shutdown()
+
+    assert "3 skipped" in inner.stdout, inner.stdout + inner.stderr
+    assert asked == []
 
 
 class _FakeControlSocket:

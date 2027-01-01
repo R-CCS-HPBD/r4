@@ -339,8 +339,10 @@ r4 workflow results wf-XXXXXXXXXXXX --download ./results  # outputs of that run
 
 For `manifest` and `outputs`, `--site SITE` reads the manifest through the
 registered site's gateway and credentials. The same selected client is used
-for an explicit `manifest --download DIR`; without `--site`, the configured
-home client is used. These commands only display manifest metadata by
+for an explicit `manifest --download DIR`; without `--site`, the site is
+chosen as for every `r4 workflow` command
+([§13, Which site](13-cli-reference.md#workflows-r4-workflow)). These commands
+only display manifest metadata by
 default: no result bytes are stored locally unless a download option is
 given.
 
@@ -390,6 +392,94 @@ Limits:
   starts that workflow too.
 - With `--site` (a run under your own HPC account) the setup pass runs, but
   `--download` does not.
+
+### Running a workflow over many files
+
+A workflow can take a selection of hundreds or thousands of files. Its author
+declares this in `workflow.json`:
+
+```json
+"selection": {"param": "videos", "form": "refs", "accept": [".mp4"], "mode": "chunked"}
+```
+
+With `"mode": "chunked"` the server splits the selection into chunks and starts
+one run per chunk, under one parent run. You start and follow the parent.
+
+```bash
+# upload a folder and give the upload a name
+r4 intake push ./videos --bucket alice.mylab.videos --batch june-videos
+
+# plan: nothing runs; the last line says how many runs it makes
+r4 workflow plan video-features --input-batch june-videos -o plan.json
+# plan written: plan.json
+# chunks       : 3 runs for 450 objects (200, 200, 50)
+
+r4 workflow commit video-features --plan plan.json
+r4 workflow status <execution-id>
+```
+
+- **How it is split.** The site sets how many files (200 by default) and how
+  many bytes one run takes; the workflow can set a lower limit with
+  `chunk_items`, `max_items` or `max_total_bytes`. Only the plan knows the real
+  number of runs. One selection holds at most 10,000 files and makes at most
+  500 runs.
+- **How many run at once.** The site limits the chunks of one person that run
+  at the same time. The others wait as `submitted`.
+- **Following it.** `status`, `watch` and `results` of the parent list each
+  chunk with its number, files, status and run id. Use the run id of a chunk
+  with the same commands to see its steps and outputs. `--json` adds `chunks`.
+  When the list is longer than the terminal, `watch` shows the failed,
+  cancelled and running chunks first and says how many more there are.
+- **Exit code.** For a parent, `status`, `watch`, `results` and
+  `trigger --wait` return 1 when the parent failed or was cancelled. The parent
+  ends when every chunk has ended, and fails when one chunk failed.
+- **After a failure.** `status` prints the command that runs only the failed
+  and cancelled chunks again: `r4 job reproduce <parent-job-id>`.
+- **Cancelling.** `r4 workflow cancel <execution-id>` of the parent cancels
+  every chunk that has not ended.
+- **Downloading.** `r4 workflow results <execution-id> --download DIR` of the
+  parent fetches the outputs of every chunk. `trigger --download DIR` puts each
+  chunk in its own folder, `DIR/chunk-0`, `DIR/chunk-1` and so on.
+
+You can also name the files with `--select s3://BUCKET/KEY` (repeatable) or
+`--select-from FILE`. In the web app, the **Run** pane of the Media page shows
+the planned split, then the parent and a link to each run; **Refresh runs**
+reads their status again.
+
+**Files that are not checked yet (2026-12-25).** A run takes only files whose
+checksum the platform has computed itself. Older files may have none, and the
+check of a new upload may still be running. If you select such a file, `trigger`
+and `commit` start no run. The platform queues the checks and answers
+`selection.input_verifying` with the names of the check jobs.
+`r4 workflow trigger` and `r4 workflow run` say so, wait up to 10 minutes and
+start the run once the check is done. Ctrl-C stops the wait: no run was started,
+and the check goes on. After `commit`, wait for the check, plan again and commit
+the new plan.
+
+- `plan` queues nothing and answers `selection.input_unverified`. Send the same
+  selection with `r4 workflow trigger` once: it queues the checks, and it starts
+  no run while a file is unchecked.
+- One request checks at most 100 files. Send the selection again for the rest.
+- A file whose check failed three times is refused for good, and the message
+  gives the reason. Upload the file again.
+
+**Where the results are recorded (2026-12-25).** The results of a run are added
+to the project's own knowledge graph. To use another one, give its id or name:
+
+```bash
+r4 workflow trigger protein-analysis --graph screening-2026
+r4 workflow plan protein-analysis --graph screening-2026 -o plan.json
+```
+
+It must be an active graph of the same project, or a personal one, and you must
+be able to write it, both now and when the run ends. If not, the command says so
+and starts nothing. A plan keeps the graph, so `commit` needs no option. An
+older server does not know the option: `plan` and `trigger` then say so and
+start nothing. From Python: `client.workflows.trigger(..., graph_id=...)`.
+
+A chunked selection does not run under your own HPC account, because one
+signature covers one run. A server that does not know chunked selections or
+input batches refuses the plan and says so.
 
 ### Step Policy: retries and deadlines
 
@@ -441,6 +531,11 @@ Life of a gate:
    r4 workflow reject  <execution-id> human-review --comment "rerun with correct params"
    ```
 
+   The decision is yours (2026-12-30). The assistant's `workflow_approve_gate`
+   tool takes effect only when you answer its approval card; in autopilot or
+   under an "always" rule UMRS refuses it and the gate keeps waiting. The
+   assistant cannot run `r4 workflow approve` or `reject` in its own shell.
+
 3. Approved → the workflow continues to dependents. Rejected → the run
    fails with the decision recorded.
 4. If nobody decides before `gate_timeout_seconds` (default 24 hours),
@@ -488,6 +583,11 @@ r4 workflow status <execution-id>
 # Cancel a running workflow
 r4 workflow cancel <execution-id>
 ```
+
+*2026-12-30:* `r4 workflow cancel` says how far the cancel got (requested,
+accepted by the scheduler, or cancelled); it no longer prints "Cancelled" for
+a cancel that was only requested. See
+[What a cancel tells you](#what-a-cancel-tells-you).
 
 In the console (`r4`, 2026-10-24) you can watch a run as a live graph:
 
@@ -728,6 +828,185 @@ There is no separate force-cancelling capability. `r4 job cancel --force` is
 parsed for CLI compatibility but ignored; use the normal `r4 job cancel
 <job-id>` command.
 
+#### What a cancel tells you
+
+*2026-12-30 (ADR-139 D-5):* a cancel that succeeds means the cancel was
+**requested**. It does not by itself mean the work has stopped on the
+cluster. `r4 job cancel` and `r4 workflow cancel` used to print "Cancelled"
+in every case; they now say how far the cancel got, as the server reports it:
+
+| The command says | `cancel_state` | What it means |
+|------------------|----------------|---------------|
+| `Cancel requested; the work may still be running.` | `cancel_requested` | The platform was asked to stop the work. Nothing confirms yet that it stopped. |
+| `The scheduler accepted the cancel; the end of the work is not confirmed yet, so it may still be running.` | `cancel_acknowledged` | The cluster's scheduler (Slurm) took the cancel. Its accounting has not yet reported the job as cancelled. |
+| `Cancelled.` | `cancelled` | The scheduler's accounting reports the job cancelled, or the work never reached a scheduler. |
+| `Cancel requested.` | (none) | The server named no state: it is older than this feature, or the run had already ended. R4 then makes no claim about the scheduler. |
+
+```text
+$ r4 job cancel job-3f9a2c
+Job job-3f9a2c: The scheduler accepted the cancel; the end of the work is not confirmed yet, so it may still be running.
+  Status: cancelled
+  Server message: Job cancelled: user_cancelled. ...
+```
+
+- The `Status` line is the platform's record of the job or run. It can read
+  `cancelled` while the first line still says the work may be running: the
+  record changes when you ask, the cluster follows.
+- For a job, `Server message` is the server's own note, shown unchanged. It
+  names what the scheduler said when there is something to say.
+- `r4 job cancel --json` and `r4 workflow cancel --json` print `cancel_state`
+  exactly as the server sent it (`null` when it sent none).
+- A state is what was known when the command answered. It is not updated
+  afterwards, so a running script often stays at `cancel_acknowledged`. To be
+  sure work has stopped and no longer uses your allocation, look at the job
+  (`r4 job describe <job-id>`) or at the cluster's own queue.
+- The assistant's `job_cancel` and `workflow_cancel` tools report the same
+  states, and its notice for a cancelled job says "cancel requested" instead
+  of announcing the end until the scheduler has confirmed it.
+- *2026-12-31:* the console says the same. A cancel from the workflow list
+  (`c`) or the run overlay (`x`) answers with the sentence of the table above
+  in place of `→ cancelled`, and the notice for a cancelled job reads
+  `job <id>: Cancel requested; the work may still be running.` (or the
+  scheduler sentence) until the cancel is confirmed. With a server that names
+  no state the notice is unchanged. Editors on the ACP protocol get
+  `cancel_state` and the sentence (`message`) in the answers of `jobs/cancel`
+  and `workflows/cancel`.
+- *2026-12-31:* the console's job viewer (`/job <id>`, or `logs` on a job row
+  of Compute) shows the same sentence under the first line of a cancelled job,
+  for example `Cancel requested; the work may still be running.`, when the
+  server reports a state for that job. Without one (a job nobody cancelled, an
+  older server) the line is absent and the viewer is unchanged.
+- *2026-12-31:* in the VS Code extension, Cancel on a run in Studio now shows
+  a notification with that sentence (`R4: Run <id>: ...`). It showed nothing,
+  and the run's row read `cancelled` whether or not the work had ended. The
+  palette commands `R4: Cancel Job` and `R4: Cancel Workflow Execution` are
+  unchanged: they say `Cancel requested`, without the state.
+
+#### What the receipt tells you
+
+*2026-12-31 (ADR-139 D-6):* `r4 job receipt <job-id>` lists a job's results as
+references (stored outputs, registered artifacts, the knowledge ingest it
+started). With a server that records it, the receipt now also says who started
+the job and how far a cancel got. These lines follow the other fields:
+
+```text
+$ r4 job receipt job-3f9a2c
+Receipt for job: job-3f9a2c
+  job_id: job-3f9a2c
+  status: cancelled
+  ...
+  Started by: an assistant (the server recorded an agent marker)
+  Session: sess-41c0
+  Plan: plan-9b2e
+  Approved by: user-7
+  Cancel: The scheduler accepted the cancel; the end of the work is not confirmed yet, so it may still be running.
+  Cancel requested by: user-7
+  Cancel requested as: user
+  Cancel requested at: 2026-12-31T01:02:03+00:00
+  Cancel reason: wrong input file
+  Scheduler job: 4711
+```
+
+| Line | What it means |
+|------|---------------|
+| `Started by: an assistant (the server recorded an agent marker)` | The start carried the marker an assistant's session sends. |
+| `Started by: a person (the server recorded no agent marker)` | A plan commit, or a job type the server stamps itself, with no such marker. |
+| `Started by: not recorded` | The server recorded no actor for this job. It does not mean a person started it. |
+| `Session`, `Plan` | The session that named the job as its own, and the plan whose commit started it. Shown only when recorded. |
+| `Approved by: <user id>` | The person whose approval the plan commit verified. |
+| `Cancel: ...` | The sentence of [What a cancel tells you](#what-a-cancel-tells-you) for the stored cancel record, then who asked, as a person or an assistant (`Cancel requested as`), when, the reason they gave, the scheduler's job id, and the end the scheduler reported (`End reported as`) once it has. That end need not be a cancel: a job that completed before the cancel reached it reads `End reported as: COMPLETED`, and the first line still says the cancel was only accepted. |
+| `Step <name>, scheduler job <id>: ...` | *2026-12-31:* only for a cancelled workflow run, one line per scheduler job of a step the server sent a cancel for: the same sentence for that job's own cancel record, why the cancel was sent (for the run's cancel, or by the step lane itself), and the times and the end the scheduler reported, as far as they are recorded. A step job can read "accepted" while the run's own line reads further, and the other way round. `r4 job describe` shows a job's own `Cancel:` line in the same words when the server sends its cancel state. |
+| `Note (attribution): ...`, `Note (cancellation): ...` | The server's own words on why something in that section is not shown. |
+
+- *2026-12-31:* a job script the assistant submits directly (its `hpc_submit`
+  tool) now names the session that submitted it. It named none before, so its
+  receipt had no `Session` line, and the notice of the job's end reached the
+  assistant only while the process that submitted it kept running. Jobs
+  submitted that way before this change stay without a session.
+- **No `Approved by` line does not mean "not approved".** The server shows an
+  approver only for a job that a plan commit provably started; otherwise it
+  sends nothing, and R4 prints nothing. When the server withholds an approver
+  it says why in a `Note (attribution)` line.
+- Script jobs committed before 2026-12-31 show no approver: the server could
+  not yet prove that a commit started them. The note says so.
+- A retry or a reproduce hides the approver of the first start: the approval
+  covered that start, not the new one. An automatic retry under the job's own
+  restart policy is still the approved start and keeps its approver.
+- A cancelled job with no cancel record prints no `Cancel` line, only the
+  server's `Note (cancellation)` when it sent one. The record is shown as the
+  server stored it; R4 derives nothing from it.
+- The reason and every other text of the server are printed on one line with
+  control characters removed.
+- `r4 job receipt --json` prints the receipt exactly as the server sent it,
+  with `attribution`, `cancellation` and `warnings` unchanged. The assistant's
+  `job_receipt` tool and editors on the ACP protocol (`jobs/receipt`) get the
+  same unchanged receipt and, beside it, the lines above as `summary_lines`.
+- An older server sends neither section; the receipt then reads as it did
+  before.
+
+### Plan a job script before it runs
+
+A plan shows what a job script would use before anything starts. UMRS signs
+it, and only the signed plan can be committed. A project can require a plan
+for every script job; submitting without one is then refused with
+`jobs.plan_required`.
+
+```bash
+# Show the plan and save it. Nothing runs.
+r4 job plan /work/run.sh \
+  --sbatch-args="--partition=gpu --gpus=1 --time=02:00:00" \
+  --max-attempts 2 --output plan.json
+
+# Start the job of the saved plan
+r4 job commit --plan plan.json
+```
+
+The path is the script's absolute path at the site; `r4` does not copy the
+file. The plan names the site, the partition and account in your arguments,
+the GPUs, the wall time and the GPU hours of all attempts together. Commit it
+within 15 minutes. Committing the same plan again answers the same job, so
+commit it again when an answer was lost.
+
+`r4 job commit` shows the signed plan and asks before it starts the job. Pass
+`--yes` when it does not run at a terminal.
+
+- **The plan covers the path and the arguments, not the file's content.** Each
+  attempt runs what the file holds when it is submitted.
+- **UMRS does not read `#SBATCH` lines.** Name `--time`, `--partition` and one
+  GPU request (`--gpus=0` for none) in the arguments. Otherwise
+  `estimate_complete` is false and `r4` warns that the job may use more than
+  `max_gpu_hours`.
+- `cpus: not determined` means that the arguments do not say how many CPUs the
+  job uses.
+
+In a chat, the assistant does the same with its tools `job_plan` and
+`job_commit`. `job_plan` runs without asking, also in plan mode. `job_commit`
+shows you the signed plan and asks. In autopilot nobody is asked, so UMRS
+starts the job only within the project's limit for automatic commits. The
+assistant cannot run `r4 job commit` itself.
+
+Committing a plan that the assistant made is your approval of it (2026-12-30).
+`r4 job commit` and `r4 workflow commit` then show what UMRS signed and ask
+before anything starts; `--yes` skips the question, and without a terminal the
+command starts nothing unless `--yes` is given. A plan you made yourself is
+committed without a question. In a project that starts workflows only from a
+plan, `r4 workflow trigger` is refused with `workflows.plan_required`: plan,
+read the plan, then commit.
+
+*2026-12-31:* Run in the VS Code extension's Studio is refused the same way in
+such a project. Studio now shows the refusal as the server worded it, with the
+`r4 workflow plan` and `r4 workflow commit` commands to run in a terminal. It
+used to begin with "Studio could not do that:" and was cut after 500
+characters, which could lose the commands.
+
+| Refusal | What to do |
+|---------|------------|
+| `jobs.plan_expired`, `jobs.plan_stale` | Plan again: the plan is too old, or what the job would use changed |
+| `jobs.plan_invalid` | Plan again and do not edit the plan file |
+| `jobs.plan_mismatch` | Plan again where you will commit it: the plan was made for another user or project, by another asker or session (a plan you made in your terminal cannot be committed by the assistant, and the reverse needs your approval), or the approval was for another plan |
+| `jobs.auto_commit_refused`, `workflows.auto_commit_refused` | Nobody approved the commit, and the project has no limit for automatic commits or the plan's GPU-hours are over it. Approve the plan yourself: on the card in chat mode, or with `r4 job commit` / `r4 workflow commit` |
+| `jobs.plan_unsupported` | The server is older than your `r4`: ask its operator to update UMRS |
+
 ### Job States
 
 ```
@@ -735,6 +1014,10 @@ queued → running → completed
                  → failed (→ retry → running)
                  → cancelled
 ```
+
+*2026-12-30:* `cancelled` here is the platform's record that the job was
+cancelled. Whether the work has stopped on the cluster is a separate fact:
+see [What a cancel tells you](#what-a-cancel-tells-you).
 
 ### Durable Job Semantics
 
@@ -819,6 +1102,12 @@ records, and they are not synchronized to UMRS**. The names `connector_sync`,
 `recipe_run` and `maintenance` do not make those work types dispatchable.
 Execution ownership for any future scheduled lane remains an explicit design
 decision; R4 is not a second scheduler.
+
+Cron matching uses standard calendar-day semantics: day-of-week `0` is Sunday
+and `1` is Monday. When both day-of-month and day-of-week are restricted
+(neither is `*`), a date matches if either field matches. If either day field
+is `*`, the other day field must match (standard AND behavior). Month, hour
+and minute must always match as well.
 
 ### Listing Local Schedule Records
 

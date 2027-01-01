@@ -70,7 +70,10 @@ from r4.research_loop.publish import (
     build_round_publication,
     publishable_claims,
     store_publication_body,
+    store_publication_record,
 )
+from r4.research_loop.result_storage import store_round_result
+from r4.research_loop.round_evidence import claim_evidence
 from r4.research_loop.round_publication import render_round_publication_markdown
 
 from .api import (
@@ -222,7 +225,7 @@ class PlanIterationExecutor:
         winner = _shared.picked_winner(review)
         if winner is not None and decision["decision"] == DECISION_PUBLISH:
             summary[LOOP_DECISION_KEY] = self._publish(ctx, doc, review, winner, summary)
-        self.rounds.append({"iteration": ctx.iteration_number, "review": summary["review"]})
+        self.rounds.append(_shared.round_record(ctx.iteration_number, review))
         return summary
 
     def _publish(
@@ -240,6 +243,10 @@ class PlanIterationExecutor:
         pick with evidence stages the proposed finding and the Catalog
         candidate as before, and the iteration record (the loop's own
         store) carries the round's DRAFT Publication.
+
+        Result, body or record storage failure is a publication outcome, not
+        a loop failure: its honest error becomes the continue reason. Claim
+        provenance and rendering use the stored result inside that boundary.
         """
         claims = publishable_claims(
             loop_id=ctx.loop_id,
@@ -274,13 +281,33 @@ class PlanIterationExecutor:
             finding=finding,
             catalog_ids=catalog_ids,
         )
-        body = render_round_publication_markdown(publication)
-        summary["publication"] = store_publication_body(
-            self._client,
-            publication,
-            body,
-            owner_id=self._client._get_username(),
-        )
+        owner_id = self._client._get_username()
+        try:
+            result_uri = store_round_result(self._client, publication, doc, owner_id=owner_id)
+            for claim in publication["claims"]:
+                claim["evidence"] = claim_evidence(doc, review, content_uri=result_uri)
+            body = render_round_publication_markdown(publication)
+            summary["publication"] = store_publication_body(
+                self._client,
+                publication,
+                body,
+                owner_id=owner_id,
+            )
+            summary["body_artifact_id"] = summary["publication"]["artifact_id"]
+            summary["body_content_uri"] = summary["publication"]["content_uri"]
+            record_receipt = store_publication_record(
+                self._client,
+                summary["publication"],
+                owner_id=owner_id,
+            )
+            summary["record_artifact_id"] = record_receipt["artifact_id"]
+            summary["record_content_uri"] = record_receipt["content_uri"]
+            summary["catalog_candidate"]["publication_id"] = publication["id"]
+        except Exception as exc:  # noqa: BLE001 — storage failure must not end the loop
+            return {
+                "decision": DECISION_CONTINUE,
+                "reason": f"publication storage failed: {exc}"[:_MAX_REASON],
+            }
         return dict(summary[LOOP_DECISION_KEY])
 
     def _not_run(self, ctx: IterationContext, reason: str) -> Dict[str, Any]:
@@ -294,13 +321,11 @@ class PlanIterationExecutor:
     def _context_text(self) -> str:
         """The loop's own record of earlier rounds, for the next round.
 
-        Code-derived facts only (the reviewers' verdict and scores per
-        round), never an agent's words: a plan parameter renders outside the
-        untrusted envelope (ADR-092 D-4, D-6).
+        Verdicts and scores are code-derived. A picked hypothesis is
+        agent-written, so the shared contract puts it in an explicit escaped
+        untrusted envelope before it becomes a plan parameter (ADR-092 D-4,
+        D-6).
         """
-        # TODO(ADR-092 slice 6, reviewer): carrying earlier rounds' agent-written
-        # hypotheses into the next round needs the untrusted-argument rule that
-        # slice 2 deferred for nested plans; until then only verdicts are carried.
         return _shared.context_text(self.rounds)
 
 

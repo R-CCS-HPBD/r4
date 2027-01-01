@@ -6,6 +6,7 @@
  * its `r` line pins `name@X`; runs show `name@version · digest`;
  * `/workflow show name@X` asks for that version.
  */
+import { answerConfirm, pendingConfirm } from "../src/lib/confirm-action";
 import { describe, it, expect, beforeEach, afterEach, afterAll } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { reconcile } from "solid-js/store";
@@ -122,7 +123,7 @@ async function mountPane(bridge: ReturnType<typeof fakeBridge>, withCard = false
 describe("work pane: version display and picker", () => {
   it("a catalog row shows the default version and how many others", async () => {
     const setup = await mountPane(fakeBridge());
-    expect(setup.captureCharFrame()).toContain("trigger: relax · v1.2.0 (+2)");
+    expect(setup.captureCharFrame()).toContain("≡ relax · v1.2.0 (+2)");
     setup.renderer.destroy();
   });
 
@@ -132,8 +133,13 @@ describe("work pane: version display and picker", () => {
     setup.mockInput.pressKey("v");
     await settle();
     await setup.renderOnce();
-    expect(setup.captureCharFrame()).toContain("trigger: relax@1.1.0 · picked (+2)");
+    expect(setup.captureCharFrame()).toContain("≡ relax@1.1.0 · picked (+2)");
     setup.mockInput.pressKey("t");
+    await settle();
+    // D5 (UX review 2026-12-30): t asks, naming the version; y starts the run.
+    expect(pendingConfirm()?.question).toBe("Start a run of workflow relax@1.1.0?");
+    expect(bridge.calls.some((c) => c.method === "workflow.run")).toBe(false);
+    answerConfirm({ name: "y" });
     await settle();
     await setup.renderOnce();
     const pkgCall = bridge.calls.find((c) => c.method === "workflow.package");
@@ -150,6 +156,8 @@ describe("work pane: version display and picker", () => {
     const bridge = fakeBridge();
     const setup = await mountPane(bridge);
     setup.mockInput.pressKey("t");
+    await settle();
+    answerConfirm({ name: "y" });
     await settle();
     expect(bridge.calls.find((c) => c.method === "workflow.package")?.params).toEqual({ workflow_name: "relax" });
     expect(bridge.calls.find((c) => c.method === "workflow.run")?.params["version"]).toBe("1.2.0");

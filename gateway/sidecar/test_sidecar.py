@@ -5,6 +5,7 @@ from __future__ import annotations
 # Patch env before importing app
 import os
 import time
+from html import unescape
 from pathlib import Path
 
 import httpx
@@ -364,6 +365,52 @@ def test_web_login_page_keeps_a_plain_query_target():
         resp = c.get("/auth/web-login", params={"redirect_to": "/app/jobs?status=running&x=1"})
     # & is escaped for the attribute; the browser decodes it back on submit.
     assert 'value="/app/jobs?status=running&amp;x=1"' in resp.text
+
+
+@pytest.mark.parametrize(
+    ("asked", "target"),
+    [
+        # As the edge sends it: `redirect_to=$request_uri`, nothing escaped.
+        (
+            "/app/media/review?bucket=b&key=runs%2Fa%26b.mp4",
+            "/app/media/review?bucket=b&key=runs%2Fa%26b.mp4",
+        ),
+        (
+            "/gw/files/download/a%20b?x=1&redirect_to=/y",
+            "/gw/files/download/a%20b?x=1&redirect_to=/y",
+        ),
+        # A link that escapes the target as a whole.
+        ("%2Fapp%2Fjobs%3Fa%3D1%26b%3D2", "/app/jobs?a=1&b=2"),
+        # An escaped backslash stays escaped: a path on this host.
+        ("/%5Cevil.example.com/?a=1&b=2", "/%5Cevil.example.com/?a=1&b=2"),
+        # The check of the target holds for the raw text too.
+        ("//evil.example.com/?a=1&b=2", "/app/"),
+        ("/auth/web-login?a=1&b=2", "/app/"),
+    ],
+)
+def test_web_login_keeps_the_whole_target_of_the_edge(asked: str, target: str) -> None:
+    """M-9 review (2026-12-24): a media review link lost its `key` at the login."""
+    with TestClient(app) as c:
+        page = c.get(f"/auth/web-login?redirect_to={asked}").text
+        field = page.partition('name="redirect_to" value="')[2].partition('"')[0]
+        token = _make_token({"sub": "user-1", "project_id": "proj-1"})
+        data = {"token": token, "redirect_to": unescape(field)}
+        resp = c.post("/auth/web-login", data=data, follow_redirects=False)
+    assert (unescape(field), resp.headers["location"]) == (target, target)
+
+
+def test_web_login_hands_the_whole_target_to_saml(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sidecar_main, "SAML_ENABLED", True)
+    with TestClient(app) as c:
+        asked = "/auth/web-login?redirect_to=/app/x?a=1&b=2"
+        resp = c.get(asked, follow_redirects=False)
+    assert resp.headers["location"] == "/saml/login?redirect_to=%2Fapp%2Fx%3Fa%3D1%26b%3D2"
+
+
+def test_web_login_page_reads_a_target_that_is_not_the_first_parameter() -> None:
+    with TestClient(app) as c:
+        page = c.get("/auth/web-login?lang=en&redirect_to=/app/jobs").text
+    assert 'name="redirect_to" value="/app/jobs"' in page
 
 
 def test_web_login_page_security_headers():
@@ -1020,6 +1067,54 @@ def test_media_playable_requires_live_membership_mode(
     assert live.status_code == 200
     assert live.headers["X-User-Id"] == "user-1"
     assert live_umrs.calls == 1
+
+
+def _media_answer(uri: str) -> httpx.Response:
+    token = _make_token({"sub": "user-1", "project_id": "proj-1"})
+    headers = {"Authorization": f"Bearer {token}", "X-Original-URI": uri}
+    response: httpx.Response = client.get("/validate", headers=headers)
+    return response
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/gw/media/playabl%65",
+        "/gw/%6Dedia/playable",
+        "/gw/media%2Fplayable",
+        "/gw//media/playable",
+        "//gw/media//playable",
+        "/gw/media/./playable",
+        "/gw/files/../media/playable",
+        "/gw/files/%2E%2E/media/playable",
+        "/gw/media/playable/",
+        "/gw/media/later-route",
+    ],
+)
+def test_media_refusal_covers_every_spelling_nginx_routes_there(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """nginx decodes and normalises the path before it picks /gw/media/."""
+    monkeypatch.setattr(sidecar_main, "GATEWAY_PROJECT_MEMBERSHIP", "token")
+    response = _media_answer(f"{path}?bucket=b&key=k")
+    assert response.status_code == 503
+    assert response.headers["X-Auth-Error"] == "media.membership_mode_required"
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "/gw/files/download/report.pdf?next=/gw/media/playable",
+        "/gw/mediafiles/playable",
+        "/gw/media/../files/download/report.pdf",
+        "/gw/%256Dedia/playable",
+    ],
+)
+def test_media_refusal_leaves_other_locations_open(
+    monkeypatch: pytest.MonkeyPatch, uri: str
+) -> None:
+    monkeypatch.setattr(sidecar_main, "GATEWAY_PROJECT_MEMBERSHIP", "token")
+    assert _media_answer(uri).status_code == 200
 
 
 def test_media_playable_preserves_auth_and_origin_refusals(

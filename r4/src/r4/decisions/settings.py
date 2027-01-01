@@ -170,14 +170,18 @@ def decision_model_available(client: Any, model: str) -> bool:
 
 
 def _served(client: Any, model: str) -> bool | None:
-    """Role aliases are served by definition; an explicit public source is
-    probed for the bare model, while other references use the gateway."""
+    """Role aliases are served by definition; a governed public route is
+    probed through the client, an explicit public source through its source,
+    and other references through the gateway."""
     from r4.model_routing import parse_model_ref
     from r4.service_roles import is_role_alias
 
     if is_role_alias(model):
         return True
     ref = parse_model_ref(model)
+    handled, gated = _gated_route_serves(client, model, ref.model)
+    if handled:
+        return gated
     if ref.source:
         from r4.source import get_source_store
 
@@ -188,6 +192,33 @@ def _served(client: Any, model: str) -> bool | None:
         if source is not None and source.kind == "public":
             return _public_source_serves(source, ref.model, timeout=5)
     return gateway_serves(client, ref.model, timeout=5)
+
+
+def _gated_route_serves(client: Any, model: str, bare_model: str) -> tuple[bool, bool | None]:
+    """Return whether a governed public route handled the availability probe."""
+    resolver = getattr(client, "_resolve_gated_route", None)
+    if not callable(resolver):
+        return False, None
+    try:
+        route = resolver(model)
+        from r4.client import _model_ids
+        from r4.infer_lease import LeaseRelayRoute
+
+        if isinstance(route, LeaseRelayRoute):
+            url, data = client._public_models_get(route, timeout=5)
+            return True, bare_model in _model_ids(url, data)
+        if route.kind != "public" or getattr(route, "source_name", None):
+            return False, None
+        url = f"{route.base_url}/v1/models"
+        data = client._http_for_route(route).get(
+            url,
+            headers=client._headers_for_route(route),
+            timeout=5,
+            provider_request=True,
+        )
+        return True, bare_model in _model_ids(url, data)
+    except Exception:  # noqa: BLE001 - availability is advisory
+        return True, None
 
 
 def _public_source_serves(source: Any, model: str, *, timeout: float = 5) -> bool | None:

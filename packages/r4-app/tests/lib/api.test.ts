@@ -2,7 +2,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 
-import { errorMessage, listSessions, loadAuth, logout, parseSessionList } from "../../src/lib/api";
+import { errorMessage, listArchived, listSessions, loadAuth, logout, parseSessionList } from "../../src/lib/api";
 import { API_BASE, type ApiFetch, type AuthSession } from "../../src/types";
 
 type Init = Parameters<ApiFetch>[1];
@@ -78,6 +78,11 @@ describe("api", () => {
       { sid: "s3", title: "", state: "", venue: "", updatedAt: 0 },
       { sid: "s4", title: "", state: "", venue: "", updatedAt: 0 },
     ]);
+  });
+
+  test("parseSessionList: a row with an archive stamp is archived, whatever its run state (web-next-rubric-15)", () => {
+    const json = { snapshots: [{ session_id: "s1", name: "Notes", state: "stopped", archived_at: "2026-12-30T09:00:00+00:00" }] };
+    expect(parseSessionList(json).map((row) => row.state)).toEqual(["archived"]);
   });
 
   test("parseSessionList of anything else is empty", () => {
@@ -186,9 +191,18 @@ describe("api", () => {
     expect(calls[0]?.url).toBe("/other/sessions?limit=50");
   });
 
+  test("listArchived asks for the archived rows and returns only those (r4 web answers with its whole list)", async () => {
+    const body = { snapshots: [{ session_id: "s1", state: "stopped", archived_at: "" }, { session_id: "s2", name: "Old", state: "stopped", archived_at: "2026-12-30T09:00:00+00:00" }, { session_id: "s3", state: "archived" }] };
+    const { fetch, calls } = fetchOf(200, JSON.stringify(body));
+    const result = await listArchived(fetch, { "X-Project-ID": "p" });
+    expect(calls[0]?.url).toBe("/gw/companion/sessions?limit=50&state=archived&include_archived=true");
+    expect(result.ok && result.sessions.map((row) => row.sid)).toEqual(["s2", "s3"]);
+    expect(await listArchived(fetchOf(403, '{"detail":"forbidden"}').fetch)).toEqual({ ok: false, error: "forbidden", status: 403 });
+  });
+
   test("listSessions: refusals and failures", async () => {
     expect(await listSessions(fetchOf(200, "nope").fetch)).toEqual({ ok: false, error: "unreadable session list" });
-    expect(await listSessions(fetchOf(403, '{"detail":"forbidden"}').fetch)).toEqual({ ok: false, error: "forbidden" });
+    expect(await listSessions(fetchOf(403, '{"detail":"forbidden"}').fetch)).toEqual({ ok: false, error: "forbidden", status: 403 });
     expect(await listSessions(failing)).toEqual({ ok: false, error: "network down" });
   });
 });

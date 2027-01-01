@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
+from typing import Any
 
 from ._helpers import (
     _die,
@@ -685,6 +686,18 @@ def cmd_up(args) -> int:
     )
 
 
+def _config_at_endpoint(cfg: Any, url: Any) -> Any:
+    """``cfg`` at the public endpoint ``url``, with that endpoint's key only."""
+    from dataclasses import replace
+
+    from ..config import endpoint_key_for
+    from ..source_context import same_deployment
+
+    if same_deployment(url, cfg.endpoint_url):
+        return replace(cfg, endpoint_url=url)
+    return replace(cfg, endpoint_url=url, endpoint_api_key=endpoint_key_for(cfg.profile, url))
+
+
 def _cmd_up_local(args, model: str | None, *, interactive: bool) -> int:
     """``r4 up --local`` — local inference mode (ADR-013).
 
@@ -724,13 +737,10 @@ def _cmd_up_local(args, model: str | None, *, interactive: bool) -> int:
     print()
 
     # Launch chat
-    from dataclasses import replace as _replace
-
     from ..config import set_config
 
     # Temporarily set endpoint URL for this session
-    cfg = _replace(cfg, endpoint_url=endpoint_url)
-    set_config(cfg)
+    set_config(_config_at_endpoint(cfg, endpoint_url))
 
     # Build chat args namespace with all attributes cmd_chat expects
     from .chat import cmd_chat

@@ -413,7 +413,12 @@ def test_local_gate_sha_is_the_gate_file():
 KNOWN_GATE_RELEASES = {
     "3": {"771d9c919e2b2606c3405fd1daef4a49f3fde578efc3be378bbd986d77aabf3c"},
     "4": {"f29903188b88879028b81c75bb5276dd3657df2029630219d001ee00c7e99b56"},
-    "5": {"4ec3238874bb781058916d3c70187a4014282093f6b1b397e4bb40866aef567f"},
+    "5": {
+        "4ec3238874bb781058916d3c70187a4014282093f6b1b397e4bb40866aef567f",
+        "1dc01dfe4c048c6980671e8fa90c348c603a6b1b0723329e42a54b648f2d3c47",
+    },
+    # Gate v6 (ADR-141 amendment 2026-12-30): the build message, plan_digest.
+    "6": {"bfe1f88ed943ede4266675381b52e3691aa61bb304bf0956cbb71f83a72a8ae9"},
 }
 
 
@@ -456,7 +461,7 @@ def test_build_install_writes_the_contract_files(tmp_path):
     key_type, key_b64, _ = hs.public_key_info(key)
     assert plan.files["allowed_signers"].decode() == (
         f'alice namespaces="umrs-intent-v1@{DOMAIN},umrs-grant-v1@{DOMAIN},'
-        f'umrs-control-v1@{DOMAIN}" {key_type} {key_b64}\n'
+        f'umrs-control-v1@{DOMAIN},umrs-build-v1@{DOMAIN}" {key_type} {key_b64}\n'
     )
     assert plan.gate_sha256 == hs.gate_sha256()
 

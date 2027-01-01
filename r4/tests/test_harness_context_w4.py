@@ -175,6 +175,50 @@ class TestModelsRouteLimits:
             "max_output_tokens": None,
         }
 
+    def test_models_route_limits_uses_requested_model_entry(self) -> None:
+        configured = {"id": "configured", "context_window": 32_768, "max_output_tokens": 4_096}
+        requested = {"id": "requested", "context_window": 131_072, "max_output_tokens": 16_384}
+
+        class _RequestedModelsClient(_ModelsClient):
+            def __init__(self):
+                super().__init__([], [configured])
+                self.requested_models = []
+
+            def model_entry(self, model):
+                self.requested_models.append(model)
+                return requested if model == "requested" else configured
+
+        client = _RequestedModelsClient()
+        assert endpoint_model_limits(client, "requested") == {
+            "context_window": 131_072,
+            "max_output_tokens": 16_384,
+        }
+        assert client.requested_models == ["requested"]
+        assert client.model_calls == 0
+
+    @pytest.mark.parametrize("error", [None, RuntimeError("route down")])
+    def test_model_entry_miss_or_error_does_not_use_unqualified_listing(self, error) -> None:
+        class _EntryClient(_Client):
+            def __init__(self):
+                super().__init__([])
+                self.model_calls = 0
+
+            def model_entry(self, model):
+                if error is not None:
+                    raise error
+                return None
+
+            def model_entries(self):
+                self.model_calls += 1
+                raise AssertionError("unqualified model listing must not be used")
+
+        client = _EntryClient()
+        assert endpoint_model_limits(client, "requested") == {
+            "context_window": None,
+            "max_output_tokens": None,
+        }
+        assert client.model_calls == 0
+
     def test_route_errors_and_junk_are_unknown(self) -> None:
         class _Broken(_Client):
             def model_entries(self):
@@ -203,6 +247,39 @@ def test_client_model_entries_cached(monkeypatch) -> None:
     assert client.model_entries() == [{"id": "m1", "max_output_tokens": 4_096}]
     assert client.model_entries() == [{"id": "m1", "max_output_tokens": 4_096}]
     assert len(calls) == 1 and calls[0].endswith("/v1/models")
+
+
+def test_model_entries_cache_is_scoped_to_public_route(monkeypatch) -> None:
+    from r4.client import Client
+
+    route_a = SimpleNamespace(
+        kind="public", source_name="source-a", base_url="https://source-a.example"
+    )
+    route_b = SimpleNamespace(
+        kind="public", source_name="source-b", base_url="https://source-b.example"
+    )
+    routes = iter((route_a, route_b, route_b))
+    entries = {
+        "source-a": [{"id": "model-a"}],
+        "source-b": [{"id": "model-b"}],
+    }
+    fetched = []
+
+    client = Client.__new__(Client)
+    client._config = SimpleNamespace(model="shared-model", endpoint_url=route_a.base_url)
+    monkeypatch.setattr("r4.client.resolve_model_route", lambda _config, _model: next(routes))
+
+    def fake_public_models_get(route, *, timeout):
+        fetched.append(route.source_name)
+        return route.base_url, {"data": entries[route.source_name]}
+
+    monkeypatch.setattr(client, "_public_models_get", fake_public_models_get)
+
+    assert client.model_entries() == entries["source-a"]
+    assert client.model_entries() == entries["source-b"]
+    assert fetched == ["source-a", "source-b"]
+    assert client.model_entries() == entries["source-b"]
+    assert fetched == ["source-a", "source-b"]
 
 
 class TestReplayedReasoningCap:

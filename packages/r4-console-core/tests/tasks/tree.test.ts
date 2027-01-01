@@ -165,6 +165,16 @@ describe("taskTree: order", () => {
   });
 });
 
+describe("taskTree: a job nested under a run (2026-12-25)", () => {
+  test("the steps keep the order of the definition; the other children follow, by rank", () => {
+    const log = new Log("s1").task(task("wf", undefined, { kind: "workflow" }));
+    log.task(task("job-done", "wf", { kind: "job", state: "done" }));
+    ["done", "running", "queued", "failed"].forEach((state, i) => log.task(task(`s${i}`, "wf", { kind: "step", state })));
+    log.task(task("job-live", "wf", { kind: "job" }));
+    expect(treeOf(log, NOW)[0]?.children.map((child) => child.task.id)).toEqual(["s0", "s1", "s2", "s3", "job-live", "job-done"]);
+  });
+});
+
 describe("taskTree: the 60 s fold", () => {
   const END = T0 + 10 * MIN;
 

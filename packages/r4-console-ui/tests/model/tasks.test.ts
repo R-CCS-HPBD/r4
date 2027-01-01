@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 
 import { emptyViewState, sectionLines, sectionRows, taskSections } from "../../src/core";
-import { initialTaskList, taskListItems, taskListKey } from "../../src/model/tasks";
+import { clearedFilter, initialTaskList, taskListItems, taskListKey } from "../../src/model/tasks";
 import type { KeyPress, TaskListItem, TaskListState } from "../../src/types";
 import { Ops, T0, fold } from "../ops";
 
@@ -49,6 +49,15 @@ describe("taskListItems", () => {
     const items = taskListItems(state, 80, options);
     const sections = taskSections(state, { now: NOW, focusSid: "s1", filter: "exp" });
     expect(items.map((item) => item.text)).toEqual(sectionLines(sections, 80, options));
+  });
+
+  test("2026-12-25: a run parked at a gate is a needs row with no Ask; Enter enters the run", () => {
+    const state = fold(new Ops("s1", { title: "fit" }).task(0, { id: "workflow:r", kind: "workflow", title: "fx", state: "waiting", activity: "waiting for approval at train" }));
+    const items = taskListItems(state, 80, { now: NOW, focusSid: "s1" });
+    const [row] = rowsOf(items);
+    expect([row?.key, row?.needsYou, row !== undefined && "askId" in row]).toEqual(["gate:s1:workflow:r", true, false]);
+    const list = { ...initialTaskList(), cursor: 0 };
+    expect(taskListKey(list, items, k("Enter")).effect).toEqual({ kind: "enter", sid: "s1", taskId: "workflow:r" });
   });
 
   test("section items lead their rows", () => {
@@ -153,8 +162,19 @@ describe("taskListKey", () => {
     expect(taskListKey(at(0), items, k("Escape")).effect).toEqual({ kind: "close" });
   });
 
-  test("digits answer the Ask at the cursor; elsewhere they filter", () => {
-    expect(taskListKey(at(0), items, k("2")).effect).toEqual({ kind: "answer", sid: "s1", askId: "a2", index: 1 });
+  test("Escape clears a filter first; only with none does it close (web-next-rubric-21)", () => {
+    const cleared = taskListKey(at(2, "rev"), items, k("Escape"));
+    expect(cleared).toEqual({ state: { cursor: 0, filter: "" }, used: true });
+    const closed = taskListKey(cleared.state, items, k("Escape"));
+    expect(closed.effect).toEqual({ kind: "close" });
+    expect(closed.state).toBe(cleared.state);
+    expect(clearedFilter()).toEqual({ cursor: 0, filter: "" });
+    // ArrowLeft leaves the list whatever the filter, and keeps it.
+    expect(taskListKey(at(0, "rev"), items, k("ArrowLeft"))).toEqual({ state: at(0, "rev"), used: true, effect: { kind: "close" } });
+  });
+
+  test("a digit on an Ask row opens its card and never answers; elsewhere it filters (web-next-rubric-08)", () => {
+    expect(taskListKey(at(0), items, k("2")).effect).toEqual({ kind: "ask", sid: "s1", askId: "a2" });
     const team = rows.findIndex((row) => row.key === "task:s1:team");
     const typed = taskListKey(at(team), items, k("2"));
     expect(typed.effect).toBeUndefined();

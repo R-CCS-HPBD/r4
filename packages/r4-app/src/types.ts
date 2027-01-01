@@ -14,12 +14,17 @@
  *   lib/thread.ts         SessionView → thread rows, live line, Ask, crumbs (ux-w2-05)
  *   components/ThreadPane.tsx  one Thread with live line, Stop, Ask card  (ux-w2-05)
  *   lib/effects.ts        composer / Task tree effects → commands, routes  (ux-w2-06)
+ *   lib/measure.ts        an element's content box and the font's cell → columns
+ *   lib/follow.ts         when a Thread keeps its newest row in view
+ *   lib/activate.ts       what a click on a Thread row does, if anything
+ *   lib/outcome.ts        a command that did not go through → its notice
+ *   outbox.ts, components/SendAlert.tsx  the hook commands go out through; the alert
  *   csp.ts, vite.config.ts, App.tsx, hooks.ts, env.ts, main.tsx         the lane
  *
  * Shared code comes from `./ui` only (the console-ui package and the core).
  */
 
-import type { Ask, Command, Row } from "./ui";
+import type { Ask, Command, Row, StreamStatus } from "./ui";
 
 // ── Places ──────────────────────────────────────────────────────────────────
 
@@ -44,7 +49,8 @@ export type Route =
   | { page: "session"; sid: string }
   | { page: "task"; sid: string; taskId: string }
   | { page: "models" }
-  | { page: "media" }
+  /** Media review; with `executionId`, that run's outputs are loaded on arrival. */
+  | { page: "media"; executionId?: string }
   | { page: "workflows" }
   | { page: "workflow"; executionId: string }
   /** A path under the app that names no page; `path` is what was asked. */
@@ -118,7 +124,10 @@ export interface SessionSummary {
   updatedAt: number;
 }
 
-export type ListResult = { ok: true; sessions: SessionSummary[] } | { ok: false; error: string };
+export type ListResult =
+  | { ok: true; sessions: SessionSummary[] }
+  /** `status`: the HTTP status, when there was an answer. */
+  | { ok: false; error: string; status?: number };
 
 // ── Thread (lib/thread.ts) ──────────────────────────────────────────────────
 
@@ -141,12 +150,48 @@ export interface ThreadOptions {
   focus?: string;
   /** Minutes east of UTC for `hh:mm`. */
   tzOffsetMin?: number;
+  /** The state of the session's op stream (`ConsoleState.streams[sid]`). */
+  stream?: StreamStatus;
+  /** Is the session in the server's list: true, false, or undefined when
+   * the list cannot tell (not loaded, failed, or cut at its limit). */
+  listed?: boolean;
 }
+
+/**
+ * Where a Thread is on its way to showing a session (UX review 2026-12-30,
+ * web-next-rubric-04: four different displays, never one welcome screen):
+ *
+ *   loading   no snapshot yet; the stream is connecting or open
+ *   retrying  no snapshot yet; the server cannot be reached, the browser
+ *             tries again by itself
+ *   failed    no snapshot, and the stream ended: the server refused it
+ *   missing   as `failed`, and the server's list does not have the session
+ *   ready     the session is on screen
+ */
+export type ThreadPhase = "loading" | "retrying" | "failed" | "missing" | "ready";
+
+/** What each phase but `ready` says in the Thread. */
+export const PHASE_TEXT: Record<Exclude<ThreadPhase, "ready">, string> = {
+  loading: "Loading conversation…",
+  retrying: "Cannot reach the server to load this conversation. Trying again…",
+  failed: "This conversation could not be loaded: the server did not answer or refused.",
+  missing: "This conversation was not found. It may have been removed, or the address may be wrong.",
+};
+
+/** The document title of each phase but `ready`. */
+export const PHASE_TITLE: Record<Exclude<ThreadPhase, "ready">, string> = {
+  loading: "Loading",
+  retrying: "Reconnecting",
+  failed: "Not loaded",
+  missing: "Not found",
+};
 
 /** What a ThreadPane draws. */
 export interface ThreadParts {
-  /** No SessionView yet (the stream has not delivered its snapshot). */
+  /** `phase` is `loading`: nothing to show yet, and it is on its way. */
   loading: boolean;
+  /** Loading, unreachable, refused, not found, or on screen. */
+  phase: ThreadPhase;
   /** The core's rows of region `thread`, in order. */
   thread: Row[];
   /** The core's rows of region `live` (the live line); [] when idle. */
@@ -161,21 +206,56 @@ export interface ThreadParts {
   ask?: Ask;
   /** [] for a session's Thread; for a Task: session, ancestors, the Task. */
   crumbs: Crumb[];
+  /** The workflow run a Task's Thread belongs to: its id as the Workflows
+   * page lists it, and the page that shows the run and its outputs. */
+  run?: RunLink;
+  /** The session's last turn failed at the model (rate limit, model
+   * error, timeout) and nothing runs: its message can be sent again. */
+  retry?: TurnRetry;
 }
 
-export const LIMITED_NOTICE = "Limited detail: this session's venue sends text and tool lines only.";
+export interface TurnRetry {
+  /** The failed turn: a resend is asked once per turn. */
+  turnId: string;
+  /** The user's message of the failed turn. */
+  text: string;
+}
+
+export interface RunLink {
+  /** The execution id. */
+  id: string;
+  route: Route;
+}
+
+export const LIMITED_NOTICE = "Limited detail: this conversation's venue sends text and tool lines only.";
 export const STALE_NOTICE = "Reconnecting: some updates were missed; a fresh copy is on its way.";
-/** Columns the Thread never goes below or above. */
-export const MIN_COLUMNS = 40;
+/** What an empty Task Thread says (nothing recorded is not "loading"). */
+export const EMPTY_TASK_THREAD = "Nothing recorded for this step yet.";
+/** Columns a measured Thread never goes below or above. The floor is low
+ * on purpose: a phone (about 39 columns at 375 px) must get its true count,
+ * or its rows are wider than its box. */
+export const MIN_COLUMNS = 20;
 export const MAX_COLUMNS = 160;
-/** Width of one monospace character at the app's font size, in px. */
-export const CHAR_PX = 8.4;
+/** Columns before the box could be measured (no layout yet). */
+export const UNMEASURED_COLUMNS = 40;
+/** Width of one monospace character in px when the font's cell cannot be
+ * measured. Never narrower than a real cell at 16 px (0.6 em = 9.6 px), so
+ * the fallback cannot make rows wider than their box. */
+export const CHAR_PX = 9.7;
+/** The narrow layout, where the Activity panel takes the conversation's
+ * place. The same condition as the `@media` rule in app.css. */
+export const NARROW_QUERY = "(max-width: 56rem)";
 
 // ── Effects (lib/effects.ts) ────────────────────────────────────────────────
 
 /** What the mount does for a key or click: go somewhere, send a command,
- * or nothing. */
-export type AppAction = { kind: "navigate"; route: Route } | { kind: "send"; command: Command } | { kind: "none" };
+ * close the Activity panel, or nothing. */
+export type AppAction =
+  | { kind: "navigate"; route: Route }
+  | { kind: "send"; command: Command }
+  /** Close the Activity panel and go back to the conversation. */
+  | { kind: "close" }
+  | { kind: "none" };
 
 /** The outcome of `session.create`: where to go and the command that
  * starts the new session's venue. */

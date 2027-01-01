@@ -30,7 +30,8 @@ import {
   pickActiveProject,
 } from "./knowledge-mappers";
 import { readResearchPlanFile } from "../lib/r4-project-path";
-import { resolvePython, resolveR4Command } from "../lib/resolve-python";
+import { resolvePython, resolveR4Command, SESSION_SITE_ENV } from "../lib/resolve-python";
+import { cancelSentence } from "../lib/cancel-state";
 import { parseTerminalSafe, terminalSafe } from "../lib/terminal-safe";
 import type { UiEndpoint, UiJob, UiModel } from "../types";
 
@@ -89,7 +90,7 @@ async function runR4(args: string[], timeoutMs = 10000, opts: { tabProject?: boo
   const proc = Bun.spawn([...resolveR4Command(), ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: opts.tabProject ? await adapterEnv() : process.env,
+    env: { ...(opts.tabProject ? await adapterEnv() : process.env), ...SESSION_SITE_ENV },
     signal: AbortSignal.timeout(timeoutMs),
   });
   const stdout = await new Response(proc.stdout).text();
@@ -692,30 +693,27 @@ export class R4CliDataSource implements DataSource {
   }
 
   async cancelJob(id: string): Promise<ActionResult> {
-    return this.runAction(["job", "cancel", id], `Cancelled job ${id}`);
+    // `r4 job cancel` prints how far the cancel got. With nothing printed,
+    // only the request is known (ADR-139 D-5), not that the job ended.
+    return this.runAction(["job", "cancel", id], `Job ${id}: ${cancelSentence(undefined)}`);
   }
 
   async retryJob(id: string): Promise<ActionResult> {
     return this.runAction(["job", "retry", id], `Retried job ${id}`);
   }
 
+  /** The job's description (`r4 job describe`; the CLI has no log stream).
+   * A failed call THROWS its error text: it used to be returned as if it
+   * were the details, so the caller printed "loaded" for a failure (UX
+   * review 2026-12-30, tui-classic-rubric-19). */
   async getJobLogs(id: string, lines = 100): Promise<string> {
-    // There is no `r4 job logs` subcommand (CLI: list/describe/cancel/retry).
-    // Surface job describe as the inspect payload; note the lines hint for callers.
     void lines;
-    try {
-      const out = await runR4(["job", "describe", id], 20000);
-      const body = out.stdout.trim() || out.stderr.trim();
-      if (out.exitCode !== 0 && !body) {
-        return `Could not describe job ${id} (exit ${out.exitCode}).`;
-      }
-      const header =
-        `Job details for ${id} (r4 job describe — no dedicated log stream in CLI).\n` +
-        `---\n`;
-      return header + (body || `No details for job ${id}`);
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
+    const out = await runR4(["job", "describe", id], 20000);
+    const body = out.stdout.trim() || out.stderr.trim();
+    if (out.exitCode !== 0) {
+      throw new Error(body.split("\n")[0] || `r4 job describe ${id} failed (exit ${out.exitCode})`);
     }
+    return body || `No details for job ${id}`;
   }
 
   async verifyKnowledge(projectId: string, question: string): Promise<Record<string, unknown>> {

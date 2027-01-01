@@ -6,13 +6,21 @@
  * went stale within weeks; a catalog-derived one can't.
  */
 
-import type { SlashCommandEntry } from "../commands/slash";
 import { tourShell } from "./tour-shell";
 import { tourChapterLines } from "./tour-steps";
 
 interface SubEntry {
   name: string;
   help: string;
+}
+
+/** The catalog fields this pure renderer reads; keep UI command modules out of consumers. */
+interface SlashCommandEntry {
+  name: string;
+  help: string;
+  category: string;
+  takesArgs: boolean;
+  subs?: SubEntry[];
 }
 
 /** Core-flow narrative (F1–F4 from the 2026-09-15 core-flows plan). */

@@ -15,6 +15,20 @@ from .base import CommandHandler
 from .registry import command
 
 
+def _print_request_error(exc: Exception, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps({"error": str(exc)}))
+    else:
+        print(f"Error: {exc}", file=sys.stderr)
+
+
+def _default_ownership_params(config: object) -> dict[str, str]:
+    project_id = getattr(config, "project_id", None)
+    if project_id:
+        return {"project_id": project_id}
+    return {}
+
+
 def _run_quotas(args: Namespace) -> int:
     """List quotas for a project."""
     from ..client import Client
@@ -32,7 +46,7 @@ def _run_quotas(args: Namespace) -> int:
             params={"project_id": project_id},
         )
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return 1
 
     if as_json:
@@ -82,19 +96,17 @@ def _run_ownership(args: Namespace) -> int:
         params["project_id"] = args.project
     if getattr(args, "resource_type", None):
         params["resource_type"] = args.resource_type
+    # Server rejects unfiltered queries (400): scope to current project
+    # so bare `r4 governance ownership` is meaningful.
     if not params:
-        # Server rejects unfiltered queries (400): scope to current project
-        # so bare `r4 governance ownership` is meaningful.
-        project_id = getattr(config, "project_id", None)
-        if project_id:
-            params["project_id"] = project_id
+        params.update(_default_ownership_params(config))
 
     try:
         data = client.get(
             f"{getattr(client, '_api_prefix', '/gw')}/ops/governance/ownership", params=params
         )
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return 1
 
     if as_json:
@@ -137,7 +149,7 @@ def _run_audit(args: Namespace) -> int:
     try:
         data = client.get(f"{getattr(client, '_api_prefix', '/gw')}/ops/audit/trace", params=params)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return 1
 
     if as_json:
@@ -213,16 +225,18 @@ def _run_analytics(args: Namespace) -> int:
 
     config = get_config()
     client = Client(config=config)
-    params = _governance_time_params(args)
-    if params is None:
-        return 1
+    params = {}
+    if getattr(args, "project", None):
+        params["project_id"] = args.project
+    if getattr(args, "since", None):
+        params["since"] = args.since
 
     try:
         data = client.get(
             f"{getattr(client, '_api_prefix', '/gw')}/ops/governance/analytics", params=params
         )
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return 1
 
     if as_json:
@@ -319,7 +333,7 @@ def _run_shares(args: Namespace) -> int:
             f"{getattr(client, '_api_prefix', '/gw')}/ops/governance/shares", params=params
         )
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _print_request_error(exc, as_json=as_json)
         return 1
 
     if as_json:

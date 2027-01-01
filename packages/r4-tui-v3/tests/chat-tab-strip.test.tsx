@@ -6,7 +6,8 @@
 
 import { beforeEach, describe, expect, it } from "bun:test";
 import { testRender } from "@opentui/solid";
-import { ChatTabStrip } from "../src/components/chat-tab-strip";
+import { ChatTabStrip, stripHint, stripTabCap } from "../src/components/chat-tab-strip";
+import { MARQUEE_DEFAULTS, marqueeMarkedSlice, marqueeOffset } from "../src/lib/marquee";
 import { actions, workspace } from "../src/stores";
 import { resetTabsRegistryForTests } from "../src/tabs/registry";
 
@@ -30,14 +31,17 @@ describe("ChatTabStrip live render", () => {
     // Background tab ellipsizes; active tab shows the window start.
     const cell = (frame: string, ordinal: number): string =>
       new RegExp(`${ordinal}:([^×\\n]+)`, "u").exec(frame)?.[1] ?? "";
-    // Background tab ellipsizes; active tab shows the window start uncut.
-    expect(cell(frame0, 2)).toContain("…");
-    expect(cell(frame0, 3)).not.toContain("…");
-    // Wait past the dwell (1.4 s) + a few ticks: the ACTIVE window must move.
-    await Bun.sleep(1900);
+    // Both rest at the title's start with the cut marked (UX review
+    // 2026-12-30, tui-classic-persona-22: no cell may read as another title).
+    expect(cell(frame0, 2)).toMatch(/^alpha beta.*…$/);
+    expect(cell(frame0, 3)).toMatch(/^alpha beta.*…$/);
+    // Wait past the dwell (3 s) + a few ticks: the ACTIVE window must move,
+    // and a window that left the start says so with a leading "…".
+    await Bun.sleep(3700);
     await setup.renderOnce();
     const frame1 = setup.captureCharFrame();
     expect(cell(frame1, 3)).not.toBe(cell(frame0, 3));
+    expect(cell(frame1, 3).startsWith("…")).toBe(true);
     // Background cell unchanged (still-tier: only the active tab animates).
     expect(cell(frame1, 2)).toBe(cell(frame0, 2));
     setup.renderer.destroy();
@@ -149,5 +153,107 @@ describe("ChatTabStrip wide-glyph titles", () => {
     expect([...tails].some((w) => w.endsWith("cjk"))).toBe(true);
     expect(marqueeSlice("漢字", 4, 999)).toBe("漢字");
     expect(ellipsisSlice("漢字", 4)).toBe("漢字");
+  });
+});
+
+// UX review 2026-12-30, tui-classic-persona-22 and tui-classic-rubric-22: with
+// a second tab the bar read "1:fx slow q×  2:hello two× [+ new]": the switch
+// hint was gone at the moment it was needed, and the active tab differed by
+// its background shade only.
+describe("ChatTabStrip with several tabs (persona-22, rubric-22)", () => {
+  it("brackets the active tab and keeps the switch keys on the row", async () => {
+    actions.setTabMeta(workspace.chatTabs[0]!.id, { title: "fx slow q" });
+    actions.tabCreate({ title: "hello two" });
+    const setup = await testRender(() => <ChatTabStrip />, { width: 76, height: 3 });
+    await setup.renderOnce();
+    const row = setup.captureCharFrame().split("\n")[0]!;
+    expect(row).toContain(" 1:fx slow q× ");
+    expect(row).toContain("[2:hello two×]");
+    expect(row).toContain("alt+←/→ switch");
+    actions.tabActivate(workspace.chatTabs[0]!.id);
+    await setup.renderOnce();
+    const back = setup.captureCharFrame().split("\n")[0]!;
+    expect(back).toContain("[1:fx slow q×]");
+    expect(back).toContain(" 2:hello two× ");
+    setup.renderer.destroy();
+  });
+
+  it("one tab has no brackets and the full hint", async () => {
+    const setup = await testRender(() => <ChatTabStrip />, { width: 76, height: 3 });
+    await setup.renderOnce();
+    const row = setup.captureCharFrame().split("\n")[0]!;
+    expect(row).toContain("1 tab · ctrl+n new · alt+←/→ switch");
+    expect(row).not.toContain("[1:");
+    setup.renderer.destroy();
+  });
+
+  it("a crowded strip drops the hint's word, never its keys", () => {
+    expect(stripHint(120, 2)).toBe("alt+←/→ switch");
+    expect(stripHint(70, 8)).toBe("alt+←/→");
+    for (const [col, count] of [[70, 8], [70, 3], [120, 5], [44, 2]] as const) {
+      expect(stripHint(col, count)).toContain("alt+←/→");
+      expect(stripTabCap(col, count)).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("the hint is whole at 70 columns with 8 tabs", async () => {
+    for (let i = 1; i < 8; i++) actions.tabCreate({ title: `topic ${i} question` });
+    const setup = await testRender(() => <ChatTabStrip />, { width: 70, height: 3 });
+    await setup.renderOnce();
+    const row = setup.captureCharFrame().split("\n")[0]!;
+    expect(row).toContain("alt+←/→");
+    expect(row).toContain("[8:");
+    expect(row).toContain("×]");
+    setup.renderer.destroy();
+  });
+});
+
+// Review of the fix (2026-12-31): 8 tabs at 60 columns read
+// "1:×  2:×  3:× … [7:×]  8:× [+ new]  alt+←/→": once the keys were priced
+// in, no tab had a title column left.
+describe("ChatTabStrip too crowded for its hint (persona-22)", () => {
+  it("the hint goes before the last title column of every tab", async () => {
+    expect(stripHint(60, 8)).toBe("");
+    expect(stripHint(70, 8)).toBe("alt+←/→");
+    expect(stripHint(60, 6)).toBe("alt+←/→");
+    const names = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"];
+    actions.setTabMeta(workspace.chatTabs[0]!.id, { title: `${names[0]} topic` });
+    for (let i = 1; i < 8; i++) actions.tabCreate({ title: `${names[i]} topic` });
+    const setup = await testRender(() => <ChatTabStrip />, { width: 60, height: 3 });
+    await setup.renderOnce();
+    const row = setup.captureCharFrame().split("\n")[0]!;
+    setup.renderer.destroy();
+    for (let i = 1; i <= 8; i++) {
+      // A title column (the name's first letter, or the cut's mark) in every cell.
+      expect(row).toMatch(new RegExp(`${i}:[^×\\s]+×`, "u"));
+    }
+    expect([...row].filter((c) => c === "×").length).toBe(8);
+    expect(row).toContain("[8:");
+    expect(row).toContain("[+ new]");
+    expect(row).not.toContain("alt+");
+  });
+});
+
+describe("marquee rest state (persona-22)", () => {
+  const title = "fixture session 0 with a descriptive name for the pane";
+  it("rests at the start for most of a cycle", () => {
+    expect(marqueeOffset(title.length, 24, 0)).toBe(0);
+    expect(marqueeOffset(title.length, 24, MARQUEE_DEFAULTS.dwellMs - 1)).toBe(0);
+    expect(MARQUEE_DEFAULTS.dwellMs).toBeGreaterThanOrEqual(3000);
+  });
+
+  it("marks every cut end, at every tick, within the cap", () => {
+    for (let tick = 0; tick < 20_000; tick += 250) {
+      const shown = marqueeMarkedSlice(title, 24, tick);
+      expect(shown.length).toBeLessThanOrEqual(24);
+      const off = marqueeOffset(title.length, 24, tick);
+      expect(shown.startsWith("…")).toBe(off > 0);
+      expect(shown.endsWith("…")).toBe(off < title.length - 24);
+      if (off === 0) expect(shown.startsWith("fixture session 0")).toBe(true);
+    }
+    // The frame the review captured: the tail of the title, read as a title.
+    const end = marqueeMarkedSlice(title, 24, MARQUEE_DEFAULTS.dwellMs + 60_000 / MARQUEE_DEFAULTS.pxPerSec);
+    expect(end.startsWith("…")).toBe(true);
+    expect(marqueeMarkedSlice("short", 24, 5000)).toBe("short");
   });
 });

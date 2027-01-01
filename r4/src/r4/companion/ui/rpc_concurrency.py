@@ -114,6 +114,17 @@ READ_RPCS: frozenset[str] = frozenset(
         "list_mcp_tools",
         "mcp_server_health",
         "knowledge_graph_content",
+        "knowledge_graph_neighbors",
+        "knowledge_graph_find",
+        "knowledge.artifacts",
+        "knowledge.graphs",
+        "knowledge.graph_proposals",
+        "catalog_read",
+        "knowledge.verify",  # a query-only POST: it answers, it records no report
+        "knowledge.readiness",
+        "catalog_stats",
+        "catalog_consistency",
+        "scientific_catalogs",
         "workflow_describe",
         "workflow.package",
         "workflow.list",
@@ -121,6 +132,7 @@ READ_RPCS: frozenset[str] = frozenset(
         "workflow.status",
         "workflow.results",
         "workflow.detail",
+        "workflow.logs",
         # A remote GET that streams for up to 600 s into a fresh local zip
         # (``<name>-N.zip``, never an existing file). It changes no bridge,
         # session or remote state, so it is a read: as a MUTATE it held the
@@ -137,6 +149,8 @@ READ_RPCS: frozenset[str] = frozenset(
         "circles.members",
         "files.list",
         "evidence.list",
+        "evidence.search",
+        "evidence.get",
         "catalog_search",
         "citation.open",  # K1.4: fetches one passage, records nothing
         "usage.me",
@@ -169,6 +183,7 @@ READ_RPCS: frozenset[str] = frozenset(
         "worktree.list",
         "source.list_remote",
         "research_loop.list",
+        "research_loop.publication",
         "research_loop.status",
         "research_session.view",
         "research_knowledge.status",
@@ -186,11 +201,11 @@ READ_RPCS: frozenset[str] = frozenset(
 )
 
 # Reads that still run on the stdin thread (parked during a turn): their
-# handlers swap process-global state. project_status / project_findings wrap a
-# print()-based CLI handler in contextlib.redirect_stdout, which replaces
-# sys.stdout for the whole process; two overlapping swaps restore in the wrong
-# order and leave sys.stdout pointing at a dead buffer.
-SERIAL_READS: frozenset[str] = frozenset({"project_status", "project_findings"})
+# handlers swap process-global state. project_status / project_findings and
+# workflow.logs wrap print()-based CLI handlers in contextlib.redirect_stdout,
+# which replaces sys.stdout for the whole process; two overlapping swaps restore
+# in the wrong order and leave sys.stdout pointing at a dead buffer.
+SERIAL_READS: frozenset[str] = frozenset({"project_status", "project_findings", "workflow.logs"})
 
 MUTATING_RPCS: frozenset[str] = frozenset(
     {
@@ -203,6 +218,7 @@ MUTATING_RPCS: frozenset[str] = frozenset(
         "permission_rules.remove",
         "set_knowledge_acquisition",
         "set_workflow_armed",
+        "set_reasoning_effort",
         "set_write_requires_plan",
         "activate_skill",
         "revert_session_change",
@@ -261,15 +277,19 @@ MUTATING_RPCS: frozenset[str] = frozenset(
         "assets.patch",
         "files.upload",
         "files.download",  # writes a local file
-        # circles roster writes (ADR-086 amendment 2026-10-19)
+        # circle writes (ADR-086 amendment 2026-10-19)
         "circles.create",
+        "circles.retire",
         "circles.member_add",
         "circles.member_remove",
         "knowledge.save",  # K1.6: a /save ingests one turn into project knowledge
+        "knowledge.graph_decide",  # a person's approve/reject of an agent proposal
         "loops.stop",
         "loops.pause",
         "loops.resume",
+        "research_loop.start",
         "workflow.run",
+        "workflow.delete",
         "workflow.cancel",
         "workflow.approve_gate",
         "teamup.run",

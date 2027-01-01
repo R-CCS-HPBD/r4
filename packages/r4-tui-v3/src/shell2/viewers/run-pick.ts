@@ -13,15 +13,21 @@ import { taskEnded } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, tableGet } from "../../../../r4-console-core/src/view/index";
 import type { Task } from "../../../../r4-console-core/src/view/index";
 
-/** The classic hint when no run is tracked (`NO_EXECUTIONS_MESSAGE` of
- * `src/commands/workflow-graph.ts`, word for word; a test holds them equal). */
-export const NO_EXECUTIONS_MESSAGE =
-  "no workflow executions in this session yet — /work lists workflows (t triggers one); /workflow trigger <name> starts one";
+/** The hint when no run is tracked. Until 2026-12-24 it was the classic
+ * shell's, word for word (`/work lists workflows (t triggers one)`): in
+ * the next shell `/work` opens Tasks, which lists no workflow, and there is
+ * no `t`. It names what works here (2026-12-30: `/workflows`, the one
+ * name of that list). */
+export const NO_EXECUTIONS_MESSAGE = "no workflow run in this session yet: /workflows lists them, /run <name> starts one";
+/** Alt+W (or `/workflow graph` with no id) when no run is live: the newest
+ * run opens, and the toast says it is not a live one (WJ-20; the classic
+ * key opened a running run only). */
+export const NOT_LIVE_NOTE = "no run is live: this is the latest one, and it has ended";
 
 /** At most this many candidates are named for an ambiguous prefix. */
 export const AMBIGUOUS_SHOWN = 5;
 
-export type RunPick = { id: string; title?: string } | { toast: string };
+export type RunPick = { id: string; title?: string; note?: string } | { toast: string };
 
 interface TrackedRun {
   id: string;
@@ -53,7 +59,8 @@ function newest(runs: readonly TrackedRun[]): TrackedRun | undefined {
 
 function latest(runs: readonly TrackedRun[]): RunPick {
   const run = newest(runs.filter((one) => one.live)) ?? newest(runs);
-  return run === undefined ? { toast: NO_EXECUTIONS_MESSAGE } : { id: run.id, title: run.title };
+  if (run === undefined) return { toast: NO_EXECUTIONS_MESSAGE };
+  return run.live ? { id: run.id, title: run.title } : { id: run.id, title: run.title, note: NOT_LIVE_NOTE };
 }
 
 function byPrefix(runs: readonly TrackedRun[], typed: string): RunPick {

@@ -1,7 +1,7 @@
 """``r4 auth`` umbrella command (Phase 2m, 2026-04-28).
 
-Owns the ``r4 auth {login,logout,status,refresh}`` argparse tree. Dispatch
-remaps to the standalone ``login``/``logout``/``auth-status`` handlers
+Owns the ``r4 auth {login,logout,status,refresh,key}`` argparse tree. Dispatch
+remaps all but ``key`` to the standalone ``login``/``logout``/``auth-status`` handlers
 in :mod:`r4.cli.main` (see the ``cmd == "auth"`` branch).
 """
 
@@ -30,6 +30,7 @@ class AuthCommand(CommandHandler):
                 "  printf '%s' \"$TOKEN\" | r4 auth login --gateway-url http://genai:8080 "
                 "--api-key-stdin\n"
                 "  r4 auth login --oidc\n"
+                "  r4 auth login --key\n"
                 "  r4 auth status\n"
                 "  r4 auth refresh"
             ),
@@ -76,17 +77,23 @@ class AuthCommand(CommandHandler):
         status_p = sub.add_parser("status", help="Show identity, expiry, and bootstrap freshness")
         status_p.add_argument("--profile", default="default", help="Profile name")
 
-        refresh_p = sub.add_parser(
-            "refresh", help="Refresh access token using stored refresh token"
-        )
+        refresh_p = sub.add_parser("refresh", help="Read your sites again and renew their tokens")
         refresh_p.add_argument("--profile", default="default", help="Profile name")
+
+        from .login_key import add_key_commands
+
+        add_key_commands(sub)
 
         return p
 
     def handle(self, args: Namespace) -> int:
+        if getattr(args, "auth_command", None) == "key":
+            from .login_key import handle_key_command
+
+            return handle_key_command(args)
         # Should not be reached — ``cli.main`` remaps ``cmd`` to the
         # specific subcommand handler before this would fire.
         from ._helpers import _die
 
-        _die("`r4 auth` requires a subcommand (login/logout/status/refresh)")
+        _die("`r4 auth` requires a subcommand (login/logout/status/refresh/key)")
         return 1

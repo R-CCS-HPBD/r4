@@ -249,6 +249,18 @@ class AsyncAgentPool:
                 raise
             return record
 
+    def outstanding(self) -> bool:
+        """An agent still runs, or its result has not been delivered."""
+        with self._condition:
+            return any(r.status == "running" or not r.delivered for r in self._records.values())
+
+    def wait_result(self, timeout: float) -> bool:
+        """Wait up to ``timeout`` seconds; True once a result can be drained."""
+        with self._condition:
+            return self._condition.wait_for(
+                lambda: any(self._deliverable(r) for r in self._records.values()), timeout
+            )
+
     def wait_idle(self, timeout: float = 10.0) -> bool:
         """Tests and turn boundaries: True when nothing is running."""
         deadline = time.monotonic() + timeout

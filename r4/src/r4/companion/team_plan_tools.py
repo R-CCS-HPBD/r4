@@ -99,8 +99,8 @@ RUN_DESCRIPTION = (
     "Run a team plan: a declarative multi-agent orchestration you author as data "
     "(ADR-092). Give a built-in `template` (team_plan_templates lists them) with "
     "`args`, OR an inline `plan` object: {plan_version: 1, name, description, params, "
-    "agents: {profile: {instructions, tools, model, max_tool_rounds}}, concurrency, "
-    "budget: {max_tokens (required), max_agents, max_wallclock_sec, max_tool_calls}, "
+    "agents: {profile: {instructions, tools, model, reasoning_effort, max_tool_rounds}}, "
+    "concurrency, budget: {max_tokens (required), max_agents, max_wallclock_sec, max_tool_calls}, "
     "phases: [{id, title, steps: [agent | map | reduce | pattern]}], output: "
     "{name: 'steps.<id>.output…'}}. The plan is validated first: an invalid plan "
     "returns every problem and spends nothing. A valid plan runs in the background; "
@@ -164,6 +164,7 @@ def build_team_plan_tools(
     run_root: Path | None = None,
     turn_cancel: Callable[[], Any] | None = None,
     web_access: Callable[[], Any] | None = None,
+    session_effort: Callable[[], str | None] | None = None,
 ) -> list[dict[str, Any]]:
     """The lead's three team plan tools (ADR-092 D-9).
 
@@ -183,9 +184,19 @@ def build_team_plan_tools(
 
     ``web_access`` is the session's web-access accessor: the plan's agents'
     web tools follow the lead's choice (ADR-099 D-9, RS-1 fix W3).
+
+    ``session_effort`` is the accessor for the reasoning effort the session
+    was asked for: a plan started here inherits it (ADR-129 D-4).
     """
     tools = _PlanTools(
-        client, session_model, permission_manager, usage_hooks, run_root, turn_cancel, web_access
+        client,
+        session_model,
+        permission_manager,
+        usage_hooks,
+        run_root,
+        turn_cancel,
+        web_access,
+        session_effort,
     )
     register = getattr(permission_manager, "set_tool_describer", None)
     if callable(register):
@@ -251,6 +262,14 @@ _RUN_PARAMETERS: dict[str, Any] = {
         "concurrency": {
             "type": "integer",
             "description": "Override the plan's concurrency (1-8 agents at a time).",
+        },
+        "scope_grants": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Start-time scope grants for a new run: ingest, web, upload, "
+                "or workflow:NAME. Omitted keeps the run unscoped or parent-inherited."
+            ),
         },
         "wait_sec": {
             "type": "integer",
@@ -345,9 +364,11 @@ class _PlanTools:
         run_root: Path | None,
         turn_cancel: Callable[[], Any] | None = None,
         web_access: Callable[[], Any] | None = None,
+        session_effort: Callable[[], str | None] | None = None,
     ) -> None:
         self._client = client
         self._web_access = web_access
+        self._session_effort = session_effort
         self._session_model = session_model
         self._permissions = permission_manager
         self._usage_hooks = usage_hooks
@@ -387,6 +408,7 @@ class _PlanTools:
         args: Any = None,
         max_tokens: Any = None,
         concurrency: Any = None,
+        scope_grants: Any = None,
         wait_sec: Any = DEFAULT_WAIT_SEC,
         resume: str | None = None,
         durable: Any = None,
@@ -403,6 +425,7 @@ class _PlanTools:
                 "args": args,
                 "max_tokens": max_tokens,
                 "concurrency": concurrency,
+                "scope_grants": scope_grants,
                 "wait_sec": wait_sec,
                 "resume": resume,
                 "durable": durable,
@@ -447,23 +470,46 @@ class _PlanTools:
         if unknown:
             return _PlanCall(given, (_unknown_arguments(unknown),))
         if given.get("resume"):
-            return self._prepare_resume(given)
+            return self._effort_checked(self._prepare_resume(given))
         spec, problems = self._spec(
             given.get("plan"),
             given.get("template"),
             given.get("args"),
             given.get("max_tokens"),
             given.get("concurrency"),
+            given.get("scope_grants"),
         )
-        return _PlanCall(given, tuple(problems), spec=spec)
+        return self._effort_checked(_PlanCall(given, tuple(problems), spec=spec))
+
+    def _effort_checked(self, call: _PlanCall) -> _PlanCall:
+        """The call, a profile's effort the run would refuse as its problem (ADR-129)."""
+        if self._client is None or call.problems or call.spec is None:
+            return call
+        from ..errors import R4Error
+        from ..model_effort import EffortRefused
+        from ..teams.plan_effort import check_plan
+
+        try:
+            check_plan(self._client, call.spec, call.given.get("venue"))
+        except (EffortRefused, R4Error) as exc:
+            return dataclasses.replace(call, problems=(f"reasoning_effort: {exc}",))
+        return call
 
     def _spec(
-        self, plan: Any, template: Any, args: Any, max_tokens: Any, concurrency: Any
+        self,
+        plan: Any,
+        template: Any,
+        args: Any,
+        max_tokens: Any,
+        concurrency: Any,
+        scope_grants: Any,
     ) -> tuple[Any, list[str]]:
         """The bound, expanded TeamSpec v2, or every problem (D-4)."""
         raw, problems = _plan_source(plan, template)
         plan_args, arg_problems = _json_object(args, "args")
         problems += arg_problems
+        grants, grant_problems = _validated_scope_grants(scope_grants)
+        problems += grant_problems
         if problems or raw is None:
             return None, problems
         from ..teams.plan.engine import spec_from_plan
@@ -479,7 +525,23 @@ class _PlanTools:
             tool_capabilities=self._mcp_capabilities(raw),
             templates=load_template,
         )
-        return spec, [str(problem) for problem in plan_problems]
+        if spec is not None and grants is not None:
+            from ..teams.plan.run import SCOPE_GRANTS_KEY
+
+            spec = dataclasses.replace(
+                spec, context={**(spec.context or {}), SCOPE_GRANTS_KEY: grants}
+            )
+        return self._with_lead_effort(spec), [str(problem) for problem in plan_problems]
+
+    def _with_lead_effort(self, spec: Any) -> Any:
+        """The spec carrying the effort the session was asked for (ADR-129 D-4)."""
+        from ..model_effort import lead_effort
+        from ..teams.plan.workspace import LEAD_EFFORT_KEY
+
+        effort = lead_effort(self._session_effort)
+        if spec is None or effort is None:
+            return spec
+        return dataclasses.replace(spec, context={**spec.context, LEAD_EFFORT_KEY: effort})
 
     def _mcp_capabilities(self, raw: dict[str, Any]) -> dict[str, Any]:
         """The declared capabilities of the MCP tools a plan lists (D-6), read
@@ -502,6 +564,9 @@ class _PlanTools:
         """
         if given.get("plan") is not None or given.get("template"):
             return _PlanCall(given, (_RESUME_ONLY,))
+        _grants, grant_problems = _validated_scope_grants(given.get("scope_grants"))
+        if grant_problems:
+            return _PlanCall(given, tuple(grant_problems))
         run_id = str(given["resume"])
         run_dir, problem = _safe_run_dir(self._root(), run_id)
         if problem is None and not (run_dir / "resolution.json").is_file():
@@ -677,8 +742,8 @@ class _PlanTools:
             if call.problems or call.spec is None:
                 return _refused_card(call)
             if call.resume:
-                return _resume_card(call, self._model_now())
-            return _run_card(call)
+                return _resume_card(call, self._model_now(), self._client)
+            return _run_card(call, self._client)
         except Exception as exc:  # noqa: BLE001 - a card never fails the approval
             return f"Run team plan: {_card_ref(arguments)} (summary unavailable: {str(exc)[:160]})"
 
@@ -1019,6 +1084,22 @@ def _maybe_int(value: Any) -> Any:
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip())
     return value
+
+
+def _validated_scope_grants(value: Any) -> tuple[tuple[str, ...] | None, list[str]]:
+    """The project-loop grant vocabulary, or a problem naming the bad grant."""
+    if value is None:
+        return None, []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return None, ["scope_grants: must be an array of grant strings"]
+    from ..scopes import LevelScopeError, check_grants
+
+    try:
+        return check_grants(value), []
+    except LevelScopeError as exc:
+        return None, [f"scope_grants: {exc}"]
 
 
 def _clamp_wait(value: Any) -> float:
@@ -1498,7 +1579,12 @@ def _step_counts(steps: Any) -> dict[str, Any]:
 
 
 def agent_lines(
-    program: dict[str, Any], default_model: str | None, unnamed: str = SESSION_MODEL_LABEL
+    program: dict[str, Any],
+    default_model: str | None,
+    unnamed: str = SESSION_MODEL_LABEL,
+    lead_effort: str | None = None,
+    client: Any = None,
+    venue: str | None = None,
 ) -> list[str]:
     """``models: …``, then one line per agent step or map stage (D-9).
 
@@ -1507,19 +1593,23 @@ def agent_lines(
     default). A per-profile list hid a step's own ``model`` and the default
     profile a step with no ``use`` runs on, so the card and the dry run named
     a model that never ran and left out the ones that did. ``unnamed`` names
-    the model an agent runs on when the plan and the default name none.
+    the model an agent runs on when the plan and the default name none;
+    ``lead_effort`` is what an agent whose profile names no reasoning effort
+    inherits, and ``client`` finds the default of a model asked for none
+    (ADR-129, ``plan_effort.effort_text``).
     Shared by the card and ``r4 team plan run --dry-run``.
     """
     from ..teams.plan.summary import effective_agents
+    from ..teams.plan_effort import effort_text
 
     rows = effective_agents(program, default_model)
     models = list(dict.fromkeys(_one_line(row.get("model") or unnamed) for row in rows))
     return [f"models: {', '.join(models) or 'none (no agent step)'}"] + [
-        _agent_line(row, unnamed) for row in rows
+        _agent_line(row, unnamed, effort_text(row, lead_effort, client, venue)) for row in rows
     ]
 
 
-def _agent_line(row: dict[str, Any], unnamed: str) -> str:
+def _agent_line(row: dict[str, Any], unnamed: str, effort: str) -> str:
     where = f"step {row.get('step')}"
     if row.get("stage") is not None:
         where = f"map {row.get('step')}, stage {row.get('stage')}"
@@ -1528,8 +1618,8 @@ def _agent_line(row: dict[str, Any], unnamed: str) -> str:
     works = "the project root" if isolation == "none" else f"its own {isolation}"
     return _one_line(
         f"agent {row.get('label')} ({where}): profile {row.get('profile')}; "
-        f"model {row.get('model') or unnamed}; tools {tools}; {_agent_count(row)}; "
-        f"works in {works}"
+        f"model {row.get('model') or unnamed}{effort}; "
+        f"tools {tools}; {_agent_count(row)}; works in {works}"
     )
 
 
@@ -1595,7 +1685,19 @@ def _warning_lines(summary: dict[str, Any]) -> list[str]:
     return [_one_line(f"  warning: {text}") for text in summary.get("warnings") or []]
 
 
-def _run_card(call: _PlanCall) -> str:
+def _card_agents(call: _PlanCall, default_model: str | None, client: Any) -> list[str]:
+    """The card's agent lines, with the session's effort the plan carries (ADR-129)."""
+    from ..teams.plan.workspace import LEAD_EFFORT_KEY
+
+    lead = (call.spec.context or {}).get(LEAD_EFFORT_KEY)
+    venue = call.given.get("venue")
+    lines = agent_lines(
+        call.spec.plan or {}, default_model, lead_effort=lead, client=client, venue=venue
+    )
+    return _indented(lines)
+
+
+def _run_card(call: _PlanCall, client: Any) -> str:
     """What a fresh run may start and spend: bound, budget, phases, and the
     model and tools of every agent step, with the session's model as the
     default the spec was bound with."""
@@ -1607,7 +1709,7 @@ def _run_card(call: _PlanCall) -> str:
         f"{summary.get('agent_bound', '?')} agents, {summary.get('concurrency', '?')} at a time",
         f"  budget: {_budget_text(summary.get('budget'))}",
         *_phase_lines(summary.get("phases")),
-        *_indented(agent_lines(program, default_model)),
+        *_card_agents(call, default_model, client),
         *_gate_lines(summary),
         *_workflow_lines(summary),
         *_merge_back_lines(summary),
@@ -1640,7 +1742,7 @@ def _source_list(value: Any) -> list[str]:
     return [str(v).strip() for v in value or () if str(v).strip()]
 
 
-def _resume_card(call: _PlanCall, session_model: str | None) -> str:
+def _resume_card(call: _PlanCall, session_model: str | None, client: Any) -> str:
     """What a resume reruns (D-8): the recorded plan's facts, as a run card.
 
     Each attempt gets a fresh token meter, so the recorded budget can be
@@ -1659,7 +1761,7 @@ def _resume_card(call: _PlanCall, session_model: str | None) -> str:
         f"{summary.get('concurrency', '?')} at a time",
         f"  budget (again, per attempt): {_budget_text(summary.get('budget'))}",
         *_phase_lines(summary.get("phases")),
-        *_indented(agent_lines(program, default_model)),
+        *_card_agents(call, default_model, client),
         *_gate_lines(summary),
         *_workflow_lines(summary),
         *_merge_back_lines(summary),
@@ -1741,12 +1843,14 @@ def _override_lines(given: dict[str, Any]) -> list[str]:
     asked = [
         f"{key}={_maybe_int(given[key])}" for key in ("max_tokens", "concurrency") if key in given
     ]
+    if "scope_grants" in given:
+        asked.append(f"scope_grants={given['scope_grants']}")
     return [f"  this call sets {', '.join(asked)}"] if asked else []
 
 
 def _ignored_lines(given: dict[str, Any]) -> list[str]:
-    """A resume keeps its recorded params and budget; the tool ignores these."""
-    ignored = [key for key in ("args", "max_tokens", "concurrency") if key in given]
+    """A resume keeps its recorded params, budget and start-time grants."""
+    ignored = [key for key in ("args", "max_tokens", "concurrency", "scope_grants") if key in given]
     return [f"  ignored on resume: {', '.join(ignored)}"] if ignored else []
 
 

@@ -229,7 +229,7 @@ describe("Composer: journey — a typed slash command", () => {
     expect(await m.rows()).toEqual([" › Message R4…"]);
   });
 
-  test("the completion rows sit above the prompt; `/mode` wins over the highlighted `/models`", async () => {
+  test("the completion rows sit above the prompt; Enter runs the row the user moved to (2026-12-31: `/mode` ran under a highlighted `/models`)", async () => {
     const m = await mount();
     await m.setup.mockInput.typeText("/mode");
     m.setup.mockInput.pressArrow("down");
@@ -240,7 +240,7 @@ describe("Composer: journey — a typed slash command", () => {
     ]);
     m.setup.mockInput.pressEnter();
     await m.settle();
-    expect(m.dispatched).toEqual(["/mode"]);
+    expect(m.dispatched).toEqual(["/models"]);
   });
 
   test("Tab completes the highlighted row into the input", async () => {
@@ -546,7 +546,8 @@ describe("Composer: Ctrl+C, Ctrl+R, @file, Shift+Enter on the renderer", () => {
     await m.setup.mockInput.typeText("see @pick");
     const rows = await m.rows();
     expect(rows.at(-1)).toBe(" › see @pick");
-    expect(rows.slice(0, -1).join("\n")).toContain("@data/picks.csv");
+    // 2026-12-24 (audit G36): the name, its directory, and the count.
+    expect(rows.slice(0, -1)).toEqual(["   ▸ @picks.csv  data/", "     1 match · ↑↓ · Tab or Enter completes"]);
     m.setup.mockInput.pressTab();
     expect(await m.rows()).toEqual([" › see @data/picks.csv"]);
     // The first Backspace takes the space after the mention, the second the chip.

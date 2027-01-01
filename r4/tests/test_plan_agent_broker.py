@@ -173,6 +173,16 @@ def _final_output(tools: list) -> list[dict[str, Any]]:
 # ── tools and permissions (D-6) ─────────────────────────────────────────────
 
 
+def test_a_plan_agents_tools_are_all_sent_whatever_its_prompt_says() -> None:
+    """The plan names the tools: family selection leaves none of them out."""
+    broker, _meter, factory, _client = _broker(_answer("ok"))
+    named = ("shell_exec", "workflow_status")
+
+    asyncio.run(broker.run_turn(_request(tools=named)))
+
+    assert factory.built[0].needed_tools == frozenset(named)
+
+
 async def test_tools_narrow_to_the_allowlist_and_the_deny_set_is_never_offered() -> None:
     broker, _meter, factory, _client = _broker(_answer("done"))
     asked = ("file_read", "shell_exec", "teamup_start", "ask_user", "team_plan_run", "nope")

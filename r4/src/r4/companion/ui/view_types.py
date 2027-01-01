@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Final, Literal, TypedDict
 
-SCHEMA_SHA256: Final = "83c0cbff84fb4d81da7fee1a7843515ac61b72d7490193cb8cef2752b9e32a8b"
+SCHEMA_SHA256: Final = "56d24aea79af7decd80d9ee897fa152990e30d58f44e21b05e59d3280323cfa1"
 
 
 # The permission mode of a session.
@@ -428,6 +428,11 @@ class Ask(_AskRequired, total=False):
     # The id of the chosen option, or free text for a question without options.
     answer: str
     note: str
+    # True when the user closed the Ask without an answer (added 2027-01-01, UX review
+    # 2026-12-30). The state is `expired`, so a client that does not know the field still
+    # closes the Ask; one that does shows `dismissed` and keeps `expired` for an Ask that
+    # ran out.
+    dismissed: bool
     # When the Ask opened, epoch milliseconds (added 2026-11-26). Optional on the wire: a
     # reducer uses the `at` of the op that carried the Ask.
     openedAt: int
@@ -752,6 +757,9 @@ class AskResolveOp(_AskResolveOpRequired, total=False):
     state: AskEndState
     answer: str
     note: str
+    # True when the user closed the Ask without an answer; sent with `state: expired`
+    # (added 2027-01-01).
+    dismissed: bool
 
 
 # Registers an Artifact.

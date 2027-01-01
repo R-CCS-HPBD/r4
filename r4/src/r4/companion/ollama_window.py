@@ -91,17 +91,15 @@ def _config(client: Any) -> Any:
 
 def _route_source(config: Any, model: str) -> tuple[str, str, str | None] | None:
     """``(url, provider, api_key)`` of the public route ``model`` takes, else None."""
-    from r4.model_routing import resolve_model_route
-    from r4.source import get_source_store
+    from r4.model_routing import resolve_model_route, source_for_model_route
 
     route = resolve_model_route(config, model)
     if route.kind != "public":
         return None
-    named = get_source_store().get(route.source_name) if route.source_name else None
-    if named is not None:
-        return named.url, named.provider or "", named.api_key
-    provider = getattr(config, "endpoint_provider", None) or ""
-    return route.base_url, provider, getattr(config, "endpoint_api_key", None)
+    source, _registered = source_for_model_route(config, route)
+    if source is None:
+        return None
+    return source.url, source.provider or "", source.api_key
 
 
 def _on_ollama_port(url: str) -> bool:

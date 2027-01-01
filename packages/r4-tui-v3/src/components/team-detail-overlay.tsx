@@ -24,6 +24,9 @@ import {
 } from "../lib/team-live";
 import { palette, statusIcon } from "../themes";
 import { Floating } from "../ui/Floating";
+import { confirmText, pendingConfirmOf } from "../lib/confirm-action";
+import { wrapText } from "../lib/text";
+import { decorativeInterval } from "../lib/motion";
 
 /** Progress bar for the whole run (whole-team pace, honest: iterations only). */
 export function progressBar(iteration: number, max: number, width = 12): string {
@@ -226,6 +229,7 @@ function PromptPanel(props: { role: string; state: TeamAgentRow; crewName?: stri
 export function TeamDetailOverlay() {
   const sid = () => workspace.teamDetailId;
   const status = () => (sid() ? teamsStore.status[sid()!] : undefined);
+  const dims = useTerminalDims();
 
   /** Selection state lives in the workspace: the GLOBAL keymap drives cursor
    * + expansion (overlay verbs were KeyTrap-dead with the composer focused,
@@ -236,7 +240,7 @@ export function TeamDetailOverlay() {
   /** Animation tick for the running-agent frames (only while open). */
   const [tick, setTick] = createSignal(0);
   onMount(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 250);
+    const timer = decorativeInterval(() => setTick((t) => t + 1), 250);
     onCleanup(() => clearInterval(timer));
   });
 
@@ -245,6 +249,12 @@ export function TeamDetailOverlay() {
     return new Map(
       liveAgentsFromRing(id ? (teamsStore.live[id] ?? []) : []).map((a) => [a.role, a]),
     );
+  });
+
+  /** The pending "Cancel team run …?" of this overlay (D5), wrapped. */
+  const confirmRows = createMemo(() => {
+    const pending = pendingConfirmOf("overlay:team");
+    return pending ? wrapText(confirmText(pending), wrapWidthFor(dims().width, 6), 4) : [];
   });
 
   const toggleRole = (role: string) => {
@@ -314,9 +324,24 @@ export function TeamDetailOverlay() {
             )}
           </For>
         </scrollbox>
-        <box height={1} marginTop={1}>
-          <text fg={palette.fgDim}>r run · p pause · R resume · c cancel · l logs · o report · m tailor · O agent tab · Esc close</text>
-        </box>
+        <Show
+          when={confirmRows().length > 0}
+          fallback={
+            <box height={1} marginTop={1}>
+              <text fg={palette.fgDim}>r run · p pause · R resume · c cancel · l logs · o report · m tailor · O agent tab · Esc close</text>
+            </box>
+          }
+        >
+          <box flexDirection="column" flexShrink={0} marginTop={1}>
+            <For each={confirmRows()}>
+              {(row) => (
+                <box height={1} overflow="hidden">
+                  <text fg={palette.accent}>{row}</text>
+                </box>
+              )}
+            </For>
+          </box>
+        </Show>
       </Floating>
     </Show>
   );

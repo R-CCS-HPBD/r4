@@ -1,7 +1,8 @@
 """The session snapshot for the native ``view_op`` emitter.
 
 ``initialize`` and ``load_session`` answer the whole session state: one
-``session.snapshot``. Earlier messages become closed turns.
+``session.snapshot``. Earlier messages become closed turns
+(``view_ops_history``; they were made here until 2026-12-25).
 
 Port of the snapshot half of
 ``packages/r4-console-core/src/project/session.ts`` (lane UX-V1, task v1-03).
@@ -9,6 +10,7 @@ Port of the snapshot half of
 
 from __future__ import annotations
 
+from r4.companion.ui.view_ops_history import history_turns, queued_turn, replay_window_turn
 from r4.companion.ui.view_ops_state import (
     MAIN_KEY,
     Projection,
@@ -18,7 +20,6 @@ from r4.companion.ui.view_ops_state import (
     emit,
     patch_session,
     rec,
-    records,
     session_fields,
     sync_run_state,
     text,
@@ -152,70 +153,6 @@ def settle_plan(p: Projection, at: int, result: Rec) -> None:
     _sync_plan_state(p, at)
 
 
-def _history_turn(turn_id: str, user: str, at: int) -> Rec:
-    """One closed turn of the history, with no blocks yet."""
-    return {
-        "id": turn_id,
-        "user": user,
-        "status": "done",
-        "startedAt": at,
-        "endedAt": at,
-        "blocks": [],
-    }
-
-
-def _history_block(turn: Rec, body: str, at: int) -> Rec:
-    """One text block of a history turn; ``k`` counts its blocks from 1."""
-    blocks = turn["blocks"]
-    return {
-        "id": f"{turn['id']}:b{len(blocks) + 1}",
-        "kind": "text",
-        "state": "ok",
-        "body": body,
-        "startedAt": at,
-        "endedAt": at,
-    }
-
-
-def _last_turn(turns: list[Rec], at: int) -> Rec:
-    """The turn an assistant message belongs to; one with no user line when
-    the history starts with the assistant."""
-    if not turns:
-        turns.append(_history_turn("history-1", "", at))
-    return turns[-1]
-
-
-def history_turns(messages: object, at: int) -> list[Rec]:
-    """Earlier messages as closed turns, in order.
-
-    ``messages`` is the reply's message list; anything that is not a list
-    gives ``[]`` and an item that is not an object is skipped.
-
-    * ``role == "user"`` starts a turn ``{"id", "user": <content>, "status":
-      "done", "startedAt": at, "endedAt": at, "blocks": []}``. Its id is
-      ``message["metadata"]["turn_id"]`` when that is a non-empty string,
-      else ``history-<n>`` with ``n`` = the number of turns so far plus one.
-    * ``role == "assistant"`` with a non-empty string ``content`` appends a
-      block to the last turn: ``{"id": "<turnId>:b<k>", "kind": "text",
-      "state": "ok", "body": <content>, "startedAt": at, "endedAt": at}``,
-      ``k`` counting the turn's blocks from 1. When no turn exists yet, a
-      turn ``history-1`` with user ``""`` is made first.
-    * Any other role, and an assistant message with no text, is skipped.
-      ``content`` that is not a string counts as ``""``.
-    """
-    turns: list[Rec] = []
-    for message in records(messages):
-        body = text(message.get("content"))
-        role = message.get("role")
-        if role == "user":
-            turn_id = text(rec(message.get("metadata")).get("turn_id"))
-            turns.append(_history_turn(turn_id or f"history-{len(turns) + 1}", body, at))
-        elif role == "assistant" and body:
-            turn = _last_turn(turns, at)
-            turn["blocks"].append(_history_block(turn, body, at))
-    return turns
-
-
 def reset_for(p: Projection, sid: str) -> None:
     """Forget every pairing fact: the bridge now speaks for session ``sid``.
 
@@ -257,9 +194,13 @@ def session_reply(p: Projection, at: int, result: Rec) -> None:
     3. ``p.usage_base = usage_summary(result)``.
     4. ``session.snapshot`` with ``session: {"id", "project", "venue",
        "title", "model", "mode", "ctxPct": 0, "state", "detail"}``,
-       ``turns: history_turns(result["messages"], at)``, empty ``tasks`` and
-       ``artifacts``, and the one pending-plan Ask from :func:`_plan_asks`
-       (or no Ask).
+       ``turns``, empty ``tasks`` and ``artifacts``, and the one
+       pending-plan Ask from :func:`_plan_asks` (or no Ask). ``turns`` is
+       (``view_ops_history``, 2026-12-25) the replay-window note when the
+       reply holds only a window of the journal
+       (``replay_window_turn``), then ``history_turns(result["messages"],
+       at)``, then the messages that were queued when the session was saved
+       (``queued_turn`` of ``result["session"]``).
 
        * ``project``: ``result["config"]["project_id"]`` (a string, else ``""``).
        * ``venue``: ``session["venue"]`` when it is a non-empty string,
@@ -295,13 +236,14 @@ def session_reply(p: Projection, at: int, result: Rec) -> None:
         "state": p.sent.state,
         "detail": "full" if venue == "local" else "limited",
     }
+    turns = history_turns(result.get("messages"), at)
     emit(
         p,
         at,
         "session.snapshot",
         {
             "session": session,
-            "turns": history_turns(result.get("messages"), at),
+            "turns": [*replay_window_turn(result, turns, at), *turns, *queued_turn(state, at)],
             "tasks": [],
             "asks": asks,
             "artifacts": [],

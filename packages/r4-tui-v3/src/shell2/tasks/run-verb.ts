@@ -18,25 +18,29 @@ import type { VerbCommand, VerbView } from "../menu/types";
 
 export interface VerbPort {
   /** A bridge RPC; rejects when it fails. */
-  request(method: string, params: Readonly<Record<string, string>>): Promise<unknown>;
+  request(method: string, params: Readonly<Record<string, string | boolean>>): Promise<unknown>;
   toast(text: string): void;
   copy(text: string): void;
   /** Show the Task's Thread (its log). */
   enter(taskId: string): void;
   /** Open a viewer for the verb (lane UX-S6b: `dag`, a job's `logs`, a
-   * team-up's `report`); false when the verb has none for this Task, and
-   * the rows below apply. */
+   * team-up's `report`; since 2026-12-24 a run's or a step's `logs`,
+   * `traces` and `results`); false when the verb has none for this Task,
+   * and the rows below apply. */
   view?(view: VerbView, taskId: string): boolean;
 }
 
 /** `dag` when a viewer port refused it. */
-export const NO_DAG = "no DAG for this task";
+export const NO_DAG = "no graph for this task";
 
 /** The companion command of a job action. */
 export const JOB_SLASH: Readonly<Record<"cancelJob" | "retryJob", string>> = { cancelJob: "/job cancel", retryJob: "/job retry" };
 
-function viewerLater(view: string): string {
-  return `${view === "dag" ? "the DAG" : view} is not in this preview yet (lane UX-S6b)`;
+/** A view verb no viewer took. Until 2026-12-24 this said `traces is not
+ * in this preview yet (lane UX-S6b)`: a lane name is not a reason a user
+ * can act on. It names the thing and what does work. */
+export function noViewer(view: string): string {
+  return `nothing to show for ${view === "dag" ? "the graph" : view} of this task: Enter opens what it has`;
 }
 
 function failure(method: string, err: unknown): string {
@@ -61,8 +65,8 @@ type Runner = (command: VerbCommand, port: VerbPort) => void;
 
 const RUNNERS: Readonly<Record<VerbCommand["kind"], Runner>> = {
   rpc: (command, port) => {
-    const { method, params, done } = command as Extract<VerbCommand, { kind: "rpc" }>;
-    port.request(method, params).then(
+    const { method, params, done, flags } = command as Extract<VerbCommand, { kind: "rpc" }>;
+    port.request(method, flags === undefined ? params : { ...params, ...flags }).then(
       () => port.toast(done),
       (err: unknown) => port.toast(failure(method, err)),
     );
@@ -84,7 +88,7 @@ const RUNNERS: Readonly<Record<VerbCommand["kind"], Runner>> = {
     const { view, taskId } = command as Extract<VerbCommand, { kind: "view" }>;
     if (port.view?.(view, taskId)) return;
     if (view === "logs") port.enter(taskId);
-    else port.toast(port.view && view === "dag" ? NO_DAG : viewerLater(view));
+    else port.toast(port.view && view === "dag" ? NO_DAG : noViewer(view));
   },
   refused: (command, port) => port.toast((command as Extract<VerbCommand, { kind: "refused" }>).reason),
 };

@@ -7,6 +7,7 @@ is never touched.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -229,6 +230,38 @@ def test_invalid_registry_is_not_treated_as_empty(repo: Path) -> None:
         wt.create(repo, "must-not-overwrite")
     assert created.value.code == "registry_invalid"
     assert registry.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "read_error",
+    [PermissionError("denied"), OSError(errno.EIO, "I/O error")],
+    ids=["permission", "io-error"],
+)
+def test_unreadable_registry_is_not_treated_as_empty(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, read_error: OSError
+) -> None:
+    registry = repo / ".r4" / "worktrees" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    original = b"[]\n"
+    registry.write_bytes(original)
+    real_read_text = Path.read_text
+
+    def fail_registry_read(self: Path, *args, **kwargs) -> str:
+        if self == registry:
+            raise read_error
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_registry_read)
+
+    for operation in (
+        lambda: wt.list_worktrees(repo),
+        lambda: wt.create(repo, "must-not-overwrite"),
+        lambda: wt.clean(repo),
+    ):
+        with pytest.raises(wt.WorkspaceError) as refused:
+            operation()
+        assert refused.value.code == "registry_unreadable"
+        assert registry.read_bytes() == original
 
 
 @pytest.mark.parametrize(

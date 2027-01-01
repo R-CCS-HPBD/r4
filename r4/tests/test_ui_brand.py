@@ -15,7 +15,7 @@ def test_chat_banner_text_contains_wordmark_and_copy():
 def test_companion_banner_text_contains_wordmark_and_copy():
     text = brand_banner_text("companion")
     assert "R4 Companion" in text
-    assert "Research with R4. Type /help for commands." in text
+    assert "Research with the UMRS platform. Type /help for commands." in text
     assert "████" in text
 
 

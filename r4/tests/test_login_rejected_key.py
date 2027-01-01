@@ -162,3 +162,35 @@ def test_nothing_typed_at_the_hidden_prompt_says_so(monkeypatch):
     monkeypatch.setattr(getpass, "getpass", lambda prompt="": "  ")
     key, _warning, error = _resolve_api_key_material(argparse.Namespace(api_key_stdin=True))
     assert key is None and "no API key was entered" in error and "stdin" not in error
+
+
+@pytest.mark.parametrize(
+    ("location", "address"),
+    [
+        ("https://gw.example/site/gw/usage/me", "https://gw.example/site"),
+        ("https://gw.example:8443/site/gw/usage/me", "https://gw.example:8443/site"),
+        ("https://other.example/site/gw/usage/me", None),
+        ("http://gw.example/elsewhere", None),
+        ("https://gw.example:bad/", None),
+        (None, None),
+    ],
+)
+def test_a_redirect_to_https_names_the_address_to_use(monkeypatch, location, address):
+    """Before, the check only said "the gateway answered HTTP 301"."""
+    from email.message import Message
+    from urllib.error import HTTPError
+
+    from r4._cli.login import _whoami
+
+    def moved(request, timeout):
+        headers = Message()
+        if location:
+            headers["Location"] = location
+        raise HTTPError(request.full_url, 301, "Moved", headers, io.BytesIO(b""))
+
+    monkeypatch.setattr("r4._http.probe_api_prefix", lambda _url: "/gw")
+    monkeypatch.setattr("r4._no_redirect.open_without_redirect", moved)
+    verdict = _whoami("http://gw.example/site/", {"Authorization": f"Bearer {KEY}"})
+    assert verdict.startswith("unverified: ") and "HTTP 301" in verdict and KEY not in verdict
+    assert ("https" in verdict) is bool(address)
+    assert not address or verdict.endswith(f"r4 auth login --gateway-url {address}`")

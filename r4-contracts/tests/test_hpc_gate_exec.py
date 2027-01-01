@@ -380,6 +380,7 @@ class World:
             "source_sha256": "a" * 64, "run_id": RUN_ID, "input_bucket": IN_BUCKET,
             "output_bucket": OUT_BUCKET, "params": {"project_id": "proj-1", "alpha": 0.5, "beta": None},
             "site_profile_sha256": self.profile_sha, "trusted_image": self.trusted,
+            "plan_digest": "",
             "src_manifest": {"files": files, "entrypoints": {s["name"]: ENTRY for s in steps}},
             "steps": steps, "nonce": secrets.token_hex(16), "issued": now, "expires": now + 3600,
             "max_run_seconds": 7200,
@@ -880,7 +881,7 @@ def test_manifest_json_lists_signed_and_chained_objects(world: World) -> None:
 
 def test_hello_reports_the_site_profile_sha_and_verbs(world: World) -> None:
     out = ok(world.run("hello"))
-    assert out["gate_version"] == "5" and out["site_profile_sha256"] == world.profile_sha
+    assert out["gate_version"] == "6" and out["site_profile_sha256"] == world.profile_sha
     assert out["verbs"] == list(g.VERBS)
     (world.root / "site.json").write_bytes(b"not json")
     assert ok(world.run("hello"))["site_profile_sha256"] == _sha(b"not json")

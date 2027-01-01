@@ -19,17 +19,21 @@
 
 import { type SessionView, tableGet } from "../view/state";
 import { type Task, type TaskState, type TaskUpsertOp, VIEW_VERSION } from "../view/types";
+import { GATE_ACTIVITY, gateActivity } from "./verbs";
 import type {
   AgentSource,
   JobSource,
   LoopIterationSource,
   LoopSource,
+  PlanAgentSource,
   TaskSources,
+  TeamRoleLive,
   TeamRoleSource,
   TeamRunSource,
   TeamSource,
   WorkflowSource,
   WorkflowStepSource,
+  PlanStepSource,
 } from "./sources";
 
 /** The fields a projector owns and therefore clears when its row no longer
@@ -51,13 +55,28 @@ export const taskIds = {
   teamup: (sessionId: string) => `teamup:${sessionId}`,
   /** A TeamService plan run (`team.runs`); its Task kind is `teamup`. */
   teamRun: (runId: string) => `teamrun:${runId}`,
+  /** One agent of a plan run, as its `team_event` lines told it (2026-12-24). */
+  planAgent: (runId: string, agent: string) => `${PLAN_AGENT_PREFIX}${runId}:${agent}`,
   role: (sessionId: string, role: string) => `role:${sessionId}:${role}`,
   loop: (loopId: string) => `loop:${loopId}`,
   iteration: (loopId: string, n: number) => `iteration:${loopId}:${n}`,
   workflow: (executionId: string) => `workflow:${executionId}`,
   step: (executionId: string, name: string) => `step:${executionId}:${name}`,
   job: (id: string) => `job:${id}`,
+  /** The plan of record of session `sid`: the id of the tree's plan node
+   * (`planTaskId`, tree.ts), so the two are one row. */
+  record: (sid: string) => `plan:${sid}`,
+  /** One step of the plan of record (2026-12-24). */
+  recordStep: (sid: string, stepId: string) => `${PLAN_STEP_PREFIX}${sid}:${stepId}`,
 } as const;
+
+/** The id prefix of a step of the plan of record: a `step` Task that no
+ * workflow run owns (no log, no graph, nothing to stop). */
+export const PLAN_STEP_PREFIX = "planstep:";
+
+/** The id prefix of a plan run's agent: an `agent` Task with no child
+ * session of its own (a client opens the run for it, not a Thread). */
+export const PLAN_AGENT_PREFIX = "planagent:";
 
 type Words = Readonly<Record<string, TaskState>>;
 
@@ -93,6 +112,13 @@ const WORDS: Words = {
   skipped: "stopped",
   denied: "stopped",
 };
+
+/** A status word as the screen says it (2026-12-25): the stores spell a
+ * stopped Task `cancelled` or `canceled`, and every row says `stopped`. Any
+ * other word is as it came. */
+export function plainStatus(status: string): string {
+  return /^cancell?ed$/iu.test(status.trim()) ? "stopped" : status;
+}
 
 /** A step that is blocked was never run (`statusForStep` in the TUI's
  * `workflow-graph-projection.ts`); an agent that is blocked waits. */
@@ -217,29 +243,53 @@ export function agentsBySession(agents: readonly AgentSource[], fallbackSid: str
 
 /** An idle role of a live team waits for its turn; of an ended team it
  * ended with the team (a failed team stopped it). */
-function roleState(role: TeamRoleSource, team: TaskState): TaskState {
-  const state = stateOf(role.status, "running");
+function roleState(role: TeamRoleSource, team: TaskState, live: TeamRoleLive | undefined): TaskState {
+  // While a run goes on, the event's word is newer than the poll's.
+  const state = stateOf(live?.status ?? role.status, "running");
   if (state !== "queued" || !taskEnded(team)) return state;
   return team === "done" ? "done" : "stopped";
 }
 
-function roleActivity(role: TeamRoleSource, state: TaskState): string | undefined {
+/** What a role does now: its error when it failed, else the last fact a
+ * `team_event` carried (2026-12-24, TEAM-2), else the task it was given. */
+function roleActivity(role: TeamRoleSource, state: TaskState, live: TeamRoleLive | undefined): string | undefined {
   const error = state === "failed" ? line(role.errors?.at(-1)) : undefined;
-  return error ?? line(role.current_task);
+  return error ?? line(live?.line) ?? line(role.current_task);
 }
 
 function projectRole(team: TeamSource, role: TeamRoleSource, teamState: TaskState): TaskUpsert {
-  const state = roleState(role, teamState);
+  const live = team.fromEvents?.roles?.[role.role];
+  const state = roleState(role, teamState, live);
   return clean({
     id: taskIds.role(team.session_id, role.role),
     parentId: taskIds.teamup(team.session_id),
     kind: "role",
     title: role.role,
-    activity: roleActivity(role, state),
+    activity: roleActivity(role, state, live),
     state,
     steerable: false,
     endedAt: endTime(state, ms(role.last_action_at)),
   });
+}
+
+/** The roles of a team: the rows of its status; before a status was read,
+ * the names its list row or its events gave (2026-12-24, TEAM-6: a team
+ * that ended before this console started had no role rows at all). */
+function teamRoles(team: TeamSource): TeamRoleSource[] {
+  const rows = Object.values(team.agents ?? {});
+  if (rows.length > 0) return rows;
+  const names = new Set([...(team.roles ?? []), ...Object.keys(team.fromEvents?.roles ?? {})]);
+  return [...names].map((role) => ({ role, status: "idle" }));
+}
+
+/** The live fact of a team row (TEAM-2): the role that thinks and what it
+ * last did (`pg: file_write src/fit.py`), else how the last run ended. */
+function teamActivity(team: TeamSource, state: TaskState): string | undefined {
+  const live = team.fromEvents;
+  const active = taskEnded(state) ? undefined : live?.activeRole;
+  if (active === undefined) return line(live?.outcome);
+  const said = line(live?.roles?.[active]?.line);
+  return said === undefined || said === "thinking" ? `${active} thinking` : `${active}: ${said}`;
 }
 
 function iterationProgress(n: number, m: number | null | undefined): { n: number; m: number } | undefined {
@@ -254,32 +304,135 @@ export function projectTeam(team: TeamSource): TaskUpsert[] {
     id: taskIds.teamup(team.session_id),
     kind: "teamup",
     title: team.name || team.session_id,
+    activity: teamActivity(team, state),
     state,
     steerable: false,
     progress: iterationProgress(team.iteration, team.max_iterations),
     startedAt: ms(team.started_at ?? team.created_at),
     endedAt: endTime(state, ms(team.updated_at)),
   });
-  const roles = Object.values(team.agents ?? {});
-  return [head, ...roles.map((role) => projectRole(team, role, state))];
+  return [head, ...teamRoles(team).map((role) => projectRole(team, role, state))];
 }
 
 /** A TeamService plan run (`team.runs`, ADR-092): a `teamup` Task that
  * carries its run id, so its verbs reach `team.plan_cancel` and
  * `team.plan_result`. The rows carry no start time; `updated_at` ends one. */
 export function projectTeamRun(run: TeamRunSource): TaskUpsert {
-  const state = stateOf(run.status, "running");
+  const state = planRunState(run);
   const error = state === "failed" ? line(run.error) : undefined;
+  const counts = planCounts(run);
   return clean({
     id: taskIds.teamRun(run.run_id),
     kind: "teamup",
     title: line(run.name) ?? run.run_id,
-    activity: error ?? line(run.phase),
+    activity: error ?? planActivity(run, counts, state),
     state,
     steerable: false,
+    // Answered of started (2026-12-25): an agent that failed is not done.
+    progress: counts.started > 0 ? { n: counts.ok, m: counts.started } : undefined,
+    startedAt: ms(run.fromEvents?.started_at),
     endedAt: endTime(state, ms(run.updated_at)),
     external: { runId: run.run_id },
   });
+}
+
+/** `partial` is a plan run's own end word (some agents answered, some did
+ * not): the run is over. The contract has no state for it, so the row's
+ * activity starts with the word and `isPartial` reads it (2026-12-25: the
+ * row had the tick of a run that did everything). */
+const PLAN_WORDS: Words = { partial: "done" };
+const PARTIAL = "partial";
+
+/** An ended Task that did only a part of its work: drawn with the warning
+ * mark, not the tick. */
+export function isPartial(task: Pick<Task, "kind" | "state" | "activity">): boolean {
+  return task.kind === "teamup" && task.state === "done" && /^partial(?: · |$)/u.test(task.activity ?? "");
+}
+
+
+function planRunState(run: TeamRunSource): TaskState {
+  return stateOf(run.status, "running", PLAN_WORDS);
+}
+
+export interface PlanCounts {
+  /** Agents started, answered and without an answer (failed or cancelled). */
+  started: number;
+  ok: number;
+  failed: number;
+  /** Tokens spent; undefined when neither the row nor an event says. */
+  tokens?: number;
+}
+
+function agentCount(rows: readonly PlanAgentSource[], statuses: readonly string[]): number {
+  return rows.filter((row) => statuses.includes(row.status)).length;
+}
+
+function liveTokens(rows: readonly PlanAgentSource[]): number | undefined {
+  const spent = rows.map((row) => row.tokens).filter((one): one is number => typeof one === "number");
+  return spent.length > 0 ? spent.reduce((sum, one) => sum + one, 0) : undefined;
+}
+
+function most(...values: readonly (number | null | undefined)[]): number | undefined {
+  const known = values.filter((one): one is number => typeof one === "number");
+  return known.length > 0 ? Math.max(...known) : undefined;
+}
+
+/** The counts of a plan run (2026-12-24, PRUN-1): the row's (`team.runs`),
+ * or what the events of this console add up to when that is more (the
+ * events are ahead of the 5 s poll; a console that attached late has the
+ * row's). */
+export function planCounts(run: TeamRunSource): PlanCounts {
+  const rows = run.fromEvents?.agents ?? [];
+  return {
+    started: most(run.agents?.started, rows.length) ?? 0,
+    ok: most(run.agents?.ok, agentCount(rows, ["ok"])) ?? 0,
+    failed: most(run.agents?.null, agentCount(rows, ["failed", "cancelled"])) ?? 0,
+    tokens: most(run.cost?.tokens, liveTokens(rows)),
+  };
+}
+
+/** `12.3k tok`: the classic `formatTokens` (`lib/plan-live.ts`). */
+export function tokensLabel(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M tok`;
+  return tokens >= 1_000 ? `${(tokens / 1_000).toFixed(1)}k tok` : `${tokens} tok`;
+}
+
+/** `1 failed · 12.3k tok · executing`: what the classic Work pane's plan
+ * row said (`planRowLabel`), in the words of a Task row. The agents done of
+ * started are the row's `n/m`. */
+function planActivity(run: TeamRunSource, counts: PlanCounts, state: TaskState): string | undefined {
+  const parts = [
+    (run.status ?? "").toLowerCase() === PARTIAL ? PARTIAL : undefined,
+    counts.failed > 0 ? `${counts.failed} failed` : undefined,
+    counts.tokens === undefined ? undefined : tokensLabel(counts.tokens),
+    taskEnded(state) ? undefined : (line(run.fromEvents?.line) ?? line(run.phase)),
+  ];
+  return line(parts.filter((part) => part !== undefined).join(" · "));
+}
+
+const AGENT_WORDS: Words = { ok: "done" };
+
+function projectPlanAgent(run: TeamRunSource, row: PlanAgentSource, runState: TaskState): TaskUpsert {
+  const state = under(runState, stateOf(row.status, "running", AGENT_WORDS), "stopped");
+  return clean({
+    id: taskIds.planAgent(run.run_id, row.agent),
+    parentId: taskIds.teamRun(run.run_id),
+    kind: "agent",
+    title: row.agent,
+    activity: line(row.line),
+    state,
+    steerable: false,
+    startedAt: ms(row.started_at),
+    endedAt: endTime(state, ms(row.ended_at ?? run.updated_at)),
+  });
+}
+
+/** A plan run and the agents its events named (2026-12-24, PRUN-2): each
+ * agent is a child Task with its answer's first words, or why it has none. */
+export function projectPlanRun(run: TeamRunSource): TaskUpsert[] {
+  const head = projectTeamRun(run);
+  const state = planRunState(run);
+  return [head, ...(run.fromEvents?.agents ?? []).map((row) => projectPlanAgent(run, row, state))];
 }
 
 // ── Loops ───────────────────────────────────────────────────────────────────
@@ -305,6 +458,14 @@ function projectIteration(loop: LoopSource, row: LoopIterationSource, loopState:
   });
 }
 
+/** `evaluate · 2 findings`: the phase, and the findings so far (2026-12-24,
+ * LOOP-1: the totals of `loops.status` were dropped). */
+function loopActivity(loop: LoopSource): string | undefined {
+  const found = loop.total_findings ?? 0;
+  const findings = found > 0 ? `${found} ${found === 1 ? "finding" : "findings"}` : undefined;
+  return line([line(loop.phase), findings].filter((part) => part !== undefined).join(" · "));
+}
+
 function byIterationNumber(a: LoopIterationSource, b: LoopIterationSource): number {
   return (a.iteration_number ?? 0) - (b.iteration_number ?? 0);
 }
@@ -317,7 +478,7 @@ export function projectLoop(loop: LoopSource): TaskUpsert[] {
     id: taskIds.loop(loop.loop_id),
     kind: "loop",
     title: line(loop.research_goal) ?? loop.loop_id,
-    activity: line(loop.phase),
+    activity: loopActivity(loop),
     state,
     steerable: false,
     progress: iterationProgress(loop.current_iteration, loop.max_iterations),
@@ -343,6 +504,19 @@ function workflowState(run: WorkflowSource): { state: TaskState; note?: string }
   return { state: "stopped", note: line(run.status) };
 }
 
+// `GATE_ACTIVITY` (`verbs.ts`): what a step parked at a manual gate says
+// (`waiting_approval`; its row and its run's row; the verbs `approve gate`
+// and `reject gate` answer it).
+
+function atGate(step: Pick<WorkflowStepSource, "status">): boolean {
+  return (step.status ?? "").toLowerCase() === "waiting_approval";
+}
+
+function stepActivity(step: WorkflowStepSource, state: TaskState): string | undefined {
+  if (state === "failed") return line(step.error);
+  return state === "waiting" && atGate(step) ? GATE_ACTIVITY : undefined;
+}
+
 function projectStep(run: WorkflowSource, step: WorkflowStepSource, runState: TaskState): TaskUpsert {
   // A step that had not ended when its run did was not run to its end.
   const state = under(runState, stateOf(step.status, "queued", STEP_WORDS), "stopped");
@@ -351,7 +525,7 @@ function projectStep(run: WorkflowSource, step: WorkflowStepSource, runState: Ta
     parentId: taskIds.workflow(run.execution_id),
     kind: "step",
     title: step.name,
-    activity: state === "failed" ? line(step.error) : undefined,
+    activity: stepActivity(step, state),
     state,
     steerable: false,
     startedAt: ms(step.started_at),
@@ -359,28 +533,86 @@ function projectStep(run: WorkflowSource, step: WorkflowStepSource, runState: Ta
   });
 }
 
-/** Steps done of steps known, and the step that runs now. */
-function stepProgress(steps: readonly TaskUpsert[]): { progress?: { n: number; m: number }; activity?: string } {
-  if (steps.length === 0) return {};
-  const done = steps.filter((step) => step.state === "done").length;
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The step rows of a list: objects with a non-empty string `name`. */
+function listedSteps(rows: readonly unknown[]): WorkflowStepSource[] {
+  return rows.filter((row): row is WorkflowStepSource => isObject(row) && typeof row.name === "string" && row.name !== "");
+}
+
+/** The step rows of a map by step name (`results.steps` of some records). */
+function mappedSteps(map: Record<string, unknown>): WorkflowStepSource[] {
+  return Object.entries(map)
+    .filter((entry): entry is [string, Record<string, unknown>] => entry[0] !== "" && isObject(entry[1]))
+    .map(([name, row]) => ({ ...row, name }) as WorkflowStepSource);
+}
+
+/**
+ * The steps of a run: its `steps` list (the live statuses), else
+ * `results.steps` as a list or as a map by name, as the run viewer reads
+ * them (`dag-model.ts` `recordRows`). 2026-12-24: only `run.steps` was
+ * read and `.map` was called on it, so a record with its steps under
+ * `results` had no step rows and a map-shaped `steps` threw.
+ */
+export function workflowSteps(run: WorkflowSource): WorkflowStepSource[] {
+  const direct: unknown = run.steps;
+  if (Array.isArray(direct)) return listedSteps(direct);
+  const fromResults: unknown = run.results?.steps;
+  if (Array.isArray(fromResults)) return listedSteps(fromResults);
+  const map = isObject(direct) ? direct : isObject(fromResults) ? fromResults : undefined;
+  return map === undefined ? [] : mappedSteps(map);
+}
+
+function wholeCount(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/** Steps done of the run's steps, and the step that runs or waits now. The
+ * total is the record's own `steps_total` when it is larger than the steps
+ * listed: a record lists a step once it starts, so until 2026-12-24 a
+ * 5-step run read `2/3` (audit WJ-09). */
+function stepProgress(run: WorkflowSource, steps: readonly TaskUpsert[]): { progress?: { n: number; m: number }; activity?: string } {
+  const total = Math.max(steps.length, wholeCount(run.steps_total));
+  if (total === 0) return {};
+  const done = steps.length > 0 ? steps.filter((step) => step.state === "done").length : Math.min(total, wholeCount(run.steps_done));
+  const gate = steps.find((step) => step.activity === GATE_ACTIVITY);
   const current = steps.find((step) => step.state === "running" || step.state === "waiting");
-  return { progress: { n: done, m: steps.length }, activity: current?.title };
+  const activity = gate?.title ? gateActivity(gate.title) : current?.title;
+  return { progress: { n: done, m: total }, activity };
+}
+
+/** What a run says now. One the server calls `waiting_approval` waits for
+ * the user also when its record lists no step at the gate (2026-12-25). */
+function runActivity(state: TaskState, activity: string | undefined): string | undefined {
+  if (state !== "waiting" || activity?.startsWith(GATE_ACTIVITY)) return activity;
+  return GATE_ACTIVITY;
+}
+
+/** `name@version` (ADR-113), the bare name from a record without a
+ * version, the run id when it names no workflow. */
+function workflowTitle(run: WorkflowSource): string {
+  const name = line(run.workflow_name);
+  const version = line(run.workflow_version);
+  if (name === undefined) return run.execution_id;
+  return version === undefined ? name : `${name}@${version}`;
 }
 
 /** A workflow run and its steps, in the order the run lists them. */
 export function projectWorkflow(run: WorkflowSource): TaskUpsert[] {
   const { state, note } = workflowState(run);
-  const steps = (run.steps ?? []).map((step) => projectStep(run, step, state));
-  const now = stepProgress(steps);
+  const steps = workflowSteps(run).map((step) => projectStep(run, step, state));
+  const now = stepProgress(run, steps);
   const error = state === "failed" ? line(run.error) : undefined;
   const head = clean({
     id: taskIds.workflow(run.execution_id),
     kind: "workflow",
-    title: line(run.workflow_name) ?? run.execution_id,
+    title: workflowTitle(run),
     state,
     steerable: false,
     progress: now.progress,
-    activity: error ?? note ?? now.activity,
+    activity: error ?? note ?? runActivity(state, now.activity),
     startedAt: ms(run.started_at),
     endedAt: endTime(state, ms(run.finished_at)),
     external: { runId: run.execution_id },
@@ -390,10 +622,21 @@ export function projectWorkflow(run: WorkflowSource): TaskUpsert[] {
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
 
+/** `attempt 2/3`: the attempts made of the attempts allowed, from the
+ * second attempt on (a first attempt of a job is not news). */
+function attemptText(job: JobSource): string | undefined {
+  const made = Array.isArray(job.attempts) ? job.attempts.length : 0;
+  const max = wholeCount(job.desired_max_attempts);
+  if (made < 2) return undefined;
+  return max > 0 ? `attempt ${made}/${max}` : `attempt ${made}`;
+}
+
+/** `type · venue · attempt 2/3 · reason` (2026-12-24, audit WJ-08: the
+ * row said the type and the reason only). */
 function jobActivity(job: JobSource): string | undefined {
   const reason = line(job.terminalReason) ?? line(job.stateReason);
-  const type = line(job.type);
-  return type && reason ? `${type} · ${reason}` : (type ?? reason);
+  const parts = [line(job.type), line(job.venue), attemptText(job), reason].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 /** A job row. `parentId` is the Task that submitted it, when the caller
@@ -420,6 +663,80 @@ function rows<T>(list: readonly T[] | undefined): readonly T[] {
   return list ?? [];
 }
 
+// ── The plan of record (2026-12-24, audit TODO-2) ───────────────────────────
+
+const RECORD_ENDED: ReadonlySet<TaskState> = new Set(["done", "failed", "stopped"]);
+
+/** The state of the plan: running while a step is, else waiting for the
+ * next one, else how it ended (failed when a step did). */
+function recordState(states: readonly TaskState[]): TaskState {
+  if (states.includes("running")) return "running";
+  if (states.some((state) => !RECORD_ENDED.has(state))) return states.includes("waiting") ? "waiting" : "queued";
+  return states.includes("failed") ? "failed" : "done";
+}
+
+/** The titles of the steps `step` waits for that are not done. */
+function waitsFor(step: PlanStepSource, byId: ReadonlyMap<string, PlanStepSource>): string[] {
+  return (step.depends_on ?? [])
+    .map((id) => byId.get(id))
+    .filter((dep): dep is PlanStepSource => dep !== undefined && stateOf(dep.status ?? undefined, "queued") !== "done")
+    .map((dep) => dep.title || dep.id);
+}
+
+/** What a step says beside its title: its percent while it is under way,
+ * and the unfinished steps it waits for. */
+function recordStepActivity(step: PlanStepSource, state: TaskState, byId: ReadonlyMap<string, PlanStepSource>): string | undefined {
+  const percent = step.progress ?? 0;
+  const under = state === "running" && percent > 0 && percent < 100 ? `${Math.round(percent)}%` : "";
+  const waits = RECORD_ENDED.has(state) ? [] : waitsFor(step, byId);
+  const said = [under, waits.length === 0 ? "" : `after ${waits.join(", ")}`].filter((part) => part !== "").join(" · ");
+  return said === "" ? undefined : said;
+}
+
+function recordStep(sid: string, step: PlanStepSource, byId: ReadonlyMap<string, PlanStepSource>): TaskUpsert {
+  const state = stateOf(step.status ?? undefined, "queued");
+  const parent = step.parent_id != null && byId.has(step.parent_id) ? taskIds.recordStep(sid, step.parent_id) : taskIds.record(sid);
+  return clean({
+    id: taskIds.recordStep(sid, step.id),
+    kind: "step",
+    parentId: parent,
+    title: step.title || step.id,
+    state,
+    steerable: false,
+    activity: recordStepActivity(step, state, byId),
+    // No `startedAt`: a step has only the time it was written into the plan,
+    // and a row would count that as time worked (seen in a frame: `16h58m`
+    // beside a step nobody had started).
+    endedAt: RECORD_ENDED.has(state) ? ms(step.completed_at ?? step.updated_at) : undefined,
+  });
+}
+
+/**
+ * The plan of record of session `sid` as Tasks: the plan node (id
+ * `taskIds.record(sid)`, kind `plan`, progress `done/all` over its leaf
+ * steps, the step under way as its activity), then one `step` Task per step
+ * under its parent step, in the order given. `[]` for a plan with no step.
+ */
+export function projectRecord(sid: string, steps: readonly PlanStepSource[]): TaskUpsert[] {
+  if (steps.length === 0 || sid === "") return [];
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  const tasks = steps.map((step) => recordStep(sid, step, byId));
+  const parents = new Set(steps.map((step) => step.parent_id).filter((id): id is string => id != null && byId.has(id)));
+  const leaves = steps.filter((step) => !parents.has(step.id));
+  const states = leaves.map((step) => stateOf(step.status ?? undefined, "queued"));
+  const now = leaves.find((_, index) => states[index] === "running") ?? leaves.find((_, index) => !RECORD_ENDED.has(states[index] as TaskState));
+  const head = clean({
+    id: taskIds.record(sid),
+    kind: "plan",
+    title: "plan",
+    state: recordState(states),
+    steerable: false,
+    progress: { n: states.filter((state) => state === "done").length, m: leaves.length },
+    activity: now === undefined ? undefined : now.title || now.id,
+  });
+  return [head, ...tasks];
+}
+
 /** Every Task the store rows describe, parents before children. */
 export function projectTasks(sources: TaskSources): TaskUpsert[] {
   return [
@@ -428,7 +745,7 @@ export function projectTasks(sources: TaskSources): TaskUpsert[] {
     ...rows(sources.loops).flatMap(projectLoop),
     ...rows(sources.agents).map(projectAgent),
     ...rows(sources.jobs).map((job) => projectJob(job)),
-    ...rows(sources.plans).map(projectTeamRun),
+    ...rows(sources.plans).flatMap(projectPlanRun),
   ];
 }
 

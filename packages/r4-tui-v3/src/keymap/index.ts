@@ -16,7 +16,7 @@ import { CliRenderEvents } from "@opentui/core";
 import { termSession } from "../terminal/pty-session";
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui";
 import type { Keymap } from "@opentui/keymap";
-import { workspace, actions, activeTab } from "../stores";
+import { workspace, actions, activeTab, setWorkspace } from "../stores";
 import { teamsStore, teamsActions } from "../stores/teams";
 import type { Space } from "../types";
 import {
@@ -48,15 +48,18 @@ import {
   toggleActivityTray,
 } from "../lib/activity-tabs";
 import { loadKeymapOverrides, mergeKeymapOverrides } from "../lib/keymap-config";
+import { cancelSentence } from "../lib/cancel-state";
 import { slashInFlight } from "../lib/slash-in-flight";
 import { localShellRunning, stopLocalShells } from "../lib/local-shell";
 import { getCompanionBridge } from "../bridge/jsonl-client";
 import { paneLayout } from "../lib/pane-layout";
+import { termWidth } from "../lib/term-width";
 import { listChanges, revertPath } from "../lib/git-changes";
 import { editorForEnv } from "../lib/external-editor";
 import { copyText } from "../lib/clipboard";
 import { rotateInteractionMode } from "../lib/interaction-mode";
-import { sessionVerbBlockedForRemoteOnly } from "../lib/session-filters";
+import { planHoldsMode } from "../components/chat-card-keys";
+import { sessionVerbBlockedForRemoteOnly, venueFilterWord } from "../lib/session-filters";
 import { isSubagentSession, openSessionRecord } from "../lib/subagent-navigation";
 import { spawnSync } from "node:child_process";
 import {
@@ -69,8 +72,14 @@ import { redrawScreen } from "../lib/redraw";
 import { isDemoVisuals } from "../lib/console-mode";
 import { scienceActions, scienceStore, selectedProposal } from "../stores/science";
 import { openRunningWorkflowGraph } from "../lib/workflow-graph-open";
+import { askArchiveSession, askStopRemoteSession } from "../lib/session-confirm";
+import { armConfirm } from "../lib/confirm-action";
+import { executionCancelAsk, teamCancelAsk, workConfirm } from "../lib/work-confirm";
+import { runLabelWithDigest } from "../lib/workflow-versions";
 import { CLAIM_RANK, claimantsAbove, keyClaimed, runClaim, type ClaimKey } from "./key-claims";
 import "./store-claims";
+import { keyboardLayerOpen } from "./store-claims";
+import { PANE_FOCUS_KEY } from "../lib/pane-title";
 
 /** Every keymap command: true = consumed, false = yield the key. */
 export type KeyHandler = () => boolean;
@@ -236,17 +245,21 @@ async function execOverlayTraces(id: string): Promise<void> {
   }
 }
 
+/** `x` in the run overlay ends the run, so it asks first (D5; UX review
+ * 2026-12-30: the run list's `c` asked and this key cancelled at once).
+ * The same question as the list's (`executionCancelAsk`), shown in the
+ * overlay, and after `y` the same result line (`cancelSentence`). */
 async function execOverlayCancel(id: string): Promise<void> {
   if (!id) return;
-  const { umrsWorkflowActions } = await import("../stores/umrs-workflow");
-  try {
-    const exec = await umrsWorkflowActions.cancel(id);
-    actions.sendSystemNotice(
-      `cancel ${id.slice(0, 12)} → ${String((exec as unknown as Record<string, unknown>).status ?? "requested")}`,
-    );
-  } catch (err) {
-    actions.sendSystemNotice(`cancel failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  const { umrsWorkflowActions, umrsWorkflowStore } = await import("../stores/umrs-workflow");
+  const exec = umrsWorkflowStore.activeExecutions[id];
+  const run = async (): Promise<void> => {
+    const done = await umrsWorkflowActions.cancel(id);
+    // The status alone reads `cancelled` for a cancel that was only
+    // requested (ADR-139 D-5): say how far the cancel got.
+    actions.sendSystemNotice(`cancel ${id.slice(0, 12)}: ${cancelSentence(done.cancel_state)}`);
+  };
+  armConfirm(workConfirm(executionCancelAsk(id, exec ? runLabelWithDigest(exec) : "workflow"), run, () => {}), "overlay:exec");
 }
 
 function notifyCopy(text: string): void {
@@ -315,8 +328,21 @@ function teamCursorRole(): string | undefined {
   return rows[workspace.teamDetailCursor % Math.max(1, rows.length)];
 }
 
-function teamVerb(verb: "run" | "pause" | "resume" | "cancel" | "report" | "tailor"): KeyHandler {
+function teamVerb(verb: "run" | "pause" | "resume" | "report" | "tailor"): KeyHandler {
   return consume(() => void teamsActions[verb](workspace.teamDetailId ?? ""));
+}
+
+/** D5 (UX review 2026-12-30): c in the team overlay ends the run, so it
+ * asks first; the question is the overlay's footer (the Work pane's `c`
+ * on a team row asks the same thing). */
+function askTeamOverlayCancel(): void {
+  const sid = workspace.teamDetailId;
+  if (!sid) return;
+  const label = teamsStore.status[sid]?.name || "team";
+  armConfirm(
+    workConfirm(teamCancelAsk(sid, label), () => teamsActions.cancel(sid), () => {}),
+    "overlay:team",
+  );
 }
 
 /** Team / workflow-execution overlay verbs (bindings carry `claim`). */
@@ -333,7 +359,7 @@ function overlayVerbHandlers(): Handlers {
     "team-overlay.run": teamVerb("run"),
     "team-overlay.pause": teamVerb("pause"),
     "team-overlay.resume": teamVerb("resume"),
-    "team-overlay.cancel": teamVerb("cancel"),
+    "team-overlay.cancel": consume(askTeamOverlayCancel),
     "team-overlay.logs": consume(() => void teamsActions.logs(workspace.teamDetailId ?? "", 12)),
     "team-overlay.report": teamVerb("report"),
     "team-overlay.tailor": teamVerb("tailor"),
@@ -396,9 +422,9 @@ function chromeHandlers(): Handlers {
     // Cycle chords are modifiers — OK while typing.
     "activity.tab.prev": cycleVisibleActivityTab(-1),
     "activity.tab.next": cycleVisibleActivityTab(1),
-    // Terminal pane (2026-10-03, revised same day): its focus moves BY
-    // MOUSE CLICK ONLY — no key toggles it, so there is no term.* command
-    // here at all. The pane itself opens through the slash verb /term.
+    // Terminal pane (2026-10-03; revised 2026-12-31): there is no term.*
+    // command here. Its focus moves by F8 (`pane.focus.key`, every view)
+    // or by a click. The pane itself opens through the slash verb /term.
   };
 }
 
@@ -473,6 +499,9 @@ function turnHandlers(): Handlers {
     "approval.yes": () => runClaim("approval", "y"),
     "approval.always": () => runClaim("approval", "a"),
     "approval.no": () => runClaim("approval", "n"),
+    // Enter answers the card's marked row (UX review 2026-12-30, D1): the
+    // card decides, the keymap no longer reads Enter as "yes".
+    "approval.enter": () => runClaim("approval", "return"),
   };
 }
 
@@ -505,7 +534,7 @@ function enterTranscriptCursor(): boolean {
  * composer stays live. Tab moves the keys into the docked pane and back
  * out. Views whose space OWNS Tab for its own cycle (research focus,
  * knowledge catalog/verify) keep precedence — their bindings sit earlier in
- * the list. The terminal view never participates (click-only contract). */
+ * the list. Tab never moves the terminal's focus (its shell takes Tab): a click or the pane-focus chord below does. */
 function togglePaneFocus(renderer: CliRenderer): boolean {
   if (workspace.paneView === null || workspace.paneView === "term") return false;
   // Not idle-gated (r2 #67): a draft must not trap the keys in the
@@ -520,10 +549,30 @@ function togglePaneFocus(renderer: CliRenderer): boolean {
   return true;
 }
 
+/** The pane-focus chord (F8): the keys go into the open pane and back, in
+ * every view. Research and Knowledge keep Tab for their own cycle and the
+ * terminal's shell takes Tab, so their titles name this key (UX review
+ * 2026-12-30, tui-classic-persona-23). In the sheet layout there is no chat
+ * beside the pane: the chord closes it, which is the way back to chat. */
+function paneFocusChord(renderer: CliRenderer): boolean {
+  if (workspace.paneView === null) return false;
+  // An overlay above the pane holds the keys: nothing moves under it.
+  if (keyboardLayerOpen()) return false;
+  if (paneLayout(renderer.width) === "sheet") {
+    actions.closePane();
+    return true;
+  }
+  setWorkspace("paneFocus", !workspace.paneFocus);
+  return true;
+}
+
 /** shift+tab: interaction-mode rotation (copilot-cli parity). Research
  * space owns shift+tab for pane focus — defer instead of hijacking it. */
 function rotateMode(): boolean {
   if (workspace.paneView === "research") return false;
+  // A waiting plan card keeps the mode (2027-01-01): its rows are the way
+  // to chat or autopilot, each asked for by name.
+  if (planHoldsMode()) return true;
   void rotateInteractionMode().catch((err) => {
     actions.sendSystemNotice(`mode rotation failed: ${err instanceof Error ? err.message : String(err)}`);
   });
@@ -558,6 +607,7 @@ function transcriptHandlers(renderer: CliRenderer): Handlers {
     "selection.copy": () => copySelection(renderer),
     "mode.rotate": rotateMode,
     "pane.focus.toggle": () => togglePaneFocus(renderer),
+    "pane.focus.key": () => paneFocusChord(renderer),
     "mouse.toggle": () => toggleMouse(renderer),
   };
 }
@@ -670,10 +720,10 @@ function stopSession(): boolean {
     return true;
   }
   if (record.venue !== "frontend") {
-    actions.sendSystemNotice("stop applies to Server (frontend) sessions only");
+    actions.sendSystemNotice("stop applies to Server sessions only");
     return true;
   }
-  void import("../bridge/venue-bridge").then((m) => m.stopRemoteSession(record.id));
+  askStopRemoteSession(record);
   return true;
 }
 
@@ -683,7 +733,9 @@ function stopSession(): boolean {
  * the draft — left on the pane, its letters ran verbs (d archived). */
 function renameSessionDraft(record: { id: string }): void {
   actions.setPendingChatDraft(`/sessions rename ${record.id} `);
-  if (workspace.paneFocus) actions.togglePaneFocus();
+  // A full-screen pane hides the composer: it closes, so the draft shows.
+  if (paneLayout(termWidth()) === "sheet") actions.closePane();
+  else if (workspace.paneFocus) actions.togglePaneFocus();
 }
 
 /** Wave D: sessions pane verbs (pane-focused, A4 grammar). */
@@ -697,13 +749,14 @@ function sessionsHandlers(): Handlers {
     // journal probe (disabled-with-reason, never a dead button).
     "sessions.new": inPane("sessions", consume(() => actions.openVenuePicker())),
     "sessions.filter.state": sessionFilter(() => `sessions state filter → ${actions.cycleSessionStateFilter()}`),
-    "sessions.filter.venue": sessionFilter(() => `sessions venue filter → ${actions.cycleSessionVenueFilter()}`),
+    "sessions.filter.venue": sessionFilter(() => `sessions venue filter → ${venueFilterWord(actions.cycleSessionVenueFilter())}`),
     "sessions.filter.archived": sessionFilter(
       () => `sessions archives ${actions.toggleSessionArchived() ? "shown" : "hidden"}`,
     ),
     "sessions.rename": sessionVerb(renameSessionDraft, "rename"),
     "sessions.pin": sessionVerb((r) => void sessionsBridge().then((m) => m.pinSession(r.id, !r.pinned)), "pin"),
-    "sessions.archive": sessionVerb((r) => void sessionsBridge().then((m) => m.archiveSession(r.id)), "archive"),
+    // D5 (UX review 2026-12-30): d asks first and names the session.
+    "sessions.archive": sessionVerb(askArchiveSession, "archive"),
     "sessions.stop": inPane("sessions", stopSession),
     "sessions.export": sessionVerb((r) => void sessionsBridge().then((m) => m.exportSession(r.id)), "export"),
   };
@@ -860,8 +913,8 @@ function overlayBindings(): R4Binding[] {
     { key: "y", cmd: "approval.yes", ...approval },
     { key: "a", cmd: "approval.always", ...approval },
     { key: "n", cmd: "approval.no", ...approval },
-    { key: "return", cmd: "approval.yes", ...approval },
-    { key: "enter", cmd: "approval.yes", ...approval },
+    { key: "return", cmd: "approval.enter", ...approval },
+    { key: "enter", cmd: "approval.enter", ...approval },
   ];
 }
 
@@ -1002,6 +1055,7 @@ export function defaultBindings(): R4Binding[] {
     // yields Tab to its claimants; a plain draft no longer keeps the keys
     // in the composer (r2 #67).
     { key: "tab", cmd: "pane.focus.toggle" },
+    { key: PANE_FOCUS_KEY, cmd: "pane.focus.key" },
   ];
 }
 

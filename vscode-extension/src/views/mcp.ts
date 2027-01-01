@@ -9,6 +9,8 @@ import {
   type MCPServer,
   type MCPTool,
 } from "../gateway-client";
+import { applyRow, loadFailed, namedErrorRow, type LoadListener, type ServerNamer } from "./row-item";
+import { mcpAppsTooltip, mcpServerRow, spokenRow, type RowSpec } from "./tree-rows";
 
 export type McpAppsState = "disconnected" | "connecting" | "active";
 
@@ -24,7 +26,13 @@ export class MCPTreeProvider
   private mcpAppsState: McpAppsState = "disconnected";
   private mcpAppsUrl?: string;
 
-  constructor(private readonly getClient: () => GatewayClient | undefined) {}
+  constructor(
+    private readonly getClient: () => GatewayClient | undefined,
+    /** Told how each load ended, so the status bar item follows the list. */
+    private readonly onLoad?: LoadListener,
+    /** Names the server in use for the row of a list that could not be loaded. */
+    private readonly where?: ServerNamer,
+  ) {}
 
   getTreeItem(element: MCPTreeItem): vscode.TreeItem {
     if (element instanceof McpAppsStatusItem) {
@@ -39,7 +47,8 @@ export class MCPTreeProvider
         element.state === "active" ? "plug" : element.state === "connecting" ? "sync~spin" : "unplug",
       );
       item.contextValue = `mcp-apps-${element.state}`;
-      item.tooltip = `MCP Apps SSE: ${element.state}${element.url ? "\n" + element.url : ""}`;
+      item.tooltip = mcpAppsTooltip(element.state, element.url);
+      item.accessibilityInformation = { label: spokenRow("MCP Apps", String(item.description), "press Enter to connect") };
       item.command = {
         command: "r4.activateMcpApps",
         title: "Activate MCP Apps",
@@ -52,9 +61,9 @@ export class MCPTreeProvider
   async getChildren(element?: MCPTreeItem): Promise<MCPTreeItem[]> {
     const client = this.getClient();
     if (!client) {
-      return [
-        new MCPServerItem("Not connected", "Login first", "mcp-offline", []),
-      ];
+      // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+      // viewsWelcome) is shown instead, with the button that signs in.
+      return [];
     }
 
     // Public sources have no MCP control plane. Show an intentional placeholder
@@ -70,73 +79,31 @@ export class MCPTreeProvider
       ];
     }
 
-    // Root level: show McpApps status first, then servers
-    if (!element) {
-      const statusItems: MCPTreeItem[] =
-        [new McpAppsStatusItem(this.mcpAppsState, this.mcpAppsUrl)];
-
-      try {
-        const [servers, tools] = await Promise.all([
-          client.listMCPServers(),
-          client.listMCPTools(),
-        ]);
-        this.servers = servers;
-
-        // Group tools by server, collect orphans
-        const serverToolMap = new Map<string, MCPTool[]>();
-        this.standaloneTools = [];
-        for (const t of tools) {
-          const key = t.server ?? "";
-          if (key) {
-            const arr = serverToolMap.get(key) ?? [];
-            arr.push(t);
-            serverToolMap.set(key, arr);
-          } else {
-            this.standaloneTools.push(t);
-          }
-        }
-
-        const items: MCPTreeItem[] = [];
-
-        for (const srv of this.servers) {
-          const key = srv.name ?? srv.server_id ?? "";
-          const srvTools = serverToolMap.get(key) ?? srv.tools ?? [];
-          const statusIcon =
-            srv.status === "healthy" ? "$(pass)" : srv.status === "unhealthy" ? "$(error)" : "$(question)";
-          items.push(
-            new MCPServerItem(
-              srv.name,
-              `${statusIcon} ${srv.status ?? "unknown"} · ${srvTools.length} tools`,
-              "mcp-server",
-              srvTools,
-            ),
-          );
-        }
-
-        // Show standalone tools that don't belong to any server
-        for (const t of this.standaloneTools) {
-          items.push(new MCPToolItem(t));
-        }
-
-        return [...statusItems, ...items];
-      } catch (err: unknown) {
-        const detail = err instanceof Error ? err.message : "Check Gateway connection";
-        return [
-          new MCPServerItem("Error loading MCP", detail, "mcp-error", []),
-        ];
-      }
-    }
-
+    if (!element) return this.rootItems(client);
     // Children of a server: its tools
-    if (element instanceof MCPServerItem) {
-      return element.tools.map((t) => new MCPToolItem(t));
-    }
+    return element instanceof MCPServerItem ? element.tools.map((t) => new MCPToolItem(t)) : [];
+  }
 
-    if (element instanceof McpAppsStatusItem) {
-      return [];
+  /** Root level: the MCP Apps status first, then the servers, then tools of no server. */
+  private async rootItems(client: GatewayClient): Promise<MCPTreeItem[]> {
+    try {
+      const [servers, tools] = await Promise.all([
+        client.listMCPServers(),
+        client.listMCPTools(),
+      ]);
+      this.servers = servers;
+      const grouped = groupTools(tools);
+      this.standaloneTools = grouped.standalone;
+      this.onLoad?.({ ok: true });
+      return [
+        new McpAppsStatusItem(this.mcpAppsState, this.mcpAppsUrl),
+        ...servers.map((srv) => serverRowItem(srv, grouped.byServer)),
+        ...grouped.standalone.map((t) => new MCPToolItem(t)),
+      ];
+    } catch (err: unknown) {
+      this.onLoad?.(loadFailed(err));
+      return [serverItem(await namedErrorRow("mcp", "MCP servers and tools", err, this.where), [])];
     }
-
-    return [];
   }
 
   setMcpAppsState(state: McpAppsState, url?: string): void {
@@ -152,6 +119,29 @@ export class MCPTreeProvider
   dispose(): void {
     this._onDidChange.dispose();
   }
+}
+
+/** Tools by the server they belong to; those of no server apart. */
+function groupTools(tools: MCPTool[]): { byServer: Map<string, MCPTool[]>; standalone: MCPTool[] } {
+  const byServer = new Map<string, MCPTool[]>();
+  const standalone: MCPTool[] = [];
+  for (const t of tools) {
+    const list = t.server ? byServer.get(t.server) ?? [] : standalone;
+    list.push(t);
+    if (t.server) byServer.set(t.server, list);
+  }
+  return { byServer, standalone };
+}
+
+/** One server: the status is the row's icon and a word (`$(icon)` is not drawn in a description). */
+function serverRowItem(srv: MCPServer, byServer: Map<string, MCPTool[]>): MCPServerItem {
+  const tools = byServer.get(srv.name ?? srv.server_id ?? "") ?? srv.tools ?? [];
+  return serverItem(mcpServerRow(srv, tools.length), tools);
+}
+
+/** A server row, or the row said in its place when the list could not be loaded. */
+function serverItem(spec: RowSpec, tools: MCPTool[]): MCPServerItem {
+  return applyRow(new MCPServerItem(spec.label, spec.description, spec.contextValue, tools), spec);
 }
 
 export class MCPServerItem extends vscode.TreeItem {
@@ -184,6 +174,7 @@ export class MCPToolItem extends vscode.TreeItem {
     this.description = tool.description;
     this.contextValue = "mcp-tool";
     this.iconPath = new vscode.ThemeIcon("symbol-method");
+    this.accessibilityInformation = { label: spokenRow(tool.name ?? "", "MCP tool", tool.description) };
     this.tooltip = new vscode.MarkdownString(
       `**${tool.name}**\n\n${tool.description}${tool.server ? `\n\n*Server: ${tool.server}*` : ""}`,
     );

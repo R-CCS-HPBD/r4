@@ -60,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
 import shutil
 import stat
@@ -172,7 +173,7 @@ def _validate_manifest_field_types(data: dict[str, Any]) -> None:
         value = data.get(field_name, 0)
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(f"Manifest field '{field_name}' must be an integer")
-        if field_name != "embedding_dimension" and value < 0:
+        if value < 0:
             raise ValueError(f"Manifest field '{field_name}' must be a nonnegative integer")
 
 
@@ -273,23 +274,48 @@ def _validate_manifest_object_entries(entries: Any, field_path: str) -> None:
             raise ValueError(f"Manifest {field_path} entry {index} must be an object")
 
 
+def _validate_embedding_model_ids(entries: Any) -> None:
+    """Require model ids: UMRS exports an embedding member as its id string."""
+    if not isinstance(entries, list):
+        return
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, str) or not entry:
+            raise ValueError(
+                f"Manifest catalog.members.embedding_models entry {index} "
+                "must be a non-empty string"
+            )
+
+
+def _validate_contributors(entries: Any, field_path: str) -> None:
+    """Require names, which UMRS exports, or objects that describe one."""
+    if not isinstance(entries, list):
+        return
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, (str, dict)) or not entry:
+            raise ValueError(
+                f"Manifest {field_path} entry {index} must be a non-empty string or an object"
+            )
+
+
 def _validate_nested_manifest_object_entries(data: dict[str, Any]) -> None:
     """Validate object entries in ownership, catalog provenance, and member arrays."""
     ownership = data.get("ownership")
     if isinstance(ownership, dict):
-        _validate_manifest_object_entries(ownership.get("contributors"), "ownership.contributors")
+        _validate_contributors(ownership.get("contributors"), "ownership.contributors")
 
     catalog = data.get("catalog")
     if not isinstance(catalog, dict):
         return
-    for field_name in ("redaction_rules", "change_notes", "contributors"):
+    _validate_contributors(catalog.get("contributors"), "catalog.contributors")
+    for field_name in ("redaction_rules", "change_notes"):
         _validate_manifest_object_entries(catalog.get(field_name), f"catalog.{field_name}")
     members = catalog.get("members")
     if isinstance(members, dict):
-        for field_name in ("graphs", "skills", "mcp_servers", "embedding_models"):
+        for field_name in ("graphs", "skills", "mcp_servers"):
             _validate_manifest_object_entries(
                 members.get(field_name), f"catalog.members.{field_name}"
             )
+        _validate_embedding_model_ids(members.get("embedding_models"))
 
 
 def _validate_identity_normalizations(data: dict[str, Any]) -> None:
@@ -1133,7 +1159,59 @@ def _table_path(bundle_dir: Path, table_name: str, entry: dict[str, Any]) -> Pat
     return path
 
 
-def _validate_table_rows(bundle_dir: Path, tables: dict[str, Any]) -> None:
+def _declared_embedding_dimension(
+    manifest_data: dict[str, Any], manifest: KnowledgeBundleManifest
+) -> int | None:
+    """Return an explicit usable dimension, leaving legacy unpinned bundles exempt."""
+    embedding = manifest_data.get("embedding")
+    pin_dimensions = embedding.get("dimensions", 0) if isinstance(embedding, dict) else 0
+    legacy_dimensions = manifest_data.get("embedding_dimension", 0)
+    if manifest.embedding_dimension <= 0:
+        return None
+    if pin_dimensions > 0 or legacy_dimensions > 0:
+        return manifest.embedding_dimension
+    return None
+
+
+def _is_finite_real(value: Any) -> bool:
+    """Return whether a JSON value is an accepted embedding component."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return not isinstance(value, float) or math.isfinite(value)
+
+
+def _validate_embedding_row(
+    table_name: str,
+    row: dict[str, Any],
+    line_number: int,
+    embedding_dimension: int | None,
+) -> None:
+    """Validate vector values and their length against an explicit declaration."""
+    if table_name not in {"embeddings", "node_embeddings"}:
+        return
+    vector = (
+        row.get("embedding")
+        if table_name == "node_embeddings"
+        else row.get("vector", row.get("embedding"))
+    )
+    if not isinstance(vector, list):
+        return
+    for index, value in enumerate(vector):
+        if not _is_finite_real(value):
+            raise ValueError(
+                f"Bundle table '{table_name}' line {line_number}: "
+                f"embedding value at index {index} must be a finite real number"
+            )
+    if embedding_dimension is not None and len(vector) != embedding_dimension:
+        raise ValueError(
+            f"Bundle table '{table_name}' line {line_number}: embedding dimension mismatch "
+            f"(manifest declares {embedding_dimension}, found {len(vector)})"
+        )
+
+
+def _validate_table_rows(
+    bundle_dir: Path, tables: dict[str, Any], embedding_dimension: int | None = None
+) -> None:
     """Validate declared JSONL rows and counts for tables without digest pins."""
     for table_name, entry in tables.items():
         path = _table_path(bundle_dir, table_name, entry)
@@ -1152,6 +1230,7 @@ def _validate_table_rows(bundle_dir: Path, tables: dict[str, Any]) -> None:
                     raise ValueError(
                         f"Bundle table '{table_name}' line {line_number}: expected a JSON object"
                     )
+                _validate_embedding_row(table_name, row, line_number, embedding_dimension)
                 actual += 1
         declared = entry.get("count")
         if "sha256" not in entry and declared is not None and declared != actual:
@@ -1214,9 +1293,9 @@ def _validate_raw_manifest_scalars(raw: Any) -> None:
         return
     if not isinstance(raw.get("included", False), bool):
         raise ValueError("Manifest field 'raw.included' must be a boolean")
-    count = raw.get("count", 0)
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        raise ValueError("Manifest field 'raw.count' must be a nonnegative integer")
+    _validate_nested_manifest_count(raw.get("count", 0), "raw.count")
+    if "bytes" in raw:
+        _validate_nested_manifest_count(raw["bytes"], "raw.bytes")
 
 
 def _require_raw_table_when_included(bundle_dir: Path, raw: Any) -> None:
@@ -1243,6 +1322,18 @@ def _raw_directory(bundle_dir: Path) -> Path:
     return raw_dir
 
 
+def _validate_raw_totals(raw: Any, actual: int, actual_bytes: int) -> None:
+    """Check the optional manifest totals against the raw-object rows."""
+    declared = raw.get("count", 0) if isinstance(raw, dict) else 0
+    if declared != actual:
+        raise ValueError(f"raw object count mismatch: manifest declares {declared}, found {actual}")
+    declared_bytes = raw.get("bytes") if isinstance(raw, dict) else None
+    if declared_bytes is not None and declared_bytes != actual_bytes:
+        raise ValueError(
+            f"raw byte-count mismatch: manifest declares {declared_bytes}, found {actual_bytes}"
+        )
+
+
 def _validate_raw_objects(bundle_dir: Path) -> None:
     """Validate listed payloads and reject unlisted regular files under raw/."""
     raw_dir = _raw_directory(bundle_dir)
@@ -1250,6 +1341,7 @@ def _validate_raw_objects(bundle_dir: Path) -> None:
     listed = set()
     seen_rows: set[str] = set()
     actual = 0
+    actual_bytes = 0
     for row in _iter_optional(bundle_dir / RAW_TABLE_FILENAME):
         if not isinstance(row, dict):
             raise ValueError("raw object row must be a JSON object")
@@ -1257,14 +1349,13 @@ def _validate_raw_objects(bundle_dir: Path) -> None:
         _reject_duplicate_raw_row(row, seen_rows)
         listed.add(row["content_hash"])
         actual += 1
+        actual_bytes += row["size_bytes"]
 
     manifest_data = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
     raw = manifest_data.get("raw", {})
     _validate_raw_manifest_scalars(raw)
     _require_raw_table_when_included(bundle_dir, raw)
-    declared = raw.get("count", 0) if isinstance(raw, dict) else 0
-    if declared != actual:
-        raise ValueError(f"raw object count mismatch: manifest declares {declared}, found {actual}")
+    _validate_raw_totals(raw, actual, actual_bytes)
 
     if not raw_dir.is_dir():
         return
@@ -1297,10 +1388,18 @@ def validate_bundle(bundle_path: Path) -> KnowledgeBundleManifest:
             raise FileNotFoundError(f"Knowledge bundle not found: {reader.bundle_path}")
 
         # 2. Validate manifest format and schema
-        manifest = reader.read_manifest()
+        manifest_path = reader._work_dir / MANIFEST_FILENAME
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"Manifest not found in bundle: {manifest_path}")
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = KnowledgeBundleManifest.from_dict(manifest_data)
         _check_manifest_contract(manifest)
         _validate_table_digests(reader._work_dir, manifest.tables)
-        _validate_table_rows(reader._work_dir, manifest.tables)
+        _validate_table_rows(
+            reader._work_dir,
+            manifest.tables,
+            _declared_embedding_dimension(manifest_data, manifest),
+        )
         _validate_raw_objects(reader._work_dir)
         # 3. Validate content integrity (embeddings are counted, not held)
         entities, relations = reader.read_graph()
@@ -1311,6 +1410,8 @@ def validate_bundle(bundle_path: Path) -> KnowledgeBundleManifest:
             "relations": len(relations),
             "catalog objects": len(reader.read_catalog()),
         }
+        if manifest.tables:
+            _validate_schema_final_count_claims(manifest, actual)
         _warn_count_mismatches(manifest, actual)
         return manifest
     finally:
@@ -1345,6 +1446,18 @@ def _declared_counts(manifest: KnowledgeBundleManifest) -> dict[str, int | None]
         "catalog objects": getattr(manifest, "catalog_object_count", None),
     }
     return {name: n for name, n in declared.items() if n is not None and (n or legacy_only)}
+
+
+def _validate_schema_final_count_claims(
+    manifest: KnowledgeBundleManifest, actual: dict[str, int]
+) -> None:
+    """Reject nonzero legacy count claims that contradict schema-final tables."""
+    for name, declared in _declared_counts(manifest).items():
+        if declared != actual.get(name, 0):
+            raise ValueError(
+                f"Bundle count mismatch: manifest reports {declared} {name}, "
+                f"found {actual.get(name, 0)}"
+            )
 
 
 def _warn_count_mismatches(manifest: KnowledgeBundleManifest, actual: dict[str, int]) -> None:

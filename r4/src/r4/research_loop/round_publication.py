@@ -11,8 +11,10 @@ Pure: no I/O, no client. The only clock read is the timestamps.
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from datetime import datetime, timezone
+from html import unescape
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence
 
 if TYPE_CHECKING:
@@ -32,6 +34,10 @@ _MARKDOWN_ESCAPES = str.maketrans(
         "<": "\\<",
         ">": "\\>",
     }
+)
+_REFERENCE_SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+._-]*):")
+_SAFE_EVIDENCE_SCHEMES = frozenset(
+    {"artifact", "catalog", "http", "https", "knowledge_proposal", "team_run"}
 )
 
 
@@ -246,6 +252,16 @@ def _markdown_literal(value: Any, *, statement: bool = False) -> str:
     return escaped
 
 
+def _markdown_evidence_reference(value: Any) -> str:
+    """Link known evidence schemes; render every other URI scheme as text."""
+    reference = _markdown_literal(value)
+    scheme_value = re.sub(r"[\x00-\x1f\x7f]", "", unescape(str(value)))
+    match = _REFERENCE_SCHEME.match(scheme_value.lstrip())
+    if match is not None and match.group(1).lower() not in _SAFE_EVIDENCE_SCHEMES:
+        return reference
+    return f"[{reference}]({reference})"
+
+
 def _claim_markdown(claim: Mapping[str, Any], number: int) -> list[str]:
     """Render one claim and its evidence without adding research metadata."""
     lines = [
@@ -257,8 +273,8 @@ def _claim_markdown(claim: Mapping[str, Any], number: int) -> list[str]:
         "",
     ]
     for evidence in claim["evidence"]:
-        reference = _markdown_literal(evidence["ref"])
-        lines.append(f"- [{reference}]({reference}) — score: {evidence['score']}")
+        reference = _markdown_evidence_reference(evidence["ref"])
+        lines.append(f"- {reference} — score: {evidence['score']}")
     lines.append("")
     return lines
 

@@ -181,7 +181,7 @@ Surfaces A and B are **independent agent stacks**. They share only
 | File | Responsibility |
 |---|---|
 | `extension.ts` | `activate()`; registers all four surfaces, six tree views, ~30 commands; TLS config; `resolveCliPath()`; provisioning reconciliation |
-| `auth.ts` | `AuthManager` — Gateway URL + JWT from settings / CLI `sources.json` / SecretStorage. Live CLI api_key wins over the SecretStorage snapshot |
+| `auth.ts` | `AuthManager` — Gateway URL + JWT from settings / CLI `sources.json` / SecretStorage. Live CLI api_key, or the OIDC token in `tokens.json` that the source names, wins over the SecretStorage snapshot. A stored credential is returned only for the gateway it was made for (`credentialMayGo`) |
 | `gateway-client.ts` | `GatewayClient` — **the only egress point**. Node `http`/`https` (not fetch). `GatewayError{status, body}`. `chatCompletionStream()`, `callMCPTool()`, `listEndpoints/Models/Jobs/Workflows` |
 | `chat-participant.ts` | Surface A. Command routing, plan-mode state machine (`resolvePlanState`), single-render of engine output |
 | `agent-engine.ts` | Surface A loop: stream → accumulate `tool_calls` → execute → feed back, max 10 rounds. Owns B8 trimming, B9 dedup, B10 tool-rejection fallback, B11 failure recovery, B13 usage, B14 follow-ups |

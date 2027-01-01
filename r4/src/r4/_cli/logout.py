@@ -79,7 +79,7 @@ def _clear_source_row_key(profile: str) -> bool:
 
 def _stored_login_secrets(profile: str) -> set[str]:
     """The credential values stored for ``profile`` (auth store + its row)."""
-    from ..auth import APIKeyManager, TokenStore
+    from ..auth import APIKeyManager, TokenStore, row_secret
     from ..source import get_source_store
 
     secrets: set[str] = set()
@@ -87,7 +87,7 @@ def _stored_login_secrets(profile: str) -> set[str]:
     key = profiles.get(profile, {}).get("api_key") if isinstance(profiles, dict) else None
     token = TokenStore().load(profile)
     row = get_source_store().get(profile)
-    row_key = row.api_key if row is not None and row.kind == "platform" else None
+    row_key = row_secret(row) if row is not None and row.kind == "platform" else None
     for value in (key, token.access_token if token else None, row_key):
         if isinstance(value, str) and value:
             secrets.add(value)
@@ -134,6 +134,18 @@ def _purge_login_copies(secrets: set[str]) -> bool:
         return False
     purged = _purge_auth_store_copies(secrets)
     return _purge_source_row_copies(secrets) or purged
+
+
+def _forget_ended_logins() -> None:
+    """Rows whose login is no longer stored stop naming it."""
+    from ..auth import TokenStore
+    from ..source import get_source_store
+
+    store, logins = get_source_store(), TokenStore().list_profiles()
+    for row in store.list():
+        if row.login_profile and row.login_profile not in logins:
+            row.login_profile = None
+            store.add(row)
 
 
 def _profile_session_urls(profile: str) -> set[str]:
@@ -258,26 +270,61 @@ def _clear_stored_login(profile: str, manager: AuthManager) -> bool:
     cleared = manager.logout() or cleared
     cleared = _clear_source_row_key(profile) or cleared
     _clear_umrs_token(profile)
-    return _purge_login_copies(secrets) or cleared
+    cleared = _purge_login_copies(secrets) or cleared
+    _forget_ended_logins()
+    return cleared
+
+
+def _clear_site_login(name: str, manager: AuthManager) -> bool:
+    """Delete the local copies of a site login that ends with another one's. A
+    key that the person stored there too is not part of it, and stays."""
+    from ..source import get_source_store
+
+    row = get_source_store().get(name)
+    if manager.stored_api_key() or (row is not None and row.api_key):
+        return manager.token_store.delete(name)
+    return _clear_stored_login(name, manager)
+
+
+def _note_other_logins() -> None:
+    from ..auth import TokenStore
+    from ..source_context import url_host
+
+    for grant in TokenStore().grants():
+        host = url_host(grant.url)
+        print(
+            f"ℹ {grant.username} is still logged in at {host}, for every site there. To end "
+            f"that login: r4 auth logout --profile {host}"
+        )
 
 
 def _logout(profile: str, *, revoke_server_session: bool = False) -> None:
     """Clear every stored copy of the profile's login and say what happened.
 
     Never sends a credential (stab cycle 3, 2026-10-22), except with
-    ``revoke_server_session`` and a proven match (:func:`_revoke`).
+    ``revoke_server_session`` and a proven match (:func:`_revoke`), and the
+    grant of a login service to that service, which ends it (ADR-137 D-6).
     """
     from ..auth import get_auth_manager
+    from .site_login import ending_login
 
     manager = get_auth_manager(profile)
     proof = manager.revocation_credential() if revoke_server_session else None
-    cleared = _clear_stored_login(profile, manager)
-    sessions = list(manager.forgotten_curve_sessions) + _forget_profile_sessions(profile)
+    # The one login of a login service opened several sites: all of it ends.
+    with ending_login(profile) as logins:
+        cleared = _clear_stored_login(profile, manager) or logins is not None
+        sessions = list(manager.forgotten_curve_sessions) + _forget_profile_sessions(profile)
+        for name in {*(logins or ())} - {profile}:
+            manager = get_auth_manager(name)
+            _clear_site_login(name, manager)
+            sessions += list(manager.forgotten_curve_sessions) + _forget_profile_sessions(name)
+    _forget_ended_logins()
     _end_sessions(sessions, proof)
     if cleared:
         print(f"✓ Logged out from profile: {profile}")
     else:
         print(f"ℹ Already logged out (profile: {profile})")
+    _note_other_logins()
 
 
 _REVOKE_HELP = (
@@ -311,7 +358,10 @@ class LogoutCommand(CommandHandler):
     """``r4 logout`` — clear stored credentials for a profile."""
 
     name = "logout"
-    help = "Clear credentials (local only; sends nothing without --revoke-server-session)"
+    help = (
+        "Clear credentials (sends nothing without --revoke-server-session, except to end a "
+        "login at the login service that gave it)"
+    )
 
     def register(self, subparsers) -> ArgumentParser:
         p = subparsers.add_parser(self.name, help=self.help)

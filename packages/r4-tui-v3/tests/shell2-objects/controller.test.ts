@@ -18,12 +18,14 @@ import {
   clearObjectState,
   discloseObject,
   discloseRow,
+  discloseTurn,
   focusObject,
   initialObjectState,
   moveObjectFocus,
   objectAt,
   objectKey,
   objectMenu,
+  objectTitle,
   rowObjectId,
   resolveObjectAction,
   updateObjectSelection,
@@ -362,7 +364,12 @@ describe("actual-owner object actions", () => {
     expect(commands).toContain("open_thread");
     expect(commands).toContain("dag");
     expect(commands).toContain("copy_id");
-    expect(commands).not.toContain("logs");
+    // 2026-12-24 (lane runs, audit WJ-02): a run's `logs` is its log viewer
+    // (`workflow.logs`), so it is offered beside `open Thread`. Until then it
+    // had no viewer and was left out as a second way to open the Thread.
+    expect(commands).toContain("logs");
+    expect(resolveObjectAction(selection, "logs", "t1/wf")).toMatchObject({ kind: "open_viewer", target: { kind: "runlog", executionId: "run-1" } });
+    expect(commandOf(resolveObjectAction(selection, "results", "t1/wf"))).toMatchObject({ kind: "view", view: "results", taskId: "workflow:run-1" });
   });
 
   test("supported job retry returns the existing adapter command; unsupported retry is explicit", () => {
@@ -422,8 +429,8 @@ describe("actual-owner object actions", () => {
 
   test("turn/block copy_id copies only the exact raw id", () => {
     const selection = selectionOf(failedTurn().view);
-    expect(commandOf(resolveObjectAction(selection, "copy_id", "footer:t1"))).toEqual({ kind: "copy", text: "t1", done: "copied t1" });
-    expect(commandOf(resolveObjectAction(selection, "copy_id", "t1/text"))).toEqual({ kind: "copy", text: "t1/text", done: "copied t1/text" });
+    expect(commandOf(resolveObjectAction(selection, "copy_id", "footer:t1"))).toEqual({ kind: "copy", text: "t1", done: "copied the id of this turn: t1" });
+    expect(commandOf(resolveObjectAction(selection, "copy_id", "t1/text"))).toEqual({ kind: "copy", text: "t1/text", done: "copied the id of this row: t1/text" });
   });
 
   test("an untrusted external id cannot smuggle controls into a copy action", () => {
@@ -437,9 +444,85 @@ describe("actual-owner object actions", () => {
     const failed = selectionOf(failedTurn().view);
     expect(resolveObjectAction(failed, "retry", "footer:t1")).toEqual({ kind: "turn_verb", sid: "s1", turnId: "t1", verb: "retry" });
     expect(resolveObjectAction(failed, "details", "footer:t1")).toMatchObject({ kind: "turn_verb", verb: "details" });
+    // 2026-12-24 (parity rows G21, G22, keys C10 to C13): a finished turn
+    // has its verbs too; until then `retry` was refused on it.
     const done = selectionOf(finished().view);
-    expect(resolveObjectAction(done, "retry", "footer:t1")).toMatchObject({ kind: "unavailable", reason: "retry is not available for this turn" });
+    expect(resolveObjectAction(done, "retry", "footer:t1")).toEqual({ kind: "turn_verb", sid: "s1", turnId: "t1", verb: "retry" });
+    expect(resolveObjectAction(done, "save", "footer:t1")).toEqual({ kind: "turn_verb", sid: "s1", turnId: "t1", verb: "save" });
+    expect(resolveObjectAction(done, "fork", "footer:t1")).toMatchObject({ kind: "turn_verb", verb: "fork" });
+    expect(resolveObjectAction(failed, "save", "footer:t1")).toMatchObject({ kind: "unavailable", reason: "save is not available for this turn" });
     expect(resolveObjectAction(done, "made_up", "footer:t1")).toMatchObject({ kind: "unavailable" });
+    expect(objectMenu(done, "footer:t1").map((item) => item.label)).toEqual(["resend", "edit (rewinds to here)", "details", "save to knowledge", "fork session", "copy text", "copy id"]);
+  });
+
+  test("a turn's details open every block of it, and close them when all are open", () => {
+    const selection = selectionOf(finished().view);
+    const own = selection.objects.filter((object) => object.expandable);
+    expect(own.length).toBeGreaterThan(1);
+    const open = discloseTurn(selection, "t1");
+    expect(own.every((object) => open.state.expand[object.id] === 1)).toBe(true);
+    const closed = discloseTurn(rerender(open, finished().view), "t1");
+    expect(own.every((object) => closed.state.expand[object.id] === 0)).toBe(true);
+    expect(discloseTurn(selection, "no-such-turn")).toBe(selection);
+  });
+
+  test("a citation opens with what its row carried, and on the Knowledge page when it names an artifact", () => {
+    const view = new Log()
+      .turn(0, "t1", "cite")
+      .op(1, "artifact.add", { artifact: { id: "cite:fx-art-1", kind: "citation", title: "[S1] picks.csv", ref: "S1" } })
+      .add(1, "t1/c1", "artifact", { summary: "[S1] picks.csv", body: "station phase\nsource: fx-src-9\nproject: fx-project", ref: { artifactId: "cite:fx-art-1" } })
+      .op(2, "artifact.add", { artifact: { id: "cite:S2", kind: "citation", title: "[S2] notes.md", ref: "S2" } })
+      .add(2, "t1/c2", "artifact", { summary: "[S2] notes.md", ref: { artifactId: "cite:S2" } })
+      .endTurn(20, "t1", "done")
+      .view();
+    const selection = selectionOf(view);
+    expect(resolveObjectAction(selection, "open", "t1/c1")).toMatchObject({
+      kind: "open_viewer",
+      target: { kind: "citation", citeSid: "S1", sourceId: "fx-src-9", projectId: "fx-project", preview: "station phase" },
+    });
+    expect(resolveObjectAction(selection, "library", "t1/c1")).toEqual({ kind: "open_page", page: "knowledge", target: "fx-art-1", title: "[S1] picks.csv" });
+    expect(objectMenu(selection, "t1/c1").map((item) => item.label)).toEqual(["open viewer", "open in Knowledge", "copy id"]);
+    // A passage with no artifact of its own: the id is only its label.
+    expect(resolveObjectAction(selection, "library", "t1/c2")).toMatchObject({ kind: "unavailable" });
+    expect(objectMenu(selection, "t1/c2").some((item) => item.id === "library")).toBe(false);
+    expect(resolveObjectAction(selection, "library", "footer:t1")).toMatchObject({ kind: "unavailable", reason: "only a citation opens in Knowledge" });
+  });
+
+  // 2026-12-24 (parity row G01): Enter on an edit row opens the diff viewer
+  // on the file, with the diff the tool reported as its stand-in.
+  test("an edit row opens the diff viewer on its file, with the diff it carries", () => {
+    const diff = "@@ -1 +1 @@\n-x\n+y";
+    const view = new Log()
+      .turn(0, "t1", "edit")
+      .op(1, "artifact.add", { artifact: { id: "diff:src/a.py", kind: "diff", title: "src/a.py", ref: "src/a.py" } })
+      .add(1, "t1/edit", "artifact", { summary: "src/a.py", body: diff, ref: { artifactId: "diff:src/a.py" } })
+      .op(2, "artifact.add", { artifact: { id: "diff:b.py", kind: "diff", title: "b.py", ref: "b.py" } })
+      .add(2, "t1/bare", "artifact", { summary: "b.py", ref: { artifactId: "diff:b.py" } })
+      .endTurn(20, "t1", "done")
+      .view();
+    const selection = selectionOf(view);
+    expect(activateObject(selection, "t1/edit").action).toMatchObject({ kind: "open_viewer", target: { kind: "diff", path: "src/a.py", reported: diff } });
+    const bare = activateObject(selection, "t1/bare").action;
+    expect(bare).toMatchObject({ kind: "open_viewer", target: { kind: "diff", path: "b.py" } });
+    expect(JSON.stringify(bare)).not.toContain("reported");
+  });
+
+  // 2026-12-24: the verb menu of a Thread row was titled by the row's id.
+  test("a row's menu is titled by the words of the row, never by its id", () => {
+    const view = new Log()
+      .turn(0, "t1", "fit the picks\nper station")
+      .add(1, "t1/tool", "tool", { tool: { name: "file_read", primaryArg: "data/picks.csv" } })
+      .op(2, "artifact.add", { artifact: { id: "cite:S2", kind: "citation", title: "[S2] notes.md", ref: "S2" } })
+      .add(2, "t1/c2", "artifact", { summary: "[S2] notes.md", ref: { artifactId: "cite:S2" } })
+      .add(3, "t1/text", "text", { body: "an answer" })
+      .endTurn(20, "t1", "done")
+      .view();
+    const selection = selectionOf(view);
+    expect(objectTitle(selection, "footer:t1")).toBe("turn: fit the picks");
+    expect(objectTitle(selection, "t1/tool")).toBe("file_read data/picks.csv");
+    expect(objectTitle(selection, "t1/c2")).toBe("[S2] notes.md");
+    expect(objectTitle(selection, "no-such-row")).toBe("");
+    for (const object of selection.objects) expect(objectTitle(selection, object.id)).not.toBe(object.id);
   });
 
   test("an open Ask activates the native dock target, never a response", () => {

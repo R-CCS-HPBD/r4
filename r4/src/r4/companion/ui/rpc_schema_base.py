@@ -151,6 +151,9 @@ class SnapshotSession:
     web_access: WebAccessChoice = absent(factory=WebAccessChoice)
     # ADR-101 D-12 (absent from bridges before the local tool sandbox).
     sandbox: SandboxState = absent(factory=SandboxState)
+    # ADR-129 (absent from bridges before /effort): what the next request
+    # sends (a remote session: what it was asked to send), "" for none.
+    reasoning_effort: str = absent("")
 
 
 @dataclass(frozen=True)

@@ -1099,8 +1099,13 @@ def _configure_profile_auth(
     oidc: bool = False,
     timeout: int = 300,
     prompt_if_missing: bool = False,
+    gateway_url: str | None = None,
 ) -> bool:
-    """Configure or reuse profile authentication."""
+    """Configure or reuse profile authentication.
+
+    ``gateway_url``: the gateway an OIDC login is made at and its token sent
+    to (None = the profile's).
+    """
     import os
 
     from ..auth import get_auth_manager
@@ -1113,7 +1118,7 @@ def _configure_profile_auth(
         return True
 
     if oidc or os.environ.get("R4_OIDC_ISSUER"):
-        return _configure_profile_auth_oidc(profile, auth, timeout=timeout)
+        return _configure_profile_auth_oidc(profile, auth, timeout=timeout, gateway_url=gateway_url)
 
     if prompt_if_missing and not auth.is_authenticated():
         import getpass
@@ -1126,7 +1131,14 @@ def _configure_profile_auth(
     return auth.is_authenticated()
 
 
-def _configure_profile_auth_oidc(profile: str, auth, *, timeout: int) -> bool:
+def _stored_text(stored: dict[str, object], key: str) -> str | None:
+    """One stored profile setting as text, None when unset."""
+    return str(stored[key]) if stored.get(key) else None
+
+
+def _configure_profile_auth_oidc(
+    profile: str, auth, *, timeout: int, gateway_url: str | None = None
+) -> bool:
     """OIDC branch of ``_configure_profile_auth``."""
     try:
         from ..config import ProfileConfigStore
@@ -1134,29 +1146,26 @@ def _configure_profile_auth_oidc(profile: str, auth, *, timeout: int) -> bool:
 
         # Load OIDC settings from profile store as fallbacks
         stored = ProfileConfigStore().load(profile)
-        stored_issuer = str(stored["oidc_issuer"]) if stored.get("oidc_issuer") else None
-        stored_client_id = str(stored["oidc_client_id"]) if stored.get("oidc_client_id") else None
-        stored_gateway_url = str(stored["gateway_url"]) if stored.get("gateway_url") else None
-        stored_scope = str(stored["oidc_scope"]) if stored.get("oidc_scope") else None
+        gateway = gateway_url or _stored_text(stored, "gateway_url")
 
         config = OIDCConfig.from_env(
-            issuer=stored_issuer,
-            client_id=stored_client_id,
-            scope=stored_scope,
+            issuer=_stored_text(stored, "oidc_issuer"),
+            client_id=_stored_text(stored, "oidc_client_id"),
+            scope=_stored_text(stored, "oidc_scope"),
         )
         result = oidc_login(
             auth,
             config=config,
             timeout=timeout,
-            gateway_url=stored_gateway_url,
+            gateway_url=gateway,
         )
         if result.success and result.token:
             auth.api_key_manager.delete_api_key(profile)
             ProfileConfigStore().save(profile, api_key=None)
             from ..source import clear_platform_source_api_keys
 
-            clear_platform_source_api_keys(gateway_url=stored_gateway_url)
-            _try_zmq_session_bootstrap(result.token.access_token, stored_gateway_url)
+            clear_platform_source_api_keys(gateway_url=gateway)
+            _try_zmq_session_bootstrap(result.token.access_token, gateway)
         return result.success
     except ImportError:
         print("✗ OIDC support requires httpx: pip install httpx", file=sys.stderr)

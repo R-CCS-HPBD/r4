@@ -9,7 +9,8 @@
  *   /workflow logs <execution-id> [--step S]     r4 workflow logs
  *
  * The CLI reads the same r4 config and environment (R4_SOURCE, R4_PROFILE)
- * as the companion bridge; it runs in the tab's workspace so relative paths
+ * as the companion bridge, and not the default venue, so `/workflow logs` asks
+ * the site where the session started the run; it runs in the tab's workspace so relative paths
  * mean what they mean to `!`. No credential rides argv here. Demo/offline
  * mode runs none of them (the real CLI would touch the user's real config).
  *

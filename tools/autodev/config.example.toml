@@ -47,7 +47,16 @@ max_parallel = 2
 # Minutes between moves of the line's checkout to the base while it runs, so
 # new worker turns use the latest r4 (0: only when this tool's own code changes).
 runtime_refresh_min = 15
+# Minutes the line waits for running attempts after its own code changed on the base
+# (it starts nothing new meanwhile), then restarts anyway and keeps their work so far for the
+# next attempts. 0: wait however long they take. 2026-12-28: nine drains took 3 to 161 min.
+drain_max_min = 60
 max_attempts = 3
+# Million tokens a task's attempts may use without a pull request before the planner cuts it
+# into steps. 0: no such stop. It is no budget of the line: it ends one task that goes nowhere.
+task_tokens_m = 200
+# Planning turns side by side. 2: a second seat plans the repository that is not the queue's.
+plan_seats = 1
 max_open_prs = 6
 max_prs_per_day = 12
 max_merges_per_day = 8
@@ -55,6 +64,10 @@ max_new_issues_per_day = 10
 max_tokens_per_day = 20000000
 max_diff_lines = 400
 max_diff_files = 15
+# A rejected review at this size, or at this multiple of the planned estimate,
+# sends the node back to the planner for a new work graph (ADR-140).
+rescue_diff_lines = 300
+rescue_growth_factor = 2
 
 [medic]
 # The medic (ADR-133): `python -m tools.autodev medic`, one pass every 15 minutes

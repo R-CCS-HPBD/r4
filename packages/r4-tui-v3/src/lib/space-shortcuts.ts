@@ -9,7 +9,11 @@ import "../keymap/store-claims";
 import { agentRuntime } from "../stores/agent-runtime";
 import { getActiveProjectJobs } from "../commands/project-job-events";
 import { PUBLIC_ENDPOINT_STATE, endpointLabel } from "./endpoint-label";
-import type { UiEndpoint } from "../types";
+import type { UiEndpoint, UiJob } from "../types";
+import { armConfirm, type ConfirmRequest } from "./confirm-action";
+import { runPaneAction } from "./backend-outcome";
+import { paneLayout } from "./pane-layout";
+import { termWidth } from "./term-width";
 
 export type InfraShortcutKey = "s" | "c" | "r" | "l";
 
@@ -49,7 +53,7 @@ function endpointActionsLine(ep: UiEndpoint): string {
   // stop, and its models are picked with /models (wave 82).
   if (ep.isPublic) return `Public source · ${endpointLabel(ep)} · ${PUBLIC_ENDPOINT_STATE} · /models picks its models`;
   const stop = ep.status !== "stopped" ? "[s] stop" : "s (already stopped)";
-  return `Endpoint · ${ep.status} · ${stop} · Tab → Jobs for cancel/retry/logs`;
+  return `Endpoint · ${ep.status} · ${stop} · Tab → Jobs`;
 }
 
 /** One-line hint of keys that apply to the current Infra selection. */
@@ -58,12 +62,12 @@ export function infraAvailableActionsLine(): string {
   if (sel.kind === "endpoint" && sel.endpoint) return endpointActionsLine(sel.endpoint);
   if (sel.kind === "job" && sel.job) {
     const job = sel.job;
-    const parts: string[] = ["[l] details"];
+    const parts: string[] = ["[Enter] details"];
     if (job.status === "running" || job.status === "queued") parts.unshift("[c] cancel");
     if (job.status === "failed") parts.unshift("[r] retry");
     return `Job · ${job.status} · ${parts.join(" · ")}`;
   }
-  return "Select an endpoint or job (Tab / ↑↓) · then s/c/r/l";
+  return "Select an endpoint or job (Tab / ↑↓) · then s/c/r/Enter";
 }
 
 function infraFeedback(message: string) {
@@ -82,6 +86,109 @@ function infraBlockedFeedback() {
   infraFeedback(why);
 }
 
+/** `fx-endpoint-model (fx-ep-1)`: the name the row shows and the full id. */
+export function endpointFullName(ep: UiEndpoint): string {
+  const label = endpointLabel(ep);
+  return label && label !== ep.id ? `${label} (${ep.id})` : ep.id;
+}
+
+/** `fx-job-1 (fx-train-job, running)`: the full id, what it runs, its state. */
+export function jobFullName(job: UiJob): string {
+  return `${job.id} (${job.type}, ${job.status})`;
+}
+
+/** Where a pane action was started: on its own row with the pane's key
+ * ("row"), or by a control that has no such key in reach (the command
+ * palette, a button of another pane: "control"). The next step after a
+ * failure must exist where the user is (D6, D8). */
+export type ActionOrigin = "row" | "control";
+
+/** "Press s to try again." on the row; from a control, where to find the
+ * row first (the confirmation left the keys in a pane, so `s` alone would
+ * act on whatever row is selected there). */
+export function retryHint(origin: ActionOrigin, key: string, list: "Endpoints" | "Jobs"): string {
+  if (origin === "row") return `Press ${key} to try again.`;
+  return `To try again, select it under ${list} in the Infrastructure pane and press ${key}.`;
+}
+
+/** D5 (UX review 2026-12-30, tui-classic-rubric-05): stopping a serving
+ * endpoint asks first, names it in full and says what stops. */
+export function stopEndpointConfirm(ep: UiEndpoint, origin: ActionOrigin = "row"): ConfirmRequest {
+  const name = endpointFullName(ep);
+  const key = `stop-endpoint:${ep.id}`;
+  return {
+    key,
+    question: `Stop endpoint ${name}?`,
+    effect: "It stops serving; requests that are running on it fail.",
+    yes: "stop it",
+    no: "keep it serving",
+    kept: `Endpoint ${name} was not stopped.`,
+    home: "infrastructure",
+    run: () =>
+      runPaneAction(
+        {
+          key,
+          doing: `Stopping endpoint ${name}…`,
+          done: `Endpoint ${name}: stop accepted. Its row shows "stopped" when the platform reports it.`,
+          what: `Stopping endpoint ${name}`,
+          retry: retryHint(origin, "s", "Endpoints"),
+        },
+        () => actions.stopEndpoint(ep.id),
+      ),
+  };
+}
+
+export function cancelJobConfirm(job: UiJob, origin: ActionOrigin = "row"): ConfirmRequest {
+  const name = jobFullName(job);
+  const key = `cancel-job:${job.id}`;
+  return {
+    key,
+    question: `Cancel job ${name}?`,
+    effect: "The run ends and cannot be resumed.",
+    yes: "cancel the job",
+    no: "let it run",
+    kept: `Job ${job.id} was not cancelled.`,
+    home: "infrastructure",
+    run: () =>
+      runPaneAction(
+        {
+          key,
+          doing: `Cancelling job ${job.id} (${job.type})…`,
+          done: `Job ${job.id} (${job.type}): cancel accepted. Its row shows "cancelled" when the platform reports it.`,
+          what: `Cancelling job ${job.id} (${job.type})`,
+          retry: retryHint(origin, "c", "Jobs"),
+        },
+        () => actions.cancelJob(job.id),
+      ),
+  };
+}
+
+/** A retry starts a new run (compute is spent): it asks too. */
+export function retryJobConfirm(job: UiJob, origin: ActionOrigin = "row"): ConfirmRequest {
+  const name = jobFullName(job);
+  const key = `retry-job:${job.id}`;
+  return {
+    key,
+    question: `Retry job ${name}?`,
+    effect: "A new run of it starts on the platform.",
+    yes: "start the run",
+    no: "leave it as it is",
+    kept: `Job ${job.id} was not retried.`,
+    home: "infrastructure",
+    run: () =>
+      runPaneAction(
+        {
+          key,
+          doing: `Retrying job ${job.id} (${job.type})…`,
+          done: `Job ${job.id} (${job.type}): retry accepted.`,
+          what: `Retrying job ${job.id} (${job.type})`,
+          retry: retryHint(origin, "r", "Jobs"),
+        },
+        () => actions.retryJob(job.id),
+      ),
+  };
+}
+
 function infraStopEndpoint(sel: InfraSelection): boolean {
   if (sel.kind !== "endpoint" || !sel.endpoint) {
     infraFeedback("Stop needs an endpoint — Tab to Endpoints, ↑↓ select, then s");
@@ -92,11 +199,10 @@ function infraStopEndpoint(sel: InfraSelection): boolean {
     return true;
   }
   if (sel.endpoint.status === "stopped") {
-    infraFeedback(`Endpoint already stopped (${sel.endpoint.id.slice(0, 8)})`);
+    infraFeedback(`Endpoint ${endpointFullName(sel.endpoint)} is already stopped.`);
     return true;
   }
-  infraFeedback(`Stopping endpoint ${sel.endpoint.id.slice(0, 8)}…`);
-  void actions.stopEndpoint(sel.endpoint.id);
+  armConfirm(stopEndpointConfirm(sel.endpoint));
   return true;
 }
 
@@ -106,11 +212,10 @@ function infraCancelJob(sel: InfraSelection): boolean {
     return true;
   }
   if (sel.job.status !== "running" && sel.job.status !== "queued") {
-    infraFeedback(`Cannot cancel job in status “${sel.job.status}” (need running/queued)`);
+    infraFeedback(`Job ${sel.job.id} is ${sel.job.status}: only a running or queued job can be cancelled.`);
     return true;
   }
-  infraFeedback(`Cancelling job ${sel.job.id.slice(0, 8)}…`);
-  void actions.cancelJob(sel.job.id);
+  armConfirm(cancelJobConfirm(sel.job));
   return true;
 }
 
@@ -120,20 +225,28 @@ function infraRetryJob(sel: InfraSelection): boolean {
     return true;
   }
   if (sel.job.status !== "failed") {
-    infraFeedback(`Cannot retry job in status “${sel.job.status}” (need failed)`);
+    infraFeedback(`Job ${sel.job.id} is ${sel.job.status}: only a failed job can be retried.`);
     return true;
   }
-  infraFeedback(`Retrying job ${sel.job.id.slice(0, 8)}…`);
-  void actions.retryJob(sel.job.id);
+  armConfirm(retryJobConfirm(sel.job));
   return true;
 }
 
+/** `l` and Enter on a job: its details, in the job overlay (in place). */
 function infraJobLogs(sel: InfraSelection): boolean {
   if (sel.kind !== "job" || !sel.job) {
-    infraFeedback("Logs need a job — Tab to Jobs, ↑↓ select, then l");
+    infraFeedback("Details need a job — Tab to Jobs, ↑↓ select, then Enter");
     return true;
   }
-  infraFeedback(`Loading job details for ${sel.job.id.slice(0, 8)}…`);
+  void actions.showJobLogs(sel.job.id);
+  return true;
+}
+
+/** Enter on the selected row: a job's details. Returns false for an
+ * endpoint row (Enter has no meaning there; the caller only selects). */
+export function openSelectedJobDetails(): boolean {
+  const sel = getInfraSelection();
+  if (sel.kind !== "job" || !sel.job) return false;
   void actions.showJobLogs(sel.job.id);
   return true;
 }
@@ -231,7 +344,20 @@ export function askAboutSelectedTask(): boolean {
     `(status: ${task.status}; goal: ${task.goalId})`,
     "Suggest next steps or how to advance it via /project run.",
   ].join(" ");
+  return showDraftInChat(draft);
+}
+
+/** Hand a draft to the composer where the user can see it. Beside a docked
+ *  pane the Overview opens and the composer keeps the keys. A full-screen
+ *  pane hides the composer (and so would the Overview, opened as the next
+ *  full-screen pane): it closes instead (UX review 2026-12-30,
+ *  tui-classic-rubric-11). */
+function showDraftInChat(draft: string): boolean {
   actions.setPendingChatDraft(draft);
+  if (paneLayout(termWidth()) === "sheet") {
+    actions.closePane();
+    return true;
+  }
   actions.setSpace("dashboard");
   if (!workspace.contextPanelOpen) actions.toggleContextPanel();
   return true;
@@ -274,10 +400,7 @@ function researchObjectDraft(id: string): string | null {
 
 /** Push a draft into Dashboard chat and make sure the panel is visible. */
 function sendResearchDraft(draft: string): boolean {
-  actions.setPendingChatDraft(draft);
-  actions.setSpace("dashboard");
-  if (!workspace.contextPanelOpen) actions.toggleContextPanel();
-  return true;
+  return showDraftInChat(draft);
 }
 
 export function askAboutSelectedResearchObject(): boolean {

@@ -14,7 +14,7 @@
  */
 
 import { effectiveSteps, renderDag, type DagStep } from "./dag-layout";
-import { statusForStep } from "./workflow-graph-projection";
+import { statusForStep } from "./workflow-step-status";
 import type { WorkflowDefStep } from "./workflow-def-types";
 import { summary as servingSummary, type ServingView } from "./workflow-serving";
 

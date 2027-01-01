@@ -62,7 +62,8 @@ from .durable_records import (
     DurableRunRecords,
     umrs_records_for,
 )
-from .plan.workspace import PROJECT_ROOT_KEY
+from .plan.run import SCOPE_GRANTS_KEY
+from .plan.workspace import EFFORT_ENTRIES_KEY, LEAD_EFFORT_KEY, PROJECT_ROOT_KEY
 from .registry import EngineRegistry, RegisteredEngine
 from .resolver import Resolution, resolve_engine
 
@@ -129,6 +130,7 @@ class TeamService:
         session_model: str | None = None,
         usage_hooks: Any = None,
         web_access: Any = None,
+        lead_effort: str | None = None,
         run_grants: Any = (),
         gate_lane: Any = None,
         observer: Any = None,
@@ -148,6 +150,9 @@ class TeamService:
         # ADR-099 D-9 (RS-1 fix W3): the lead session's web-access accessor;
         # its agents' web tools follow it (None: R4_WEB_ACCESS, else refuse).
         self._web_access = web_access
+        # ADR-129 D-4: what the lead was asked for; an interactive team's roles
+        # inherit it (a plan's spec carries its own, ``LEAD_EFFORT_KEY``).
+        self._lead_effort = lead_effort
         self._run_grants = frozenset(run_grants or ())
         # ADR-092 slice 5: the project a plan's agents work in (their
         # workspace, or what an isolated workspace is made from and merged
@@ -192,6 +197,7 @@ class TeamService:
             )
         client = chat_client if chat_client is not None else self._client
         session = opener(config, client, running=running)
+        session._lead_effort = self._lead_effort
         if self._session_model:
             session._session_model = self._session_model
         if self._permission_manager is not None:
@@ -379,7 +385,9 @@ class TeamService:
         and the resolution manifest) and what its venue worker rebuilds the
         spec from. No project root is pinned (the worker works in its own
         sandbox), and the model preflight is the server's: the venue's
-        sources pass its ADR-062 gate when the worker starts.
+        sources pass its ADR-062 gate when the worker starts. A profile's
+        effort on a ``model@site`` is checked here, and the platform's entries
+        of those models go with the run (ADR-129, ``plan_effort``).
         """
         if spec.topology.style is not WorkflowStyle.PLAN:
             raise ValueError("only a team plan runs on the server venue")
@@ -394,6 +402,7 @@ class TeamService:
                 f"spec not expressible on {resolution.engine_name}: "
                 + "; ".join(i.message for i in errors)
             )
+        spec = self._with_effort_entries(spec)
         ctx = EngineContext(
             project=spec.project,
             available_tools=(),
@@ -407,6 +416,15 @@ class TeamService:
         run_id = run_id or _new_run_id(spec)
         manifest = _resolution_manifest(run_id, resolution, compiled.plan_hash, spec)
         return run_id, _definition(spec, manifest)
+
+    def _with_effort_entries(self, spec: TeamSpec) -> TeamSpec:
+        """The spec with what the worker judges ``model@site`` efforts by."""
+        from .plan_effort import site_entries
+
+        entries = site_entries(self._client, spec)
+        if not entries:
+            return spec
+        return dataclasses.replace(spec, context={**spec.context, EFFORT_ENTRIES_KEY: entries})
 
     async def host_recorded(
         self, run_id: str, *, max_wallclock_sec: int | None = None
@@ -572,6 +590,8 @@ class TeamService:
             gate_lane=self._gate_lane,
             observer=self._observer,
             project_root=(getattr(spec, "context", None) or {}).get(PROJECT_ROOT_KEY) or None,
+            lead_effort=(getattr(spec, "context", None) or {}).get(LEAD_EFFORT_KEY) or None,
+            effort_entries=(getattr(spec, "context", None) or {}).get(EFFORT_ENTRIES_KEY),
         )
 
     def _pin_project_root(self, spec: TeamSpec) -> TeamSpec:
@@ -615,16 +635,20 @@ class TeamService:
         preflight = getattr(services.agents, "preflight_models", None)
         if spec.topology.style is not WorkflowStyle.PLAN or not callable(preflight):
             return
-        from .agent_broker import client_default_model, plan_models
+        from .agent_broker import client_default_model, plan_efforts, plan_models
 
+        default_model = (spec.context or {}).get("default_model")
         preflight(
             plan_models(
                 spec.plan or {},
-                default_model=(spec.context or {}).get("default_model"),
+                default_model=default_model,
                 session_model=self._session_model,
                 client_model=client_default_model(self._client),
             )
         )
+        efforts = plan_efforts(spec.plan or {}, default_model)
+        if efforts:  # ADR-129 D-3: refused by name here, not mid-run
+            services.agents.preflight_efforts(efforts)
 
 
 _UNSAFE_RUN_ID_CHARS = re.compile(r"[^A-Za-z0-9_-]+")
@@ -792,10 +816,20 @@ def _resolution_manifest(
         # ADR-092 D-6: the MCP tools' declared capabilities this run
         # was validated with, so a resume judges it the same way.
         "tool_capabilities": (spec.context or {}).get("tool_capabilities") or {},
+        # ADR-129: the effort the lead was asked for, so a resume keeps it.
+        **_context_part(spec, LEAD_EFFORT_KEY),
+        **_context_part(spec, EFFORT_ENTRIES_KEY),
+        **_context_part(spec, SCOPE_GRANTS_KEY),
         # ADR-092 slice 5: the project the run's workspaces are made
         # from and merged back into, so a resume works in that tree.
         PROJECT_ROOT_KEY: (spec.context or {}).get(PROJECT_ROOT_KEY),
     }
+
+
+def _context_part(spec: TeamSpec, key: str) -> dict[str, Any]:
+    """``{key: value}`` of the spec's context, empty when it is not set."""
+    value = (spec.context or {}).get(key)
+    return {key: value} if value is not None else {}
 
 
 def _write_manifest(run_dir: Path, manifest: dict[str, Any]) -> None:
@@ -931,10 +965,11 @@ def _rebuild_plan_spec(run_dir: Path, manifest: dict[str, Any]) -> TeamSpec:
     )
     if problems:
         raise PlanInvalid(problems)
-    root = manifest.get(PROJECT_ROOT_KEY)
-    if root:
-        spec = dataclasses.replace(spec, context={**spec.context, PROJECT_ROOT_KEY: root})
-    return spec
+    keys = (PROJECT_ROOT_KEY, LEAD_EFFORT_KEY, EFFORT_ENTRIES_KEY)
+    kept = {k: manifest[k] for k in keys if manifest.get(k)}
+    if SCOPE_GRANTS_KEY in manifest:
+        kept[SCOPE_GRANTS_KEY] = manifest[SCOPE_GRANTS_KEY]
+    return dataclasses.replace(spec, context={**spec.context, **kept})
 
 
 def _tools_for_policy(policy: dict, policy_ref: str) -> list:

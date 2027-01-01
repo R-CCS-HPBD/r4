@@ -193,11 +193,8 @@ class RemoteSessionBus:
         }
         answer = self._call("POST", "inbox", request)
         messages = _message_rows(answer, self.session_id)
-        self._call(
-            "POST",
-            "inbox",
-            {"action": "ack", "acked_message_ids": [message.message_id for message in messages]},
-        )
+        if message_ids and any(message.message_id not in message_ids for message in messages):
+            raise SessionBusError("remote session bus inbox message receipt does not match")
         return messages
 
     def _own(self, session_id: str) -> None:
@@ -248,6 +245,9 @@ def _message_row(row: dict[str, Any], owner: str) -> BusMessage:
         check_id(message.message_id)
         check_id(message.sender_id)
         check_id(message.recipient_id)
+        for field in ("sender_name", "body", "reply_to", "sender_kind"):
+            if not isinstance(getattr(message, field), str):
+                raise SessionBusError("remote session bus message receipt is invalid")
     except (TypeError, ValueError) as exc:
         raise SessionBusError("remote session bus message receipt is invalid") from exc
     return message

@@ -62,10 +62,10 @@ class LoginCommand(CommandHandler):
         return p
 
     def handle(self, args: Namespace) -> int:
-        from ._helpers import _configure_profile_auth
+        from .login_key import accept_login_key
 
         # The key from --api-key-stdin / --api-key-env / --api-key (2026-10-15)
-        if not _resolve_login_api_key(args):
+        if not accept_login_key(args) or not _resolve_login_api_key(args):
             return 1
 
         # Extract settings embedded in JWT before prompting/saving
@@ -87,45 +87,64 @@ class LoginCommand(CommandHandler):
         # Prompt for missing inputs when running interactively
         _prompt_missing_login_inputs(args)
 
-        # --- Save profile settings if provided (merged init behavior) ---
-        _save_login_profile_settings(args)
-
-        # --oidc-issuer or --oidc-client-id implies --oidc
-        oidc = (
-            args.oidc
-            or bool(getattr(args, "oidc_issuer", None))
-            or bool(getattr(args, "oidc_client_id", None))
-        )
-
-        if not _configure_profile_auth(
-            args.profile,
-            api_key=args.api_key,
-            oidc=oidc,
-            timeout=args.timeout,
-            prompt_if_missing=True,
-        ):
-            print(
-                f"✗ No credentials configured for profile: {args.profile}",
-                file=sys.stderr,
-            )
-            return 1
+        oidc = _save_login(args)
+        if oidc is None:  # a login that a key stored meanwhile made unneeded is no failure
+            return 0 if getattr(args, "login_kept_key", False) else 1
         _record_login_home(args)
 
         # --- Display JWT claims for UX ---
-        _display_jwt_info(args.profile, oidc=oidc)
+        _display_jwt_info(args.profile, _login_key(args), oidc=oidc)
 
         # --- Auto-populate umrs_username from JWT if not explicitly set ---
         _auto_populate_umrs_username(args)
 
         # --- Verify identity via Gateway whoami (a 401 fails the command) ---
         verdict = _verify_and_name_login(args)
-        if not _report_login_outcome(args.profile, verdict):
+        if not _report_login_outcome(args.profile, verdict, _login_variable(args)):
+            _note_init_home(args)
             return 1
         if verdict == VERIFIED:
             _select_login_platform(args.profile)
         _use_login_profile(args)
         _finish_login(args)
+        _note_init_home(args)
+        _note_login_not_sent(args)
         return 0
+
+
+def _save_login(args: Namespace) -> bool | None:
+    """Store the login: the one login of a login service when the server names
+    one (ADR-137), else this profile's own. Whether it was a browser login;
+    None = nothing was stored."""
+    from ._helpers import _configure_profile_auth
+    from .site_login import log_in_once
+
+    once = log_in_once(args)
+    if once is False:
+        return None
+
+    # --- Save profile settings if provided (merged init behavior) ---
+    _save_login_profile_settings(args)
+    if once:
+        return True
+
+    # --oidc-issuer or --oidc-client-id implies --oidc
+    oidc = (
+        args.oidc
+        or bool(getattr(args, "oidc_issuer", None))
+        or bool(getattr(args, "oidc_client_id", None))
+    )
+    if _configure_profile_auth(
+        args.profile,
+        api_key=args.api_key,
+        oidc=oidc,
+        timeout=args.timeout,
+        prompt_if_missing=True,
+        gateway_url=_login_home(args),
+    ):
+        return oidc
+    print(f"✗ No credentials configured for profile: {args.profile}", file=sys.stderr)
+    return None
 
 
 def _finish_login(args: Namespace) -> None:
@@ -141,10 +160,10 @@ def _finish_login(args: Namespace) -> None:
 
     _sync_umrs_client_profile(args)
     _ensure_umrs_user_config(args)
-    _try_zmq_session_bootstrap_with_profile(args.profile)
-    _sync_projects_from_server(args.profile)
+    _try_zmq_session_bootstrap_with_profile(args.profile, *_key_over_stored(args))
+    _sync_projects_from_server(args.profile, _login_key(args))
     if getattr(args, "full", False):
-        _run_full_setup(args.profile)
+        _run_full_setup(args.profile, _login_key(args))
 
 
 def add_api_key_arguments(parser: ArgumentParser) -> None:
@@ -172,6 +191,9 @@ def add_api_key_arguments(parser: ArgumentParser) -> None:
         metavar="VAR",
         help="Read the API key or token from environment variable VAR",
     )
+    from .login_key import add_login_key_argument
+
+    add_login_key_argument(parser)
 
 
 #: Words a user types when asking for usage, never a credential (2026-10-21:
@@ -194,7 +216,9 @@ def _non_credential_reason(key: str | None) -> str | None:
         return "it looks like a command-line flag, not a token"
     if any(ch.isspace() for ch in key.strip()):
         return "a token has no spaces"
-    return None
+    from .source import non_ascii_key_error
+
+    return non_ascii_key_error(key)
 
 
 def _refuse_non_credential(key: str | None) -> bool:
@@ -323,11 +347,11 @@ def _server_site_profile(args: Namespace) -> str | None:
         from ..config import Config
 
         config, stored = Config._profile_config(args.profile)
-        gateway = getattr(args, "gateway_url", None) or stored.get("login_gateway_url")
-        gateway = gateway or stored.get("gateway_url")
+        gateway = _login_gateway(stored) or getattr(args, "gateway_url", None)
         if not gateway:
             return None
-        config = replace(config, profile=args.profile, gateway_url=str(gateway))
+        own = {"profile": args.profile, "api_key": _login_key(args) or None}
+        config = replace(config, gateway_url=str(gateway), **own)
         response = Client(config=config).site_me()
     except Exception as exc:  # noqa: BLE001 — site naming is best-effort
         logger.debug("server site identity unavailable: %s", exc)
@@ -358,13 +382,11 @@ def _move_login_profile(args: Namespace, new: str) -> None:
     store = ProfileConfigStore()
     stored = store.load(old)
     if stored:
+        _clear_site_login(old, stored, new)
         store.save(new, **stored)
         store.save(old, **{key: None for key in stored})
     tokens = TokenStore()
-    token = tokens.load(old)
-    if token is not None:
-        tokens.save(token, new)
-        tokens.delete(old)
+    tokens.rename(old, new)
     if not _same_login_home(before, store.load(new)):
         store.save(old, **before)
         store.save(new, **_foreign_settings(args, before, store.load(new)))
@@ -372,11 +394,37 @@ def _move_login_profile(args: Namespace, new: str) -> None:
             tokens.save(token_before, old)
 
 
+def _clear_site_login(old: str, moved: dict[str, object], new: str) -> None:
+    """End the login profile ``new`` held before the one of ``old`` takes its name.
+
+    An older key there would be sent instead of the new token. A login made for
+    another gateway goes too: the moved record would name its home, and it would
+    be sent there. Otherwise a token stays for the r4 sessions that run on it.
+    """
+    from ..auth import LOGIN_BINDING
+    from ..config import ProfileConfigStore
+    from ..source_context import (
+        drop_login_made_elsewhere,
+        login_may_go,
+        stored_key_homes,
+        stored_token,
+    )
+
+    store, home = ProfileConfigStore(), _login_gateway(moved)
+    drop_login_made_elsewhere(new, home)
+    token, held = stored_token(old), store.load(new)
+    replaced = moved.get("api_key") or (token is not None and not token.is_expired)
+    homes = stored_key_homes(held, held.get("api_key"))
+    if replaced or not login_may_go(homes, home, named=False):
+        store.save(new, **{"api_key": None, LOGIN_BINDING: None})
+
+
 def _foreign_settings(
     args: Namespace, before: dict[str, object], now: dict[str, object]
 ) -> dict[str, None]:
-    """What the new login only inherited from the other deployment's, as removals."""
-    given = {getattr(args, "model", None), getattr(args, "project", None)}
+    """What the new login only inherited from the other deployment's, as removals.
+    Not a key it still holds: that is the credential this login reused."""
+    given = {getattr(args, "model", None), getattr(args, "project", None), now.get("api_key")}
     return {key: None for key, old in before.items() if now.get(key) == old and old not in given}
 
 
@@ -431,7 +479,7 @@ def _name_site_less_login(args: Namespace) -> None:
 
 def _verify_and_name_login(args: Namespace) -> str:
     """Verify the login, then derive its profile name when appropriate."""
-    verdict = _verify_identity_via_whoami(args.profile)
+    verdict = _verify_identity_via_whoami(args.profile, *_key_over_stored(args))
     if verdict == VERIFIED:
         _name_site_less_login(args)
         _save_login_default_venue(args)
@@ -450,7 +498,9 @@ def _save_login_default_venue(args: Namespace) -> None:
         return
     from ..config import ProfileConfigStore
 
-    ProfileConfigStore().save(args.profile, session_default_venue=venue)
+    ProfileConfigStore().save(
+        args.profile, session_default_venue=venue, session_default_venue_by="login"
+    )
 
 
 def _populate_args_from_jwt(args: Namespace) -> None:
@@ -525,6 +575,7 @@ def _prompt_missing_login_inputs(args: Namespace) -> None:
     args.login_gateway = getattr(args, "gateway_url", None)
     # Where the login this one replaces was recorded (a token refresh keeps it).
     args.recorded_home = _previous_login_home(args.profile, stored)
+    args.init_gateway = _init_gateway(args, stored)
     # What it stored: a credential this login merely reuses is not bound.
     args.prior_credentials = _prior_credentials(args.profile)
     if not getattr(args, "gateway_url", None) and stored.get("gateway_url"):
@@ -532,21 +583,56 @@ def _prompt_missing_login_inputs(args: Namespace) -> None:
     if not getattr(args, "project", None) and stored.get("project"):
         args.project = stored["project"]
 
+    from .site_login import offer_login
+
     if not sys.stdin.isatty():
+        offer_login(args)
         return
 
     _prompt_gateway_and_project(args)
+    offer_login(args)
     _prompt_auth_method(args)
+
+
+def _init_gateway(args: Namespace, stored: dict[str, object]) -> str | None:
+    """The gateway ``r4 init --gateway-url`` named for this login, else None.
+
+    A login that only reuses a stored OIDC login of a known gateway stays
+    there: its token goes nowhere else (ADR-137).
+    """
+    from ..auth import INIT_GATEWAY
+    from ..source_locality import display_url
+
+    gateway = stored.get(INIT_GATEWAY)
+    if not gateway or args.login_gateway:
+        return None
+    if args.recorded_home and _reuses_token(args):
+        return None
+    print(f"  ← gateway-url '{display_url(gateway)}' (from r4 init)")
+    return str(gateway)
+
+
+def _reuses_token(args: Namespace) -> bool:
+    """Whether this login keeps the profile's valid OIDC token and obtains nothing."""
+    import os
+
+    from ..source_context import stored_token
+
+    given = ("api_key", "login_key", "oidc", "oidc_issuer", "oidc_client_id")
+    if any(getattr(args, name, None) for name in given) or os.environ.get("R4_OIDC_ISSUER"):
+        return False
+    token = stored_token(args.profile)
+    return token is not None and not token.is_expired
 
 
 def _prompt_gateway_and_project(args: Namespace) -> None:
     """Prompt for gateway URL and project ID if not set."""
     if not getattr(args, "gateway_url", None):
         # The default is where a login naming no gateway is recorded
-        # (_unnamed_login_home: the profile's source, the home the replaced
-        # login recorded, R4_GATEWAY_URL or the active source), not a fixed
-        # localhost (2026-10-15). Enter names nothing, as a piped login; a
-        # typed URL is where this login belongs.
+        # (_unnamed_login_home: the gateway `r4 init` named, the profile's
+        # source, the home the replaced login recorded, R4_GATEWAY_URL or the
+        # active source), not a fixed localhost (2026-10-15). Enter names
+        # nothing, as a piped login; a typed URL is where this login belongs.
         default = _unnamed_login_home(args) or "http://localhost:8080"
         val = input(f"Gateway URL [{default}]: ").strip()
         args.gateway_url = val or default
@@ -561,6 +647,8 @@ def _prompt_gateway_and_project(args: Namespace) -> None:
 def _prompt_auth_method(args: Namespace) -> None:
     """Prompt for auth method if neither api_key nor oidc is set."""
     if getattr(args, "api_key", None) or getattr(args, "oidc", False):
+        return
+    if getattr(args, "login_service", None) or getattr(args, "login_key", None):
         return
     from ..auth import get_auth_manager
 
@@ -601,15 +689,129 @@ def _login_credential(args: Namespace) -> str:
     """The credential this login stored, else "" (none, or one it reused).
 
     The key it was given (``--api-key``/``-stdin``/``-env``), else the token
-    or prompted key it newly stored (:func:`_prior_credentials`).
+    or prompted key it newly stored (:func:`_prior_credentials`). A site token
+    that was only renewed is the login it reused.
     """
     from ..auth import AuthManager
+    from ..source_context import stored_token
 
     if getattr(args, "api_key", None):
         return str(args.api_key)
     prior = getattr(args, "prior_credentials", None)
     current = AuthManager(profile=args.profile).stored_login_credential()
-    return "" if prior is None or current in prior else current
+    if prior is None or current in prior:
+        return ""
+    token = stored_token(args.profile)
+    renewed = token is not None and token.site and not getattr(args, "oidc", False)
+    return "" if renewed else current
+
+
+def _login_key(args: Namespace) -> str:
+    """The key this login is checked and finished with; "" = the profile's OIDC token.
+
+    Found once, before a later step moves the profile or its platform row, so
+    that every step uses one credential: the one this login was given or
+    obtained, else the one r4 sends for the profile.
+    """
+    return _checked_login(args)[0]
+
+
+def _login_variable(args: Namespace) -> str:
+    """The environment variable that gave :func:`_login_key`, else ""."""
+    return _checked_login(args)[1]
+
+
+def _checked_login(args: Namespace) -> tuple[str, str]:
+    """``(key, variable)``, kept in ``args`` under a name that no option can have."""
+    if not hasattr(args, "_checked_login"):
+        key = _find_login_key(args)
+        args._checked_login = key, _environment_variable(args.profile, key)
+    checked: tuple[str, str] = args._checked_login
+    return checked
+
+
+def _find_login_key(args: Namespace) -> str:
+    from ..source_context import stored_token
+
+    if getattr(args, "api_key", None):
+        return str(args.api_key)
+    credential = _login_credential(args) or _key_sent_for(args) or _first_stored(args.profile)
+    token = stored_token(args.profile)
+    return "" if token is not None and credential == token.access_token else credential
+
+
+def _first_stored(profile: str) -> str:
+    """The credential a step that is given no key uses for ``profile``."""
+    from ..auth import AuthManager
+
+    header = AuthManager(profile=profile).get_auth_header() or {}
+    return header.get("Authorization", "").partition(" ")[2]
+
+
+def _key_over_stored(args: Namespace) -> tuple[str, ...]:
+    """``(key,)`` when this login's key (:func:`_login_key`) is not what a step
+    finds for the profile itself: a token that stays for the r4 sessions that run
+    on it, or another key of the environment. Else ()."""
+    key = _login_key(args)
+    return (key,) if key and key != _first_stored(args.profile) else ()
+
+
+def _key_sent_for(args: Namespace) -> str:
+    """The key of the environment or of the profile's own that r4 sends to the
+    gateway of this login now, else "" (it sends the OIDC token, another
+    source's credential, or goes to another gateway)."""
+    from ..auth import AuthManager, _env_keys
+
+    sent = _credential_sent(args.profile, _resolve_gateway_url(args))
+    own = (*_env_keys(args.profile), AuthManager(profile=args.profile).stored_api_key())
+    return sent if sent in own else ""
+
+
+def _credential_sent(profile: str, gateway: str) -> str:
+    """What r4 sends for ``profile`` to ``gateway`` now, else "" (nothing, or it
+    goes to another gateway)."""
+    from ..config import Config
+    from ..source_context import same_deployment, sent_credential
+
+    try:
+        config = Config.from_env(profile)
+        here = same_deployment(config.gateway_url, gateway)
+        return (sent_credential(config) or "") if here else ""
+    except Exception:  # noqa: BLE001 — unreadable settings send nothing
+        return ""
+
+
+def _note_login_not_sent(args: Namespace) -> None:
+    _note_environment_key(args.profile, _resolve_gateway_url(args), _login_key(args))
+
+
+def _note_environment_key(profile: str, gateway: str, key: str = "") -> None:
+    """Say so when r4 goes on sending a key of the environment to ``gateway`` in
+    place of this login: ``key``, else the token ``profile`` stores."""
+    from ..source_context import stored_token
+
+    token = stored_token(profile)
+    login = key or (token.access_token if token is not None else "")
+    sent = _credential_sent(profile, gateway)
+    variable = _environment_variable(profile, sent)
+    if login and variable and sent != login:
+        print(
+            f"Note: r4 still sends the key in {variable} to this gateway, not this login. "
+            f"To use this login: unset {variable}",
+            file=sys.stderr,
+        )
+
+
+def _environment_variable(profile: str, key: str) -> str:
+    """The environment variable that gives ``key``; "" = none, or ``profile`` stores it."""
+    import os
+
+    from ..auth import AuthManager
+
+    if not key or key == AuthManager(profile=profile).stored_api_key():
+        return ""
+    names = ("R4_API_KEY", f"R4_API_KEY_{profile.upper()}")
+    return next((name for name in names if os.environ.get(name) == key), "")
 
 
 def _login_binding(args: Namespace, named: object) -> str | None:
@@ -679,12 +881,14 @@ def _effective_login_gateway(profile: str) -> str | None:
 def _unnamed_login_home(args: Namespace) -> str | None:
     """Where a login that names no gateway belongs, else None (unknown).
 
-    The platform source the profile is named after; else the home the login
-    it replaces recorded (a token refresh keeps it even while another
-    deployment is active — NEW-A-2); else :func:`_effective_login_gateway`.
+    The gateway ``r4 init --gateway-url`` named since the last login; else the
+    platform source the profile is named after; else the home the login it
+    replaces recorded (a token refresh keeps it even while another deployment
+    is active — NEW-A-2); else :func:`_effective_login_gateway`.
     """
     return (
-        _profile_source_url(args.profile)
+        getattr(args, "init_gateway", None)
+        or _profile_source_url(args.profile)
         or getattr(args, "recorded_home", None)
         or _effective_login_gateway(args.profile)
     )
@@ -711,28 +915,47 @@ def _names_gateway(gateway: str | None) -> bool:
     return resolve_active_platform_source() is not None
 
 
+def _login_home(args: Namespace) -> str | None:
+    """The gateway this login is for, None = unknown: the one it names
+    (``--gateway-url``, the JWT claim, a URL typed at the prompt), else
+    :func:`_unnamed_login_home`. Resolved once, before the credential is
+    obtained: every step of the command uses this one gateway (ADR-137)."""
+    from ..config import _normalize_gateway_url
+
+    if not hasattr(args, "_home"):
+        gateway = getattr(args, "login_gateway", None) or _unnamed_login_home(args)
+        args._home = _normalize_gateway_url(str(gateway)) if gateway else None
+    home: str | None = args._home
+    return home
+
+
 def _record_login_home(args: Namespace) -> None:
     """Record where this login belongs: ``login_gateway_url`` in the profile.
 
-    The gateway the login names (``--gateway-url``, the JWT claim, a URL
-    typed at the prompt), else :func:`_unnamed_login_home`. With none,
-    nothing is recorded and the home is unknown (NEW-A-1: the built-in
-    default is no evidence). ``Config.from_env`` then never sends this
-    login, its project or its user to another deployment — also for a piped
-    ``--api-key-stdin`` login, which prompts for nothing (onboarding plan
-    S1, 2026-10-15). A login naming its gateway also binds the credential
-    it stored to it (:func:`_login_binding`); any other drops the binding.
+    :func:`_login_home`. With none, nothing is recorded and the home is
+    unknown (NEW-A-1: the built-in default is no evidence).
+    ``Config.from_env`` then never sends this login, its project or its user
+    to another deployment — also for a piped ``--api-key-stdin`` login, which
+    prompts for nothing (onboarding plan S1, 2026-10-15). A login naming its
+    gateway also binds the credential it stored to it
+    (:func:`_login_binding`); any other drops the binding.
     """
-    from ..auth import LOGIN_BINDING
-    from ..config import ProfileConfigStore, _normalize_gateway_url
+    from ..auth import INIT_GATEWAY, LOGIN_BINDING
+    from ..config import ProfileConfigStore
+    from ..source_context import drop_login_made_elsewhere
 
     named = getattr(args, "login_gateway", None)
-    gateway = named or _unnamed_login_home(args)
-    home = _normalize_gateway_url(str(gateway)) if gateway else None
+    home = _login_home(args)
     binding = _login_binding(args, named and home)
-    ProfileConfigStore().save(args.profile, login_gateway_url=home, **{LOGIN_BINDING: binding})
-    if home and not named:
-        _note_kept_home(args.profile, home)
+    if getattr(args, "api_key", None):
+        drop_login_made_elsewhere(args.profile, home)
+    store = ProfileConfigStore()
+    chosen = named or getattr(args, "init_gateway", None)
+    waiting = None if chosen else store.load(args.profile).get(INIT_GATEWAY)
+    records = {LOGIN_BINDING: binding, INIT_GATEWAY: waiting}
+    store.save(args.profile, login_gateway_url=home, **records)
+    if home and not chosen:
+        _note_kept_home(args.profile, home, waiting)
 
 
 def _select_login_platform(profile: str) -> None:
@@ -751,36 +974,57 @@ def _select_login_platform(profile: str) -> None:
             return
 
 
-def _note_kept_home(profile: str, home: str) -> None:
-    """Say so when a login naming no gateway stayed with the home its
-    profile recorded while r4 targets another deployment, and how to move it."""
+def _note_kept_home(profile: str, home: str, waiting: object = None) -> None:
+    """Say so when a login naming no gateway stayed with the home its profile
+    recorded while r4 targets another deployment (``waiting``: the one ``r4 init``
+    named for the next new login), and how to move it."""
     from ..source_context import same_deployment
 
-    target = _effective_login_gateway(profile)
+    target = waiting or _effective_login_gateway(profile)
     if not target or same_deployment(target, home):
         return
     flag = "" if profile == "default" else f" --profile {profile}"
+    login = f"r4 auth login{flag} --gateway-url {target}"
+    how = f"To use it for {target} instead: printf '%s' \"$TOKEN\" | {login} --api-key-stdin"
+    if waiting:  # an OIDC token, which goes to no other gateway
+        how = f"To log in at {target}: {login} --oidc"
     print(
-        f"Note: this login is kept for {home}, where the profile's login was made. "
-        f"To use it for {target} instead: printf '%s' \"$TOKEN\" | "
-        f"r4 auth login{flag} --gateway-url {target} --api-key-stdin",
+        f"Note: this login is kept for {home}, where the profile's login was made. {how}",
         file=sys.stderr,
     )
 
 
-def _sync_projects_from_server(profile: str) -> None:
+def _note_init_home(args: Namespace) -> None:
+    """Say so when a login went to the gateway ``r4 init`` named while r4 uses
+    another one (``R4_GATEWAY_URL``, ``R4_SOURCE``), which got no login."""
+    from ..runtime_profile import _target_url
+    from ..source_context import same_deployment
+    from ..source_locality import display_url
+
+    home, target = getattr(args, "init_gateway", None), _target_url()
+    if not home or not target or same_deployment(home, target):
+        return
+    print(
+        f"Note: this login went to {display_url(home)}, which `r4 init` named, but r4 now "
+        f"uses {display_url(target)}. A stored login goes to no other gateway. To log in "
+        f"there: r4 auth login --gateway-url {display_url(target)}, with --oidc or "
+        "--api-key-stdin",
+        file=sys.stderr,
+    )
+
+
+def _sync_projects_from_server(profile: str, key: str = "") -> None:
     """Adopt server-visible projects into the local registry after login
     (maintainer ask 2026-10-20: project and circle state syncs from the
     server at login). Best-effort — a server/network failure never breaks
     the login; existing entries and the current selection stay untouched."""
     try:
         from ..client import Client
-        from ..config import Config
         from ..project import ProjectConfig, get_project_manager
         from ..project_sync import sync_server_projects
 
         result = sync_server_projects(
-            Client(config=Config.from_env(profile)),
+            Client(config=_login_config(profile, key)),
             get_project_manager(),
             project_config_cls=ProjectConfig,
         )
@@ -815,7 +1059,7 @@ def _auto_populate_umrs_username(args: Namespace) -> None:
     stored = store.load(args.profile)
 
     auth = get_auth_manager(args.profile)
-    claims = _resolve_jwt_claims(auth, args.profile)
+    claims = _resolve_jwt_claims(auth, args.profile, _login_key(args))
 
     if claims is None:
         return
@@ -834,10 +1078,12 @@ def _auto_populate_umrs_username(args: Namespace) -> None:
     print(f"  ✓ UMRS username: {username} (from JWT)")
 
 
-def _resolve_jwt_claims(auth: object, profile: str) -> dict | None:
-    """Decode JWT claims from the profile's stored token or API key."""
+def _resolve_jwt_claims(auth: object, profile: str, key: str = "") -> dict | None:
+    """Decode JWT claims from ``key``, else the profile's stored token or API key."""
     from ..auth import decode_jwt_claims
 
+    if key:
+        return decode_jwt_claims(key)
     token = auth.token_store.load(profile)
     if token is not None:
         return decode_jwt_claims(token.access_token)
@@ -850,9 +1096,32 @@ VERIFIED = "verified"
 UNVERIFIED = "unverified"
 
 
-def _verify_identity_via_whoami(profile: str) -> str:
+def _login_gateway(stored: dict[str, object]) -> str:
+    """Where a profile's login may be sent: the gateway it was recorded for, else
+    the profile's (``r4 init`` may have moved that one since; ADR-137)."""
+    return str(stored.get("login_gateway_url") or stored.get("gateway_url") or "")
+
+
+def _login_config(profile: str, key: str = "") -> Any:
+    """The Config of the requests made at the end of a login: ``profile``'s own,
+    at the gateway its login is kept for, whichever source is active. It sends
+    ``key`` (:func:`_login_key`), else the login the profile stores."""
+    from dataclasses import replace
+
+    from ..config import Config
+
+    config, stored = Config._profile_config(profile)
+    gateway = _login_gateway(stored)
+    if not gateway:
+        return Config.from_env(profile)
+    return replace(config, profile=profile, gateway_url=gateway, api_key=key or None)
+
+
+def _verify_identity_via_whoami(profile: str, key: str = "") -> str:
     """Server-verify the logged-in identity via the live usage identity echo.
 
+    ``key``: the credential to check in place of the one the profile sends
+    (:func:`_key_over_stored`).
     Returns ``"verified"``, ``"rejected"`` (the gateway answered 401: the
     key is not valid there) or ``"unverified: <why>"`` (no gateway,
     unreachable, any other answer; :func:`_unverified`). If the
@@ -865,13 +1134,14 @@ def _verify_identity_via_whoami(profile: str) -> str:
 
     store = ProfileConfigStore()
     stored = store.load(profile)
-    gateway_url = stored.get("gateway_url", "")
+    gateway_url = _login_gateway(stored)
     if not gateway_url:
         return _unverified("this profile names no gateway URL")
 
     from ..auth import get_auth_manager
 
-    auth_header = get_auth_manager(profile).get_auth_header()
+    own = {"Authorization": f"Bearer {key}"} if key else None
+    auth_header = own or get_auth_manager(profile).get_auth_header()
     if not auth_header:
         return _unverified("no credential to send")
     data = _whoami(str(gateway_url), auth_header)
@@ -921,8 +1191,16 @@ def _http_detail(exc: Any) -> str:
     return ""
 
 
-def _http_unverified(exc: Any) -> str:
+def _http_unverified(exc: Any, gateway_url: str) -> str:
     """The verdict for an HTTP answer that is neither success nor 401."""
+    from .._no_redirect import https_address
+
+    address = https_address(gateway_url, exc)
+    if address:
+        return _unverified(
+            f"the gateway moved from http to https (HTTP {exc.code}); use its https "
+            f"address: `r4 auth login --gateway-url {address}`"
+        )
     detail = _http_detail(exc)
     return _unverified(f"the gateway answered HTTP {exc.code}" + (f" ({detail})" if detail else ""))
 
@@ -937,6 +1215,7 @@ def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] 
 
     try:
         from .._http import probe_api_prefix
+        from .._no_redirect import open_without_redirect
         from ..config import _normalize_gateway_url
 
         url = _normalize_gateway_url(gateway_url).rstrip("/")
@@ -945,10 +1224,10 @@ def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] 
         req = urllib.request.Request(f"{url}{probe_api_prefix(url)}/usage/me", method="GET")
         for k, v in auth_header.items():
             req.add_header(k, v)
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with open_without_redirect(req, timeout=5) as resp:
             data = _json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
-        return REJECTED if exc.code == 401 else _http_unverified(exc)
+        return REJECTED if exc.code == 401 else _http_unverified(exc, gateway_url)
     except OSError as exc:  # URLError, timeouts, refused connections
         why = getattr(exc, "reason", None) or exc
         return _unverified(f"the gateway could not be reached ({why})")
@@ -957,8 +1236,9 @@ def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] 
     return data if isinstance(data, dict) else _unverified("the gateway's answer names no user")
 
 
-def _report_login_outcome(profile: str, verdict: object) -> bool:
-    """Say what the login achieved; False when the gateway rejected the key.
+def _report_login_outcome(profile: str, verdict: object, variable: str = "") -> bool:
+    """Say what the login achieved; False when the gateway rejected its credential
+    (the key in the environment ``variable``, else the stored login).
 
     Before 2026-10-21 a key the gateway answered 401 to printed
     "✓ Credentials configured" and exited 0. It is still saved (offline
@@ -966,6 +1246,13 @@ def _report_login_outcome(profile: str, verdict: object) -> bool:
     """
     if verdict == REJECTED:
         _unbind_rejected_login(profile)
+        if variable:
+            print(
+                f"✗ The gateway rejected the key in {variable} (HTTP 401), which r4 uses for "
+                f"profile: {profile} — correct {variable}, or unset it to use a stored login",
+                file=sys.stderr,
+            )
+            return False
         print(
             f"✗ Credentials saved for profile: {profile}, but the gateway rejected them "
             "(HTTP 401) — check the key, then run `r4 auth login` again",
@@ -993,8 +1280,9 @@ def _unbind_rejected_login(profile: str) -> None:
     ProfileConfigStore().save(profile, **{LOGIN_BINDING: None})
 
 
-def _try_zmq_session_bootstrap_with_profile(profile: str) -> None:
-    """Bootstrap ZMQ CURVE session using the profile's gateway_url.
+def _try_zmq_session_bootstrap_with_profile(profile: str, key: str = "") -> None:
+    """Bootstrap ZMQ CURVE session using the profile's gateway_url, with ``key``
+    (:func:`_key_over_stored`) in place of the login the profile sends.
 
     Unlike ``_try_zmq_session_bootstrap`` in ``_helpers.py`` (which uses
     only ``UMRS_BASE_URL`` env var), this reads the gateway_url from the
@@ -1012,20 +1300,13 @@ def _try_zmq_session_bootstrap_with_profile(profile: str) -> None:
         from ..config import ProfileConfigStore
         from ..curve_session import CurveSessionManager
 
-        # Get JWT token
-        auth = get_auth_manager(profile)
-        token_info = auth.token_store.load(profile)
-        if token_info and token_info.access_token:
-            jwt_token = token_info.access_token
-        else:
-            jwt_token = auth.api_key_manager.get_api_key(profile)
+        # The login's valid token, else its key
+        keys = get_auth_manager(profile).api_key_manager
+        jwt_token = _resolve_jwt_token(profile, key) or keys.get_api_key(profile)
         if not jwt_token:
             return
 
-        # Use gateway_url from profile if available
-        stored = ProfileConfigStore().load(profile)
-        gateway_url = stored.get("gateway_url", "")
-
+        gateway_url = _login_gateway(ProfileConfigStore().load(profile))
         mgr = CurveSessionManager(umrs_base_url=gateway_url or None)
         session = mgr.ensure_session(jwt_token)
         if session:
@@ -1052,12 +1333,13 @@ def _sync_umrs_client_profile(args: Namespace) -> None:
         if not gateway_url:
             return
 
-        resolved_key = _resolve_profile_api_key(args)
+        resolved_key, login_profile = _resolve_profile_login(args)
         _sync_onboard_source(
             args.profile,
             gateway_url,
             resolved_key,
             username=_load_resolved_username(args.profile),
+            login_profile=login_profile,
         )
 
         # Verify the active pointer was actually written; some environments
@@ -1071,7 +1353,7 @@ def _sync_umrs_client_profile(args: Namespace) -> None:
             )
 
         # Auto-discover ZMQ ports from gateway's /health endpoint
-        _autodiscover_zmq_ports(args.profile, gateway_url, resolved_key)
+        _autodiscover_zmq_ports(args.profile, gateway_url, _login_key(args))
     except Exception as exc:
         # Never fail login because of umrs sync, but surface the issue
         # so users can diagnose mixed-install or permission problems.
@@ -1082,34 +1364,37 @@ def _sync_umrs_client_profile(args: Namespace) -> None:
 
 
 def _resolve_gateway_url(args: Namespace) -> str:
-    """Return the gateway URL from args or the stored profile."""
-    gateway_url = getattr(args, "gateway_url", None)
-    if gateway_url:
-        return gateway_url
+    """The gateway the login is kept for (:func:`_login_gateway`), else the one in args."""
     from ..config import ProfileConfigStore
 
     stored = ProfileConfigStore().load(args.profile)
-    return stored.get("gateway_url", "")
+    return _login_gateway(stored) or getattr(args, "gateway_url", None) or ""
 
 
-def _resolve_profile_api_key(args: Namespace) -> str:
-    """Resolve an API key or OIDC access token for the profile."""
-    api_key = getattr(args, "api_key", None)
-    if api_key:
-        return api_key
-    from ..auth import get_auth_manager
+def _resolve_profile_login(args: Namespace) -> tuple[str, str | None]:
+    """``(API key, None)`` or, for an OIDC login, ``("", profile)``: its token
+    stays in ``tokens.json`` and the source row only names the profile."""
+    from ..source_context import stored_token
 
-    mgr = get_auth_manager(args.profile)
-    api_key = mgr.api_key_manager.get_api_key(args.profile)
-    if api_key:
-        return api_key
-    try:
-        token_info = mgr.token_store.load(args.profile)
-        if token_info and token_info.access_token:
-            return token_info.access_token
-    except Exception:
-        pass
-    return ""
+    key = _login_key(args)
+    token = stored_token(args.profile)
+    if token is not None and not key:
+        return "", args.profile
+    if token is None or token.is_expired or not _login_variable(args):
+        return key, None
+    return _row_login_kept(args)
+
+
+def _row_login_kept(args: Namespace) -> tuple[str, str | None]:
+    """What the platform row holds now. A key of the environment beside a valid
+    OIDC login is written to no file, and the row does not start to name that
+    login: r4 would then send its token, which nothing checked."""
+    from ..source import get_source_store
+    from .onboard import _platform_source_at
+
+    store = get_source_store()
+    row = store.get(args.profile) or _platform_source_at(store, _resolve_gateway_url(args))
+    return (row.api_key or "", row.login_profile) if row is not None else ("", None)
 
 
 def _ensure_umrs_user_config(args: Namespace) -> None:
@@ -1231,7 +1516,7 @@ def _autodiscover_zmq_ports(profile: str, gateway_url: str, api_key: str) -> Non
         from ..source import get_source_store, sync_umrs_connection_profile
 
         url = _normalize_gateway_url(gateway_url).rstrip("/")
-        jwt_token = _resolve_jwt_token(profile, api_key)
+        jwt_token = _resolve_jwt_token(profile, api_key) if _login_may_go(profile, url) else None
 
         zmq_info = _fetch_connect_info(url, jwt_token=jwt_token)
         if zmq_info is None:
@@ -1258,6 +1543,15 @@ def _autodiscover_zmq_ports(profile: str, gateway_url: str, api_key: str) -> Non
         pass  # Auto-discovery is best-effort
 
 
+def _login_may_go(profile: str, url: str) -> bool:
+    """Whether ``profile``'s login may be sent to ``url``."""
+    from ..config import ProfileConfigStore
+    from ..source_context import login_may_go, proven_login_home
+
+    home = proven_login_home(ProfileConfigStore().load(profile))
+    return login_may_go(home, url, named=False)
+
+
 def _resolve_jwt_token(profile: str, api_key: str) -> str | None:
     """Resolve a JWT token from api_key or the profile's auth manager."""
     if api_key:
@@ -1267,7 +1561,7 @@ def _resolve_jwt_token(profile: str, api_key: str) -> str | None:
 
         mgr = get_auth_manager(profile)
         token_info = mgr.token_store.load(profile)
-        if token_info and token_info.access_token:
+        if token_info and token_info.access_token and not token_info.is_expired:
             return token_info.access_token
     except Exception:
         pass
@@ -1464,6 +1758,7 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
 
     try:
         from .._http import probe_api_prefix
+        from .._no_redirect import open_without_redirect
 
         req = urllib.request.Request(
             f"{gateway_base_url}{probe_api_prefix(gateway_base_url)}/ops/connect-info",
@@ -1471,7 +1766,7 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
         )
         if jwt_token:
             req.add_header("Authorization", f"Bearer {jwt_token}")
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with open_without_redirect(req, timeout=5) as resp:
             data = _json.loads(resp.read().decode())
         zmq = data.get("zmq")
         if zmq is None:
@@ -1530,7 +1825,7 @@ def _fetch_zmq_from_health(gateway_base_url: str) -> dict | None:
     return None
 
 
-def _run_full_setup(profile: str) -> None:
+def _run_full_setup(profile: str, key: str = "") -> None:
     """Extended setup: model prompt, R4.md scaffolding, health checks."""
     import sys
 
@@ -1558,14 +1853,13 @@ def _run_full_setup(profile: str) -> None:
     # Health checks
     if _yes_no("\nRun a quick health check?"):
         from ..client import Client
-        from ..config import Config
         from .onboard import (
             _check_gateway_readiness,
             _check_mcp_readiness,
             _check_rag_readiness,
         )
 
-        client = Client(config=Config.from_env(profile))
+        client = Client(config=_login_config(profile, key))
         _check_gateway_readiness(client)
         _check_rag_readiness(client, stored.get("project_id", ""))
         _check_mcp_readiness(client)
@@ -1631,14 +1925,17 @@ def _save_login_profile_settings(args: Namespace) -> None:
             print(f"  {label}: {value}")
 
 
-def _display_jwt_info(profile: str, *, oidc: bool = False) -> None:
-    """Decode and display JWT claims for UX (never authoritative)."""
+def _display_jwt_info(profile: str, key: str = "", *, oidc: bool = False) -> None:
+    """Decode and display the JWT claims of ``key``, else of the stored login, for UX
+    (never authoritative)."""
     from ..auth import decode_jwt_claims, get_auth_manager
 
     auth = get_auth_manager(profile)
-    token = auth.token_store.load(profile)
+    token = None if key else auth.token_store.load(profile)
+    if token is not None and token.site:
+        return  # the login said who, where and until when; the token is one hour's
     if token is None:
-        api_key = auth.api_key_manager.get_api_key(profile)
+        api_key = key or auth.api_key_manager.get_api_key(profile)
         if not api_key:
             return
         claims = decode_jwt_claims(api_key)
@@ -1683,35 +1980,20 @@ def _print_jwt_claims(claims: dict) -> None:
 def cmd_login(args):
     """Handle login command."""
     from ..config import get_config
-    from ._helpers import _configure_profile_auth, _print_active_context
+    from ._helpers import _print_active_context
 
     _populate_args_from_jwt(args)
     _prompt_missing_login_inputs(args)
-    _save_login_profile_settings(args)
-
-    # --oidc-issuer or --oidc-client-id implies --oidc
-    oidc = (
-        args.oidc
-        or bool(getattr(args, "oidc_issuer", None))
-        or bool(getattr(args, "oidc_client_id", None))
-    )
-
-    if not _configure_profile_auth(
-        args.profile,
-        api_key=args.api_key,
-        oidc=oidc,
-        timeout=args.timeout,
-        prompt_if_missing=True,
-    ):
-        print(f"✗ No credentials configured for profile: {args.profile}", file=sys.stderr)
+    oidc = _save_login(args)
+    if oidc is None:
         sys.exit(1)
     _record_login_home(args)
 
-    _display_jwt_info(args.profile, oidc=oidc)
+    _display_jwt_info(args.profile, _login_key(args), oidc=oidc)
 
     _auto_populate_umrs_username(args)
     verdict = _verify_and_name_login(args)
-    if not _report_login_outcome(args.profile, verdict):
+    if not _report_login_outcome(args.profile, verdict, _login_variable(args)):
         sys.exit(1)
     if verdict == VERIFIED:
         _select_login_platform(args.profile)
@@ -1724,7 +2006,8 @@ def cmd_login(args):
 
     _sync_umrs_client_profile(args)
     _ensure_umrs_user_config(args)
-    _try_zmq_session_bootstrap_with_profile(args.profile)
-    _sync_projects_from_server(args.profile)
+    _try_zmq_session_bootstrap_with_profile(args.profile, *_key_over_stored(args))
+    _sync_projects_from_server(args.profile, _login_key(args))
     if getattr(args, "full", False):
-        _run_full_setup(args.profile)
+        _run_full_setup(args.profile, _login_key(args))
+    _note_login_not_sent(args)

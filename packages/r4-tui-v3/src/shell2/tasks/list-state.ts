@@ -5,12 +5,19 @@
  * state and at most one effect for the mount to run.
  */
 
-import { PLAN_KIND, type TaskRowRef, type TreeRowRef } from "../../../../r4-console-core/src/tasks/index";
+import { PLAN_KIND, PLAN_STEP_PREFIX, type TaskRowRef, type TreeRowRef } from "../../../../r4-console-core/src/tasks/index";
 import type { Ask } from "../../../../r4-console-core/src/view/index";
 import { rowKey } from "./row-key";
 import { FILTER_MAX, type ListContext, type ListEffect, type ListResult, type TasksListState } from "./types";
 
+/** `.` on a row that has no verb. */
+export const NO_VERBS = "nothing to do on this task";
+
 export const PLAN_NOT_ENTERED = "the plan is shown in the Thread";
+/** Enter on the plan of record or one of its steps (2026-12-24, audit
+ * TODO-2, D14): there is no page behind it and nothing to steer, and its
+ * steps are not in the Thread. */
+export const PLAN_RECORD_HINT = "the plan of record: the agent keeps it; ask in the chat to change a step";
 
 export function initialList(): TasksListState {
   return { cursor: null, filter: "", folds: {} };
@@ -102,15 +109,31 @@ function parentKey(rows: readonly TaskRowRef[], index: number, ref: TreeRowRef):
   return undefined;
 }
 
+/** What Enter and `.` do on a row (2026-12-25): the footer names only a
+ * key that does something there. The plan of record is read in place. */
+export interface RowCan {
+  open: boolean;
+  actions: boolean;
+}
+
+export function rowCan(ref: TaskRowRef | undefined): RowCan {
+  if (ref === undefined) return { open: false, actions: false };
+  const plan = ref.node?.task.kind === PLAN_KIND;
+  return { open: ref.section === "needs" || !(plan || ref.node.task.id.startsWith(PLAN_STEP_PREFIX)), actions: ref.node !== undefined && !plan };
+}
+
 const enter: Handler = (list, ctx) => {
   const ref = selected(list, ctx);
   if (!ref) return { list };
   if (ref.section === "needs") {
     const node = ref.node;
+    // A run at a manual gate has no Ask (2026-12-25): Enter opens the run.
+    if (!ref.ask) return { list, effect: { kind: "enter", sid: ref.sid, taskId: ref.node.task.id } };
     if (!node || node.task.kind === PLAN_KIND) return { list, effect: { kind: "focusAsk", sid: ref.sid, askId: ref.ask.id } };
     return { list, effect: { kind: "enter", sid: ref.sid, taskId: node.task.id, askId: ref.ask.id } };
   }
-  if (ref.node.task.kind === PLAN_KIND) return { list, effect: { kind: "toast", text: PLAN_NOT_ENTERED } };
+  // The plan node with steps below it is the plan of record (2026-12-24).
+  if (ref.node.task.kind === PLAN_KIND) return { list, effect: { kind: "toast", text: ref.node.children.length > 0 ? PLAN_RECORD_HINT : PLAN_NOT_ENTERED } };
   return { list, effect: { kind: "enter", sid: ref.sid, taskId: ref.node.task.id } };
 };
 
@@ -122,7 +145,8 @@ const escape: Handler = (list) => {
 const dot: Handler = (list, ctx) => {
   const ref = selected(list, ctx);
   const node = ref?.node;
-  if (!ref || !node || node.task.kind === PLAN_KIND) return { list };
+  if (!ref) return { list };
+  if (!node || !rowCan(ref).actions) return { list, effect: { kind: "toast", text: NO_VERBS } };
   return { list, effect: { kind: "menu", sid: ref.sid, taskId: node.task.id } };
 };
 
@@ -178,9 +202,9 @@ const HANDLERS: Record<string, Handler> = {
  * | `up`, `down` | The cursor moves one row and stops at the ends (no wrap). The new `cursor` is the `rowKey` of the row it lands on, also when it could not move. No rows: nothing. |
  * | `pageup`, `pagedown` | The same by `max(1, floor(ctx.page))` rows. |
  * | `home`, `end` | The first row, the last row. |
- * | `enter` | No row: nothing. A row under Needs you without a `node`, or whose node is the plan node (`task.kind === PLAN_KIND`): effect `focusAsk { sid, askId }`. A row under Needs you with a node: effect `enter { sid, taskId: node.task.id, askId: ask.id }`. A Running or Done row of the plan node: effect `toast` with `PLAN_NOT_ENTERED`. Any other Running or Done row: effect `enter { sid, taskId }` (no `askId` key). |
+ * | `enter` | No row: nothing. A row under Needs you without a `node`, or whose node is the plan node (`task.kind === PLAN_KIND`): effect `focusAsk { sid, askId }`. A row under Needs you with a node: effect `enter { sid, taskId: node.task.id, askId: ask.id }`. A Running or Done row of the plan node: effect `toast` with `PLAN_NOT_ENTERED`, or with `PLAN_RECORD_HINT` when the node has children (the plan of record). Any other Running or Done row: effect `enter { sid, taskId }` (no `askId` key). |
  * | `escape` | A filter that is not "": the filter becomes "" (no effect). Else effect `close`. |
- * | `.` | A row with a Task that is not the plan node: effect `menu { sid, taskId }`. Else nothing. Never typed into the filter. |
+ * | `.` | A row with a Task that is not the plan node: effect `menu { sid, taskId }`. Any other row: effect `toast` with `NO_VERBS`; no row: nothing. Never typed into the filter. |
  * | `1` to `9` | When the selected row has an Ask (`ref.ask` under Needs you, `ref.node.ask` elsewhere) with an option at that position (1 is `options[0]`): effect `answer { sid, askId, optionId: option.id }`. Else the digit is typed into the filter. |
  * | `left` | A Running or Done row whose node has children and is not folded (the override in `list.folds` under its `rowKey` when there is one, else `node.folded`): `folds[key] = true` and `cursor = key`. Else the cursor moves to the row's parent on screen: the nearest row above it of the same `section` and `sid` whose `node.children` holds a node with this row's Task id; none (a root, or a parent the core listed in the other section): nothing. A row under Needs you: nothing. |
  * | `right` | A Running or Done row whose node has children and is folded (same rule): `folds[key] = false` and `cursor = key`. Else nothing. |

@@ -46,7 +46,7 @@ export function view(state: ViewState, sid = "s1"): SessionView {
 
 /** The ids of rows: the Ask id under Needs you, the Task id elsewhere. */
 export function ids(rows: readonly TaskRowRef[]): string[] {
-  return rows.map((ref) => (ref.section === "needs" ? ref.ask.id : ref.node.task.id));
+  return rows.map((ref) => (ref.section === "needs" ? (ref.ask?.id ?? ref.node?.task.id ?? "") : ref.node.task.id));
 }
 
 export function treeRow(rows: readonly TaskRowRef[], taskId: string): TreeRowRef {

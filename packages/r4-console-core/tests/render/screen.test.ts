@@ -65,7 +65,7 @@ describe("header", () => {
 describe("live line", () => {
   test("label, turn clock, tokens, stop hint; nothing when no turn runs", () => {
     const { view, ui } = streaming();
-    expect(live(view, 80, ui)).toEqual([" ⠋ read_file data/picks.csv · 7s · 4.1k tok · esc esc stop"]);
+    expect(live(view, 80, ui)).toEqual([" ⠋ read_file data/picks.csv · 7s · 1 tool · 4.1k tok · esc esc stop"]);
     expect(live(finished().view, 80)).toEqual([]);
   });
 
@@ -87,7 +87,7 @@ describe("live line", () => {
 
   test("an Ask that blocks the turn replaces the spinner row", () => {
     const { view, ui } = approval();
-    expect(live(view, 80, ui)).toEqual([" ? waiting for you · 12s"]);
+    expect(live(view, 80, ui)).toEqual([" ? waiting for you · shell_exec · 12s"]);
   });
 
   test("scrolled up: new rows are counted at the right", () => {
@@ -337,7 +337,9 @@ describe("renderLines", () => {
     const { view, ui } = finished({ detail: true });
     const rows = text(renderLines(view, 80, { ...ui, height: 12 }));
     expect(rows).toHaveLength(12);
-    expect(rows[9]).toContain("in 21.4k tok · out 1.6k tok");
+    // 2026-12-24 (parity row G23): the open footer also says when the turn began.
+    expect(rows[8]).toContain("in 21.4k tok · out 1.6k tok");
+    expect(rows[9]).toContain("started 11:14:00");
   });
 
   test("a focused expanded tool stays visible when its body exceeds the viewport", () => {
@@ -380,7 +382,7 @@ describe("renderLines", () => {
   test("without a clock the latest time in the view is used, so a snapshot renders the same twice", () => {
     const { view } = streaming();
     expect(renderText(view, 80)).toBe(renderText(view, 80));
-    expect(renderText(view, 80)).toContain("⠋ read_file data/picks.csv · 4s · esc esc stop");
+    expect(renderText(view, 80)).toContain("⠋ read_file data/picks.csv · 4s · 1 tool · esc esc stop");
   });
 
   test("a remote session with limited detail shows text and tool blocks only, and says so", () => {

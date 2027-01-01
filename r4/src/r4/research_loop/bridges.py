@@ -95,12 +95,7 @@ class HypothesisBridge:
 
 
 class ExperimentBridge:
-    """Converts experimental protocols to UMRS pipeline definitions.
-
-    Phase 1: stub — returns a placeholder pipeline JSON.
-    Phase 2: translates ED agent-designed protocols into valid UMRS pipeline
-    definitions with step routing, resource specs, and DAG dependencies.
-    """
+    """Converts protocols with declared steps to UMRS pipeline definitions."""
 
     @staticmethod
     def protocol_to_pipeline(protocol: dict[str, Any]) -> dict[str, Any]:
@@ -120,8 +115,9 @@ class ExperimentBridge:
         Returns: UMRS pipeline JSON compatible with r4 workflow upload.
         """
         if not protocol or not protocol.get("steps"):
-            logger.warning("Empty protocol — returning placeholder pipeline")
-            return _placeholder_pipeline(protocol.get("name", "unnamed"))
+            raise R4Error(
+                "Experiment protocol must declare at least one step before conversion to a pipeline"
+            )
 
         steps = []
         for step in protocol.get("steps", []):
@@ -178,8 +174,9 @@ class ExperimentBridge:
 class EvidenceBridge:
     """Converts experiment results to structured evidence.
 
-    Phase 1: stub — creates EvidenceRecord with neutral strength.
-    Phase 2: DA agent computes actual statistical tests, p-values, effect sizes.
+    The result mapping may contain the outcome, an explicit strength, and
+    statistical metadata produced by the DA agent. When strength is omitted,
+    the available statistical metadata is used to estimate it.
     """
 
     @staticmethod
@@ -190,16 +187,38 @@ class EvidenceBridge:
     ) -> EvidenceRecord:
         """Convert raw experiment results to structured evidence.
 
-        In Phase 2, the DA agent calls this after running statistical analysis
-        on experiment outputs. Phase 1 returns neutral placeholder evidence.
+        ``supports_hypothesis``/``evidence_strength`` are the original result
+        keys; ``supports``/``strength`` are accepted as their record-shaped
+        equivalents. Missing outcomes remain neutral, while missing
+        statistical fields retain the helper's documented fallback behavior.
         """
+        supports = results.get("supports_hypothesis", results.get("supports", True))
+        strength = results.get("evidence_strength", results.get("strength"))
+        sample_size = results.get("sample_size")
+        has_statistics = any(
+            results.get(field) is not None for field in ("p_value", "effect_size", "sample_size")
+        )
+        if strength is None and has_statistics:
+            strength = EvidenceBridge.compute_evidence_strength(
+                p_value=results.get("p_value"),
+                effect_size=results.get("effect_size"),
+                sample_size=sample_size if sample_size is not None else 1,
+            )
+        if strength is None:
+            strength = 0.5
+
         return EvidenceRecord(
             id="",  # assigned by state.add_evidence()
             experiment_id=experiment.id,
             hypothesis_id=hypothesis.id,
-            supports=True,  # Phase 2: actual determination from results
-            strength=0.5,  # Phase 2: computed from statistical tests
-            summary=f"Evidence from experiment {experiment.id} (Phase 2 DA analysis pending)",
+            supports=supports,
+            strength=strength,
+            summary=results.get("summary", ""),
+            source_artifact=results.get("source_artifact"),
+            statistical_test=results.get("statistical_test"),
+            p_value=results.get("p_value"),
+            effect_size=results.get("effect_size"),
+            sample_size=sample_size,
         )
 
     @staticmethod
@@ -276,20 +295,3 @@ def _parse_timeout(time_str: str) -> int:
         return int(time_str)
     except (ValueError, TypeError):
         return 3600  # default 1h
-
-
-def _placeholder_pipeline(name: str) -> dict[str, Any]:
-    """Return a minimal placeholder UMRS pipeline definition."""
-    return {
-        "name": name or "placeholder-experiment",
-        "version": "1.0",
-        "description": "Placeholder pipeline — Phase 2 integration pending",
-        "steps": [
-            {
-                "name": "placeholder_step",
-                "entrypoint": "research_steps.shell:ShellStep",
-                "depends_on": [],
-                "config": {"command": "echo 'Phase 2 pipeline integration pending'"},
-            }
-        ],
-    }

@@ -74,3 +74,45 @@ export function isRail(value: unknown): value is Rail {
   const rail = value as Partial<Rail>;
   return typeof rail.sessionId === "function" && typeof rail.busy === "function" && typeof rail.project === "function";
 }
+
+/** The reload of the session on screen after a project switch. */
+export const RELOAD_TIMEOUT_MS = 30_000;
+
+function failureOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
+}
+
+/** What the user reads when the switch worked and the reload did not. */
+export function reloadFailedText(why: string): string {
+  return `the project switched, but this session did not reload: ${why}. Tasks stay paused; reopen the session from Sessions (^K)`;
+}
+
+/**
+ * The rail the frozen code calls, with the reload a project switch needs
+ * (audit compute C-1, 2026-12-24). The frozen `/project switch <id>` sends
+ * `project_switch`, then `get_state`. Neither answer is a session snapshot,
+ * and the runtime keeps the task poll closed from a `project_switch` until
+ * a snapshot names the new project (`state/runtime.ts` `refreshingProject`):
+ * typed, the switch stalled the poll and the header kept the old project.
+ * The Projects page reloads the session itself; the frozen code cannot, so
+ * its `project_switch` is followed here by the `load_session` of the
+ * session on screen. The switch's own answer is not held back by it; a
+ * reload that fails is said through `notice`.
+ */
+export function withProjectReload(rail: Rail, notice: (text: string) => void): Rail {
+  const reload = (): void => {
+    const sid = rail.sessionId();
+    if (sid === "") return;
+    rail.request("load_session", { session_id: sid }, RELOAD_TIMEOUT_MS).catch((error: unknown) => notice(reloadFailedText(failureOf(error))));
+  };
+  const request = async (method: string, params?: Rec, timeoutMs?: number): Promise<unknown> => {
+    const result = await rail.request(method, params, timeoutMs);
+    if (method === "project_switch") reload();
+    return result;
+  };
+  return new Proxy(rail as object, {
+    get(target, prop) {
+      return prop === "request" ? request : (Reflect.get(target, prop, target) as unknown);
+    },
+  }) as Rail;
+}

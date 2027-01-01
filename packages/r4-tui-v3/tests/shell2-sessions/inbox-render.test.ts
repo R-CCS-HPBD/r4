@@ -53,9 +53,14 @@ describe("inboxTitleWidth", () => {
     expect(inboxTitleWidth(ROWS, 80)).toBe(13);
     expect(inboxTitleWidth([row("a", { title: "ab" })], 80)).toBe(TITLE_MIN_WIDTH);
     expect(inboxTitleWidth([], 80)).toBe(TITLE_MIN_WIDTH);
-    expect(inboxTitleWidth([row("a", { title: "x".repeat(60) })], 200)).toBe(TITLE_MAX_WIDTH);
-    expect(inboxTitleWidth([row("a", { title: "x".repeat(60) })], 60)).toBe(20);
-    expect(inboxTitleWidth([row("a", { title: "x".repeat(60) })], 20)).toBe(TITLE_MIN_WIDTH);
+    expect(inboxTitleWidth([row("a", { title: "x".repeat(60) })], 200)).toBe(60);
+    // 2026-12-25: beside a short detail a title has the free columns; a long
+    // question leaves it a third of the width, at most `TITLE_MAX_WIDTH`.
+    const title = "x".repeat(60);
+    expect(inboxTitleWidth([row("a", { title, detail: "2 turns" })], 70)).toBe(70 - 9 - 7);
+    expect(inboxTitleWidth([row("a", { title, question: "q".repeat(90), counts: "1 running · 1 needs you", group: "needsYou" })], 80)).toBe(26);
+    expect(inboxTitleWidth([row("a", { title, question: "q".repeat(90), counts: "c".repeat(60), group: "needsYou" })], 120)).toBe(TITLE_MAX_WIDTH);
+    expect(inboxTitleWidth([row("a", { title: "x".repeat(60) })], 12)).toBe(TITLE_MIN_WIDTH);
   });
 
   it("counts columns, not characters", () => {
@@ -186,11 +191,11 @@ describe("groupTitle and inboxPrompt", () => {
 
   it("the footer names the keys of the mode", () => {
     // Lane ux (2026-12-04): Ctrl+N and Ctrl+E only toast, so they are not named.
-    expect(inboxFooterKeys(inboxState())).toEqual(["enter open", "^R rename", "esc close"]);
+    expect(inboxFooterKeys(inboxState())).toEqual(["enter open", ". actions", "esc close"]);
     expect(inboxFooterKeys(inboxState()).join(" ")).not.toMatch(/\^N|\^E/u);
     expect(inboxFooterKeys(inboxState({ rename: "x" }))).toEqual(["enter rename", "esc cancel"]);
     // Esc empties a filter first; with no row there is nothing to open or rename.
-    expect(inboxFooterKeys(inboxState({ filter: "fit" }))).toEqual(["enter open", "^R rename", "esc clear"]);
+    expect(inboxFooterKeys(inboxState({ filter: "fit" }))).toEqual(["enter open", ". actions", "esc clear"]);
     expect(inboxFooterKeys(inboxState(), { rows: 0 })).toEqual(["esc close"]);
     // After a read that failed F5 asks again.
     expect(inboxFooterKeys(inboxState(), { rows: 2, failed: true })).toEqual(["enter open", "f5 retry", "esc close"]);
@@ -244,7 +249,7 @@ describe("inboxLines", () => {
   it("says so when there is no session, or none matches", () => {
     expect(texts(page({ rows: [], height: 3 }))).toEqual([" · no sessions yet", "", " › type to filter"]);
     const filtered = page({ rows: [], height: 3, state: inboxState({ filter: "zebra" }) });
-    expect(texts(filtered)).toEqual([' · no session matches "zebra"', "", " › zebra"]);
+    expect(texts(filtered)).toEqual([' · no session matches "zebra" · esc clears', "", " › zebra"]);
     expect(filtered[0]?.spans.filter((one) => one.text.trim() !== "").every((one) => one.style === "dim")).toBe(true);
   });
 

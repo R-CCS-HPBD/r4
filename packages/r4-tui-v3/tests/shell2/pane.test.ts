@@ -10,6 +10,7 @@ import {
   type PaneChrome,
   READ_ONLY,
   bareChrome,
+  crumbPath,
   hintPrompt,
   paneBody,
   paneFooterRow,
@@ -205,5 +206,36 @@ describe("paneScreen", () => {
     expect(screen.dock).toHaveLength(2);
     expect(screen.thread).toHaveLength(paneRoom(under) - 2);
     expect(screenRows(screen)).toHaveLength(24);
+  });
+});
+
+// UX review 2026-12-30, finding tui-next rubric-06.
+describe("a path of crumbs too long for the header", () => {
+  it("loses its first parts, never the name of the page on screen", () => {
+    const parts = ["fixture-alpha", "› Library", "› Workflows", "› Workflow fit-residuals"];
+    expect(crumbPath(parts, 80)).toBe("fixture-alpha › Library › Workflows › Workflow fit-residuals");
+    expect(crumbPath(parts, 44)).toBe("… › Workflows › Workflow fit-residuals");
+    expect(crumbPath(parts, 30)).toBe("… › Workflow fit-residuals");
+    // Nothing shorter exists: the last part is what the row cuts.
+    expect(crumbPath(parts, 10)).toBe("… › Workflow fit-residuals");
+    expect(crumbPath([], 10)).toBe("");
+  });
+
+  it("the header of a page beside the chat names the page, not only the project", () => {
+    const row = rowText(paneHeaderRow({ crumbs: ["Library", "Workflows", "Workflow fit-residuals"] }, bareChrome("fixture-alpha"), 44));
+    expect(row.trimEnd()).toBe(" … › Workflows › Workflow fit-residuals");
+  });
+});
+
+describe("a key of the page beside the keys of the focus (`^W wide`, rubric-06)", () => {
+  const chrome = { ...bareChrome("p"), model: "fixture-model", mode: "chat" };
+  const pane = { keys: ["enter choose", ". actions", "esc close"], help: "f1 help", also: "^W wide" };
+
+  it("stands after the three keys and before the help key when the row has room", () => {
+    expect(rowText(paneFooterRow(pane, chrome, 120))).toMatch(/enter choose · \. actions · esc close · \^W wide · f1 help$/u);
+  });
+
+  it("is the first to go on a short row: no key of the focus yields to it", () => {
+    expect(rowText(paneFooterRow(pane, chrome, 58))).toMatch(/ enter choose · \. actions · esc close · f1 help$/u);
   });
 });

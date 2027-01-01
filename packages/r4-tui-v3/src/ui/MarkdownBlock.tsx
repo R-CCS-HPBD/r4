@@ -169,10 +169,48 @@ function splitFenceSegments(lines: string[]): Segment[] {
   return out;
 }
 
-type RenderItem =
+export type RenderItem =
   | { type: "line"; fg: string | undefined; text: string; kind: MarkdownLineKind }
   | { type: "table"; table: import("../lib/markdown-tables").TableBlock }
   | { type: "code"; lang: string | null; lines: string[] };
+
+function sameRows(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function sameTable(left: RenderItem & { type: "table" }, right: RenderItem & { type: "table" }): boolean {
+  if (!sameRows(left.table.header, right.table.header)) return false;
+  if (left.table.rows.length !== right.table.rows.length) return false;
+  return left.table.rows.every((row, index) => sameRows(row, right.table.rows[index] ?? []));
+}
+
+function sameLineItem(left: RenderItem & { type: "line" }, right: RenderItem & { type: "line" }): boolean {
+  return left.text === right.text && left.kind === right.kind && left.fg === right.fg;
+}
+
+function sameCodeItem(left: RenderItem & { type: "code" }, right: RenderItem & { type: "code" }): boolean {
+  return left.lang === right.lang && sameRows(left.lines, right.lines);
+}
+
+function sameRenderItem(left: RenderItem, right: RenderItem): boolean {
+  switch (left.type) {
+    case "line":
+      return right.type === "line" && sameLineItem(left, right);
+    case "code":
+      return right.type === "code" && sameCodeItem(left, right);
+    case "table":
+      return right.type === "table" && sameTable(left, right);
+  }
+}
+
+/** Keep unchanged items reference-identical so Solid does not remount and
+ * re-highlight every completed line/fence on each streamed token. */
+export function reuseRenderItems(previous: readonly RenderItem[], next: readonly RenderItem[]): RenderItem[] {
+  return next.map((item, index) => {
+    const old = previous[index];
+    return old && sameRenderItem(old, item) ? old : item;
+  });
+}
 
 /** Rows of one render item: a code block adds its language header row, a
  * table its header and rule rows. take() cuts an item to rows [from, to). */
@@ -234,7 +272,7 @@ export function MarkdownBlock(props: {
   // Wrap column for prose rows; 0 keeps the legacy per-line contract.
   // Outside the memo: the fallback branch counts toward its CCN (≤ 9).
   const wrap = () => Math.floor(props.wrapWidth ?? 0);
-  const items = createMemo<RenderItem[]>(() => {
+  const items = createMemo<RenderItem[]>((previous) => {
     const out: RenderItem[] = [];
     const wrapWidth = wrap();
     for (const segment of splitFenceSegments(lines())) {
@@ -257,8 +295,8 @@ export function MarkdownBlock(props: {
         }
       }
     }
-    return out;
-  });
+    return reuseRenderItems(previous, out);
+  }, []);
   // Huge blocks render a head + tail preview (lib/render-window, D-1); the
   // marker row between them pages more rows in.
   const [pages, setPages] = createSignal(0);

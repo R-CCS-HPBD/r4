@@ -43,7 +43,7 @@ describe("status bar keeps model · mode and the identity at narrow widths", () 
     it(`${width} cols`, async () => {
       const line = await footer(width);
       expect(line).toContain("fake-md · mode:chat");
-      expect(line).toContain("signed-out");
+      expect(line).toContain("not signed in");
     });
   }
 
@@ -54,6 +54,17 @@ describe("status bar keeps model · mode and the identity at narrow widths", () 
     expect(line).not.toContain("perm:");
   });
 
+  // ADR-129 review 2026-12-25: "moon… · minimal" could be any model of its vendor.
+  it("the effort goes before the model's name is cut too short to tell", async () => {
+    actions.setCurrentModel("moonshotai/Kimi-K3-Instruct");
+    actions.setReasoningEffort("minimal");
+    expect(await footer(80)).toContain("· minimal · mode:chat");
+    actions.setInteractionModeState({ interactionMode: "autopilot", permissionMode: "trust", trustSource: "server" });
+    const line = await footer(80);
+    expect(line).toContain("moonshotai/Ki… · mode:autopilot(policy)");
+    expect(line).not.toContain("minimal");
+  });
+
   it("the host chip yields first: no hostname at 120, whole at 200", async () => {
     expect(await footer(120)).not.toContain("riken");
     expect(await footer(200)).toContain(`CPU 24.1% · RAM 43.5% · ${HOST}`);
@@ -61,13 +72,15 @@ describe("status bar keeps model · mode and the identity at narrow widths", () 
 });
 
 // w3-tui item 3 (2026-10-21): the engine's span shrink garbled the bar — the
-// identity read "? · signed-   fake-a@fakesrc ·" at 140 cols, the left text
+// identity (then "? · signed-out") read "? · signed-   fake-a@fakesrc ·" at 140 cols, the left text
 // was cut without an ellipsis ("agents 0/") and chips were clipped mid-label
 // ("gw:", "umrs:degra"). Every segment is now whole or ellipsized, and a chip
 // that does not fit is dropped whole.
 describe("status bar segments are whole or ellipsized, never clipped", () => {
-  const WEB_CHIP = /^web:(off|allow|public|\?)( srch:(up|down|none|…|\?))?$/;
-  const CHIPS = new Set(["n:1", "gw:connected", "umrs:degraded", "hpc:degraded", "CPU 24.1% · RAM 43.5%", `CPU 24.1% · RAM 43.5% · ${HOST}`]);
+  // Words since the UX review of 2026-12-30 (tui-classic-persona-12): the
+  // services by name, a problem before the "ok" chip, "web:not set".
+  const WEB_CHIP = /^web:(off|allow|public|not set)( search:(up|down|none|…))?$/;
+  const CHIPS = new Set(["notices:1", "gateway ok", "UMRS:degraded", "HPC:degraded", "CPU 24.1% · RAM 43.5%", `CPU 24.1% · RAM 43.5% · ${HOST}`]);
   for (const width of [80, 100, 140, 200]) {
     it(`${width} cols`, async () => {
       actions.setCurrentModel("fake-a@fakesrc");
@@ -75,7 +88,7 @@ describe("status bar segments are whole or ellipsized, never clipped", () => {
       const mid = line.indexOf(" fake-a@");
       expect(mid).toBeGreaterThan(0);
       const left = line.slice(0, mid).trim();
-      expect(left.startsWith("? · signed-out")).toBe(true);
+      expect(left.startsWith("not signed in")).toBe(true);
       expect(left.endsWith("agents 0/0") || left.endsWith("…")).toBe(true);
       const right = line.slice(line.indexOf("mode:chat") + "mode:chat".length).trim();
       const chips = right.split(/\s{2,}/).filter(Boolean);
@@ -117,7 +130,7 @@ describe("status bar sandbox chip", () => {
       sandbox("off");
       const line = await footer(width);
       expect(line).toContain("fake-md · mode:chat");
-      expect(line).toContain("signed-out");
+      expect(line).toContain("not signed in");
       if (width >= 120) expect(line).toContain("sbx:off");
     });
   }

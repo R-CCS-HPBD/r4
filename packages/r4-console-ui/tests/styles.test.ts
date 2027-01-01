@@ -93,6 +93,30 @@ describe("console.css", () => {
     expect(unknown).toEqual([]);
   });
 
+  test("the marked Ask option does not look like the others (web-next-rubric-09)", () => {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const plain = stripped.search(/(^|\n)\.r4-ask-option\s*\{/);
+    const marked = stripped.search(/(^|\n)\.r4-ask-option\.r4-selected\s*\{/);
+    expect(plain).toBeGreaterThanOrEqual(0);
+    // More specific than `.r4-ask-option` and after it: its colours win.
+    expect(marked).toBeGreaterThan(plain);
+    const body = /\.r4-ask-option\.r4-selected\s*\{([^}]*)\}/.exec(stripped)?.[1] ?? "";
+    expect(body).toMatch(/background:\s*var\(--r4-accent\)/);
+    expect(body).toMatch(/color:\s*var\(--r4-text-on-accent\)/);
+    // Not by colour alone: a ring, and a pointer that only the marked one shows.
+    expect(body).toMatch(/box-shadow:\s*inset/);
+    expect(stripped).toMatch(/\.r4-ask-option::before\s*\{[^}]*visibility:\s*hidden/);
+    expect(stripped).toMatch(/\.r4-ask-option\.r4-selected::before\s*\{[^}]*visibility:\s*visible/);
+  });
+
+  test("the Ask card's empty hint line stays in the page: a live region must exist before its text (web-next-rubric-08)", () => {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const body = /\.r4-ask-hint:empty\s*\{([^}]*)\}/.exec(stripped)?.[1] ?? "";
+    expect(body).toMatch(/margin:\s*0/);
+    expect(body).not.toMatch(/display:\s*none/);
+    expect(body).not.toMatch(/visibility:\s*hidden/);
+  });
+
   test("hard-codes no colour", () => {
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(stripped).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

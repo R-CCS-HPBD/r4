@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "vitest";
 
-import { composerAction, createOutcome, documentTitle, drainQueue, taskAction } from "../../src/lib/effects";
+import { composerAction, createOutcome, documentTitle, drainQueue, panelAfter, taskAction } from "../../src/lib/effects";
 import { type ComposerState, type ConsoleState, emptyComposer, initialConsole } from "../../src/ui";
 import { Ops, fold } from "../helpers";
 
@@ -88,29 +88,28 @@ describe("effects", () => {
     });
   });
 
-  test("taskAction: a digit answers with that option", () => {
-    expect(taskAction({ kind: "answer", sid: "s1", askId: "a1", index: 1 }, asks())).toEqual({
-      kind: "send",
-      command: { kind: "ask.answer", sid: "s1", askId: "a1", askKind: "approval", optionId: "always" },
-    });
-    expect(taskAction({ kind: "answer", sid: "s1", askId: "a2", index: 2 }, asks())).toEqual({
-      kind: "send",
-      command: { kind: "ask.answer", sid: "s1", askId: "a2", askKind: "approval", optionId: "reject" },
-    });
+  test("taskAction: no effect of the Task tree answers an Ask (web-next-rubric-08)", () => {
+    // The tree's digit on a Needs you row is the `ask` effect: it opens the card.
+    const action = taskAction({ kind: "ask", sid: "s1", askId: "a1" }, asks());
+    expect(action.kind).toBe("navigate");
+    const stale = { kind: "answer", sid: "s1", askId: "a1", index: 1 } as unknown as Parameters<typeof taskAction>[0];
+    expect(taskAction(stale, asks())).toEqual({ kind: "none" });
   });
 
-  test("taskAction: nothing to answer", () => {
-    const state = asks();
-    for (const effect of [
-      { kind: "answer" as const, sid: "s1", askId: "a1", index: 7 },
-      { kind: "answer" as const, sid: "s1", askId: "a1", index: -1 },
-      { kind: "answer" as const, sid: "s1", askId: "a3", index: 0 },
-      { kind: "answer" as const, sid: "s1", askId: "zz", index: 0 },
-      { kind: "answer" as const, sid: "zz", askId: "a1", index: 0 },
-    ]) {
-      expect(taskAction(effect, state)).toEqual({ kind: "none" });
-    }
-    expect(taskAction({ kind: "close" }, state)).toEqual({ kind: "none" });
+  test("taskAction: close closes the Activity panel (web-next-rubric-06)", () => {
+    expect(taskAction({ kind: "close" }, asks())).toEqual({ kind: "close" });
+  });
+
+  test("panelAfter: a Task opens the panel; a session closes it only when narrow", () => {
+    const task = { page: "task" as const, sid: "s1", taskId: "k1" };
+    const session = { page: "session" as const, sid: "s1" };
+    expect(panelAfter(false, task, false)).toBe(true);
+    expect(panelAfter(false, task, true)).toBe(true);
+    expect(panelAfter(true, session, true)).toBe(false);
+    expect(panelAfter(true, session, false)).toBe(true);
+    expect(panelAfter(false, session, false)).toBe(false);
+    expect(panelAfter(true, { page: "models" }, true)).toBe(true);
+    expect(panelAfter(false, { page: "home" }, true)).toBe(false);
   });
 
   test("createOutcome", () => {
@@ -132,8 +131,24 @@ describe("effects", () => {
     expect(documentTitle(quiet, { page: "missing", path: "/x" })).toBe("R4");
     expect(documentTitle(quiet, { page: "session", sid: "s2" })).toBe("Quiet · R4");
     expect(documentTitle(quiet, { page: "task", sid: "s2", taskId: "k" })).toBe("Quiet · R4");
-    expect(documentTitle(quiet, { page: "session", sid: "s3" })).toBe("new session · R4");
-    expect(documentTitle(quiet, { page: "session", sid: "unknown" })).toBe("new session · R4");
+    expect(documentTitle(quiet, { page: "session", sid: "s3" })).toBe("New conversation · R4");
+    expect(documentTitle(asks(), { page: "home" })).toBe("(2) R4");
+    expect(documentTitle(asks(), { page: "session", sid: "s1" })).toBe("(2) Notes · R4");
+  });
+
+  test("documentTitle: a session that is not on screen is not titled as a new one (web-next-rubric-04)", () => {
+    const quiet = consoleOf(new Ops("s2", { title: "Quiet" }));
+    const unknown = { page: "session", sid: "unknown" } as const;
+    expect(documentTitle(quiet, unknown)).toBe("Loading · R4");
+    const streams = (status: "connecting" | "open" | "retrying" | "closed") => ({ ...quiet, streams: { unknown: status } });
+    expect(documentTitle(streams("connecting"), unknown)).toBe("Loading · R4");
+    expect(documentTitle(streams("retrying"), unknown)).toBe("Reconnecting · R4");
+    expect(documentTitle(streams("closed"), unknown)).toBe("Not loaded · R4");
+    expect(documentTitle(streams("closed"), unknown, true)).toBe("Not loaded · R4");
+    expect(documentTitle(streams("closed"), unknown, false)).toBe("Not found · R4");
+    expect(documentTitle(streams("closed"), { page: "task", sid: "unknown", taskId: "k" }, false)).toBe("Not found · R4");
+    // A session that is on screen keeps its title whatever its stream does.
+    expect(documentTitle({ ...quiet, streams: { s2: "closed" } }, { page: "session", sid: "s2" }, false)).toBe("Quiet · R4");
     expect(documentTitle(asks(), { page: "home" })).toBe("(2) R4");
     expect(documentTitle(asks(), { page: "session", sid: "s1" })).toBe("(2) Notes · R4");
   });

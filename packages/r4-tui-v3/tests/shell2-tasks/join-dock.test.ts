@@ -19,8 +19,8 @@ class FakeAsks implements SideAsks {
     if (this.open_ > 0) this.card = !this.card;
     return this.open_ > 0;
   }
-  open(askId: string): void {
-    this.calls.push(`open ${askId}`);
+  open(askId: string, grant?: string): void {
+    this.calls.push(grant === undefined ? `open ${askId}` : `open ${askId} on ${grant}`);
     this.card = true;
   }
   hasCard(): boolean {
@@ -122,6 +122,24 @@ describe("a Needs you row with the dock mounted", () => {
     expect(asks.calls).toEqual(["open a1"]);
     expect(app.sides.side().answering).toBeUndefined();
     expect(app.sides.ui().answering).toBeUndefined();
+    app.dispose();
+  });
+});
+
+// UX review 2026-12-30 (decision D1, review of slice 1): the digit of
+// `always` closed the list and showed the choices with `once` selected and
+// no word of why nothing was sent.
+describe("the digit of a standing grant with the dock mounted", () => {
+  test("`2` on an approval sends nothing and opens its card on the grant's own question", () => {
+    const options = ["once", "always", "reject"].map((id) => ({ id, label: id }));
+    const ask = { id: "approval:7", kind: "approval", prompt: "run this?", options, allowNote: false };
+    const asks = new FakeAsks(1);
+    const app = mount(fold(new Log("s1", "x").push("ask.open", NOW - 1000, { ask })), asks);
+    app.sides.globalKey("ctrl+t");
+    app.sides.key("2");
+    expect(asks.calls).toEqual(["open approval:7 on always"]);
+    expect(app.sides.side().granting).toBeUndefined();
+    expect(app.sides.hasKeys()).toBe(false);
     app.dispose();
   });
 });

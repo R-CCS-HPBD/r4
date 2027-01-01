@@ -7,13 +7,16 @@ import { formatVenueChip } from "../lib/venue-runtime";
 import { sandboxChip } from "../lib/sandbox";
 import { agentRuntime } from "../stores/agent-runtime";
 import { palette } from "../themes";
-import { truncate } from "../lib/text";
+import { modelWithEffort, truncate } from "../lib/text";
 import { formatObservabilitySummary, type ResourceSnapshot } from "../lib/observability-strip";
 import { useTerminalDims } from "../lib/terminal-dims";
 import { paneLayout } from "../lib/pane-layout";
+import { sheetStatusNote } from "../lib/pane-title";
 import { getCompanionBridge } from "../bridge/jsonl-client";
 import { isOfflineBackend } from "../lib/console-mode";
 import { modeBadge } from "../lib/mode-badge";
+import { connectionLabels, identityLabel, type IdentityFacts } from "../lib/identity-words";
+import { DEMO_CHIP, DEMO_NOT_CONNECTED, sampleActivity } from "../lib/demo-label";
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { refreshStatusline } from "../lib/statusline";
 import { StatusChip, type ChipState as StatusChipState } from "../components/status-chip";
@@ -47,17 +50,42 @@ function oneChipCells(chip: Chip): number {
   return (chip.cells ?? chip.label.length) + 2;
 }
 
-/** Unread count + the three connection edges (gw / umrs / hpc). */
+/** Unread notices (the Activity log's Notices tab) + the three connection
+ * edges, named in full (gateway / UMRS / HPC: "gw" was jargon,
+ * tui-classic-persona-12). The count is named: it was a bare "n:2" (UX
+ * review 2026-12-30, tui-classic-rubric-06). */
 function connectionChips(unread: number): Chip[] {
-  const chips: Chip[] = [];
-  if (unread > 0) chips.push({ label: `n:${unread}`, state: "info" });
-  const edge = (name: string, value: string): Chip => ({
-    label: `${name}:${value}`,
-    state: value === "connected" ? "ok" : "warn",
-  });
-  const c = workspace.connection;
-  chips.push(edge("gw", c.gateway), edge("umrs", c.umrs), edge("hpc", c.hpc));
-  return chips;
+  const notices: Chip[] = unread > 0 ? [{ label: `notices:${unread}`, state: "info" }] : [];
+  // The demo adapter's sample data is not a connection (it read
+  // gw:connected umrs:connected in green, tui-classic-rubric-07): the
+  // reserved chips say so instead.
+  if (isOfflineBackend()) return notices;
+  const edges = connectionLabels(workspace.connection);
+  const chip = (edge: { label: string; ok: boolean }): Chip => ({ label: edge.label, state: edge.ok ? "ok" : "warn" });
+  // A service with a problem leads: on a tight bar the fit drops from the
+  // end, and "UMRS:degraded" must outlast the notice count.
+  return [...edges.filter((e) => !e.ok).map(chip), ...notices, ...edges.filter((e) => e.ok).map(chip)];
+}
+
+/** Chips the fit never drops: the web chip, or with the demo adapter (no
+ * session, so no web choice to show) the two that mark its data as samples
+ * at every width. */
+function reservedChips(web: Chip): Chip[] {
+  if (!isOfflineBackend()) return [web];
+  return [
+    { label: DEMO_CHIP, state: "warn" },
+    { label: DEMO_NOT_CONNECTED, state: "warn" },
+  ];
+}
+
+/** Who is signed in on the active tab (lib/identity-words). */
+export function identityFacts(): IdentityFacts {
+  return {
+    username: workspace.identityUsername,
+    project: activeTab().identityProjectId,
+    credential: activeTab().identityCredential,
+    profile: activeTab().identityProfile,
+  };
 }
 
 /** Cells a StatusChip takes: label + 1-col padding each side. */
@@ -83,7 +111,7 @@ function fitChips(chips: Chip[], room: number): Chip[] {
 }
 
 /** Cells the left segment keeps before the chip row may take the rest: the
- * identity head ("acct@project", "? · signed-out") — the agents count and
+ * identity head ("acct@project", "not signed in · project") — the agents count and
  * the work line's tail yield to the chips. A cut text ends in "…", so the
  * floor keeps one cell for it past the head (the ADR-104 one-badge mid left
  * room for sbx:off at 80 cols, and "signed-out" read "signed-ou…"). */
@@ -260,7 +288,9 @@ export function StatusBar() {
       const first = activeAgents[0]!;
       const detail = first.currentTask ?? first.currentObjective ?? first.state;
       const extra = activeAgents.length > 1 ? ` · +${activeAgents.length - 1}` : "";
-      return truncate(`● ${first.role}: ${detail}${extra}`, leftCap());
+      const line = `● ${first.role}: ${detail}${extra}`;
+      // A demo agent's activity is a sample, not work on the user's project.
+      return truncate(isOfflineBackend() ? sampleActivity(line) : line, leftCap());
     }
     // Wave E: acct/project anchors the left segment when no turn is live;
     // authz flags ride as ⚠︎ until the audit is clean (space of last resort).
@@ -277,14 +307,7 @@ export function StatusBar() {
   // ambiguous — it hid that nobody is logged in). Old bridges lack the
   // credential field → last-ditch legacy shape (stale bridge only).
   const identityChip = () => {
-    const project = activeTab().identityProjectId || "?";
-    const who = workspace.identityUsername
-      ? `${workspace.identityUsername}@${project}`
-      : activeTab().identityCredential === "api-key"
-        ? `${project} · key-only(${activeTab().identityProfile})`
-        : activeTab().identityCredential === "none"
-          ? `${project} · signed-out`
-          : `${activeTab().identityProfile}/${project}`;
+    const who = identityLabel(identityFacts());
     const circles = workspace.identityCircles;
     if (circles.length === 0) return who;
     const more = circles.length > 1 ? ` +${circles.length - 1}` : "";
@@ -303,12 +326,13 @@ export function StatusBar() {
     const badge = modeBadge(activeTab().interactionMode, activeTab().trustSource);
     const sheetNote =
       workspace.paneView !== null && paneLayout(dims().width) === "sheet"
-        ? " · pane: sheet"
+        ? ` · ${sheetStatusNote(workspace.paneView)}`
         : "";
     // The model name yields to the cap, never the mode (stabilization
     // 2026-10-21: a tail cut dropped the badge first).
     const room = Math.max(8, midCap() - badge.length - sheetNote.length - 3);
-    return `${truncate(modelLabel(), room)} · ${badge}${sheetNote}`;
+    const effort = activeTab().currentModel ? activeTab().reasoningEffort : "";
+    return `${modelWithEffort(modelLabel(), effort, room)} · ${badge}${sheetNote}`;
   };
   /** The live work line; an armed Esc chord leads it (lib/esc-interrupt:
    * the composer's placeholder is hidden while a draft is typed). */
@@ -367,9 +391,10 @@ export function StatusBar() {
     // Web access + search backend (maintainer 2026-11-03: "visible
     // always"): reserved first, so fitChips never drops it.
     const web = webStatusChip(activeTab().webAccess, searchServerBackend(), activeTab().sessionVenue);
-    const room = barCells() - mid().length - leftFloor(leftText()) - oneChipCells(web);
+    const reserved = reservedChips(web);
+    const room = barCells() - mid().length - leftFloor(leftText()) - chipCells(reserved);
     const fitted = fitChips(chips, room);
-    const kept = [web, ...fitted];
+    const kept = [...reserved, ...fitted];
     const obs = observabilityChip(workspace.resources, room - chipCells(fitted) - (leftText().length - leftFloor(leftText())));
     if (obs) kept.push(obs);
     return kept;

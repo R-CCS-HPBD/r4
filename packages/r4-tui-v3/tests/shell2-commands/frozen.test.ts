@@ -94,10 +94,13 @@ describe("the frozen dispatcher behind shell2's port", () => {
     expect(getCompanionBridge() as unknown).toBe(rail);
   });
 
-  test("an unknown command is one toast", async () => {
+  test("an unknown command, the first of a console: the catalog loads, then one toast and the line back (2026-12-31)", async () => {
+    // Until 2026-12-31 it was forwarded before the catalog had loaded: the
+    // toast was `Unknown slash command: …` and the line was gone.
     const s = setup(new Rail());
-    expect(await s.port.dispatch("/zz-no-such-command")).toEqual({ kind: "handled" });
-    expect(s.shown).toEqual([{ kind: "toast", text: "Unknown slash command: /zz-no-such-command" }]);
+    expect(await s.port.dispatch("/zz-no-such-command")).toEqual({ kind: "insert", text: "/zz-no-such-command" });
+    // The toast is the host's route (port.test.ts reads its words).
+    expect(s.shown).toEqual([]);
   });
 
   test("a pane the frozen code opens is a route of shell2", async () => {

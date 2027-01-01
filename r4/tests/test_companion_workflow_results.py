@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from r4.companion.workflow_tools import build_workflow_tools
+from r4.errors import APIError
 
 
 def _client() -> MagicMock:
@@ -23,6 +24,7 @@ def _client() -> MagicMock:
             }
         ],
     }
+    client.workflows.complete_result_manifest.side_effect = lambda _execution_id, manifest: manifest
     return client
 
 
@@ -68,6 +70,55 @@ def test_native_results_without_destination_only_reads_manifest(tmp_path):
     client.workflows.download_result_outputs.assert_not_called()
     assert not destination.exists()
     client.workflows.get_results.assert_not_called()
+
+
+def test_native_results_reads_every_manifest_page():
+    client = _client()
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [{"bucket": "project-output", "key": "runs/exec-42/first.csv"}],
+        "next_cursor": "page-2",
+    }
+    complete_manifest = {
+        **first_page,
+        "outputs": [
+            *first_page["outputs"],
+            {"bucket": "project-output", "key": "runs/exec-42/second.csv"},
+        ],
+        "next_cursor": None,
+    }
+    client.workflows.get_result_manifest.return_value = first_page
+    client.workflows.complete_result_manifest.side_effect = None
+    client.workflows.complete_result_manifest.return_value = complete_manifest
+
+    payload = json.loads(_workflow_results(client, execution_id="exec-42", native=True))
+
+    assert payload == complete_manifest
+    assert [item["key"] for item in payload["outputs"]] == [
+        "runs/exec-42/first.csv",
+        "runs/exec-42/second.csv",
+    ]
+    client.workflows.complete_result_manifest.assert_called_once_with("exec-42", first_page)
+
+    client.workflows.get_result_manifest.side_effect = APIError(
+        "manifest route absent", status_code=404
+    )
+    client.workflows.get_results.return_value = SimpleNamespace(
+        execution_id="exec-42",
+        workflow_name="alpha",
+        workflow_id="wf-alpha",
+        status="completed",
+        artifacts=[],
+        outputs={"legacy": True},
+        error=None,
+    )
+
+    fallback = json.loads(_workflow_results(client, execution_id="exec-42", native=True))
+
+    assert fallback["outputs"] == {"legacy": True}
+    assert "result_manifest" not in fallback
+    client.workflows.get_results.assert_called_once_with("exec-42")
 
 
 def test_native_results_download_failure_uses_structured_error(tmp_path):

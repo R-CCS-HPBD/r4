@@ -9,6 +9,7 @@ import { mapEndpoint, mapJob, mapModel, mapSkill } from "../adapters/mappers";
 import { mapSnapshotVenueRuntime } from "../lib/venue-runtime";
 import { mapWebAccess } from "../lib/web-access";
 import { mapSandbox } from "../lib/sandbox";
+import { noteSignInState } from "../lib/signin-notice";
 
 export interface BridgeStatePatch {
   /** G-P9-2: live session id from snapshot session.id (fork source). */
@@ -29,6 +30,8 @@ export interface BridgeStatePatch {
   knowledgeAcquisition?: { mode: string; graphs: string[] };
   /** ADR-075 G2: session workflow arm (absent = payload did not carry it). */
   workflowArmed?: boolean;
+  /** ADR-129: the effort the next request sends, "" for none (absent: bridge predates it). */
+  reasoningEffort?: string;
   /** Wave E: identity context (snapshot config). */
   projectId?: string;
   profile?: string;
@@ -95,6 +98,9 @@ function mapSessionLadder(st: Record<string, unknown>, patch: BridgeStatePatch):
   // Session workflow arm (ADR-075 G2) — undefined leaves the local value.
   if (typeof session.workflow_armed === "boolean") {
     patch.workflowArmed = session.workflow_armed;
+  }
+  if (typeof session.reasoning_effort === "string") {
+    patch.reasoningEffort = session.reasoning_effort;
   }
 }
 
@@ -275,6 +281,7 @@ export function applyBridgeStatePatch(patch: BridgeStatePatch): void {
     username: patch.username,
     credential: patch.credential,
   });
+  noteSignInState(patch.credential);
   applyVenuePatch(patch);
   if (patch.degradedFields.length > 0) {
     actions.addEvent({
@@ -288,10 +295,11 @@ export function applyBridgeStatePatch(patch: BridgeStatePatch): void {
   }
 }
 
-/** Wave 2026-09-21: venue + remote runtime (undefined = payload did not carry it). */
+/** Venue, remote runtime and the session's other choices (undefined = payload did not carry it). */
 function applyVenuePatch(patch: BridgeStatePatch): void {
   if (patch.sessionVenue !== undefined) actions.setSessionVenue(patch.sessionVenue);
   if (patch.venueRuntime !== undefined) actions.setVenueRuntime(patch.venueRuntime);
   if (patch.webAccess !== undefined) actions.setWebAccess(patch.webAccess);
   if (patch.sandbox !== undefined) actions.setSandbox(patch.sandbox);
+  if (patch.reasoningEffort !== undefined) actions.setReasoningEffort(patch.reasoningEffort);
 }

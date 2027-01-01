@@ -122,7 +122,9 @@ class WorktreeBridgeMixin:
         except ToolArgumentError as exc:
             return _exit_refusal(str(exc))
         left: dict[str, Any] = controller.exit(
-            action=str(params.get("action") or "keep"), discard=discard
+            action=str(params.get("action") or "keep"),
+            discard=discard,
+            reason=str(params.get("reason") or ""),
         )
         return left
 

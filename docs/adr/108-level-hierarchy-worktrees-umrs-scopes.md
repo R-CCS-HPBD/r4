@@ -108,12 +108,33 @@ Verified 2026-11-03 at parent `4e0b64a11`, umrs `b81af636`.
 - **Schema.** The tag is a `scope_path` column next to `status` on the tiered rows (`knowledge_nodes`, `knowledge_edges`, migration 0106). The same pair is added to knowledge artifacts.
 - **Reads.** Every read under a scope sees **established rows plus rows proposed in its own scope and its ancestors' scopes**, never a sibling's or a child's. That covers RAG retrieve, `search_docs`, `knowledge_query`, graph reads and the loop executors.
 - **Named graphs stay as they are.** They are for topics people curate, and `graphs=` keeps working on top of the overlay. No graph is created per branch, because agents may not create graphs.
+- *2026-12-25 (S-W3b, umrs #412, pin `4868a9a0`; deployed the same day): the read half is built.*
+  - *Who sees what:* established and untagged rows as before; a tagged proposal only inside its own scope and the scopes beneath it, for a caller of the row's project; an edge only when both ends are visible. The scope is the verified token's. A bad or revoked token is refused, never read as "no scope".
+  - *A caller without a scope* sees no tagged proposal in an answer or a count. The review surfaces show such a caller all of them with their scope: the inbox, the artifact listings, and the reads by id with `review=1`, which need write access to the graph and refuse agents. A hosted loop carries no token and reads like this caller.
+  - *Establishing* a document's file node or one of its chunks also establishes its artifact (migration 0177 for earlier ones). An extracted entity does not.
+  - *Shared bytes:* when a second caller ingests the same document, its proposals in that graph get the deepest scope both share, or none. They stay proposed. A scoped write tags only the rows it adds.
+  - *Client:* `r4 knowledge review` names the scope of each row, and `show NODE_ID` opens one (umrs #418: with the whole statement of a finding). r4 refuses an agent's call before the request.
+  - *Code:* `umrs/src/umrs/scopes/visibility.py`; `umrs/tests/test_scope_visibility_inventory.py` fails on a new reader without the rule.
+  - *Bundles (2026-12-26, umrs #419 and #424; not deployed):* an export holds what a caller without a scope sees, whoever asks.
+    - Tagged proposals stay behind and are counted in the manifest and the job answer (`work_level_proposals_left_out`). Discarded ones stay behind uncounted. An edge with a hidden end stays behind and is counted in `edges_to_left_out_nodes`.
+    - The tag never travels: a level means nothing in another project or installation. To export a level's work, merge it to the top or establish it first.
+    - An import under a scope lands proposed. It gets no tag yet.
+    - The plane reconciler names only what its caller sees. The review lists show tagged proposals only to a caller who may write the graph or project.
+    - No skill is compiled from a tagged or discarded document, and a bundle names a skill made from one only if a person approved the skill.
+    - Code: `umrs/src/umrs/knowledge/bundle_left_out.py`; `umrs/tests/test_bundle_work_levels_pg.py`.
 
 **D-5. One merge moves files and knowledge up together.**
 - **Merging a child into its parent** is one human-approved action. It merges the branch, as `merge_back` does for plans, and re-tags the child's proposed rows to the parent's scope.
 - **At the top,** merging the session's worktree into the base branch also offers to **establish** the merged proposals. Establishing stays human-only (ADR-084): never an agent, never auto-approved.
 - **Discarding** a worktree archives its proposed rows, which then stop showing in reads. No delete; the reason is recorded.
 - **Files and knowledge cannot drift.** Promotion is per scope: there is no promoting a child's knowledge while dropping its branch, or the reverse.
+- *2026-12-25 (S-W3c, server half, umrs #415, pin `4868a9a0`; not deployed): the knowledge half is built.*
+  - *`POST /umrs/scopes/merge`* moves the scope's own proposals one level up, still proposed. It answers 409 `scopes.conflict` while scopes beneath hold proposals, unless `include_beneath` is set. At the top the tag is removed; establishing stays a separate call of a person.
+  - *`POST /umrs/scopes/discard`* takes the scope and everything beneath it, with a reason. The rows stay in the database and show nowhere. One comes back only when a person establishes it or its document is ingested again.
+  - *Who:* a person outside any work level who owns the path's first segment, that is the first user who was issued a token there (`scope_owners`, migration 0179): any member can be issued a token for any path. These two calls accept a revoked token, because a level is revoked when it stops.
+  - *Late writers:* `pending_jobs` counts the jobs that may still write; the client repeats the call until it is 0.
+  - *Not yet:* the r4 half that calls them when a worktree is merged or discarded. Status unchanged.
+- 2026-12-25 (S-W3c, r4 half): implemented. An r4 worktree has a scope of its own (`wt-<id>-<name>`); loops and team runs started in it open beneath it. Merge: the branch first, then the knowledge; discard: the knowledge first, with a reason, then the worktree. The two steps are separate calls, so a failed server call can leave the knowledge behind; r4 says so and prints the command to repeat, `r4 knowledge merge|discard LEVEL`. A merged branch that is removed takes its knowledge along unless the person gives a reason to discard it. Not implemented: the offer to establish at the top level; `r4 knowledge review` does that.
 
 **D-6. Provenance on every write.**
 - Ingest records the path relative to the repository root, plus repo identity, branch, commit and a dirty flag.

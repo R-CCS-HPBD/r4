@@ -2,8 +2,10 @@
  * Research Companion sidebar tree view.
  *
  * Provides quick access to companion capabilities from the VS Code
- * sidebar. Each capability launches a research-focused chat with the
- * appropriate context through Gateway LLM APIs.
+ * sidebar. A click on a capability goes to the R4 Agent view with the
+ * capability's opening line in the composer (review 2026-12-30: it opened
+ * VS Code's own Chat, in front of another vendor's sign-in). `@r4
+ * /companion <capability>` in VS Code's Chat keeps its system prompts.
  *
  * Architecture constraint: this is a thin UI shell. The companion
  * agent loop, harness, and context management run in the Python r4
@@ -22,6 +24,9 @@ export interface CompanionCapability {
   readonly description: string;
   readonly icon: string;
   readonly systemPrompt: string;
+  /** The opening line a click on the row offers in the R4 Agent view's
+   * composer: the user finishes the sentence and sends it. */
+  readonly starter: string;
 }
 
 const CAPABILITIES: CompanionCapability[] = [
@@ -36,6 +41,7 @@ const CAPABILITIES: CompanionCapability[] = [
       "papers. When discussing papers, always include: title, authors, year, " +
       "key findings, methodology, and relevance to the research question. " +
       "Suggest follow-up searches and related work.",
+    starter: "Find and summarize research papers on: ",
   },
   {
     id: "hypothesis",
@@ -48,6 +54,7 @@ const CAPABILITIES: CompanionCapability[] = [
       "hypotheses based on their observations, prior work, and domain " +
       "knowledge. For each hypothesis, suggest: null/alternative formulations, " +
       "key variables, potential confounds, and feasible test approaches.",
+    starter: "Help me formulate testable hypotheses about: ",
   },
   {
     id: "experiment",
@@ -61,6 +68,7 @@ const CAPABILITIES: CompanionCapability[] = [
       "wall time), expected outputs, success criteria, and reproducibility " +
       "checklists. Track experiment status and suggest next steps based on " +
       "results.",
+    starter: "Help me design and track a computational experiment for: ",
   },
   {
     id: "analysis",
@@ -73,6 +81,7 @@ const CAPABILITIES: CompanionCapability[] = [
       "suggest appropriate statistical tests, and recommend visualizations. " +
       "When reviewing data, consider: sample size adequacy, distribution " +
       "assumptions, effect sizes, confidence intervals, and reproducibility.",
+    starter: "Help me analyze these results: ",
   },
   {
     id: "code",
@@ -86,6 +95,7 @@ const CAPABILITIES: CompanionCapability[] = [
       "opportunities (MPI, GPU), memory efficiency for large datasets, " +
       "proper random seed handling, result serialization, and HPC job " +
       "script best practices (Slurm, Singularity/Apptainer).",
+    starter: "Review this research code for correctness and reproducibility: ",
   },
 ];
 
@@ -95,30 +105,25 @@ export class CompanionCapabilityItem extends vscode.TreeItem {
   constructor(public readonly capability: CompanionCapability) {
     super(capability.label, vscode.TreeItemCollapsibleState.None);
     this.description = capability.description;
-    this.tooltip = capability.description;
+    this.tooltip = `${capability.label}: ${capability.description}. Click to start it in the R4 Agent view.`;
+    // Announced by its name first; the description alone does not say which row it is.
+    this.accessibilityInformation = { label: `${capability.label}: ${capability.description}` };
     this.iconPath = new vscode.ThemeIcon(capability.icon);
     this.contextValue = "companionCapability";
     this.command = {
       command: "r4.companionChat",
-      title: `Start ${capability.label}`,
+      title: `Start ${capability.label} in the R4 Agent view`,
       arguments: [capability],
     };
   }
 }
 
 class CompanionHeaderItem extends vscode.TreeItem {
-  constructor(connected: boolean) {
-    super(
-      connected ? "Research Companion" : "Not Connected",
-      vscode.TreeItemCollapsibleState.Expanded,
-    );
-    this.iconPath = new vscode.ThemeIcon(
-      connected ? "mortar-board" : "debug-disconnect",
-    );
+  constructor() {
+    super("Research Companion", vscode.TreeItemCollapsibleState.Expanded);
+    this.iconPath = new vscode.ThemeIcon("mortar-board");
     this.contextValue = "companionHeader";
-    this.description = connected
-      ? "AI-powered research assistant"
-      : "Login to Gateway first";
+    this.description = "AI-powered research assistant";
   }
 }
 
@@ -144,16 +149,13 @@ export class CompanionTreeProvider
   async getChildren(
     element?: vscode.TreeItem,
   ): Promise<vscode.TreeItem[]> {
-    if (!element) {
-      const connected = this.getClient() !== undefined;
-      return [new CompanionHeaderItem(connected)];
-    }
+    const connected = this.getClient() !== undefined;
+    // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+    // viewsWelcome) is shown instead, with the button that signs in.
+    if (!connected) return [];
+    if (!element) return [new CompanionHeaderItem()];
 
     if (element instanceof CompanionHeaderItem) {
-      const connected = this.getClient() !== undefined;
-      if (!connected) {
-        return [];
-      }
       return CAPABILITIES.map((c) => new CompanionCapabilityItem(c));
     }
 

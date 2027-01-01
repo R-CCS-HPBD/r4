@@ -4,6 +4,7 @@
  * (a workflow that needs none still runs at once), and a run typed in the
  * composer joins the work pane like a `t` run.
  */
+import { answerConfirm, pendingConfirm } from "../src/lib/confirm-action";
 import { describe, it, expect, beforeEach, afterEach, afterAll } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { reconcile } from "solid-js/store";
@@ -100,9 +101,17 @@ async function pressT(bridge: ReturnType<typeof fakeBridge>, workflow: string) {
   await setup.renderOnce();
   setup.mockInput.pressKey("t");
   await new Promise((r) => setTimeout(r, 50));
+  // D5 (UX review 2026-12-30): a run that needs no values asks first; `y`
+  // starts it. Nothing is pending when the composer got a draft instead.
+  askedBeforeRun = pendingConfirm()?.question ?? null;
+  answerConfirm({ name: "y" });
+  await new Promise((r) => setTimeout(r, 50));
   await setup.renderOnce();
   setup.renderer.destroy();
 }
+
+/** The question `t` asked before a run started (null: none was asked). */
+let askedBeforeRun: string | null = null;
 
 describe("work pane t on a workflow row", () => {
   it("needs values: fetches the package and pre-fills the composer, no run", async () => {
@@ -111,20 +120,22 @@ describe("work pane t on a workflow row", () => {
     expect(bridge.calls.map((c) => c.method)).toEqual(["workflow.package"]);
     expect(workspace.pendingChatDraft).toBe("/workflow trigger fig-read --param image=");
     expect(workspace.paneView).toBeNull();
+    expect(askedBeforeRun).toBeNull();
   });
 
-  it("needs none: runs at once, as before", async () => {
+  it("needs none: asks, then runs on y", async () => {
     const bridge = fakeBridge({
       "workflow.package": NEEDS_NONE,
       "workflow.run": { execution_id: "exec-smoke-0001", status: "succeeded" },
     });
     await pressT(bridge, "smoke");
+    expect(askedBeforeRun).toContain("Start a run of workflow smoke");
     expect(bridge.calls.map((c) => c.method)).toEqual(["workflow.package", "workflow.run"]);
     expect(workspace.pendingChatDraft).toBeNull();
     expect(umrsWorkflowStore.activeExecutions["exec-smoke-0001"]).toBeDefined();
   });
 
-  it("package unavailable (older backend): runs at once, as before", async () => {
+  it("package unavailable (older backend): asks, then runs on y", async () => {
     const bridge = fakeBridge({
       "workflow.list": { workflows: [{ workflow_name: "fig-read" }] },
       "workflow.package": new Error("404 Not Found"),

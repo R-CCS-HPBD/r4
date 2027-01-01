@@ -90,6 +90,18 @@ def test_opaque_cursor_reaches_the_actual_owner_method(harness: Harness, method:
     owner.assert_called_once_with({"limit": 7, "cursor": REAL_CURSOR})
 
 
+def test_workflow_status_filter_reaches_the_actual_owner_method(harness: Harness) -> None:
+    owner = MagicMock(return_value=_payload("workflow.executions.list"))
+    _install(harness, "workflow.executions.list", owner)
+
+    harness.server._dispatch(
+        "workflow.executions.list",
+        {"status": "running", "limit": 2, "cursor": REAL_CURSOR},
+    )
+
+    owner.assert_called_once_with({"status": "running", "limit": 2, "cursor": REAL_CURSOR})
+
+
 @pytest.mark.parametrize("limit", [0, 101, True, "10"])
 @pytest.mark.parametrize("method", METHODS)
 def test_invalid_or_unbounded_limit_never_reaches_the_owner(

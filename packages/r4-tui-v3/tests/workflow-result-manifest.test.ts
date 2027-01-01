@@ -71,4 +71,46 @@ describe("native result manifest rows", () => {
       expect(wfResultsRows({ ...LEGACY, ...extra })).toEqual(LEGACY_ROWS);
     }
   });
+
+  test("shows native result provenance and failure identity", () => {
+    const native = manifest(1, {
+      project_id: "project-a",
+      job_id: "job-0001",
+      attempt_id: "att-0002",
+      attempt_no: 2,
+      status: "failed",
+      error: "segment failed",
+      partial: true,
+      models: Array.from({ length: 12 }, (_, i) => ({
+        id: i === 0 ? "sam3" : `model-${i + 1}`,
+        version: i === 0 ? "1.0.0" : `v${i + 1}`,
+      })),
+      inputs: Array.from({ length: 12 }, (_, i) => ({
+        bucket: "in",
+        key: `inputs/${i + 1}.txt`,
+        parameter: "tiles",
+        step: "prepare",
+      })),
+    });
+    const nested = { ...LEGACY, result_manifest: native };
+
+    for (const payload of [native, nested]) {
+      expect(wfResultsRows(payload)).toContainEqual({ key: "project", value: "project-a" });
+      expect(wfResultsRows(payload)).toContainEqual({ key: "job", value: "job-0001" });
+      expect(wfResultsRows(payload)).toContainEqual({ key: "attempt", value: "att-0002" });
+      expect(wfResultsRows(payload)).toContainEqual({ key: "attempt number", value: "2" });
+      expect(wfResultsRows(payload)).toContainEqual({ key: "partial", value: "true" });
+      expect(wfResultsRows(payload)).toContainEqual({ key: "model 1", value: "sam3 (version: 1.0.0)" });
+      expect(values(payload, "model 11")).toEqual([]);
+      expect(values(payload, "more models")).toEqual(["2 not shown"]);
+      expect(values(payload, "input 10")).toEqual(["bucket=in key=inputs/10.txt parameter=tiles step=prepare"]);
+      expect(values(payload, "input 11")).toEqual([]);
+      expect(values(payload, "more inputs")).toEqual(["2 not shown"]);
+      expect(wfResultsRows(payload)).toContainEqual({ key: "output 1", value: "out/runs/1.csv" });
+    }
+    expect(values(native, "status")).toEqual(["failed"]);
+    expect(values(native, "error")).toEqual(["segment failed"]);
+    expect(values(nested, "manifest status")).toEqual(["failed"]);
+    expect(values(nested, "manifest error")).toEqual(["segment failed"]);
+  });
 });

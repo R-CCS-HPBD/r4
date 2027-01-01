@@ -175,7 +175,7 @@ def test_onboard_health_check_never_enrols_the_service_key(
 
     monkeypatch.setattr(_LegacySiteClient, "caps", _legacy_caps(tmp_path))
     monkeypatch.setattr(r4.client, "Client", _LegacySiteClient)
-    onboard._maybe_run_onboard_health_check("default", "proj")
+    onboard._maybe_run_onboard_health_check(None, "proj")
     out = capsys.readouterr()
     assert "Gateway is ready" in out.out  # the health check itself ran
     _assert_ssh_untouched(home, out.out + out.err, prompts)

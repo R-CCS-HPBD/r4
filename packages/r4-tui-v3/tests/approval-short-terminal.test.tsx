@@ -48,15 +48,23 @@ describe("approval card height budget", () => {
     const frame = await frameWithApproval(10);
     expect(frame).toContain("Tool approval required");
     expect(frame).toContain("long-cmd-line-1");
+    // Every answer key is named, and how much of the command is unread
+    // (UX review 2026-12-30: "n/r reject" made n and r one key, and the
+    // legend ended in a bare row count).
     expect(frame).toContain("y/Enter once");
-    expect(frame).toContain("scroll 18 rows");
+    expect(frame).toContain("a+Enter always");
+    expect(frame).toContain("n feedback");
+    expect(frame).toContain("r/Esc reject");
+    expect(frame).toMatch(/PgDn \d+ more rows|PgDn: \d+ of 18 rows not shown yet/);
   });
 
   it("a roomy terminal keeps the full card: legend, option rows and composer", async () => {
     const frame = await frameWithApproval(60);
-    expect(frame).toContain("Keys: y/Enter allow once");
-    expect(frame).toContain("[Y]es");
-    expect(frame).toContain("[N]o — reject");
+    expect(frame).toContain("> [y] Allow once");
+    expect(frame).toContain("[a then Enter] Always this session");
+    expect(frame).toContain("[n] Reject with feedback");
+    expect(frame).toContain("[r/Esc] Reject");
+    expect(frame).toContain("Enter answers the marked row");
     expect(frame).toContain("›");
   });
 
@@ -66,12 +74,18 @@ describe("approval card height budget", () => {
       previewRows: 1,
       previewCap: 12,
       diffRows: 0,
-      optionCount: 2, // once + reject: [Y] and [N]
+      rowCount: 3, // once + reject: allow once, reject with feedback, reject
     });
     expect(rows).toBe(10);
     expect(approvalNeedsTight(40, rows)).toBe(false);
-    expect(approvalNeedsTight(25, rows)).toBe(false);
-    expect(approvalNeedsTight(24, rows)).toBe(true);
+    expect(approvalNeedsTight(30, rows)).toBe(false);
+    // Below 30 rows the chat column has no title, padding or blank rows and
+    // a one-row message box (lib/chat-chrome): the card keeps its natural
+    // layout, with the transcript above it, down to 18 rows (it went tight
+    // at 24 before; UX review 2026-12-30, rubric-28).
+    expect(approvalNeedsTight(24, rows)).toBe(false);
+    expect(approvalNeedsTight(18, rows)).toBe(false);
+    expect(approvalNeedsTight(17, rows)).toBe(true);
     expect(approvalNeedsTight(12, rows)).toBe(true);
   });
 });

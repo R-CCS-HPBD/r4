@@ -397,6 +397,10 @@ class TeamupSession:
         # else they refuse. Runtime-only, never serialized.
         self._web_access: Any = None
 
+        # What the HOST chat session was asked for (ADR-129 D-4): the roles
+        # inherit it. None: each model's default. Runtime-only.
+        self._lead_effort: Optional[str] = None
+
         # Callbacks
         self._on_agent_message: Optional[Callable[[AgentRole, str], None]] = None
         self._on_iteration_complete: Optional[Callable[[int], None]] = None

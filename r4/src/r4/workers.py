@@ -52,14 +52,16 @@ import secrets
 import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 from . import worker_control, worker_handoff, worktrees
+from .companion.tool_selection import CODING_TOOLS
 from .teams.plan.workspace import (
     _GIT_SAFE,
     GIT_TIMEOUT_SEC,
@@ -76,6 +78,8 @@ WORKTREE_PREFIX = "w-"
 
 DEFAULT_TIMEOUT_SEC = 900
 HARD_DEADLINE_SEC = 30.0
+#: How long the turn's leftover helpers get to stop before it is measured.
+HELPER_STOP_SEC = 10.0
 TASK_VALIDATE_TIMEOUT_SEC = 600
 GATE_TIMEOUT_SEC = 1800
 SUMMARY_CHARS = 1200
@@ -105,9 +109,26 @@ _CONTRACT_RE = re.compile(r"\[tool_contract:\w+ ")
 RULES = (
     "Rules for this task: work only inside the current directory (a git worktree of "
     "the repository). Do not commit, push, or switch branches. Do not install "
-    "packages. When you are done, finish with one short paragraph saying what you "
+    "packages.\n\n"
+    "Helpers: async_agent_spawn starts one with an empty context, so give it a complete "
+    "brief. Type `explore` finds and reads things and reports back; type `review` checks "
+    "your change against this task before you finish. Use one to keep bulky reading out "
+    "of your own context, or for a second look at a change that is not trivial; do small "
+    "work yourself. A helper works in the same directory: do not edit the files it is "
+    "checking. Its result reaches you by itself, and your turn stays open while it runs, "
+    "within your time.\n\n"
+    "When you are done, finish with one short paragraph saying what you "
     "changed and what you checked.\n\n" + worker_handoff.INSTRUCTIONS
 )
+
+#: The tools ``RULES`` relies on: every request of a worker carries them, also
+#: when the task names none of them (it seldom says "shell").
+RULES_TOOLS = CODING_TOOLS | {
+    "async_agent_spawn",
+    "async_agent_status",
+    "async_agent_message",
+    "async_agent_cancel",
+}
 
 #: Before the task text of a run that continues an earlier one (ADR-134).
 CONTINUED = (
@@ -359,6 +380,10 @@ class RunOptions:
     task_text: str
     model: Optional[str] = None
     source: Optional[str] = None
+    # Asked (--effort); settled by settle_effort: the value sent, "" for none.
+    effort: Optional[str] = None
+    # "asked": --effort, here or in a continued task; "default": configured.
+    effort_from: str = "default"
     base: str = "head"
     timeout_sec: float = DEFAULT_TIMEOUT_SEC
     validate: Optional[str] = None
@@ -379,6 +404,8 @@ def task_document(opts: RunOptions) -> dict[str, Any]:
         "task_sha256": hashlib.sha256(opts.task_text.encode("utf-8")).hexdigest(),
         "model": opts.model,
         "source": opts.source,
+        "effort": opts.effort or None,
+        "effort_from": opts.effort_from,
         "base": opts.base,
         "timeout_sec": opts.timeout_sec,
         "validate": opts.validate,
@@ -581,6 +608,67 @@ def load_prior(repo: Path, opts: RunOptions) -> Optional[Prior]:
     if opts.worktree is None and not _reachable(repo, tree):
         raise WorkerError("worktree_gone", f"the worktree of task {task_id} is gone")
     return Prior(messages, tree, int(report.get("commits_ahead") or 0))
+
+
+def _continued_task(repo: Path, opts: RunOptions) -> dict[str, Any]:
+    """The ``task.json`` of ``--continue``; {} without it."""
+    return load_task(repo, check_id(opts.continues)) if opts.continues else {}
+
+
+def _asked_effort(opts: RunOptions, continued: dict[str, Any]) -> Optional[str]:
+    """``--effort``, else what the ``continued`` task was asked ("" for none);
+    None when neither was asked."""
+    if opts.effort is None and continued.get("effort_from") == "asked":
+        return continued.get("effort") or ""
+    return opts.effort
+
+
+def _no_effort(asked: Optional[str], continued: dict[str, Any]) -> bool:
+    """True when nothing asked, configured or recorded names an effort."""
+    from .model_effort import sends_nothing
+
+    return sends_nothing(asked) and (asked is not None or not continued.get("effort"))
+
+
+def _kept_default(
+    repo: Path, opts: RunOptions, continued: dict[str, Any], model: Optional[str]
+) -> Optional[str]:
+    """The default the ``continued`` task recorded ("" for none), when this
+    turn runs on the same model and source; else None."""
+    if "effort" not in continued:
+        return None
+    ran = load_report(repo, str(opts.continues)) or {}
+    if (ran.get("model"), ran.get("source")) != (model, active_source()):
+        return None
+    return continued["effort"] or ""
+
+
+def settle_effort(client: Any, repo: Path, opts: RunOptions) -> RunOptions:
+    """``opts`` with the reasoning effort the turn will send, checked against
+    the route and the model's catalog entry; refused before anything is written
+    (ADR-129 D-3, D-5, D-7)."""
+    from . import model_effort
+    from .companion.model_resolution import resolve_initial_model
+    from .errors import R4Error
+
+    continued = _continued_task(repo, opts)
+    asked = _asked_effort(opts, continued)
+    opts = replace(opts, effort_from="default" if asked is None else "asked")
+    if _no_effort(asked, continued):
+        return replace(opts, effort="")
+    try:
+        model = resolve_initial_model(client, explicit=opts.model, saved=None)
+        kept_default = _kept_default(repo, opts, continued, model)
+        effort, notice = model_effort.effective(
+            client, model or client.config.model, asked, kept_default
+        )
+    except (model_effort.EffortRefused, R4Error) as exc:
+        kept = asked is not None and opts.effort is None
+        hint = f" (kept from task {opts.continues}; give --effort)" if kept else ""
+        raise WorkerError("bad_effort", f"{exc}{hint}") from exc
+    if notice:
+        print(f"effort: {notice}", file=sys.stderr)
+    return replace(opts, effort=effort)
 
 
 # ── reaching a running task (ADR-134) ──────────────────────────────────────
@@ -1007,6 +1095,13 @@ def _usage(session: Any) -> dict[str, int]:
     return {name: int(getattr(summary, name, 0) or 0) for name in names}
 
 
+def _sent_effort(session: Any) -> Optional[str]:
+    """The reasoning effort the turn's requests carried at its end; None when
+    none was set or the server refused the field."""
+    agent = getattr(session, "agent", None)
+    return agent.sent_reasoning_effort() if agent is not None else None
+
+
 def _sandbox(session: Any, asked: str) -> dict[str, str]:
     if session is None:
         return {"mode": asked, "backend": ""}
@@ -1318,6 +1413,7 @@ class _Turn:
     error: str = ""
     timed_out: bool = False
     hard: bool = False
+    helper_left: bool = False
 
     def before_send(self, session: Any) -> None:
         self.session = session
@@ -1331,6 +1427,11 @@ class _Turn:
         }
         session.name = f"worker:{self.opts.task_id}"
         session.agent.on_event(self.recorder)
+        if self.opts.effort_from == "asked":
+            session.agent.reasoning_effort = self.opts.effort or ""
+        else:
+            session.agent.settle_default_effort(self.opts.effort or "")
+        session.agent.needed_tools = RULES_TOOLS
         session.agent.turn_control = self.control
         session.agent.prior_rounds = list(self.prior.messages) if self.prior else []
         session._turn_cancel = self.cancel
@@ -1405,10 +1506,29 @@ def _await_turn(turn: _Turn, client: Any, directory: Path) -> None:
     turn.hard = thread.is_alive()
 
 
+def _stop_helpers(turn: _Turn) -> None:
+    """Helpers the turn left running must not touch the tree that is measured:
+    the cancel kills their commands. One that does not end in time makes the
+    turn ``hard`` and its measurement void (:func:`_measured`)."""
+    turn.cancel.request()
+    pool = getattr(getattr(turn.session, "agent", None), "_async_pool", None)
+    if pool is not None and not turn.hard:
+        turn.helper_left = turn.hard = not pool.wait_idle(HELPER_STOP_SEC)
+
+
 def _end_turn(turn: _Turn, directory: Path) -> None:
     """Close the inbox; what came too late for the turn is still reported."""
+    _stop_helpers(turn)
     write_record(directory, TURN_ENDED_FILE, _now() + "\n")
     turn.control.note_late(read_inbox(directory))
+
+
+def _measured(turn: _Turn) -> dict[str, Any]:
+    """The change in the worktree; none while a helper may still write to it."""
+    path = turn.worktree.get("path") or ""
+    if path and turn.helper_left:
+        return failed_measurement(Path(path), "a helper of the turn is still running")
+    return measure_safely(path, turn.worktree.get("base_commit", ""))
 
 
 def _own_commits(turn: _Turn, measured: dict[str, Any]) -> None:
@@ -1444,7 +1564,7 @@ def _validation(
     if not path:
         return []
     checks = planned_checks(task, Path(path), base, measured["modified_files"])
-    if turn.opts.no_validate or turn.status() != "completed":
+    if turn.opts.no_validate or turn.helper_left or turn.status() != "completed":
         return skipped_entries(checks)
     return run_checks(directory, checks, Path(path), turn.opts.sandbox)
 
@@ -1478,6 +1598,7 @@ def _report(turn: _Turn, started: tuple[str, float], measured: dict[str, Any]) -
         "seconds": round(time.monotonic() - started[1], 1),
         "model": getattr(getattr(session, "agent", None), "model", None),
         "source": active_source(),
+        "effort": _sent_effort(session),
         "session_id": getattr(session, "session_id", None),
         "worktree": {
             "path": turn.worktree.get("path") or "",
@@ -1503,11 +1624,13 @@ def _report(turn: _Turn, started: tuple[str, float], measured: dict[str, Any]) -
 
 def run_task(client: Any, repo: Path, opts: RunOptions) -> tuple[dict[str, Any], bool]:
     """Run one task; ``(report, hard)``. ``hard`` is True when the turn was
-    still running 30 s after its timeout: the caller must end the process."""
+    still running 30 s after its timeout, or a helper of it after
+    :data:`HELPER_STOP_SEC`: the caller must end the process."""
     from .companion.cancellation import TurnCancellation
 
     refuse_unstartable(repo, opts)
     prior = load_prior(repo, opts)
+    opts = settle_effort(client, repo, opts)
     task = task_document(opts)
     directory = create_record(repo, task, opts.task_text)
     origin = os.getcwd()
@@ -1521,7 +1644,7 @@ def run_task(client: Any, repo: Path, opts: RunOptions) -> tuple[dict[str, Any],
     )
     _await_turn(turn, client, directory)
     _end_turn(turn, directory)
-    measured = measure_safely(turn.worktree.get("path") or "", turn.worktree.get("base_commit", ""))
+    measured = _measured(turn)
     _own_commits(turn, measured)
     report = _report(turn, started, measured)
     report["validation"] = _validation(turn, directory, task, measured)

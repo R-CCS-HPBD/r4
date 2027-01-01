@@ -4,7 +4,7 @@
  *
  *   /worktree [list]                       the repository's worktrees
  *   /worktree <name> [--base=default]      make (or reuse) one and work in it
- *   /worktree exit [keep|remove] [--discard]
+ *   /worktree exit [keep|remove] [--discard [why]]
  *
  * Tab-scoped like the project: the tab's bridge moves into the worktree and
  * the tab remembers it (`wt:<name>` chip; git changes, `!` and @-mentions
@@ -20,6 +20,7 @@ import { rpc } from "../bridge/rpc";
 import {
   WORKTREE_USAGE,
   parseWorktreeArgs,
+  worktreeExitParams,
   worktreeListText,
   worktreeModeText,
   type WorktreeArgs,
@@ -80,8 +81,8 @@ async function enter(name: string, base: string): Promise<WorktreeDispatchResult
   return handled(`${result.message}\nthe agent now works here; /worktree exit leaves${warning}`);
 }
 
-async function leave(action: string, discard: boolean): Promise<WorktreeDispatchResult> {
-  const result = await rpc(getCompanionBridge(), "worktree.exit", { action, discard }, 60_000);
+async function leave(params: Record<string, unknown>): Promise<WorktreeDispatchResult> {
+  const result = await rpc(getCompanionBridge(), "worktree.exit", params, 60_000);
   if (!result.ok) return { kind: "error", message: result.message };
   actions.setWorktree(null);
   return handled(result.message);
@@ -93,7 +94,7 @@ async function run(parsed: WorktreeArgs): Promise<WorktreeDispatchResult> {
   if (activeTab().chatStreaming) return { kind: "error", message: WORKTREE_STREAMING };
   if (parsed.verb === "mode") return mode(parsed.mode);
   if (parsed.verb === "enter") return enter(parsed.name, parsed.base);
-  return leave(parsed.action, parsed.discard);
+  return leave(worktreeExitParams(parsed));
 }
 
 export async function handleWorktreeCommand(args: string): Promise<WorktreeDispatchResult> {

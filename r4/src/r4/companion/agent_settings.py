@@ -18,6 +18,9 @@ The document (``schema`` 1)::
     ask_user_mode           ask | auto   (the user's own setting)
     approval_ttl_s          remembered per-call approval TTL, seconds
     session_approved_tools  tools approved "always" in this session
+    reasoning_effort        str | null  (``/effort``: a level, "" sends none,
+                            null follows the model's default; absent when
+                            the client knows of none; ADR-129)
 
 Unknown keys are ignored here and kept by the server.
 """
@@ -29,6 +32,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
+from . import session_effort
 from .agent_mode import MODES, apply_mode, normalize_mode, permission_for, session_mode
 from .permissions import _remembered_approval_ttl
 
@@ -127,6 +131,7 @@ def effective_agent_settings(
         ),
         "approval_ttl_s": int(_remembered_approval_ttl()),
         "session_approved_tools": _approved_tools(session),
+        "reasoning_effort": session_effort.asked(session),
     }
 
 
@@ -159,6 +164,8 @@ def _apply_metadata(session: Any, settings: Mapping[str, Any]) -> None:
     for flag in ("write_requires_plan", "workflow_armed"):
         if flag in settings and bool(settings[flag]) != bool(metadata.get(flag)):
             metadata[flag] = bool(settings[flag])
+    if "reasoning_effort" in settings:
+        session_effort.adopt(session, settings["reasoning_effort"])
 
 
 def _apply_workflow_arm(settings: Mapping[str, Any]) -> None:

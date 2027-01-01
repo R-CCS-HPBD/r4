@@ -22,6 +22,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { displayWidth } from "../../../r4-console-core/src/lib/markdown-wrap";
+import { viewerCols } from "../../src/shell2/viewers/placement";
 import { goldenText } from "../shell2/golden-file";
 import { KEYS, spawnTui, type TuiProcess } from "./driver";
 
@@ -132,14 +133,17 @@ d("shell2 golden screens (fixture bridge)", () => {
           // Four rows of fixed chrome while a turn runs.
           expect(lines[0]).toMatch(/^ fixture session\s+1 running$/);
           expect(lines[1]).toBe(" › fx stream");
-          expect(lines[2]).toBe("   · context: 3 passages · skills code, residual-report · 31/125 tools");
+          // 2027-01-01 (UX review 2026-12-30, web-next-rubric-26): the row
+          // no longer counts tool schemas (`· 31/125 tools`).
+          expect(lines[2]).toBe("   · context: 3 passages · skills code, residual-report");
           expect(lines[3]).toMatch(/^   ∴ thought \d/);
           expect(lines[4]).toBe("   I will look at the data files first.");
           expect(lines[5]).toMatch(/^   ✓ list_dir data · 2 lines · \d/);
           expect(lines[6]).toMatch(/^   [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] file_read data\/picks\.csv\s+\d+s$/u);
-          expect(lines[rows - 3]).toMatch(/^ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] file_read data\/picks\.csv · \d+s · 4\.1k tok · esc esc stop$/u);
+          // `1 tool`: the finished tools of this turn (2026-12-25, chrome audit G24).
+          expect(lines[rows - 3]).toMatch(/^ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] file_read data\/picks\.csv · \d+s · 1 tool · 4\.1k tok · esc esc stop$/u);
           expect(lines[rows - 2]).toBe(" › Message R4…");
-          expect(lines[rows - 1]).toMatch(/^ fixture-model · chat · ctx 3%\s+\? help$/);
+          expect(lines[rows - 1]).toMatch(/^ fixture-model · chat · ctx 3% · 3\.9k\s+\? help$/);
           checkGolden(`streaming.${cols}x${rows}`, frame);
         } finally {
           await tui.kill();
@@ -175,10 +179,12 @@ d("shell2 brand (fixture bridge, parity lane L6)", () => {
     async () => {
       const tui = await spawnShell2(80, 24, { NO_COLOR: "1" });
       try {
-        await idle(tui);
-        const frame = await expectScreen(tui, LOGO_ASCII_ROW);
-        expect(frame).not.toContain("█");
-        expect(frame).toContain("Research Companion Console · v");
+        await expectScreen(tui, "fixture-model via local");
+        const frame = await expectScreen(tui, "> Message R4~");
+        expect(frame).toContain(LOGO_ASCII_ROW);
+        expect(frame).toContain("Research Companion Console - v");
+        // 2026-12-25: every mark and line, not the state glyphs alone.
+        expect(frame).toMatch(/^[\x20-\x7e\n]*$/u);
       } finally {
         await tui.kill();
       }
@@ -203,12 +209,16 @@ d("shell2 brand (fixture bridge, parity lane L6)", () => {
   );
 
   it(
-    "offline (R4_TUI_BACKEND=offline, R4_TUI_DEMO=1): the welcome says chat is off",
+    "offline (R4_TUI_BACKEND=offline, R4_TUI_DEMO=1): the welcome says so in one word and does not invite chatting",
     async () => {
       const tui = await spawnShell2(100, 30, { R4_TUI_BACKEND: "offline", R4_TUI_DEMO: "1" });
       try {
-        const frame = await expectScreen(tui, "chat is off");
-        expect(frame).toContain("demo: no backend — /tour and /help work, chat is off");
+        // 2026-12-30 (rubric-12): `demo`, `no backend`, `offline` and `no
+        // bridge` were four names for it; the row says what to do.
+        const frame = await expectScreen(tui, "offline: no backend. /tour and /help work.");
+        expect(frame).toContain("To chat, quit and start r4 again with a backend");
+        expect(frame).not.toContain("Type to chat");
+        expect(frame).not.toContain("demo:");
         expect(frame).toContain(LOGO_TOP);
       } finally {
         await tui.kill();
@@ -226,8 +236,8 @@ d("shell2 Sessions inbox (fixture bridge, lane UX-S5)", () => {
       try {
         await idle(tui);
         const frame = await expectScreen(tui, "Recent");
-        expect(frame).toMatch(/◦ fixture session 0 with a de…\s+3h ago/u);
-        expect(frame).toMatch(/✓ fixture session 1 with a de…\s+6h ago/u);
+        expect(frame).toMatch(/◦ fixture session 0 with a deliberately long descriptive name f…\s+3h ago/u);
+        expect(frame).toMatch(/✓ fixture session 1 with a deliberately long descriptive name f…\s+6h ago/u);
         checkGolden("idle-recent.80x24", frame);
       } finally {
         await tui.kill();
@@ -256,7 +266,8 @@ d("shell2 Sessions inbox (fixture bridge, lane UX-S5)", () => {
           // keys and none that only answers with a toast (^N, ^E).
           expect(lines[rows - 2]).toBe(" › type to filter");
           expect(frame).not.toContain("Message R4");
-          expect(lines[rows - 1]).toMatch(/enter open · \^R rename · esc close$/u);
+          // 2026-12-30 (persona-20): and the help key, F1, as every pane.
+          expect(lines[rows - 1]).toMatch(/enter open · \. actions · esc close · f1 help$/u);
           expect(lines[rows - 1]).not.toMatch(/\^N|\^E/u);
           checkGolden(`sessions.${cols}x${rows}`, frame);
         } finally {
@@ -361,7 +372,9 @@ d("shell2 journeys (fixture bridge)", () => {
   );
 
   it(
-    "Esc Esc stops the running turn; a message typed while it ran was queued and is sent next",
+    // 2026-12-30 (UX review, rubric-22): reversed. The queued message was
+    // sent the moment the turn stopped; a stop now leaves it with the user.
+    "Esc Esc stops the running turn; a message queued behind it comes back to the composer, and Enter sends it",
     async () => {
       const tui = await spawnShell2(80, 24);
       try {
@@ -373,10 +386,13 @@ d("shell2 journeys (fixture bridge)", () => {
         tui.send(KEYS.esc);
         await expectScreen(tui, "press Esc again to stop");
         tui.send(KEYS.esc);
-        // The queued message runs once the stopped turn answered.
+        const stopped = await expectScreen(tui, "stopped · your queued message is back in the composer");
+        expect(stopped).toContain("› hello after");
+        expect(stopped).not.toContain("(queued");
+        expect(stopped).not.toContain("FIXTURE-REPLY");
+        tui.send(KEYS.enter);
         const frame = await expectScreen(tui, "FIXTURE-REPLY (prior turns: 1)");
         expect(frame).toContain("› hello after");
-        expect(frame).not.toContain("(queued");
         expect(frame).not.toContain("esc esc stop");
       } finally {
         await tui.kill();
@@ -416,12 +432,12 @@ d("shell2 journeys (fixture bridge)", () => {
         await idle(tui);
         await send(tui, "fx fail");
         const frame = await expectScreen(tui, "✗ Rate limit exceeded: 429 Too Many Requests");
-        expect(frame).toContain("the bridge and your session are fine");
+        expect(frame).toContain("R4 and your session are fine");
         expect(frame).toContain("Looking at the picks first.");
         expect(frame).toContain("✓ file_read data/picks.csv · 40 lines");
         expect(rowsOf(frame)[0]).toMatch(/error$/);
         // The footer names a key this shell has, not the verb menu of a later lane.
-        expect(rowsOf(frame)[23]).toMatch(/\^O details · \? help$/);
+        expect(rowsOf(frame)[23]).toMatch(/\^O detail · \? help$/);
         expect(frame).not.toContain("bridge down");
         expect(frame).not.toContain("bridge exited");
       } finally {
@@ -551,6 +567,14 @@ async function openFreshOwnerPlan(tui: TuiProcess): Promise<void> {
   await expectScreen(tui, "Plan awaiting confirmation");
 }
 
+/** Autopilot is a standing grant (UX review 2026-12-30): its digit asks
+ * once more, Enter there sends it. */
+async function confirmAutopilot(tui: TuiProcess): Promise<void> {
+  tui.send("4");
+  await expectScreen(tui, "run on autopilot? enter confirms");
+  tui.send(KEYS.enter);
+}
+
 /** `fx approve`: the turn asks before its shell command; the card has the keys. */
 async function approvalCard(tui: TuiProcess): Promise<string> {
   await idle(tui);
@@ -625,15 +649,17 @@ d("shell2 mode and native plan journeys (fixture bridge)", () => {
         await send(tui, "fx plan");
         await expectScreen(tui, "Plan awaiting confirmation");
         await expectScreen(tui, "keep planning — revise with the next message");
-        tui.send("3");
+        // 2026-12-30 (UX review): keep planning is the second answer; the
+        // first is `run it — ask before each tool`, autopilot is last.
+        tui.send("2");
         await expectGone(tui, "Plan awaiting confirmation");
         expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual(["keep_planning"]);
 
         await send(tui, "fx plan two");
         await expectScreen(tui, "Plan awaiting confirmation");
         await expectScreen(tui, "fx plan two");
-        tui.send("2");
-        tui.send("2");
+        tui.send("1");
+        tui.send("1");
         await expectScreen(tui, "Executing the fixture plan (execute_ask): step 1 done, step 2 done.");
         await expectGone(tui, "Plan awaiting confirmation");
         expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual([
@@ -658,7 +684,7 @@ d("shell2 mode and native plan journeys (fixture bridge)", () => {
         await cycleMode(tui, "· plan ·");
         await send(tui, "fx plan hold");
         await expectScreen(tui, "Plan awaiting confirmation");
-        tui.send(KEYS.enter);
+        await confirmAutopilot(tui);
         tui.send(KEYS.enter);
         await expectScreen(tui, "1 running");
         await send(tui, "after accepted plan");
@@ -692,7 +718,6 @@ d("shell2 mode and native plan journeys (fixture bridge)", () => {
         await cycleMode(tui, "· plan ·");
         await send(tui, "fx plan fail before");
         await expectScreen(tui, "Plan awaiting confirmation");
-        tui.send(KEYS.down);
         tui.send(KEYS.enter);
         tui.send(KEYS.enter);
         await expectScreen(tui, "a newer session revision exists");
@@ -725,7 +750,7 @@ d("shell2 mode and native plan journeys (fixture bridge)", () => {
         await cycleMode(tui, "· plan ·");
         await send(tui, "fx plan fail after");
         await expectScreen(tui, "Plan awaiting confirmation");
-        tui.send(KEYS.enter);
+        await confirmAutopilot(tui);
         tui.send(KEYS.enter);
         await expectScreen(tui, "PLAN-AFTER-TOOL-RAN");
         await expectScreen(tui, "another owner saved a newer session; do not send it again");
@@ -805,7 +830,11 @@ d("shell2 dock journeys (fixture bridge)", () => {
       try {
         await approvalCard(tui);
         tui.send(KEYS.down);
-        await expectScreen(tui, "▸ 2 Yes, always");
+        await expectScreen(tui, "▸ 2 Yes, and do not ask again");
+        tui.send(KEYS.enter);
+        // 2026-12-30: a standing grant is asked for once more.
+        await expectScreen(tui, "this session? enter confirms");
+        expect(answers()).toEqual([]);
         tui.send(KEYS.enter);
         await expectScreen(tui, "APPROVAL-TURN-END");
         expect(answers()).toEqual([{ approval_response: { id: "1", decision: "always" } }]);
@@ -826,7 +855,9 @@ d("shell2 dock journeys (fixture bridge)", () => {
         tui.send(KEYS.down);
         await expectScreen(tui, "▸ 3 No");
         tui.send(TAB);
-        await expectScreen(tui, "enter send");
+        // 2026-12-30: the note names the answer Enter sends.
+        await expectScreen(tui, "reject, with note ›");
+        await expectScreen(tui, "enter reject");
         tui.send("use the venv");
         await expectScreen(tui, "use the venv▌");
         tui.send(KEYS.enter);
@@ -976,6 +1007,50 @@ d("shell2 Thread-object journeys (existing fixture events, A.7.2)", () => {
       JOURNEY_MS,
     );
 
+    // 2026-12-25 (audit AGENT-1, AGENT-2): its facts and its raw events.
+    it(
+      `a sub-agent's details and raw events open from its menu at ${cols}x${rows}`,
+      async () => {
+        const { tui, requests } = await spawnRecorded(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx rich");
+          await expectScreen(tui, "Run shell command");
+          tui.send("1");
+          await expectScreen(tui, "Which velocity model?");
+          tui.send("1");
+          await expectScreen(tui, "RICH-TURN-DONE");
+          tui.send(KEYS.tab);
+          await expectFocus(tui, "");
+          await focusUntil(tui, "check the fit residuals");
+          tui.send(".");
+          await expectScreen(tui, "raw events");
+          tui.send("d");
+          expectSize(await expectScreen(tui, "You are a sub-agent."), cols, rows);
+          expect(tui.screen.dump()).toContain("not recorded");
+          tui.send(".");
+          await expectScreen(tui, "open its thread");
+          tui.send("v");
+          await expectScreen(tui, "events 1–5 of 5");
+          tui.send(KEYS.down);
+          tui.send(KEYS.enter);
+          expectSize(await expectScreen(tui, "enter fold"), cols, rows);
+          expect(tui.screen.dump()).toContain('"arguments"');
+          tui.send(KEYS.esc);
+          await expectScreen(tui, "System prompt");
+          tui.send(KEYS.esc);
+          await expectGone(tui, "System prompt");
+          expect(requests("inspect_subagent").map((line) => line.params)).toEqual([
+            { session_id: "fx-child-0001", after_id: 0, limit: 1 },
+            { session_id: "fx-child-0001", after_id: 0, limit: 100 },
+          ]);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+
     it(
       `a semantic Ask opens before answering and answers once at ${cols}x${rows}`,
       async () => {
@@ -1026,11 +1101,13 @@ d("shell2 Thread-object journeys (existing fixture events, A.7.2)", () => {
           expect(passage).toContain("source fx-source-ak135");
           if (cols === 80) expect(passage).toContain("chunks 4, 5");
           const marker = rowsOf(passage).find((row) => row.includes("AK135-CITATION-BODY"));
-          const border = cols < 120 ? marker?.indexOf("│") : marker?.indexOf("│", borderColumn(cols));
-          expect(border ?? -1).toBe(cols < 120 ? -1 : borderColumn(cols));
+          // 2026-12-24: a viewer has a column of its own width (`viewerCols`),
+          // wider than the Tasks column; Tasks above it is drawn at that width.
+          const border = cols < 120 ? marker?.indexOf("│") : marker?.indexOf("│", viewerBorder(cols));
+          expect(border ?? -1).toBe(cols < 120 ? -1 : viewerBorder(cols));
           if (cols === 180) {
             const rows = rowsOf(passage);
-            const tasksRow = rows.findIndex((row) => row.slice(borderColumn(cols)).startsWith("│ Tasks"));
+            const tasksRow = rows.findIndex((row) => row.slice(viewerBorder(cols)).startsWith("│ Tasks"));
             expect(tasksRow).toBeGreaterThanOrEqual(0);
             expect(rows.findIndex((row) => row.includes("AK135-CITATION-BODY"))).toBeGreaterThan(tasksRow);
           }
@@ -1096,6 +1173,11 @@ async function tasksShown(tui: TuiProcess, cols: number): Promise<string> {
 /** The column of the drawer's or the dock's border. */
 function borderColumn(cols: number): number {
   return cols - (cols < 160 ? 40 : 44);
+}
+
+/** Where a viewer's column starts (`viewers/placement.ts`). */
+function viewerBorder(cols: number): number {
+  return cols - viewerCols(cols);
 }
 
 async function waitCount<T>(tui: TuiProcess, read: () => T[], count: number, timeoutMs = 15_000): Promise<T[]> {
@@ -1209,7 +1291,9 @@ d("shell2 Tasks golden screens (fixture bridge, background work)", () => {
           expect(lines[0]).toMatch(/[1-9]\d* running/u);
           const side = cols < 120 ? lines[rows - 2] : lines[1]?.charAt(borderColumn(cols));
           expect(side).toBe(cols < 120 ? " › type to filter" : "│");
-          checkGolden(`tasks.${cols}x${rows}`, lines.join("\n"));
+          // The focused row's detail names when the Task started: a wall-clock
+          // time (2026-12-25), masked so the golden does not depend on the hour.
+          checkGolden(`tasks.${cols}x${rows}`, lines.join("\n").replace(/\b\d\d:\d\d\b/gu, "hh:mm"));
         } finally {
           await tui.kill();
         }
@@ -1221,19 +1305,25 @@ d("shell2 Tasks golden screens (fixture bridge, background work)", () => {
 
 d("shell2 Tasks journeys (fixture bridge)", () => {
   it(
-    "enter a child and return: Enter on the team-up, Esc back to the session",
+    // 2026-12-25 (parity wave, teams TEAM-1): Enter on a team-up opened its
+    // child Thread, which nothing fills; it opens the Team viewer.
+    "open a team-up and return: Enter shows the Team viewer, Esc goes back to the list",
     async () => {
       const tui = await spawnRich(120, 40);
       try {
         await tasksShown(tui, 120);
         tui.send(KEYS.enter);
-        const inside = await expectScreen(tui, "read-only child · esc back");
-        expect(rowsOf(inside)[0]).toContain(TEAM_NAME);
-        expect(inside).not.toContain("type to filter");
+        const inside = await expectScreen(tui, "roles (4)");
+        expect(inside).toContain(`${TEAM_NAME} · created · iter 0/3`);
+        expect(inside).toContain("task: plan the residual study");
+        expect(inside).not.toContain("read-only child");
+        expect(rowsOf(inside)[39]).toMatch(/\. actions · enter wide · esc back · f1 help$/u);
         tui.send(KEYS.esc);
-        const back = await expectScreen(tui, "Message R4…");
+        const back = await expectGone(tui, "roles (4)");
+        expect(back).toContain("Message R4…");
+        // 2026-12-25: back to the Tasks list it was opened from, on its row.
+        expect(rowsOf(back).find((row) => row.includes("▌"))).toContain(TEAM_NAME.slice(0, 12));
         expect(rowsOf(back)[0]).not.toContain(TEAM_NAME);
-        expect(back).not.toContain("read-only child");
       } finally {
         await tui.kill();
       }
@@ -1268,14 +1358,18 @@ d("shell2 Tasks journeys (fixture bridge)", () => {
   );
 
   it(
-    "the verb menu: `.` lists the team-up's verbs, a letter runs one, Esc closes the list",
+    "the verb menu: `.` lists the team-up's verbs, a stop asks first, Esc closes the list",
     async () => {
       const tui = await spawnRich(80, 24);
       try {
         await tasksShown(tui, 80);
         tui.send(".");
         const menu = await expectScreen(tui, ` . ${TEAM_NAME}`);
-        expect(menu).toMatch(/▸ s stop/u);
+        // 2026-12-25: what reads comes first; stop is never preselected.
+        expect(menu).toMatch(/▸ l logs/u);
+        expect(menu).toMatch(/ {3}s stop/u);
+        tui.send("s");
+        await expectScreen(tui, " . stop this team-up?");
         tui.send("s");
         // The fixture bridge has no teamup.cancel: the toast says the RPC failed.
         await expectScreen(tui, "teamup.cancel");
@@ -1343,7 +1437,9 @@ async function closePage(tui: TuiProcess): Promise<void> {
 d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
   for (const [cols, rows] of SIZES) {
     it(
-      `/settings at ${cols}x${rows}: every accessibility invocation is visible; Enter on Mode names its command`,
+      // 2026-12-24 (parity wave, lane pages; IC-15, IC-18): Enter on Mode opens the mode page (it was a toast), and the
+      // accessibility group has six rows (ASCII and the mouse switch had none). The goldens of this journey move.
+      `/settings at ${cols}x${rows}: every accessibility invocation is visible; Enter on Mode opens the mode page`,
       async () => {
         const tui = await spawnShell2(cols, rows, PAGES_ENV);
         try {
@@ -1355,7 +1451,7 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
           expect(frame).toMatch(/Model\s+fixture-model/u);
           for (const invocation of ACCESSIBILITY_INVOCATIONS) expect(frame).toContain(invocation);
           expect(frame).toContain("THIS SESSION (6)");
-          expect(frame).toContain("ACCESSIBILITY (4)");
+          expect(frame).toContain("ACCESSIBILITY (6)");
           // The page's own filter row stands in the composer's place; the
           // footer names the page's keys, then the help key that works here.
           expect(lines[rows - 2]).toBe(" › type to filter");
@@ -1363,7 +1459,9 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
           checkGolden(`pages-settings.${cols}x${rows}`, frame);
           tui.send(KEYS.down);
           tui.send(KEYS.enter);
-          await expectScreen(tui, "Shift+Tab cycles the mode");
+          await expectScreen(tui, "What each mode runs without asking");
+          tui.send(KEYS.esc);
+          await expectScreen(tui, "THIS SESSION (6)");
           await closePage(tui);
         } finally {
           await tui.kill();
@@ -1380,17 +1478,80 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
       try {
         await idle(tui);
         const frame = await openPage(tui, "/library", "MCP SERVERS (1)");
-        expect(frame).toContain("WORKFLOWS (2)");
+        // 2026-12-30: the workflows have their own page (`/workflow`).
+        expect(frame).not.toContain("fit-residuals");
         expect(frame).toContain("SKILLS (1)");
         checkGolden("pages-library.80x24", frame);
-        tui.send("video");
-        const filtered = await expectScreen(tui, "WORKFLOWS (1)");
-        expect(filtered).toContain("video-track");
-        expect(filtered).not.toContain("fit-residuals");
+        tui.send("docs");
+        const filtered = await expectScreen(tui, "› docs");
+        expect(filtered).toContain("docs-search");
+        expect(filtered).not.toContain("SKILLS (1)");
         // Esc clears the filter, then (a separate key) closes the page.
         tui.send(KEYS.esc);
-        await expectScreen(tui, "WORKFLOWS (2)");
+        await expectScreen(tui, "SKILLS (1)");
         await closePage(tui);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  // 2026-12-30: `/workflow` opened Tasks, and the list stood in the Library
+  // that `/skills` and `/mcp` open.
+  it(
+    "/workflow lists the workflows on a page of their own; typing filters it",
+    async () => {
+      const tui = await spawnShell2(80, 24, PAGES_ENV);
+      try {
+        await idle(tui);
+        const frame = await openPage(tui, "/workflow", "YOURS (2)");
+        expect(frame).toContain("› Workflows");
+        expect(frame).not.toContain("SKILLS");
+        tui.send("video");
+        const filtered = await expectScreen(tui, "YOURS (1)");
+        expect(filtered).toContain("video-track");
+        expect(filtered).not.toContain("fit-residuals");
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "YOURS (2)");
+        await closePage(tui);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  // 2026-12-25 (audits WJ-12, WJ-16): the code and the export of a workflow.
+  // 2026-12-30: `c` lists the files (they were behind `.` only).
+  it(
+    "/workflow, a workflow, c: its code file by file; `.`: the export with its path",
+    async () => {
+      const tui = await spawnShell2(80, 24, PAGES_ENV);
+      try {
+        await idle(tui);
+        await openPage(tui, "/workflow", "YOURS (2)");
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "r run · . actions · esc back");
+        tui.send("c");
+        // 2026-12-30: the wait is for a text only the file list has. The
+        // definition page names `steps/big.py` too, and at 80x24 that row
+        // is on screen since "how to run" is a row shorter (`/run <name>`).
+        const files = await expectScreen(tui, "first 2 lines · 80.0K");
+        expect(files).toContain("steps/big.py");
+        expect(files).toContain("more files");
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "2 print('fixture fit done')");
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "first 2 lines · 80.0K");
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "r run · . actions · esc back");
+        tui.send(".");
+        await expectScreen(tui, "key r");
+        tui.send(KEYS.down);
+        tui.send(KEYS.down);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "/fixture/fit-residuals_1.2.0.zip");
       } finally {
         await tui.kill();
       }
@@ -1404,9 +1565,9 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
       const tui = await spawnShell2(80, 24, PAGES_ENV);
       try {
         await idle(tui);
-        await openPage(tui, "/run", "WORKFLOWS (2)");
+        await openPage(tui, "/run", "YOURS (2)");
         tui.send("fit");
-        await expectScreen(tui, "WORKFLOWS (1)");
+        await expectScreen(tui, "YOURS (1)");
         tui.send(KEYS.enter);
         const form = await expectScreen(tui, "picks*");
         expect(form).toContain("<string>");
@@ -1414,6 +1575,9 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
         tui.send(KEYS.enter);
         await expectScreen(tui, "picks is required");
         tui.send("data.csv");
+        tui.send(KEYS.enter);
+        // 2026-12-30 (UX review rubric-05): Enter shows what would start; Enter there starts it.
+        await expectScreen(tui, "Start fit-residuals @1.2.0?");
         tui.send(KEYS.enter);
         await expectScreen(tui, "started fit-residuals · wf-fixture-01 · submitted");
       } finally {
@@ -1478,7 +1642,10 @@ d("plain mode (fixture bridge, lane UX-S7)", () => {
       try {
         tui.send(`hello first${KEYS.enter}`);
         const first = await expectScreen(tui, "FIXTURE-REPLY (prior turns: 0)");
-        expect(first).toMatch(/^ › hello first$/mu);
+        // 2026-12-30 (rubric-18): the terminal echoed the typed line; its
+        // ` › ` row is not printed a second time.
+        expect(first).not.toMatch(/^ › hello first$/mu);
+        expect(first.match(/hello first/gu)).toHaveLength(1);
         expectNoChrome(first);
         tui.send(`fx ask${KEYS.enter}`);
         const asking = await expectScreen(tui, "  type 1-2 and enter, or /reject");
@@ -1507,10 +1674,14 @@ d("plain mode (fixture bridge, lane UX-S7)", () => {
         expect(settled).toMatch(/^ {3}\+ list_dir data/mu);
         expect(settled).not.toContain("STREAM-TURN-DONE");
         const done = await expectScreen(tui, "STREAM-TURN-DONE", 30_000);
+        // 2026-12-30 (rubric-18): the typed line is the terminal's echo,
+        // not a second `> fx stream` row; the start is in the ASCII set too.
+        expect(done).not.toContain("> fx stream");
+        expect(done).toMatch(/^fixture-model - chat - signed in/mu);
         const milestones = [
-          "› fx stream",
-          "· context: 3 passages",
-          "∴ thought ",
+          "fx stream",
+          "- context: 3 passages",
+          ": thought ",
           "I will look at the data files first.",
           "+ list_dir data",
           "+ file_read data/picks.csv",
@@ -1523,11 +1694,17 @@ d("plain mode (fixture bridge, lane UX-S7)", () => {
           from = at + milestone.length;
           expect(done.indexOf(milestone, from)).toBe(-1);
         }
-        expect(done).toMatch(/^ {3}└ \+ \d+(?:\.\d+)?s · 2 tools · /mu);
-        expect(done.match(/^ {3}└ \+ /gmu)).toHaveLength(1);
+        // 2027-01-01 (UX review 2026-12-30, tui-next-rubric-19): the ASCII
+        // turn-end mark is `L`, not the quote character.
+        expect(done).toMatch(/^ {3}L \+ \d+(?:\.\d+)?s - 2 tools - /mu);
+        expect(done.match(/^ {3}L \+ /gmu)).toHaveLength(1);
         expect(done).not.toContain("✓");
         tui.send(`/help${KEYS.enter}`);
-        await expectScreen(tui, "· commands are not in plain mode: /quit, /stop, /reject");
+        // 2026-12-30 (rubric-18): `/help` is answered; another command is
+        // refused with the commands plain mode has.
+        await expectScreen(tui, "type a message and press Enter to send it");
+        tui.send(`/status${KEYS.enter}`);
+        await expectScreen(tui, "- that command is not in plain mode. It has /help, /stop, /reject and /quit");
       } finally {
         await tui.kill();
       }

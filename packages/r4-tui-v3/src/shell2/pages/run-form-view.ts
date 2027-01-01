@@ -19,14 +19,23 @@
  * |---|---|
  * | `down`, `tab` | `selected + 1`, at most `fields.length - 1` |
  * | `up`, `shift+tab` | `selected - 1`, at least 0 |
- * | typed text | added at the end of the field's `value` unless it already has `FORM_TEXT_MAX` code points; `error` becomes "" |
+ * | typed text | added at the end of the field's `value` unless it already has `FORM_TEXT_MAX` code points; a field that still holds its default (its name is not in `form.touched`) has the default replaced; `error` becomes "" |
  * | `backspace` | the last code point of the value removed (never half a surrogate pair); `error` ""; on an empty value: nothing |
  * | `ctrl+u` | the value becomes ""; `error` ""; on an empty value: nothing |
- * | `enter` | effect `{ kind: "submit" }`, form unchanged |
+ * | `enter` | effect `{ kind: "review" }`, form unchanged: the controller checks the values and sets `stage: "review"` |
  * | `escape` | effect `{ kind: "close" }`, form unchanged |
  * | any other chord | nothing |
  *
  * With no fields every key but `enter` and `escape` changes nothing.
+ *
+ * An edit adds the field's name to `form.touched` and drops `restored`.
+ *
+ * In the review stage (`form.stage === "review"`, `run-review.ts`; UX
+ * review 2026-12-30, rubric-05): `enter` gives the effect
+ * `{ kind: "submit" }`; `escape` gives the form without `stage` (back to
+ * the fields, nothing closed); on a page too short for the whole review
+ * `up`, `down`, `pageup` and `pagedown` scroll it (`applyFormKey`'s third
+ * argument is the page's size; 2026-12-31); every other key changes nothing.
  *
  * ## Rows (`formLines(form, width, height)`)
  *
@@ -77,6 +86,7 @@ import { safeText } from "../../../../r4-console-core/src/render/index";
 import { failedMark } from "../settings/active";
 import { KEY, escKey } from "../keys-vocab";
 import { fitTail } from "./picker-render";
+import { REVIEW_PROMPT, reviewLines, reviewScroll } from "./run-review";
 import { MARK, SEP, displayWidth, pad, span, spansWidth, truncateSpans, type Row, type Span } from "../sessions/render-kit";
 import { FORM_TEXT_MAX, type FormKeyResult, type RunField, type RunForm } from "./types";
 
@@ -93,15 +103,39 @@ export interface FieldLineOptions {
 /** The keys the page footer names while the form is open (`keys-vocab.ts`):
  * `esc back` to the list the form was chosen from, `esc close` when
  * `/run <name>` opened it alone. */
-export function formFooterKeys(depth = 1): string[] {
-  return [KEY.run, KEY.nextField, escKey({ depth })];
+export function formFooterKeys(depth = 1, stage?: RunForm["stage"]): string[] {
+  // In the review Esc goes back to the fields, whatever is under the form.
+  if (stage === "review") return [KEY.start, KEY.back];
+  // A narrow footer drops its keys from the front (`pane.ts`), so Tab is
+  // first: at 40 columns `enter review`, the way to the start, was the
+  // key that went (2026-12-31).
+  return [KEY.nextField, KEY.review, escKey({ depth })];
+}
+
+export const FORM_RESTORED = `your earlier values are back${SEP}^U clears a field`;
+export const FORM_REPLACES = "type to replace the default";
+export const FORM_EDIT = "type to edit";
+
+function isTouched(form: RunForm, field: RunField): boolean {
+  return form.touched?.includes(field.name) ?? false;
+}
+
+/** The field holds a default nobody edited: typing replaces it. */
+function holdsDefault(form: RunForm, field: RunField | undefined): boolean {
+  return field !== undefined && field.value !== "" && !isTouched(form, field);
+}
+
+function editWords(form: RunForm): string {
+  if (form.restored === true) return FORM_RESTORED;
+  return holdsDefault(form, form.fields[form.selected]) ? FORM_REPLACES : FORM_EDIT;
 }
 
 /** The words of the prompt row under the form: which field has the typing. */
 export function formPromptText(form: RunForm): string {
   const count = form.fields.length;
+  if (form.stage === "review") return REVIEW_PROMPT;
   if (count === 0) return "no parameters";
-  return `type to edit${SEP}field ${Math.min(count, form.selected + 1)} of ${count}`;
+  return `${editWords(form)}${SEP}field ${Math.min(count, form.selected + 1)} of ${count}`;
 }
 
 const MOVE_DELTAS: Readonly<Record<string, number>> = { down: 1, tab: 1, up: -1, "shift+tab": -1 };
@@ -121,8 +155,10 @@ function moveSelection(form: RunForm, delta: number): FormKeyResult {
 }
 
 function editField(form: RunForm, value: string): FormKeyResult {
+  const name = form.fields[form.selected]?.name ?? "";
   const fields = form.fields.map((field, index) => (index === form.selected ? { ...field, value } : field));
-  return { form: { ...form, fields, error: "" } };
+  const { restored: _restored, ...rest } = form;
+  return { form: { ...rest, fields, error: "", touched: [...new Set([...(form.touched ?? []), name])] } };
 }
 
 function editForm(form: RunForm, chord: string): FormKeyResult {
@@ -134,12 +170,36 @@ function editForm(form: RunForm, chord: string): FormKeyResult {
   }
   if (chord === "ctrl+u") return field.value === "" ? { form } : editField(form, "");
   const text = typedText(chord);
-  if (text === null || [...field.value].length >= FORM_TEXT_MAX) return { form };
-  return editField(form, field.value + text);
+  if (text === null) return { form };
+  // A default nobody edited is replaced, not added to (`1` then `2` was `12`).
+  const had = holdsDefault(form, field) ? "" : field.value;
+  return [...had].length >= FORM_TEXT_MAX ? { form } : editField(form, had + text);
 }
 
-export function applyFormKey(form: RunForm, chord: string): FormKeyResult {
+/** The page the form was last drawn on: the review scrolls by it. */
+export interface FormPageSize {
+  width: number;
+  height: number;
+}
+
+/** The review stage: Enter starts, Esc is back at the fields; on a page too
+ * short for every value the arrows and the page keys scroll (2026-12-31). */
+function reviewKey(form: RunForm, chord: string, size: FormPageSize | undefined): FormKeyResult {
   if (chord === "enter") return { form, effect: { kind: "submit" } };
+  if (chord !== "escape") return { form: reviewScrolled(form, chord, size) };
+  const { stage: _stage, reviewTop: _top, ...fields } = form;
+  return { form: fields };
+}
+
+function reviewScrolled(form: RunForm, chord: string, size: FormPageSize | undefined): RunForm {
+  if (size === undefined) return form;
+  const top = reviewScroll(form, chord, Math.max(FORM_MIN_WIDTH, size.width), size.height);
+  return top === undefined || top === (form.reviewTop ?? 0) ? form : { ...form, reviewTop: top };
+}
+
+export function applyFormKey(form: RunForm, chord: string, size?: FormPageSize): FormKeyResult {
+  if (form.stage === "review") return reviewKey(form, chord, size);
+  if (chord === "enter") return { form, effect: { kind: "review" } };
   if (chord === "escape") return { form, effect: { kind: "close" } };
   const delta = Object.hasOwn(MOVE_DELTAS, chord) ? MOVE_DELTAS[chord] : undefined;
   return delta === undefined ? editForm(form, chord) : moveSelection(form, delta);
@@ -197,6 +257,8 @@ interface FormBody {
 function buildBody(form: RunForm, width: number): FormBody {
   const lines = [headRow(form)];
   if (form.description !== "") lines.push(descriptionRow(form.description));
+  // 2026-12-24 (audit WJ-05): the project the run is started under.
+  if (form.project) lines.push(textRow(` project ${safeText(form.project)}`, "dim"));
   lines.push(blankRow());
   const selectedLine = lines.length + form.selected;
   const labelWidth = formLabelWidth(form.fields, width);
@@ -230,6 +292,7 @@ function windowWithError(body: FormBody, error: readonly Row[], height: number):
 export function formLines(form: RunForm, width: number, height: number): Row[] {
   if (height <= 0) return [];
   const room = Math.max(FORM_MIN_WIDTH, width);
+  if (form.stage === "review") return reviewLines(form, room, height);
   const body = buildBody(form, room);
   const error = form.error === "" ? [] : [textRow(` ${failedMark()} ${form.error}`, "failed")];
   return windowWithError(body, error, height).map((row) => ({ ...row, spans: truncateSpans(row.spans, room) }));

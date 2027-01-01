@@ -5,7 +5,13 @@ import type {
   WorkflowInput,
   WorkflowPlan,
 } from "../companion/workflowRuns";
-import type { WorkflowSelection } from "../companion/workflowDefinition";
+import type { WorkflowPackage, WorkflowSelection } from "../companion/workflowDefinition";
+import { plainRouterLinks } from "../test-support/routerLinks";
+import { plainShell } from "../test-support/plainShell";
+import type {
+  ExecutionOutputsManifest,
+  RecentExecutionPage,
+} from "../companion/mediaOutputs";
 
 interface TestElement {
   type: unknown;
@@ -90,13 +96,48 @@ const commitWorkflowMock = mock(
 const fetchWorkflowSelectionMock = mock(
   async (_name: string, _version?: string): Promise<WorkflowSelection | null> => null,
 );
+const committedManifest: ExecutionOutputsManifest = {
+  execution_id: "execution-1",
+  execution_status: "succeeded",
+  outputs_source: "server",
+  outputs: [{
+    step: "encode",
+    bucket: "project-output",
+    key: "runs/execution-1/output.mov",
+  }],
+};
+const fetchExecutionOutputsMock = mock(
+  async (_executionId: string): Promise<ExecutionOutputsManifest> => committedManifest,
+);
+const fetchRecentExecutionsMock = mock(
+  async (): Promise<RecentExecutionPage> => ({ executions: [], nextCursor: null }),
+);
+mock.module("../companion/mediaOutputs", () => ({
+  fetchExecutionOutputs: fetchExecutionOutputsMock,
+  fetchRecentExecutions: fetchRecentExecutionsMock,
+}));
 mock.module("../companion/workflowRuns", () => ({
   planWorkflow: planWorkflowMock,
   commitWorkflow: commitWorkflowMock,
 }));
+/** What the package answers beside the selection; a test sets it. */
+let packageExtras: Partial<WorkflowPackage> = {};
+async function fetchWorkflowPackage(name: string, version?: string): Promise<WorkflowPackage> {
+  return {
+    selection: await fetchWorkflowSelectionMock(name, version),
+    parameterSchema: null,
+    description: "",
+    version: "",
+    versions: [],
+    ...packageExtras,
+  };
+}
 mock.module("../companion/workflowDefinition", () => ({
   fetchWorkflowSelection: fetchWorkflowSelectionMock,
+  fetchWorkflowPackage,
 }));
+mock.module("react-router-dom", () => plainRouterLinks(jsx));
+mock.module("../components/Shell", () => plainShell(jsx));
 mock.module("react", () => ({ useState, useRef }));
 mock.module("react/jsx-runtime", () => ({ jsx, jsxs: jsx, Fragment }));
 mock.module("react/jsx-dev-runtime", () => ({ jsxDEV: jsx, Fragment }));
@@ -108,13 +149,34 @@ function resetHooks() {
   hookCursor = 0;
 }
 
-function renderRunElement(): TestElement {
+function renderRunElement(onOpenRun?: (executionId: string) => void): TestElement {
   hookCursor = 0;
-  return RunPane();
+  return RunPane({ onOpenRun });
 }
 
-function renderRunMarkup(): string {
-  return renderElement(renderRunElement());
+function renderRunMarkup(onOpenRun?: (executionId: string) => void): string {
+  return renderElement(renderRunElement(onOpenRun));
+}
+
+function expandElement(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(expandElement);
+  if (!isElement(value)) return value;
+  if (typeof value.type === "function") {
+    return expandElement(value.type(value.props));
+  }
+  return {
+    ...value,
+    props: { ...value.props, children: expandElement(value.props.children) },
+  };
+}
+
+function renderMediaElement(): TestElement {
+  hookCursor = 0;
+  return expandElement(Media()) as TestElement;
+}
+
+function renderMediaMarkup(): string {
+  return renderElement(renderMediaElement());
 }
 
 function renderMedia(): string {
@@ -125,6 +187,9 @@ function renderMedia(): string {
 function findElement(value: unknown, predicate: (element: TestElement) => boolean): TestElement | null {
   if (!isElement(value)) return null;
   if (predicate(value)) return value;
+  if (typeof value.type === "function") {
+    return findElement(value.type(value.props), predicate);
+  }
   const children = value.props.children;
   if (Array.isArray(children)) {
     for (const child of children) {
@@ -161,8 +226,13 @@ async function submitPlan(tree: TestElement) {
   await form.props.onSubmit({ preventDefault() {} });
 }
 
+async function flushRequests() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 beforeEach(() => {
   resetHooks();
+  packageExtras = {};
   planWorkflowMock.mockClear();
   commitWorkflowMock.mockClear();
   planWorkflowMock.mockImplementation(async () => ({
@@ -172,18 +242,23 @@ beforeEach(() => {
   commitWorkflowMock.mockImplementation(async () => ({ execution_id: "execution-1" }));
   fetchWorkflowSelectionMock.mockClear();
   fetchWorkflowSelectionMock.mockImplementation(async () => null);
+  fetchExecutionOutputsMock.mockClear();
+  fetchExecutionOutputsMock.mockImplementation(async () => committedManifest);
+  fetchRecentExecutionsMock.mockClear();
+  fetchRecentExecutionsMock.mockImplementation(async () => ({ executions: [], nextCursor: null }));
 });
 
 describe("media Run pane", () => {
   test("keeps Outputs and project-bucket navigation alongside the Run controls", () => {
     const markup = renderMedia();
 
-    expect(markup).toContain(">Run</h2>");
+    expect(markup).toContain(">Run a workflow</h2>");
+    expect(markup).toContain(">Workflows and outputs</h1>");
     expect(markup).toContain('id="workflow-name"');
     expect(markup).toContain('id="workflow-version"');
     expect(markup).toContain('id="workflow-parameters"');
     expect(markup).toContain(">Plan</button>");
-    expect(markup).toContain(">Commit</button>");
+    expect(markup).toContain(">Start run</button>");
     expect(markup).toContain("Workflow output review");
     expect(markup).toContain('id="execution-id"');
     expect(markup).toContain("Project bucket");
@@ -193,7 +268,7 @@ describe("media Run pane", () => {
     // The whole page and the pane alone use different hook slots: the page's
     // first slot is the shell's project, which the pane would read as its own.
     resetHooks();
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
   });
 
   test("shows the returned plan before a separate explicit commit", async () => {
@@ -219,7 +294,7 @@ describe("media Run pane", () => {
     });
 
     let tree = renderRunElement();
-    expect(findButton(tree, "Commit").props.disabled).toBe(true);
+    expect(findButton(tree, "Start run").props.disabled).toBe(true);
     changeField(tree, "workflow-name", "seismic-review");
     changeField(tree, "workflow-version", "2.1.0");
     changeField(tree, "workflow-parameters", '{"threshold":0.75,"labels":["p-wave"]}');
@@ -235,7 +310,7 @@ describe("media Run pane", () => {
     expect(planMarkup).toContain("&quot;plan_id&quot;: &quot;plan-123&quot;");
     expect(planMarkup).toContain("&quot;id&quot;: &quot;inspect&quot;");
     tree = renderRunElement();
-    const commit = findButton(tree, "Commit");
+    const commit = findButton(tree, "Start run");
     expect(commit.props.disabled).toBe(false);
     expect(planWorkflowMock).toHaveBeenCalledTimes(1);
 
@@ -271,7 +346,7 @@ describe("media Run pane", () => {
     expect(markup).toContain('role="alert"');
     expect(markup).toContain("Plan service unavailable.");
     expect(markup).not.toContain("Review plan");
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
   });
 
   test("rejects malformed JSON parameters without planning or committing", async () => {
@@ -284,7 +359,7 @@ describe("media Run pane", () => {
     expect(planWorkflowMock).not.toHaveBeenCalled();
     expect(commitWorkflowMock).not.toHaveBeenCalled();
     expect(renderRunMarkup()).toContain('role="alert"');
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
   });
 
   test("does not restore a stale plan after the workflow inputs change", async () => {
@@ -301,7 +376,7 @@ describe("media Run pane", () => {
     await pending;
 
     expect(renderRunMarkup()).not.toContain("stale-plan");
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
     expect(commitWorkflowMock).not.toHaveBeenCalled();
   });
 
@@ -322,11 +397,12 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-selected-refs", "s3://media/one.mp4\ns3://media/two.mp4");
     tree = renderRunElement();
 
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
 
     expect(fetchWorkflowSelectionMock).toHaveBeenCalledWith("media-review", "2.1.0");
-    expect(renderRunMarkup()).toContain("Target parameter:");
+    expect(renderRunMarkup()).toContain("The input files go into the parameter");
     expect(renderRunMarkup()).toContain("selected_media");
     expect(renderRunMarkup()).toContain("s3://media/one.mp4");
     expect(renderRunMarkup()).toContain("s3://media/two.mp4");
@@ -345,7 +421,7 @@ describe("media Run pane", () => {
     expect(renderRunMarkup()).toContain("selection-plan");
     expect(commitWorkflowMock).not.toHaveBeenCalled();
 
-    await findButton(renderRunElement(), "Commit").props.onClick();
+    await findButton(renderRunElement(), "Start run").props.onClick();
 
     expect(commitWorkflowMock).toHaveBeenCalledWith("media-review", reviewedPlan);
     expect(renderRunMarkup()).toContain("execution-1");
@@ -354,7 +430,7 @@ describe("media Run pane", () => {
 
     expect(renderRunMarkup()).not.toContain("selection-plan");
     expect(renderRunMarkup()).not.toContain("execution-1");
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
   });
 
   test("includes the frozen selection digest in the reviewed workflow plan", async () => {
@@ -369,7 +445,8 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-selected-refs", "s3://media/one.mp4\ns3://media/two.mp4");
     tree = renderRunElement();
 
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     await submitPlan(tree);
 
@@ -393,7 +470,8 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-name", "media-review");
     changeField(tree, "workflow-selected-refs", "s3://media/one.mp4\ns3://media/two.mp4");
     tree = renderRunElement();
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     changeField(tree, "workflow-selection-digest", digest);
     tree = renderRunElement();
@@ -415,7 +493,8 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-name", "media-review");
     changeField(tree, "workflow-selected-refs", "s3://media/one.mp4");
     tree = renderRunElement();
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     changeField(tree, "workflow-selection-digest", "sha256:not-a-digest");
     tree = renderRunElement();
@@ -432,7 +511,8 @@ describe("media Run pane", () => {
     let tree = renderRunElement();
     changeField(tree, "workflow-name", "media-review");
     tree = renderRunElement();
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     changeField(tree, "workflow-selection-digest", digest);
     tree = renderRunElement();
@@ -450,7 +530,8 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-name", "media-review");
     changeField(tree, "workflow-input-batch", "batch-123");
     tree = renderRunElement();
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     changeField(tree, "workflow-selection-digest", digest);
     tree = renderRunElement();
@@ -472,7 +553,8 @@ describe("media Run pane", () => {
     changeField(tree, "workflow-name", "media-review");
     changeField(tree, "workflow-selected-refs", "s3://media/one.mp4");
     tree = renderRunElement();
-    await findButton(tree, "Load declaration").props.onClick();
+    findButton(tree, "Show inputs").props.onClick();
+    await flushRequests();
     tree = renderRunElement();
     changeField(tree, "workflow-selection-digest", digest);
     tree = renderRunElement();
@@ -491,21 +573,315 @@ describe("media Run pane", () => {
     let tree = renderRunElement();
     changeField(tree, "workflow-name", "media-review");
     await submitPlan(renderRunElement());
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(false);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(false);
 
-    const loading = findButton(renderRunElement(), "Load declaration").props.onClick();
+    const loading = findButton(renderRunElement(), "Show inputs").props.onClick();
     tree = renderRunElement();
     expect(findButton(tree, "Plan").props.disabled).toBe(true);
-    expect(findButton(tree, "Commit").props.disabled).toBe(true);
+    expect(findButton(tree, "Start run").props.disabled).toBe(true);
     await submitPlan(tree);
     expect(planWorkflowMock).toHaveBeenCalledTimes(1);
 
     resolveDeclaration({ param: "videos" });
     await loading;
+    await flushRequests();
 
     expect(renderRunMarkup()).toContain("videos");
     expect(renderRunMarkup()).not.toContain("plan-1");
-    expect(findButton(renderRunElement(), "Commit").props.disabled).toBe(true);
+    expect(findButton(renderRunElement(), "Start run").props.disabled).toBe(true);
     expect(commitWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("shows a chunked run's parent and a link to each of its runs", async () => {
+    const chunk = (index: number, status: string) => ({
+      index, execution_id: `wf-c${index}`, durable_job_id: `job-c${index}`, status, items: 200,
+    });
+    commitWorkflowMock.mockImplementation(async () => ({
+      execution_id: "wf-parent",
+      chunks: [chunk(0, "running"), chunk(1, "submitted")],
+    }));
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    expect(renderRunMarkup()).not.toContain("Runs of this selection");
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    const markup = renderRunMarkup(() => {});
+    expect(markup).toContain("Parent run: <code>wf-parent</code>");
+    expect(markup.match(/<a href="#media-review-heading"/g)).toHaveLength(2);
+    expect(markup).toContain(">wf-c1</a>");
+    expect(markup).toContain("<td>submitted</td>");
+    expect(markup).not.toContain("Review outputs");
+  });
+
+  test("shows no chunks for one run", async () => {
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    expect(renderRunMarkup()).toContain("execution-1");
+    expect(renderRunMarkup()).not.toContain("Runs of this selection");
+    expect(renderRunMarkup()).not.toContain("This plan starts");
+  });
+
+  test("does not offer single-run review without an execution id", async () => {
+    commitWorkflowMock.mockImplementation(async () => ({ status: "queued" }));
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    const tree = renderRunElement(() => {});
+    expect(renderRunMarkup(() => {})).toContain("The server answered without a run id");
+    expect(renderRunMarkup(() => {})).not.toContain("Run started");
+    expect(findElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Review outputs")).toBeNull();
+  });
+
+  test("opens committed execution in output review", async () => {
+    let tree = renderMediaElement();
+    changeField(tree, "workflow-name", "media-review");
+    tree = renderMediaElement();
+    await submitPlan(tree);
+    tree = renderMediaElement();
+    await findButton(tree, "Start run").props.onClick();
+
+    tree = renderMediaElement();
+    const review = findButton(tree, "Review outputs");
+    expect(fetchExecutionOutputsMock).not.toHaveBeenCalled();
+    expect(review.props.type).toBe("button");
+
+    review.props.onClick();
+    await flushRequests();
+
+    expect(fetchExecutionOutputsMock).toHaveBeenCalledTimes(1);
+    expect(fetchExecutionOutputsMock).toHaveBeenCalledWith("execution-1");
+    const reviewed = renderMediaElement();
+    expect(findField(reviewed, "execution-id").props.value).toBe("execution-1");
+    const markup = renderMediaMarkup();
+    expect(markup).toContain("runs/execution-1/output.mov");
+    expect(markup).toContain("Workflow output review");
+  });
+
+  test("Show inputs lists what the workflow declares and fills a template", async () => {
+    packageExtras = {
+      description: "Two-step fixture",
+      parameterSchema: {
+        type: "object",
+        required: ["bucket"],
+        properties: {
+          bucket: { type: "string", description: "Bucket the run writes to" },
+          marker: { type: "string", default: "fixture" },
+        },
+      },
+    };
+    changeField(renderRunElement(), "workflow-name", "steplane_two_step_fixture");
+    expect(renderRunMarkup()).not.toContain("Inputs this workflow takes");
+
+    findButton(renderRunElement(), "Show inputs").props.onClick();
+    await flushRequests();
+
+    const markup = renderRunMarkup();
+    expect(markup).toContain("Inputs this workflow takes");
+    expect(markup).toContain("Two-step fixture");
+    expect(markup).toContain(
+      "<td><code>bucket</code></td><td>string</td><td>required</td><td>Bucket the run writes to</td>",
+    );
+    expect(markup).toContain("<td><code>marker</code></td><td>string</td><td>optional</td>");
+    expect(markup).toContain("<code>&quot;fixture&quot;</code>");
+
+    changeField(renderRunElement(), "workflow-parameters", '{"bucket":"mine"}');
+    findButton(renderRunElement(), "Fill template").props.onClick();
+    expect(JSON.parse(findField(renderRunElement(), "workflow-parameters").props.value)).toEqual({
+      bucket: "mine",
+      marker: "fixture",
+    });
+
+    // Text that is not JSON is kept, and the page says why nothing was added.
+    changeField(renderRunElement(), "workflow-parameters", '{"bucket":');
+    findButton(renderRunElement(), "Fill template").props.onClick();
+    expect(findField(renderRunElement(), "workflow-parameters").props.value).toBe('{"bucket":');
+    const refused = renderRunMarkup();
+    expect(refused).toContain("Fix the JSON in Input parameters first");
+    // Said at the button, inside the inputs section, and not as a failed request.
+    const inputs = refused.slice(
+      refused.indexOf('data-testid="workflow-inputs"'),
+      refused.indexOf('id="workflow-parameters"'),
+    );
+    expect(inputs).toContain('id="workflow-template-error" role="alert"');
+    expect(inputs).toContain("Fix the JSON in Input parameters first");
+    expect(refused).not.toContain("Request error:");
+    expect(findButton(renderRunElement(), "Fill template").props["aria-describedby"])
+      .toBe("workflow-template-error");
+
+    // It goes away as soon as the parameters change.
+    changeField(renderRunElement(), "workflow-parameters", "{}");
+    expect(renderRunMarkup()).not.toContain("Fix the JSON in Input parameters first");
+  });
+
+  test("a missing workflow name is said at the name field, not as a failed request", async () => {
+    await submitPlan(renderRunElement());
+
+    const markup = renderRunMarkup();
+    expect(markup).toContain('id="workflow-name-error" role="alert"');
+    expect(markup).not.toContain("Request error:");
+    const field = findField(renderRunElement(), "workflow-name");
+    expect(field.props["aria-invalid"]).toBe(true);
+    expect(field.props["aria-describedby"]).toContain("workflow-name-error");
+    expect(planWorkflowMock).not.toHaveBeenCalled();
+
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    expect(renderRunMarkup()).not.toContain('id="workflow-name-error"');
+    expect(findField(renderRunElement(), "workflow-name").props["aria-invalid"]).toBeUndefined();
+  });
+
+  test("Load outputs without a run id says so at the field and keeps the outputs area unchanged", async () => {
+    const form = findElement(renderMediaElement(), (element) =>
+      element.type === "form" && findElement(element, (child) => child.props.id === "execution-id") !== null);
+    await form?.props.onSubmit({ preventDefault() {} });
+
+    const field = findField(renderMediaElement(), "execution-id");
+    expect(field.props["aria-invalid"]).toBe(true);
+    expect(field.props["aria-describedby"]).toBe("execution-id-error");
+    const markup = renderMediaMarkup();
+    expect(markup).toContain('id="execution-id-error" role="alert"');
+    expect(markup).toContain("Enter a run id, or pick one under Recent runs.");
+    expect(markup).not.toContain("Request error:");
+    expect(markup).toContain("Enter a run id to review its outputs.");
+    expect(fetchExecutionOutputsMock).not.toHaveBeenCalled();
+
+    changeField(renderMediaElement(), "execution-id", "execution-1");
+    expect(renderMediaMarkup()).not.toContain('id="execution-id-error"');
+  });
+
+  test("the outputs area names the thing a run throughout", () => {
+    const markup = renderMedia();
+    expect(markup).toContain('htmlFor="execution-id">Run id</label>');
+    expect(markup).toContain("<h3>Recent runs</h3>");
+    expect(markup).toContain('aria-label="Workflows and outputs sections"');
+    expect(markup).not.toMatch(/>[^<]*[Ee]xecution[^<]*</);
+    expect(markup).not.toContain("Media sources");
+  });
+
+  test("a workflow without a schema is said to declare no inputs", async () => {
+    packageExtras = {};
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    findButton(renderRunElement(), "Show inputs").props.onClick();
+    await flushRequests();
+
+    const markup = renderRunMarkup();
+    expect(markup).toContain("This workflow declares no inputs.");
+    expect(markup).not.toContain(">Fill template<");
+    expect(markup).toContain("This workflow takes no input files of its own.");
+  });
+
+  test("an unknown workflow name says what to do next", async () => {
+    fetchWorkflowSelectionMock.mockImplementation(async () => {
+      throw Object.assign(new Error("Workflow definition package request failed: 404 Not Found"), {
+        status: 404,
+      });
+    });
+    changeField(renderRunElement(), "workflow-name", "Two-step fixture");
+    findButton(renderRunElement(), "Show inputs").props.onClick();
+    await flushRequests();
+
+    const markup = renderRunMarkup();
+    expect(markup).toContain("No workflow named &quot;Two-step fixture&quot; is registered.");
+    expect(markup).toContain("Pick a name from the list or check the spelling.");
+    expect(markup).toContain("404 Not Found");
+  });
+
+  test("the name field offers a list and says so while it is loading", () => {
+    const tree = renderRunElement();
+
+    expect(findField(tree, "workflow-name").props.list).toBe("workflow-names");
+    expect(renderRunMarkup()).toContain('<datalist id="workflow-names">');
+    expect(renderRunMarkup()).toContain("Loading the workflow list…");
+  });
+
+  test("the expert fields sit in a folded section, each with an explanation", () => {
+    const markup = renderRunMarkup();
+    const advanced = /<details[^>]*data-testid="workflow-advanced"[^>]*>[\s\S]*?<\/details>/.exec(markup)?.[0] ?? "";
+
+    expect(advanced).toContain("<summary>Advanced: choose input files</summary>");
+    for (const id of ["workflow-selected-refs", "workflow-input-batch", "workflow-selection-digest"]) {
+      expect(advanced).toContain(`id="${id}"`);
+      expect(advanced).toContain(`id="${id}-note"`);
+      expect(markup.replace(advanced, "")).not.toContain(`id="${id}"`);
+    }
+    for (const label of ["Input files (one address per line)", "Saved input set id (optional)",
+      "Selection checksum (optional)"]) {
+      expect(advanced).toContain(`>${label}</label>`);
+    }
+    for (const old of ["Selected refs", "Durable input batch", "Frozen selection digest"]) {
+      expect(markup).not.toContain(old);
+    }
+  });
+
+  test("Start run is disabled with its reason until a plan is on screen, then names the run", async () => {
+    let tree = renderRunElement();
+    const start = findField(tree, "workflow-start");
+    expect(start.props.disabled).toBe(true);
+    expect(findField(tree, start.props["aria-describedby"]).props.children).toBe("Request a plan first.");
+
+    planWorkflowMock.mockImplementation(async () => ({
+      plan_id: "plan-1", workflow_name: "media-review", version: "2.1.0", max_wall_seconds: 7200,
+    }));
+    changeField(tree, "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+
+    tree = renderRunElement();
+    expect(findField(tree, "workflow-start").props.disabled).toBe(false);
+    const markup = renderRunMarkup();
+    expect(markup).not.toContain("Request a plan first.");
+    expect(markup).toContain("Start run: media-review 2.1.0.");
+    // Words first, the server's JSON after them and folded.
+    expect(markup.indexOf("<dt>Wall time, at most</dt><dd>2 h</dd>")).toBeGreaterThan(-1);
+    expect(markup.indexOf("<dt>Wall time, at most</dt>"))
+      .toBeLessThan(markup.indexOf('data-testid="workflow-plan"'));
+    expect(markup.indexOf('data-testid="workflow-plan"')).toBeLessThan(markup.indexOf('id="workflow-start"'));
+  });
+
+  test("after Start run the page says the run started before any JSON", async () => {
+    commitWorkflowMock.mockImplementation(async () => ({
+      execution_id: "wf-1", durable_job_id: "job-1", existing_run: false,
+    }));
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    const markup = renderRunMarkup(() => {});
+    expect(markup).toContain(">Run started</h3>");
+    expect(markup).toContain("<dt>Job id</dt><dd><code>job-1</code></dd>");
+    expect(markup).toContain(">Follow it in Jobs</a>");
+    expect(markup.indexOf(">Run started</h3>"))
+      .toBeLessThan(markup.indexOf('data-testid="workflow-commit-result"'));
+    expect(markup).not.toContain("Commit result");
+  });
+
+  test("one plan starts one run: Start run is disabled once the start has answered", async () => {
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    const start = findField(renderRunElement(), "workflow-start");
+    expect(start.props.disabled).toBe(true);
+    expect(renderRunMarkup()).toContain(
+      "This plan has been started. Request a new plan to start another run.",
+    );
+    await start.props.onClick();
+    expect(commitWorkflowMock).toHaveBeenCalledTimes(1);
+
+    // A new plan is a new question: it can be started again.
+    await submitPlan(renderRunElement());
+    expect(findField(renderRunElement(), "workflow-start").props.disabled).toBe(false);
+  });
+
+  test("a start that failed can be tried again with the same plan", async () => {
+    commitWorkflowMock.mockImplementationOnce(async () => { throw new Error("503 try later"); });
+    changeField(renderRunElement(), "workflow-name", "media-review");
+    await submitPlan(renderRunElement());
+    await findButton(renderRunElement(), "Start run").props.onClick();
+
+    expect(renderRunMarkup()).toContain("Request error: 503 try later");
+    expect(findField(renderRunElement(), "workflow-start").props.disabled).toBe(false);
   });
 });

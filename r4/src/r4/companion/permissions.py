@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable
 
 from r4_contracts.team_engine.plan import GATE_TOOL, TEAM_AGENT_DENY
 
+from ..script_plan import script_plan_lines, signed_plan_kind
 from . import agent_workspace
 from .permission_rules import (
     MCP_INVOKE,
@@ -68,13 +69,31 @@ def commit_plan_digest(arguments: Any) -> str:
     return digest if isinstance(digest, str) else ""
 
 
+def gate_decision_key(arguments: Any) -> str:
+    """The key of one ``workflow_approve_gate`` card: the run, the step, the
+    decision and its comment. A yes to "approve" is no yes to "reject", nor to
+    another step. ``approved`` defaults to true, as the executor fills it."""
+    given = arguments if isinstance(arguments, dict) else {}
+    approved = given.get("approved")
+    card = [
+        str(given.get("execution_id") or ""),
+        str(given.get("step_name") or ""),
+        True if approved is None else bool(approved),
+        str(given.get("comment") or ""),
+    ]
+    return "gate:" + json.dumps(card)
+
+
 def _describe_job_commit(arguments: dict) -> str:
     """Only what UMRS signed: unsigned fields of the plan object are the
     model's and never shown as fact (ADR-105 D-4 review)."""
     plan = _commit_plan(arguments)
     raw_signed = plan.get("signed")
     signed: dict[str, Any] = raw_signed if isinstance(raw_signed, dict) else {}
-    lines = [f"  {key}: {_card_value(str(key), signed[key])}" for key in sorted(signed)]
+    if signed_plan_kind(signed) == "script":
+        lines = script_plan_lines(signed)
+    else:
+        lines = [f"  {key}: {_card_value(str(key), signed[key])}" for key in sorted(signed)]
     digest = commit_plan_digest(arguments)
     return "\n".join(
         [
@@ -146,8 +165,12 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         # Multi-HPC (2026-10-24): the site inventory reads and changes
         # nothing; the model is told to consult it before naming a site.
         "hpc_sites",
+        # ADR-141 D-5: a site's measured record is read only; the check-up
+        # that makes one is a person's act (the fence below).
+        "hpc_capabilities",
         "research_loop_list",
         "research_loop_status",
+        "research_loop_publication",
         "research_loop_approvals",
         "research_session_view",
         "knowledge_status",
@@ -156,6 +179,7 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "knowledge_query",
         "kg_search",
         "kg_schema",
+        "kg_content",
         "kg_find",
         "kg_node",
         "kg_neighbors",
@@ -164,6 +188,7 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "kg_path",
         "kg_lineage",
         "kg_runs",
+        "kg_proposals",
         "knowledge_graph_propose",
         "project_list",
         "detect_code_context",
@@ -190,6 +215,7 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "job_wait_any",
         # ADR-105 S3: a plan is a UMRS computation that stores nothing.
         "workflow_plan",
+        "job_plan",
         # ADR-105 S7 (D-10): a job's receipt is references read from UMRS.
         "job_receipt",
         # ADR-124 A3: read-only brief, model-registry and endpoint discovery.
@@ -203,6 +229,7 @@ SAFE_TOOLS: frozenset[str] = frozenset(
 
 # ADR-105 D-4: the one tool that turns a UMRS plan into compute.
 COMMIT_TOOL = "job_commit"
+GATE_DECISION_TOOL = "workflow_approve_gate"
 
 RISKY_TOOLS: frozenset[str] = frozenset(
     {
@@ -427,6 +454,36 @@ _FORK_CHANNEL_TOOLS: frozenset[str] = frozenset({"final_output"})
 #
 # Split rationale from _RE riskiness flags: these regexes only classify the
 # COMMAND string passed to shell_exec; they do not inspect output.
+
+# A command that drops the companion marker without naming it (review of
+# ADR-141 slice 3a, 2026-12-30): ``env -i`` and ``exec -c`` start a program
+# with an empty environment, where the r4 CLI and client no longer see an
+# agent's shell (``printf 'y\n' | env -i PATH="$PATH" script -q /dev/null r4
+# hpc checkup x`` reached the confirm prompt). Read on the command as written
+# (``_COMMAND_FENCE_RULES``) and on its quote-free spellings
+# (``_FLAT_FENCE_PATTERNS``: ``env -'i'``, ``unset R4_COMPANION''_SESSION``).
+# ``env``'s own options come before its first other word (an option may
+# take one value), so ``env FOO=1 ls -i`` does not match; known and kept,
+# because it errs toward asking: ``env -v ls -i``.
+# A long option written ``--name=value`` holds its value, so the word after
+# it is the command (``env --chdir=/tmp ls -li`` does not match).
+_ENV_OPTIONS = r"\benv\s+(--[^\s=]+=\S*\s+|-[^\s=]+\s+([^-\s]\S*\s+)?)*"
+_MARKER_CLEARING_SOURCES: tuple[str, ...] = (
+    # the marker's name in any quote-free spelling (``export -n R4_COMP''…``)
+    r"\bR4_COMPANION_SESSION\b",
+    # -i alone or among short options (-iv), a lone "-", --ignore-environment
+    # and its abbreviations (getopt accepts --i…)
+    _ENV_OPTIONS + r"(-[A-Za-z0-9]*i[A-Za-z0-9]*|-|--i[a-z-]*)(\s|$)",
+    # -u NAME, -uNAME, --unset=NAME, --unset NAME (and --u… abbreviations)
+    _ENV_OPTIONS + r"(-[A-Za-z0-9]*u|--u[a-z-]*[=\s])\s*R4_COMPANION_SESSION\b",
+    # bash: exec -c runs the command with an empty environment
+    r"\bexec\s+(-\S+\s+([^-\s]\S*\s+)?)*-[A-Za-z]*c[A-Za-z]*(\s|$)",
+    r"\bunset\s+([^|&;\n]*\s)?R4_COMPANION_SESSION\b",
+)
+_MARKER_CLEARING_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern) for pattern in _MARKER_CLEARING_SOURCES
+)
+
 _SHELL_NEVER_AUTO_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
@@ -477,6 +534,14 @@ _SHELL_NEVER_AUTO_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
+# The verb of a person-only command when the shell makes it, in whole or in
+# part (review of ADR-141 slice 3a, 2026-12-30): a token that holds ``$`` or
+# a backtick anywhere (``che$(printf ck)up``, ``$X``, ``c`echo heck`up``), or
+# a glob the shell fills from a file's name (``check*``). No pattern can read
+# what it becomes, so it asks. It does not start with ``-`` (that is an
+# option), which keeps the token classes disjoint.
+_MADE_VERB = r"(?!-)[^\s$`*?]*[$`*?]"
+
 # Scanned against the command with every quote and backslash removed, so
 # ``r4 hpc 'add'`` reads as ``r4 hpc add`` (ADR-112 B1 review, 2026-11-08).
 # Each token class is disjoint from the next (an option starts with ``-``,
@@ -487,22 +552,54 @@ _SHELL_NEVER_AUTO_FLAT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # Humans establish (CONSTITUTION §2; review of K1 part A, 2026-10-24):
         # the review CLI's decisions are the person's; the subprocess is also
         # marked (R4_COMPANION_SESSION) so the CLI and UMRS refuse them.
-        r"\br4\s+knowledge\s+review\s+(-\S+\s+\S+\s+)*(approve|reject|establish)\b",
+        # ``show`` opens another work level's proposal: for the person only.
+        r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+knowledge(\s+-\S+(\s+[^-\s]\S*)?)*"
+        r"\s+review(\s+-\S+(\s+[^-\s]\S*)?)*\s+("
+        + _MADE_VERB
+        + r"|(show|approve|reject|establish)\b)",
         # Signing and the HPC account's trust anchors are the person's act
         # (ADR-112 D-8, wave B1): the CLI and client also refuse in a companion
         # shell and the CLI without a TTY. Global options may sit before
-        # ``hpc``; a verb that is a shell expansion (``$X``, ``$(..)``) asks.
+        # ``hpc``; a verb the shell makes (:data:`_MADE_VERB`: ``$X``,
+        # ``$(..)``, a backtick substitution, also inside the word) asks.
         # ``grant`` and ``grant-cancel`` sign (plan §6 C5); the read-only
-        # ``grants`` and ``usage`` stay unfenced.
+        # ``grants`` and ``usage`` stay unfenced. ``checkup`` starts a site's
+        # survey (ADR-141 D-4): a site admin's act; ``capabilities`` only reads.
+        # ``drift`` reads, but what it reads is the site's declared profile
+        # beside a measured value (ADR-141 slice 6): a site admin's own read.
+        # ``build`` signs a native build (ADR-141 slice 4, gate v6).
+        # ``sweep`` signs 2 to 16 of them (slice 5). Its ``show`` and ``list``
+        # only read and the CLI runs them here, but with quotes removed this
+        # pattern cannot tell ``sweep show wf`` from a sweep of a workflow
+        # named ``show wf``: every ``sweep`` asks.
         r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+hpc(\s+-\S+(\s+[^-\s]\S*)?)*"
-        r"\s+(\$|(add|rotate|revoke|sign|grant-cancel|grant|profile)\b)",
+        r"\s+("
+        + _MADE_VERB
+        + r"|(add|rotate|revoke|sign|grant-cancel|grant|profile|checkup|drift|build|sweep)\b)",
+        # ``xargs`` takes the verb from its input, where no pattern can read
+        # it: ``r4 hpc`` under ``xargs`` asks, a read included (2026-12-29,
+        # review of ADR-141 slice 3a). ``\br4`` as in the patterns above, so a
+        # path to r4 (``xargs /usr/local/bin/r4 hpc``) asks too; the command
+        # of ``xargs`` ends at a newline as at ``|``, ``&`` and ``;``, so a
+        # read on the next line does not ask (a backslash before the newline
+        # continues the line: ``_flat_spellings`` reads it as a space). Known
+        # and kept, because it errs toward asking: ``r4 hpc`` as plain
+        # arguments of another command under ``xargs``
+        # (``find . | xargs grep -l r4 hpc``) asks as well.
+        r"\bxargs\b[^|&;\n]*\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+hpc\b",
         # Clearing a witness fork restores signing authority; read-only witness
         # itself stays available. ``--cl`` covers argparse's abbreviations.
         r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+hpc(\s+-\S+(\s+[^-\s]\S*)?)*"
         r"\s+status\b[^|&;]*\s--cl",
         # A gated run is signed (ADR-112 wave B2, plan §5 B2.0 item 11): any
         # ``--si…`` abbreviation of ``--site`` (argparse accepts prefixes).
-        r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+workflow\s+(\$|(trigger|run)\b[^|&;]*\s--si)",
+        r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+workflow\s+("
+        + _MADE_VERB
+        + r"|(trigger|run)\b[^|&;]*\s--si)",
+        # A login with a security key, and adding or removing one, is the
+        # person's act too (ADR-137 D-11); ``r4 auth key list`` only reads.
+        r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+(auth\s+)?login\b[^|&;]*\s--k",
+        r"\br4(\s+-\S+(\s+[^-\s]\S*)?)*\s+auth\s+key\s+(" + _MADE_VERB + r"|(add|remove)\b)",
     )
 )
 _FLATTEN_RE = re.compile(r"[\"'\\]")
@@ -658,7 +755,7 @@ def _normalize_wrapper(command: str) -> str:
 # ``~/.ss''h`` and ``cred''entials`` back into the real path, so an empty
 # quote pair must not hide a credential path (harness bug hunt item 9).
 _FLAT_FENCE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    _SHELL_NEVER_AUTO_FLAT_PATTERNS + _CREDENTIAL_PATH_PATTERNS
+    _SHELL_NEVER_AUTO_FLAT_PATTERNS + _MARKER_CLEARING_PATTERNS + _CREDENTIAL_PATH_PATTERNS
 )
 
 # Shell expansions that spell a credential path without naming it (review of
@@ -678,6 +775,9 @@ def _flat_spellings(command: str) -> list[str] | None:
     """The quote-free spellings of ``command`` (as written, and with its
     expansions rewritten and brace / bracket alternatives expanded); None
     when there are more than :data:`_MAX_SPELLINGS`."""
+    # A backslash before a newline continues the line: read as a space, so
+    # that a newline left in the flat text is the end of a command.
+    command = command.replace("\\\n", " ")
     rewritten = _EMPTY_EXPANSION_RE.sub("", _ANSI_C_RE.sub(_ansi_c_text, command))
     expanded = _expand_alternatives(_FLATTEN_RE.sub("", rewritten))
     if expanded is None:
@@ -735,6 +835,7 @@ def _class_chars(body: str) -> list[str]:
 
 _COMMAND_FENCE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     tuple((pattern, "never_auto") for pattern in _SHELL_NEVER_AUTO_PATTERNS)
+    + tuple((pattern, "never_auto") for pattern in _MARKER_CLEARING_PATTERNS)
     + tuple((pattern, "never_auto") for pattern in _CREDENTIAL_PATH_PATTERNS)
     + tuple((pattern, "risky_no_trust") for pattern in _SHELL_RISKY_NO_TRUST_PATTERNS)
 )
@@ -1142,7 +1243,8 @@ class PermissionManager:
 
     def take_commit_approval(self, digest: str) -> bool:
         """True once when a human approved the job_commit card of the plan
-        with this digest (ADR-105 D-4); expires like a card grant."""
+        with this digest (ADR-105 D-4), or the workflow_approve_gate card with
+        this :func:`gate_decision_key`; expires like a card grant."""
         stamp = self._commit_approvals.pop(digest, None) if digest else None
         return stamp is not None and time.time() - stamp <= _CARD_APPROVAL_TTL_SEC
 
@@ -1151,6 +1253,10 @@ class PermissionManager:
             digest = commit_plan_digest(arguments)
             if digest:
                 self._commit_approvals[digest] = time.time()
+        elif tool_name == GATE_DECISION_TOOL:
+            # ADR-139 D-1: a gate is the person's to answer. The tool sends
+            # the decision as theirs only after a yes on this exact card.
+            self._commit_approvals[gate_decision_key(arguments)] = time.time()
 
     def _note_card_approval(self, tool_name: str, arguments: dict) -> None:
         """Record a human yes (called only from the callback invocation).

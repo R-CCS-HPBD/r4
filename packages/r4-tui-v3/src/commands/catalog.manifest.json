@@ -12,6 +12,7 @@
     "companionRow: omit = list_slash_commands leaves the companion row out; ignore = v3 drops the companion row when merging. slashRow false = dispatch-only name (no v3 catalog row).",
     "ignoresArgs: the local handler takes no arguments, so typed args are dropped by design (every owner-local catalog row: its localRun gets none). /clear also sends the bare /clear on.",
     "save (K1.6, 2026-10-24): dispatch-only (the companion's /save row lists it); bare runs in v3; the wave table's 'save *' row also keeps a turn-shaped args form local (/save 2, /save t2 mine, /save --vouch); any other args form (a transcript path) goes to the companion intact.",
+    "effort (ADR-129, 2026-12-25): dispatch-only too (the companion's /effort row lists it); the wave table's 'effort *' row runs every form in v3.",
     "tests/slash-reachability.test.ts dispatches every Python registry command, alias and subcommand against this file."
   ],
   "rows": [
@@ -30,6 +31,8 @@
     { "name": "rewind", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true },
     { "name": "fork", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true },
     { "name": "health", "owner": "local", "aliases": [], "intercept": "wave", "companionRow": "omit" },
+    { "name": "effort", "owner": "local", "aliases": [], "intercept": "wave", "slashRow": false },
+    { "name": "hpc", "owner": "local", "aliases": [], "intercept": "wave", "slashRow": false },
     { "name": "save", "owner": "bare-local-args-forward", "aliases": [], "intercept": "wave", "slashRow": false },
     { "name": "admin", "owner": "local", "aliases": [], "intercept": "owned" },
     { "name": "rag", "owner": "local", "aliases": [], "intercept": "owned", "forwardVerbs": ["upload", "docs", "documents", "list", "router"] },

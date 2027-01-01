@@ -212,14 +212,14 @@ class TestShouldUseZmqHpcLocalMode:
     def test_hpc_allows_job_cancel_zmq(self):
         assert self._hpc_config().should_use_zmq("job_cancel") is True
 
-    def test_hpc_allows_workflow_list_zmq(self):
-        assert self._hpc_config().should_use_zmq("workflow_list") is True
+    def test_hpc_blocks_workflow_list_zmq(self):
+        assert self._hpc_config().should_use_zmq("workflow_list") is False
 
-    def test_hpc_allows_workflow_run_zmq(self):
-        assert self._hpc_config().should_use_zmq("workflow_run") is True
+    def test_hpc_blocks_workflow_run_zmq(self):
+        assert self._hpc_config().should_use_zmq("workflow_run") is False
 
-    def test_hpc_allows_workflow_upload_zmq(self):
-        assert self._hpc_config().should_use_zmq("workflow_upload") is True
+    def test_hpc_blocks_workflow_upload_zmq(self):
+        assert self._hpc_config().should_use_zmq("workflow_upload") is False
 
     def test_hpc_allows_file_upload_zmq(self):
         assert self._hpc_config().should_use_zmq("file_upload") is True

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SPINNER_FRAMES, STATE_GLYPHS, renderLines, rowText } from "../../../r4-console-core/src/render/index";
 import { GOLDEN, WIDTHS } from "../../../r4-console-core/tests/render/fixtures";
-import { plainTurns } from "../../src/shell2/plain/transcript";
+import { PLAIN_EXIT, PLAIN_EXIT_NEXT, plainTurns } from "../../src/shell2/plain/transcript";
 import type { PlainTurn } from "../../src/shell2/plain/types";
 
 const GOLDEN_DIR = resolve(import.meta.dir, "..", "..", "..", "r4-console-core", "tests", "golden", "thread");
@@ -30,7 +30,24 @@ function goldenThread(name: string, width: number, count: number): string[] {
   return text.split("\n").slice(1, 1 + count).map((line) => line.trimEnd());
 }
 
+/** The one row plain mode words for itself (UX review 2026-12-30,
+ * rubric-18): the full screen's `enter restarts · /log details` names a
+ * key and a command plain mode does not have. */
+function plainRemedy(row: string): string {
+  return row.replace(/R4 bridge exited( \([^)]*\))? — enter restarts · \/log details$/u, (_all, detail?: string) => `${PLAIN_EXIT}${detail ?? ""}. ${PLAIN_EXIT_NEXT}`);
+}
+
 describe("plainTurns (ux-s7-02)", () => {
+  test("UX review 2026-12-30 (rubric-18): an agent that stopped is not answered with a key or a command plain mode lacks", () => {
+    const { view, ui } = fixture("error-bridge-exit");
+    const text = joined(plainTurns(view, 80, ui)).join("\n");
+    expect(text).toContain("✗ the local agent stopped (code 1). The next message you send starts it again");
+    // One name per thing: the full screen says `the local agent`, never `bridge`.
+    expect(text).not.toContain("bridge");
+    expect(text).not.toContain("/log");
+    expect(text).not.toContain("enter restarts");
+  });
+
   for (const name of FINISHED) {
     for (const width of WIDTHS) {
       test(`${name} at ${width}: the Thread rows of the golden file`, () => {
@@ -39,8 +56,8 @@ describe("plainTurns (ux-s7-02)", () => {
         const rendered = renderLines(view, width, ui)
           .filter((row) => row.region === "thread")
           .map((row) => rowText(row).trimEnd());
-        expect(got).toEqual(rendered);
-        expect(got).toEqual(goldenThread(name, width, got.length));
+        expect(got).toEqual(rendered.map(plainRemedy));
+        expect(got).toEqual(goldenThread(name, width, got.length).map(plainRemedy));
       });
     }
   }

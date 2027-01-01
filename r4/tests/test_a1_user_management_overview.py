@@ -17,7 +17,8 @@ def test_user_steps_register_platform_project() -> None:
         normalized = " ".join(document.split())
         assert "creates the project on the connected platform" in normalized
         assert "makes the signed-in user its owner" in normalized
-        assert "`r4 project create` without `--register`" in normalized
-        assert "only creates local client configuration" in normalized
+        # `create` has no `--register` flag; the documents must not name one.
+        assert "`r4 project create` only creates local client configuration" in normalized
+        assert "without `--register`" not in normalized
 
     assert "[details](13-cli-reference.md#projects-r4-project)" in overview

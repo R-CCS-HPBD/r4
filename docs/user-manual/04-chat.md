@@ -99,6 +99,7 @@ See [15. TUI Reference](15-tui-reference.md) for the full table.
 |---------|---------|
 | `-p / --prompt TEXT` (root CLI) | One-shot prompt and exit; does not open Console v3 |
 | `/models` | Show or switch the active model |
+| `/effort` | Show or set the model's reasoning effort for this session |
 | `/mode <mode>` | Select `chat`, `plan`, or `autopilot` |
 | `/trust` | Select autopilot and its audited approval behavior |
 | `/tools` | Inspect tools available to this session |

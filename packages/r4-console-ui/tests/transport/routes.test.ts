@@ -53,6 +53,22 @@ describe("commandRequest", () => {
     });
   });
 
+  test("venue.pause posts an empty body to the encoded session URL", () => {
+    expect(commandRequest(base, { kind: "venue.pause", sid: "s 1" })).toEqual({
+      method: "POST",
+      url: "/gw/companion/sessions/s%201/venue/pause",
+      body: {},
+    });
+  });
+
+  test("venue.resume posts an empty body to the encoded session URL", () => {
+    expect(commandRequest(base, { kind: "venue.resume", sid: "s 1" })).toEqual({
+      method: "POST",
+      url: "/gw/companion/sessions/s%201/venue/resume",
+      body: {},
+    });
+  });
+
   test("an approval answer is its decision; the note is not sent", () => {
     const full = commandRequest(base, {
       kind: "ask.answer",
@@ -122,6 +138,14 @@ describe("commandRequest", () => {
       body: { name: "fit", project: "p1" },
     });
     expect(commandRequest("", { kind: "session.create", title: "fit" })?.body).toEqual({ name: "fit" });
+  });
+
+  test("session.archive posts an empty body to the encoded session URL", () => {
+    expect(commandRequest("/gw/companion/", { kind: "session.archive", sid: "s 1" })).toEqual({
+      method: "POST",
+      url: "/gw/companion/sessions/s%201/archive",
+      body: {},
+    });
   });
 });
 

@@ -2,6 +2,7 @@
 
 export * from "./glyphs";
 export * from "./spans";
+export * from "./ascii";
 export * from "./format";
 export * from "./fit";
 export * from "./state-row";
@@ -33,6 +34,7 @@ export {
   pageFooterRow,
   sessionAttention,
   OFFLINE_WELCOME,
+  TERMINAL_WELCOME_KEYS,
   TOUR_HINT,
   taskChain,
   welcomeLines,

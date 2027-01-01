@@ -182,6 +182,20 @@ def test_a_quiet_working_line_has_no_symptom():
     assert medic.symptoms(facts) == {}
 
 
+def test_a_draining_line_is_not_reported_silent():
+    facts = {
+        "state": "active",
+        "journal_at": NOW - 61 * 60,
+        "active_since": NOW - 2 * 3600,
+        "ready": 12,
+        "running": 1,
+        "slots": 4,
+    }
+    draining = medic.Facts(now=NOW, drain_since=NOW - 3 * 3600, **facts)
+    assert "silent" not in medic.symptoms(draining)
+    assert "silent" in medic.symptoms(medic.Facts(now=NOW, **facts))
+
+
 def test_idle_is_not_reported_during_a_young_drain_but_an_old_drain_is():
     young = medic.Facts(now=NOW, state="active", ready=3, drain_since=NOW - 3600)
     assert "idle" not in medic.symptoms(young) and "draining" not in medic.symptoms(young)

@@ -2,9 +2,9 @@
 
 import { describe, expect, test } from "vitest";
 
-import { sidebarGroups, sidebarRows, summaryRow } from "../../src/lib/sidebar";
+import { BACKGROUND_FOLLOW_LIMIT, archivedRows, followCandidates, sidebarGroups, sidebarRows, summaryRow } from "../../src/lib/sidebar";
 import type { SessionSummary } from "../../src/types";
-import { sessionRows } from "../../src/ui";
+import { expectSnapshot, sessionRows } from "../../src/ui";
 import { Ops, T0, fold } from "../helpers";
 
 function summary(sid: string, fields: Partial<SessionSummary> = {}): SessionSummary {
@@ -40,7 +40,7 @@ describe("sidebar", () => {
       current: true,
     });
     const quiet = summaryRow(summary("y", { title: "  " }));
-    expect(quiet.title).toBe("new session");
+    expect(quiet.title).toBe("New conversation");
     expect(quiet.group).toBe("recent");
     expect(quiet.current).toBe(false);
     expect("question" in quiet).toBe(false);
@@ -54,6 +54,17 @@ describe("sidebar", () => {
       expect(rows.find((r) => r.sid === row.sid)).toEqual(row);
     }
     expect(rows).toHaveLength(3);
+  });
+
+  test("a session known only by id is no row of its own: its listed row, or none (web-next-rubric-04)", () => {
+    // What opening /s/does-not-exist and /s/s-slow leaves in the view before any snapshot.
+    const state = expectSnapshot(expectSnapshot(view(), "does-not-exist"), "s-slow");
+    const groups = sidebarGroups(state, [summary("s-slow", { title: "Slow one" })], { currentSid: "does-not-exist" });
+    const rows = sidebarRows(groups);
+    expect(rows.map((row) => row.sid).sort()).toEqual(["s-ask", "s-idle", "s-run", "s-slow"]);
+    expect(rows.find((row) => row.sid === "s-slow")?.title).toBe("Slow one");
+    expect(rows.some((row) => row.title === "New conversation")).toBe(false);
+    expect(sidebarRows(sidebarGroups(expectSnapshot(view(), "s-slow"), [summary("s-slow")], { currentSid: "s-slow" })).find((row) => row.sid === "s-slow")?.current).toBe(true);
   });
 
   test("groups in order, with the pending question", () => {
@@ -85,6 +96,48 @@ describe("sidebar", () => {
     const rows = sidebarRows(sidebarGroups(view(), [summary("a", { state: "archived" }), summary("b"), summary("b", { title: "again" })]));
     expect(rows.filter((r) => r.sid === "a")).toHaveLength(0);
     expect(rows.filter((r) => r.sid === "b").map((r) => r.title)).toEqual(["listed b"]);
+  });
+
+  test("archivedRows: what the list calls archived and what was archived here, once each, newest first (web-next-rubric-15)", () => {
+    const listed = [
+      summary("a", { state: "archived", title: "Old fit", updatedAt: 10 }),
+      summary("b"),
+      summary("c", { state: "archived", title: "", updatedAt: 20 }),
+      summary("a", { state: "archived", title: "again" }),
+    ];
+    const here = new Map([["a", "Old fit"], ["d", "Just archived"]]);
+    const rows = archivedRows(listed, here, { currentSid: "c" });
+    expect(rows.map((r) => [r.sid, r.title, r.current])).toEqual([
+      ["c", "New conversation", true],
+      ["a", "Old fit", false],
+      ["d", "Just archived", false],
+    ]);
+    expect(archivedRows(listed, here, { filter: "FIT" }).map((r) => r.sid)).toEqual(["a"]);
+    expect(archivedRows([summary("b")], new Map())).toEqual([]);
+  });
+
+  test("a followed conversation the list calls archived is an archived row, not a row of the groups", () => {
+    const listed = [summary("s-idle", { state: "archived" })];
+    expect(sidebarRows(sidebarGroups(view(), listed)).map((r) => r.sid)).not.toContain("s-idle");
+    expect(archivedRows(listed, new Map()).map((r) => r.sid)).toEqual(["s-idle"]);
+  });
+
+  test("followCandidates: the newest ongoing conversations, without the open one and what was archived here (web-next-persona-10)", () => {
+    const listed = [
+      summary("old", { state: "ongoing", updatedAt: 1 }),
+      summary("done", { state: "completed", updatedAt: 99 }),
+      summary("b", { state: "ongoing", updatedAt: 30 }),
+      summary("a", { state: "ongoing", updatedAt: 40 }),
+      summary("gone", { state: "archived", updatedAt: 98 }),
+      summary("c", { state: "ongoing", updatedAt: 20 }),
+      summary("d", { state: "ongoing", updatedAt: 10 }),
+    ];
+    expect(BACKGROUND_FOLLOW_LIMIT).toBe(3);
+    expect(followCandidates(listed)).toEqual(["a", "b", "c"]);
+    expect(followCandidates(listed, { currentSid: "a" })).toEqual(["b", "c", "d"]);
+    expect(followCandidates(listed, { skip: new Map([["b", "B"]]) })).toEqual(["a", "c", "d"]);
+    expect(followCandidates(listed, { limit: 1 })).toEqual(["a"]);
+    expect(followCandidates([summary("x")])).toEqual([]);
   });
 
   test("inside a group: newest first, then sid", () => {

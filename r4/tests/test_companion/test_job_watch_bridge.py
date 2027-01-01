@@ -417,3 +417,34 @@ def test_main_detaches_the_watcher_when_the_serve_loop_exits(monkeypatch) -> Non
 
     assert bs.main([]) == 0
     assert calls == ["start", "detach"]
+
+
+def _cancel_line(**detail: Any) -> dict[str, Any]:
+    """The idle line for one ``job.cancelled`` event of a watched run."""
+    clock = FakeClock()
+    feed = FakeFeed()
+    session = _session("sess-active", feed, clock)
+    _observe_run(session)
+    lines: list[dict[str, Any]] = []
+    bridge = _bridge(session, lines)
+    bridge.attach(session)
+    feed.add("job.cancelled", execution_id="wf-1", status="cancelled", **detail)
+    clock.now = 10
+    bridge.tick()
+    return lines[0]["job_notification"]
+
+
+def test_a_cancel_events_state_is_passed_to_the_console() -> None:
+    """ADR-139 D-5: ``status`` stays ``cancelled`` on the event; the state
+    beside it says whether the work may still run."""
+    states = ["cancel_requested", "cancel_acknowledged", "cancelled"]
+    lines = [_cancel_line(cancel_state=state) for state in states]
+    assert [(line["status"], line["cancel_state"]) for line in lines] == [
+        ("cancelled", state) for state in states
+    ]
+
+
+def test_an_older_servers_cancel_event_adds_no_state() -> None:
+    assert [_cancel_line(), _cancel_line(cancel_state=None)] == [
+        {"session_id": "sess-active", "status": "cancelled", "execution_id": "wf-1"}
+    ] * 2

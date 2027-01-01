@@ -43,7 +43,9 @@ class _FakeClient:
         self.posts.append((path, json))
         return {"status": "ok", "applied": True}
 
-    def get(self, path: str, **_kw: Any) -> Any:
+    def get(self, path: str, **kwargs: Any) -> Any:
+        if kwargs.get("params", {}).get("include_archived") == "true":
+            path = f"{path}?include_archived=true"
         for prefix, response in sorted(
             self._get_map.items(), key=lambda item: len(item[0]), reverse=True
         ):
@@ -991,6 +993,7 @@ class TestReconcile:
             "restored": 0,
             "adopted": 0,
             "reuploaded": 0,
+            "failed": 0,
             "archives_adopted": 0,
             "conflicts": 0,
             "skipped": 1,
@@ -1038,6 +1041,295 @@ class TestReconcile:
                 conn.execute("SELECT metadata FROM sessions WHERE id='s1'").fetchone()[0]
             )
         assert meta["_mirror_marker"] == m2
+
+    def _seed_legacy_divergence(
+        self, store: CompanionSessionStore, local_messages: list[dict[str, str]]
+    ) -> None:
+        old = "2026-09-09T09:00:00Z"
+        local = "2026-09-09T10:00:00Z"
+        self._seed(store, _FakeClient(), "s1", updated=local, base=old, name="local")
+        with store._conn() as conn:
+            conn.execute(
+                "UPDATE sessions SET messages = ? WHERE id = 's1'",
+                (json.dumps(local_messages),),
+            )
+
+    def _legacy_remote_client(self, remote_messages: list[dict[str, str]]) -> _FakeClient:
+        remote = "2026-09-09T11:00:00Z"
+        detail = self._detail("s1", "remote", remote)
+        payload = json.loads(detail["payload"])
+        payload["messages"] = json.dumps(remote_messages)
+        detail["payload"] = json.dumps(payload)
+        return self._journal(
+            [{"session_id": "s1", "updated_at": remote, "name": "remote"}],
+            {"s1": detail},
+        )
+
+    @staticmethod
+    def _assert_legacy_loser_copy(
+        store: CompanionSessionStore,
+        counters: dict[str, int],
+        local_messages: list[dict[str, str]],
+        remote_messages: list[dict[str, str]],
+    ) -> None:
+        assert counters["adopted"] == 1
+        assert counters["conflicts"] == 1
+        assert counters["conflict_copies"] == 1
+        with store._conn() as conn:
+            original = conn.execute(
+                "SELECT name, messages FROM sessions WHERE id = 's1'"
+            ).fetchone()
+            copies = conn.execute(
+                "SELECT messages, metadata FROM sessions WHERE id <> 's1'"
+            ).fetchall()
+        assert original[0] == "remote"
+        assert json.loads(original[1]) == remote_messages
+        assert len(copies) == 1
+        assert json.loads(copies[0][0]) == local_messages
+        assert json.loads(copies[0][1])["conflict_copy_of"] == "s1"
+
+    @staticmethod
+    def _assert_failed_legacy_copy(
+        store: CompanionSessionStore, counters: dict[str, int], local_messages: list[dict[str, str]]
+    ) -> None:
+        assert (counters["failed"], counters["skipped"], counters["adopted"]) == (1, 0, 0)
+        assert counters["conflicts"] == 1
+        assert counters.get("conflict_copies", 0) == 0
+        with store._conn() as conn:
+            row = conn.execute("SELECT name, messages FROM sessions WHERE id = 's1'").fetchone()
+            count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+        assert row == ("local", json.dumps(local_messages))
+        assert count == 1
+
+    def test_legacy_remote_newer_conflict_preserves_local_loser(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        local_messages = [{"role": "user", "content": "local-only turn"}]
+        remote_messages = [{"role": "user", "content": "remote-only turn"}]
+        store = self._store_on(tmp_path, monkeypatch)
+        self._seed_legacy_divergence(store, local_messages)
+        client = self._legacy_remote_client(remote_messages)
+        counters = store.reconcile(client)
+        self._assert_legacy_loser_copy(store, counters, local_messages, remote_messages)
+        assert not client.posts
+
+        failed_store = CompanionSessionStore(db_path=tmp_path / "failed.db")
+        self._seed_legacy_divergence(failed_store, local_messages)
+
+        def fail_copy(*_args: Any) -> str:
+            raise OSError("conflict copy unavailable")
+
+        monkeypatch.setattr(failed_store, "_insert_journal_loser", fail_copy)
+        failed = failed_store.reconcile(client)
+        self._assert_failed_legacy_copy(failed_store, failed, local_messages)
+
+    def test_reconcile_conflict_copy_failure_is_failed_and_retried(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        local_messages = [{"role": "user", "content": "local-only turn"}]
+        remote_messages = [{"role": "user", "content": "remote-only turn"}]
+        self._seed_legacy_divergence(store, local_messages)
+        client = self._legacy_remote_client(remote_messages)
+        original_copy = store._insert_journal_loser
+
+        def fail_copy(*_args: Any) -> str:
+            raise OSError("conflict copy unavailable")
+
+        monkeypatch.setattr(store, "_insert_journal_loser", fail_copy)
+        failed = store.reconcile(client)
+        assert failed is not None
+        self._assert_failed_legacy_copy(store, failed, local_messages)
+
+        monkeypatch.setattr(store, "_insert_journal_loser", original_copy)
+        retried = store.reconcile(client)
+        assert retried is not None
+        assert (retried["failed"], retried["skipped"]) == (0, 0)
+        self._assert_legacy_loser_copy(store, retried, local_messages, remote_messages)
+
+    def test_never_mirrored_local_only_uploads(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        updated = "2026-09-09T10:00:00Z"
+        self._seed(store, _FakeClient(), "local-only", updated=updated, base=None, name="local row")
+        client = self._journal([])
+
+        def post(path: str, json: Any = None, **_kw: Any) -> dict[str, Any]:
+            client.posts.append((path, json))
+            return {"status": "ok", "applied": True, "revision": 7}
+
+        client.post = post  # type: ignore[method-assign]
+        first = store.reconcile(client)
+        assert (first["reuploaded"], len(client.posts)) == (1, 1)
+        assert first["failed"] == 0
+        path, body = client.posts[0]
+        assert (path, body["updated_at"]) == (
+            "/umrs/companion/sessions/local-only/snapshot",
+            updated,
+        )
+        assert "base_revision" not in body
+        payload = json.loads(body["payload"])
+        assert (payload["id"], payload["name"]) == ("local-only", "local row")
+        metadata = json.loads(store.raw_row("local-only")["metadata"])
+        assert (metadata["_mirror_marker"], metadata["_mirror_revision"]) == (updated, 7)
+
+        second = store.reconcile(client)
+        assert (second["reuploaded"], len(client.posts)) == (0, 1)
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            pytest.param(ConnectionError("journal unavailable"), id="post-raises"),
+            pytest.param({"status": "ok", "applied": False}, id="post-refused"),
+        ],
+    )
+    def test_reconcile_counts_failed_local_only_uploads(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        reply: dict[str, Any] | Exception,
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        updated = "2026-09-09T10:00:00Z"
+        self._seed(store, _FakeClient(), "local-only", updated=updated, base=None)
+        client = self._journal([])
+
+        def post(path: str, json: Any = None, **_kw: Any) -> dict[str, Any]:
+            client.posts.append((path, json))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        client.post = post  # type: ignore[method-assign]
+        counters = store.reconcile(client)
+
+        assert counters is not None
+        assert (counters["failed"], counters["reuploaded"]) == (1, 0)
+        assert len(client.posts) == 1
+        assert any(row["id"] == "local-only" for row in store.list_sessions())
+        client.post = _FakeClient.post.__get__(client)  # type: ignore[method-assign]
+        retry = store.reconcile(client)
+        assert retry is not None
+        assert (retry["failed"], retry["reuploaded"]) == (0, 1)
+
+    @pytest.mark.parametrize(
+        ("branch", "failure"),
+        [
+            pytest.param(
+                "revision", ConnectionError("journal unavailable"), id="revision-post-raises"
+            ),
+            pytest.param(
+                "revision", {"status": "ok", "applied": False}, id="revision-post-refused"
+            ),
+            pytest.param("clean", ConnectionError("journal unavailable"), id="clean-post-raises"),
+            pytest.param("clean", {"status": "ok", "applied": False}, id="clean-post-refused"),
+            pytest.param("legacy", ConnectionError("journal unavailable"), id="legacy-post-raises"),
+            pytest.param("legacy", {"status": "ok", "applied": False}, id="legacy-post-refused"),
+        ],
+    )
+    def test_failed_local_wins_reupload_is_counted_and_retried(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        branch: str,
+        failure: dict[str, Any] | Exception,
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        sid = f"{branch}-reupload"
+        base = "2026-09-09T09:00:00Z"
+        remote_updated = "2026-09-09T10:00:00Z"
+        local_updated = "2026-09-09T11:00:00Z"
+        metadata: dict[str, Any] = {}
+        snaps: list[dict[str, Any]] = []
+        details: dict[str, dict] = {}
+        if branch == "revision":
+            metadata = {"_mirror_marker": base, "_mirror_revision": 3}
+            snaps = [
+                {
+                    "session_id": sid,
+                    "updated_at": remote_updated,
+                    "name": "remote",
+                    "revision": 3,
+                }
+            ]
+            details = {sid: self._detail(sid, "remote", remote_updated)}
+        elif branch == "clean":
+            metadata = {"_mirror_marker": base}
+            snaps = [{"session_id": sid, "updated_at": base, "name": "remote"}]
+        elif branch == "legacy":
+            metadata = {"_mirror_marker": base}
+            snaps = [{"session_id": sid, "updated_at": remote_updated, "name": "remote"}]
+            details = {sid: self._detail(sid, "remote", remote_updated)}
+        self._seed(store, _FakeClient(), sid, updated=local_updated, base=None, name="local")
+        with store._conn() as conn:
+            conn.execute(
+                "UPDATE sessions SET messages = ?, metadata = ? WHERE id = ?",
+                (
+                    json.dumps([{"role": "user", "content": "keep me"}]),
+                    json.dumps(metadata),
+                    sid,
+                ),
+            )
+        client = self._journal(snaps, details)
+        original_post = client.post
+        attempts = 0
+
+        def post(path: str, json: Any = None, **_kw: Any) -> dict[str, Any]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                if isinstance(failure, Exception):
+                    raise failure
+                return failure
+            return {**original_post(path, json=json), "revision": 4}
+
+        client.post = post  # type: ignore[method-assign]
+        before = store.raw_row(sid)
+        assert before is not None
+
+        first = store.reconcile(client)
+        self._assert_failed_reupload(store, client, sid, before, metadata, first)
+
+        retry = store.reconcile(client)
+        self._assert_successful_reupload(store, client, sid, before, local_updated, retry)
+
+    def _assert_failed_reupload(
+        self,
+        store: CompanionSessionStore,
+        client: _FakeClient,
+        sid: str,
+        before: dict[str, Any],
+        metadata: dict[str, Any],
+        counters: dict[str, int] | None,
+    ) -> None:
+        assert counters is not None
+        assert (counters["failed"], counters["reuploaded"]) == (1, 0)
+        failed_row = store.raw_row(sid)
+        assert failed_row is not None
+        assert failed_row["messages"] == before["messages"]
+        failed_metadata = json.loads(failed_row["metadata"])
+        assert failed_metadata.get("_mirror_marker") == metadata.get("_mirror_marker")
+        assert failed_metadata.get("_mirror_revision") == metadata.get("_mirror_revision")
+        assert len(client.posts) == 0
+
+    def _assert_successful_reupload(
+        self,
+        store: CompanionSessionStore,
+        client: _FakeClient,
+        sid: str,
+        before: dict[str, Any],
+        local_updated: str,
+        counters: dict[str, int] | None,
+    ) -> None:
+        assert counters is not None
+        assert (counters["failed"], counters["reuploaded"]) == (0, 1)
+        after = store.raw_row(sid)
+        assert after is not None
+        assert after["messages"] == before["messages"]
+        mirrored = json.loads(after["metadata"])
+        assert (mirrored["_mirror_marker"], mirrored["_mirror_revision"]) == (local_updated, 4)
+        assert len(client.posts) == 1
 
     def test_conflict_server_wins_recorded(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1111,7 +1403,121 @@ class TestReconcile:
         )
         counters = store.reconcile(client)
         assert counters["restored"] == 1
+        assert counters["failed"] == 0
         assert any(s["id"] == "s-new" for s in store.list_sessions())
+
+    def test_reconcile_restores_archived_remote_only_rows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        updated = "2026-09-09T09:00:00Z"
+        archived_at = "2026-09-09T12:00:00Z"
+        detail = self._detail("archived-remote", "archived row", updated, state="archived")
+        detail["archived_at"] = archived_at
+        summary = {
+            "session_id": "archived-remote",
+            "updated_at": updated,
+            "name": "archived row",
+            "state": "archived",
+            "archived_at": archived_at,
+        }
+        client = _FakeClient(
+            get_map={
+                "/umrs/companion/sessions": {"snapshots": []},
+                "/umrs/companion/sessions?include_archived=true": {"snapshots": [summary]},
+                "/umrs/companion/sessions/archived-remote": detail,
+            }
+        )
+
+        counters = store.reconcile(client)
+
+        assert counters is not None
+        assert counters["restored"] == 1
+        assert counters["failed"] == 0
+        assert counters["reuploaded"] == 0
+        row = store.get_session_record("archived-remote")
+        assert row is not None
+        assert row["archived_at"] == archived_at
+        assert computed_state(row) == "archived"
+        assert not client.posts
+
+    def test_reconcile_archived_listing_failure_keeps_tombstone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+
+        class _ArchivedUnavailableClient(_FakeClient):
+            def get(self, path: str, **kwargs: Any) -> Any:
+                if kwargs.get("params", {}).get("include_archived") == "true":
+                    raise ConnectionError("archived listing unavailable")
+                return {"snapshots": []}
+
+        with store._conn() as conn:
+            conn.execute(
+                "INSERT INTO session_delete_tombstones (session_id, deleted_at) VALUES (?, ?)",
+                ("archived-remote", "2026-09-09T12:00:00Z"),
+            )
+
+        counters = store.reconcile(_ArchivedUnavailableClient())
+
+        assert counters is None
+        with store._conn() as conn:
+            assert store._tombstoned_ids(conn) == {"archived-remote"}
+
+    @pytest.mark.parametrize("failure", ["detail-fetch", "local-adoption"])
+    def test_reconcile_counts_failed_remote_only_restores(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: str,
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        updated = "2026-09-09T09:00:00Z"
+        detail = self._detail("remote-failed", "remote row", updated)
+        client = self._journal(
+            [{"session_id": "remote-failed", "updated_at": updated, "name": "remote row"}],
+            {"remote-failed": detail},
+        )
+        if failure == "detail-fetch":
+
+            def get(path: str, **_kw: Any) -> Any:
+                if path.endswith("/remote-failed"):
+                    raise ConnectionError("detail unavailable")
+                return {"snapshots": [{"session_id": "remote-failed", "updated_at": updated}]}
+
+            client.get = get  # type: ignore[method-assign]
+        else:
+
+            def fail_insert(*_args: Any, **_kwargs: Any) -> None:
+                raise ValueError("local adoption failed")
+
+            monkeypatch.setattr(store, "_insert_journal_snapshot", fail_insert)
+
+        counters = store.reconcile(client)
+
+        assert counters is not None
+        assert (counters["failed"], counters["restored"]) == (1, 0)
+        assert "remote-failed" not in {row["id"] for row in store.list_sessions()}
+
+    def test_remote_only_subagent_skip_is_not_a_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = self._store_on(tmp_path, monkeypatch)
+        updated = "2026-09-09T09:00:00Z"
+        detail = self._detail("remote-child", "child", updated)
+        payload = json.loads(detail["payload"])
+        payload["metadata"] = json.dumps({"session_kind": "subagent"})
+        detail["payload"] = json.dumps(payload)
+        client = self._journal(
+            [{"session_id": "remote-child", "updated_at": updated, "name": "child"}],
+            {"remote-child": detail},
+        )
+
+        counters = store.reconcile(client)
+
+        assert counters is not None
+        assert (counters["failed"], counters["restored"]) == (0, 0)
+        assert "remote-child" not in {row["id"] for row in store.list_sessions()}
 
     def test_journal_unreachable_returns_none_and_marks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

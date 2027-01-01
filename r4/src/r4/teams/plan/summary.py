@@ -32,12 +32,13 @@ def effective_agents(
     """One row per agent step and per agent stage of a map, in plan order,
     those inside a repeat's body or an inlined template included (slice 2).
 
-    Each row is ``{step, stage, label, profile, model, tools, replicas,
-    max_items, iterations, isolation}``. ``step`` is the step's path (``hunt.find``
+    Each row is ``{step, stage, label, profile, model, reasoning_effort, tools,
+    replicas, max_items, iterations, isolation}``. ``step`` is the step's path (``hunt.find``
     inside repeat ``hunt``, ``review/find`` inside nested plan ``review``).
     ``model`` is the step's (or stage's) own model, else its profile's, else
     ``default_model``, else None: the precedence the engine applies (D-9:
-    the card names every model that can spend). ``replicas`` is the fan-out
+    the card names every model that can spend). ``reasoning_effort`` is the
+    profile's own level, None without one (ADR-129). ``replicas`` is the fan-out
     count (1 without one); ``max_items`` is set only for a map stage, which
     runs once per item; ``iterations`` only inside a repeat, which may run
     it that many times. ``isolation`` (slice 5) is where its agents work:
@@ -59,6 +60,7 @@ def _row(program: dict[str, Any], part: AgentPart, default_model: str | None) ->
         "label": part.part.get("label") or step.get("label") or step.get("id"),
         "profile": _profile_name(part.part.get("use")),
         "model": profile.get("model") or default_model or None,
+        "reasoning_effort": profile.get("reasoning_effort"),
         "tools": list(profile.get("tools") or ()),
         "replicas": step_agent_bound(part.part),
         "max_items": step.get("max_items") if part.stage is not None else None,

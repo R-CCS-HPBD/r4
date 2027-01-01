@@ -300,7 +300,8 @@ class A2LClient:
         data = self._get("/artifacts", params)
         if data is None:
             return None
-        return [ArtifactRef.from_dict(item) for item in data.get("items", [])]
+        rows = data.get("artifacts", data.get("items", []))
+        return [ArtifactRef.from_dict(item) for item in rows]
 
     def get_artifact(self, artifact_id: str) -> Optional[ArtifactRef]:
         """Get a single artifact by ID. GET /a2l/artifacts/{id}."""
@@ -403,7 +404,8 @@ class A2LClient:
         data = self._get("/agent-executions", params)
         if data is None:
             return None
-        return [ExecutionRef.from_dict(item) for item in data.get("items", [])]
+        rows = data.get("executions", data.get("items", []))
+        return [ExecutionRef.from_dict(item) for item in rows]
 
     # ── Convenience ────────────────────────────────────────────────────
 

@@ -98,6 +98,16 @@ class TestCostEventPayload:
         assert envelope["payload"]["cost_usd_turn"] == 0.0
         assert envelope["payload"]["cost_usd_total"] == 0.0
 
+    def test_a_priced_history_does_not_price_a_free_round(self):
+        session = _session_with_cost([_turn(1_000, 100, 0.001)])
+        _, cursor = cost_event_payload(session, 0)
+        session.client.session_cost.record(
+            prompt_tokens=100, completion_tokens=100, cost_per_1k=0.0, model="local"
+        )
+        envelope, _ = cost_event_payload(session, cursor)
+        assert envelope["payload"]["price_known"] is False
+        assert envelope["payload"]["cost_usd_turn"] == 0.0
+
     def test_missing_context_limit_falls_back(self):
         session = SimpleNamespace(
             session_id="s",
@@ -210,12 +220,14 @@ class TestBridgeCostEmission:
 
         server = CompanionBridgeServer(client=client, store=MagicMock())
         server._session = session
-        monkeypatch.setattr(mod, "ensure_model_ready", lambda _session: None)
+        outer_readiness = MagicMock()
+        monkeypatch.setattr(mod, "ensure_model_ready", outer_readiness)
         monkeypatch.setattr(server, "_emit_budget_state", lambda: None)
         monkeypatch.setattr(server, "_emit_line", lambda payload: emitted.append(payload))
 
         server.send_message({"text": "hello"})
 
         costs = [e for e in emitted if e.get("type") == "cost"]
+        outer_readiness.assert_not_called()  # CompanionSession.send owns readiness once.
         assert costs and costs[0]["payload"]["session_id"] == "s-1"
         assert costs[0]["payload"]["turn_tokens"] == 1_200

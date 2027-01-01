@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from .endpoint_state import summarize_endpoint_usage
@@ -55,6 +56,9 @@ def guard_llm_call(
     max_llm_calls_per_session: int | None,
     usage_summary: UsageSummary,
     max_tokens_per_session: int | None,
+    usage_records: list[UsageRecord] | None = None,
+    model: str | None = None,
+    max_tokens_per_model: Mapping[str, int] | None = None,
 ) -> None:
     if max_llm_calls_per_turn is not None and current_turn_llm_calls >= max_llm_calls_per_turn:
         raise BudgetLimitExceededError(f"per-turn LLM call cap reached ({max_llm_calls_per_turn})")
@@ -66,6 +70,27 @@ def guard_llm_call(
         raise BudgetLimitExceededError(
             f"per-session token budget reached ({max_tokens_per_session})"
         )
+    _guard_per_model_token_budget(
+        usage_records=usage_records,
+        model=model,
+        max_tokens_per_model=max_tokens_per_model,
+    )
+
+
+def _guard_per_model_token_budget(
+    *,
+    usage_records: list[UsageRecord] | None,
+    model: str | None,
+    max_tokens_per_model: Mapping[str, int] | None,
+) -> None:
+    if max_tokens_per_model is None or model is None or model not in max_tokens_per_model:
+        return
+    model_tokens = sum(
+        record.total_tokens for record in usage_records or [] if record.model == model
+    )
+    budget = max_tokens_per_model[model]
+    if model_tokens >= budget:
+        raise BudgetLimitExceededError(f"per-model token budget reached for {model} ({budget})")
 
 
 def sync_metadata_usage_state(

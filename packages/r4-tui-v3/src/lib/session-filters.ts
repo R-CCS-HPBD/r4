@@ -65,7 +65,7 @@ export interface VenuePickerOption {
 }
 
 /**
- * Picker gate: Server (frontend) is disabled-with-reason while the session
+ * Picker gate: Server (the "frontend" venue) is disabled-with-reason while the session
  * journal is unreachable — reason comes from list_sessions.remote_reason
  * (reason-specific, never a generic "server down"; plan §6 risk 3).
  */
@@ -73,7 +73,7 @@ export function venuePickerOptions(
   remoteAvailable: boolean,
   remoteReason: string,
 ): VenuePickerOption[] {
-  const reason = remoteReason.trim() || "session journal did not answer";
+  const reason = remoteReason.trim() || "the session service did not answer";
   return [
     {
       choice: "local",
@@ -86,7 +86,7 @@ export function venuePickerOptions(
     {
       choice: "frontend",
       key: "f",
-      label: "Server (frontend)",
+      label: "Server",
       consequence: "runs on the platform server; survives disconnect; openable after login",
       disabled: !remoteAvailable,
       disabledReason: remoteAvailable ? "" : `unavailable — ${reason}`,
@@ -94,12 +94,10 @@ export function venuePickerOptions(
     {
       choice: "cluster:pending",
       key: "c",
-      label: "Cluster (cluster:<name>)",
-      consequence:
-        "runs inside a Slurm miniature; loop-runtime-only today — session runtime follows",
+      label: "Cluster",
+      consequence: "runs on a compute node of the cluster; today only research loops run there",
       disabled: true,
-      disabledReason:
-        "runtime loop-jobs-only (WP-05 r2); companion-session cluster venue lands separately",
+      disabledReason: "not available yet for chat sessions",
     },
   ];
 }
@@ -112,12 +110,20 @@ export function venueGlyph(venue: string | undefined): string {
   return "?";
 }
 
-/** Full venue word for the detail line — never fabricated for "" rows. */
+/** Full venue word for the detail line — never fabricated for "" rows.
+ *  The stored id "frontend" is shown as "server", the chooser's and the
+ *  footer legend's word (UX review 2026-12-30, tui-classic-rubric-25). */
 export function venueWord(venue: string | undefined): string {
   if (venue === "local") return "local";
-  if (venue === "frontend") return "frontend";
+  if (venue === "frontend") return "server";
   if (venue && venue.startsWith("cluster:")) return venue;
   return "unknown";
+}
+
+/** The venue filter chip's value in the same words; the stored filter
+ *  value (and the list_sessions param) stays "frontend". */
+export function venueFilterWord(filter: SessionVenueFilter): string {
+  return filter === "all" ? "all" : venueWord(filter);
 }
 
 /** True when the row exists only server-side (renders with its badge;

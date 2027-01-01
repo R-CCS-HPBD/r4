@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 3637f3e7750b1e41bd1cd48a1e49a8e8a4fbfc748e3b0f1bb2442712e3e69a90 -->
+<!-- r4-source-sha256: 97380245b90ba9b48416a57907fc436adc1a5e00865ed9a46fa47b4c073a048b -->
 
 # R4 Platform — トラブルシューティングガイド
 
@@ -85,18 +85,19 @@ r4 --version
 **症状:** すべてのリクエストが 401 を返します。
 
 **原因:**
-- トークンの有効期限切れ
+- ログインまたはトークンの有効期限切れ
 - 無効な API キー
 - 誤った Gateway URL（別の Gateway に対して認証されている）
 - Gateway がトークンを拒否している
 
 **解決方法:**
 ```bash
-# 1. Re-authenticate
-r4 auth login --gateway-url <correct-url>
-
-# 2. Inspect token/account and project status
+# 1. See what is wrong; with one login for every site, renew the site tokens
 r4 auth status
+r4 auth refresh
+
+# 2. Log in again and check the project
+r4 auth login --gateway-url <correct-url>
 r4 project current
 
 # 3. Inspect saved contexts; choose one explicitly for a command
@@ -134,18 +135,26 @@ r4 model list
 # Contact admin for access
 ```
 
-### OIDC ログインでブラウザーは開くが失敗する
+### ブラウザーでのログインに成功しても r4 が待ち続ける
 
-**症状:** ブラウザーが開き、ログインには成功しますが、CLI がトークンを受け取りません。
+**症状:** ブラウザーが開き、ログインに成功しますが、CLI が応答を受け取りません。
+
+**原因:** 応答は、ブラウザーが動いているコンピューターの `http://127.0.0.1:18338` に送られます。r4 も同じコンピューターで動かす必要があります。
 
 **解決方法:**
 ```bash
-# Use API key instead
-r4 auth login --api-key sk-xxxx
+# On a computer without a browser: a security key, where the login service takes one
+r4 auth login --key --gateway-url <url>
 
-# Or check callback URL reachability
-# OIDC callback must be reachable from the browser
+# Or a token from your administrator
+printf '%s' "$TOKEN" | r4 auth login --api-key-stdin
 ```
+
+### サイトに自分のアカウントがないと r4 が表示する
+
+**症状:** ブラウザーでログインした後、r4 が "you have no account at this site"、"is disabled"、または "is not linked to your login" と表示します。
+
+**解決方法:** そのサイトの管理者に問い合わせてください。対応が終わったら `r4 auth refresh` を実行します。その間も、他のサイトは使えます。[認証](../user-manual/03-authentication.md#your-sites)を参照してください。
 
 ---
 
@@ -465,7 +474,7 @@ r4 --verbose chat "test"
 | UMRS（サイトごとのフロント） | `podman logs umrs-server-rccs`（RCCS の例。`umrs-server-ai4s`、`umrs-server-bdrt`、`umrs-server-octopus` に置き換え） |
 | スタンドアロンのエッジ / UMRS | `./r4-local logs gateway-nginx`。`./r4-local logs umrs` |
 | Apache（`umrs-front`） | 個別のホストログ: `/var/log/httpd/umrs-gateway-ssl_access.log` と `/var/log/httpd/umrs-gateway-ssl_error.log` |
-| Mini-RiVault | `r4 endpoint logs <id> --tail 100`（フォローモードなし。応答にはジョブの試行とログオブジェクトが示されます） |
+| mini-RiVault | `r4 endpoint logs <id> --tail 100`（フォローモードなし。応答にはジョブの試行とログオブジェクトが示されます） |
 | Slurm ジョブ | `/var/log/slurm/` または `sacct` |
 
 ### エスカレーション

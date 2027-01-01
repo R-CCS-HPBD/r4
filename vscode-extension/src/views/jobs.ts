@@ -5,6 +5,8 @@
 
 import * as vscode from "vscode";
 import { GatewayClient, type Job } from "../gateway-client";
+import { applyRow, loadFailed, namedErrorRow, type LoadListener, type ServerNamer } from "./row-item";
+import { emptyRow, jobName, jobRows, type RowSpec } from "./tree-rows";
 
 const STATUS_ICONS: Record<string, vscode.ThemeIcon> = {
   planned: new vscode.ThemeIcon("clock"),
@@ -24,7 +26,13 @@ export class JobTreeProvider
   readonly onDidChangeTreeData = this._onDidChange.event;
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(private readonly getClient: () => GatewayClient | undefined) {}
+  constructor(
+    private readonly getClient: () => GatewayClient | undefined,
+    /** Told how each load ended, so the status bar item follows the list. */
+    private readonly onLoad?: LoadListener,
+    /** Names the server in use for the row of a list that could not be loaded. */
+    private readonly where?: ServerNamer,
+  ) {}
 
   // ── TreeDataProvider ───────────────────────────────────────
 
@@ -35,14 +43,9 @@ export class JobTreeProvider
   async getChildren(): Promise<JobItem[]> {
     const client = this.getClient();
     if (!client) {
-      return [
-        new JobItem(
-          "Not connected",
-          "Login to R4 Gateway first",
-          "job-offline",
-          vscode.TreeItemCollapsibleState.None,
-        ),
-      ];
+      // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+      // viewsWelcome) is shown instead, with the button that signs in.
+      return [];
     }
 
     // Public sources are plain OpenAI-compatible endpoints with no durable job
@@ -62,48 +65,16 @@ export class JobTreeProvider
     try {
       jobs = await client.listJobs();
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Check Gateway connection";
-      return [
-        new JobItem(
-          "Error loading jobs",
-          detail,
-          "job-error",
-          vscode.TreeItemCollapsibleState.None,
-        ),
-      ];
+      this.onLoad?.(loadFailed(err));
+      return [placeholderItem(await namedErrorRow("job", "jobs", err, this.where))];
     }
+    this.onLoad?.({ ok: true });
 
     if (jobs.length === 0) {
-      return [
-        new JobItem(
-          "No jobs",
-          "",
-          "job-empty",
-          vscode.TreeItemCollapsibleState.None,
-        ),
-      ];
+      return [placeholderItem(emptyRow("job", "No jobs yet", "Jobs you start are listed here"))];
     }
-
-    return jobs.slice(0, 50).map((j) => {
-      const statusLower = j.status?.toLowerCase() ?? "";
-      const contextValue = `job-${statusLower}`;
-      const icon = STATUS_ICONS[statusLower] ?? new vscode.ThemeIcon("circle-outline");
-      const jobId = j.id ?? "";
-      const shortId = jobId.length > 8 ? `${jobId.slice(0, 8)}…` : jobId;
-
-      const item = new JobItem(
-        `${shortId}  ${j.type ?? ""}`,
-        `${j.status ?? ""}${j.created_at ? ` · ${j.created_at}` : ""}`,
-        contextValue,
-        vscode.TreeItemCollapsibleState.None,
-      );
-      item.iconPath = icon;
-      item.jobId = j.id;
-      if (j.error) {
-        item.tooltip = `Error: ${j.error}`;
-      }
-      return item;
-    });
+    const shown = jobs.slice(0, 50);
+    return jobRows(shown, Date.now()).map((spec, index) => jobItem(shown[index], spec));
   }
 
   // ── Refresh / polling ──────────────────────────────────────
@@ -132,8 +103,25 @@ export class JobTreeProvider
   }
 }
 
+/** A row that is not a job (could not load, nothing to list): no job action applies. */
+function placeholderItem(spec: RowSpec): JobItem {
+  return applyRow(new JobItem(spec.label, spec.description, spec.contextValue, vscode.TreeItemCollapsibleState.None), spec);
+}
+
+/** One job: named by its type, the status as icon and word; a click opens its details. */
+function jobItem(job: Job, spec: RowSpec): JobItem {
+  const item = applyRow(new JobItem(spec.label, spec.description, spec.contextValue, vscode.TreeItemCollapsibleState.None), spec);
+  item.iconPath = STATUS_ICONS[(job.status ?? "").toLowerCase()] ?? new vscode.ThemeIcon("circle-outline");
+  item.jobId = job.id;
+  item.jobName = jobName(job);
+  item.command = { command: "r4.jobLogs", title: "View Job Details", arguments: [item] };
+  return item;
+}
+
 export class JobItem extends vscode.TreeItem {
   jobId?: string;
+  /** The job's name (its type), for messages that name it in full. */
+  jobName?: string;
 
   constructor(
     label: string,

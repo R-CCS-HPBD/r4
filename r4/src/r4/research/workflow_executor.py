@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from r4.actor import acting_as_agent
 from r4.errors import APIError, R4Error
 
 
@@ -17,7 +18,7 @@ class R4ClientWorkflowExecutor:
     """Injected composition-layer adapter for real research mode.
 
     Wraps ``client.workflows.trigger/status/wait_for_completion/get_results``
-    and ``get_result_manifest/cancel``.
+    and ``get_result_manifest/complete_result_manifest/cancel``.
     When ``require_durable=True`` (default), fails fast if the backend does not
     return a ``durable_job_id``.
     """
@@ -30,11 +31,12 @@ class R4ClientWorkflowExecutor:
     def trigger(self, workflow_name: str, params: dict[str, Any]) -> str:
         # Prefer the research-loop project_id in params over Client profile default.
         project_id = params.get("project_id") if isinstance(params, dict) else None
-        result = self._client.workflows.trigger(
-            workflow_name,
-            parameters=params,
-            project_id=project_id if isinstance(project_id, str) else None,
-        )
+        with acting_as_agent():  # a research loop's run
+            result = self._client.workflows.trigger(
+                workflow_name,
+                parameters=params,
+                project_id=project_id if isinstance(project_id, str) else None,
+            )
         durable = getattr(result, "durable_job_id", None)
         if self._require_durable and not durable:
             raise RuntimeError("durable job backend required for real research mode")
@@ -53,11 +55,11 @@ class R4ClientWorkflowExecutor:
             execution_id,
             timeout=wait_timeout,
         )
-        return self._result_with_manifest(result, execution_id)
+        return self._result_with_complete_manifest(result, execution_id)
 
     def results(self, execution_id: str) -> dict[str, Any]:
         result = self._client.workflows.get_results(execution_id)
-        return self._result_with_manifest(result, execution_id)
+        return self._result_with_complete_manifest(result, execution_id)
 
     def cancel(self, execution_id: str) -> dict[str, Any]:
         current = self._client.workflows.cancel(execution_id)
@@ -104,4 +106,18 @@ class R4ClientWorkflowExecutor:
         except R4Error as exc:
             if not _is_absent_result_manifest_error(exc):
                 raise
+        return result_dict
+
+    def _result_with_complete_manifest(self, result: Any, execution_id: str) -> dict[str, Any]:
+        result_dict = self._result_to_dict(result, execution_id)
+        try:
+            workflows = self._client.workflows
+            first_page = workflows._result_manifest_page(execution_id, None)
+        except R4Error as exc:
+            if not _is_absent_result_manifest_error(exc):
+                raise
+        else:
+            result_dict["result_manifest"] = workflows.complete_result_manifest(
+                execution_id, first_page
+            )
         return result_dict

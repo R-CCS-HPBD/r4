@@ -95,19 +95,23 @@ export function ParallelDiffBlock(props: { content: string; width?: number; file
     const newSpans = highlightWithShiki(rights, l);
     return oldSpans && newSpans ? { old: oldSpans, new: newSpans } : null;
   });
+  const spanIndexes = createMemo(() => {
+    const left = new Map<NumberedRow, number>();
+    const right = new Map<NumberedRow, number>();
+    for (const row of rows()) {
+      if (row.left.kind !== "empty") left.set(row, left.size);
+      if (row.right.kind !== "empty") right.set(row, right.size);
+    }
+    return { left, right };
+  });
   const spansFor = (row: NumberedRow, side: "left" | "right"): ShikiSpan[] | null => {
     const sides = sideSpans();
     if (!sides) return null;
     const seq = side === "left" ? row.left : row.right;
     if (seq.kind === "empty") return null;
     const pool = side === "left" ? sides.old : sides.new;
-    let index = 0;
-    for (const r of rows()) {
-      const s = side === "left" ? r.left : r.right;
-      if (r === row) return pool[index] ?? null;
-      if (s.kind !== "empty") index++;
-    }
-    return null;
+    const index = spanIndexes()[side].get(row);
+    return index === undefined ? null : pool[index] ?? null;
   };
   return (
     <box flexDirection="column" overflow="hidden" width="100%">

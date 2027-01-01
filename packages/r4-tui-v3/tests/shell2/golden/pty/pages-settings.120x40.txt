@@ -1,25 +1,25 @@
  › Settings
  THIS SESSION (6)
- ▌ Model           fixture-model                                                                             enter picks
-   Mode            chat                                                                                 shift+tab cycles
-   Web access      unknown                                                                                  /web changes
-   Local sandbox   unknown                                                                              /sandbox changes
-   Venue           local
-   Project         none                                                                                      enter picks
- CONSOLE (3)
-   Theme           /theme                                                                                    enter opens
-   Rules           /settings rules                                                                           enter opens
-   Status line     /statusline                                                                               enter opens
- ACCESSIBILITY (4)
-   Plain           r4 console --plain                                                                        enter shows
-   No colour       NO_COLOR=1 r4 console --shell next                                                        enter shows
-   Reduced motion  r4 console --shell next --reduced-motion                                                  enter shows
-   High contrast   /theme high-contrast                                                                      enter shows
-
-
-
-
-
+ ▌ Model                    fixture-model                                                                   this session
+   Mode                     chat                                                                            this session
+   Web access               unknown                                                                         this session
+   Local sandbox            unknown                                                                         this session
+   Runs on                  local                                                              set when a session starts
+   Project                  none                                                                            this session
+ CONSOLE (6)
+   Theme                    aurora                                                                                 saved
+   Completion bell          on                                                                              this session
+   Rules                    no project                                                                           project
+   Status line              off                                                                                    saved
+   Mouse                    on                                                                                  this run
+   Tasks column             auto · by width (docked from 160 columns)
+ ACCESSIBILITY (6)
+   Plain                    off · r4 console --plain
+   No colour                off · NO_COLOR=1 r4 console --shell next
+   ASCII glyphs             off · r4 console --shell next --ascii
+   Reduced motion           off · r4 console --shell next --reduced-motion
+   Start without the mouse  off · r4 console --shell next --no-mouse
+   High contrast            off · /theme high-contrast                                                             saved
 
 
 

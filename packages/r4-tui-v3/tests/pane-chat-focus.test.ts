@@ -35,13 +35,13 @@ describe("composer availability with a docked pane", () => {
     expect(chatInputFocused()).toBe(true);
   });
 
-  test("terminal view keeps its click-only contract", () => {
+  test("terminal view: Tab does not move its focus (F8 or a click does)", () => {
     actions.openPane("term");
     expect(chatInputFocused()).toBe(true);
-    actions.togglePaneFocus(); // refused by the store (no key moves term focus)
+    actions.togglePaneFocus(); // Tab's toggle: refused, the shell owns Tab
     expect(workspace.paneFocus).toBe(false);
     expect(chatInputFocused()).toBe(true);
-    // …but once CLICKED into focus the composer yields, as before.
+    // …once focused (F8, a click) the composer yields.
     setWorkspace("paneFocus", true);
     expect(chatInputFocused()).toBe(false);
   });
@@ -58,19 +58,21 @@ describe("composer availability with a docked pane", () => {
 });
 
 describe("pane title affordance (honest hints)", () => {
-  test("focused pane: bare title", () => {
-    expect(paneTitle("sessions", true)).toBe("Sessions");
+  // UX review 2026-12-30 (tui-classic-rubric-22, tui-classic-persona-23):
+  // focus is said in words, and every hint names a key.
+  test("focused pane: the title carries the mark and the key back", () => {
+    expect(paneTitle("sessions", true)).toBe("Sessions [keys here] · Tab: back to chat");
   });
   test("unfocused, Tab-free views advertise Tab", () => {
     expect(paneTitle("sessions", false)).toBe("Sessions · Tab to focus");
     expect(paneTitle("codeview", false)).toBe("Code view · Tab to focus");
     expect(paneTitle("work", false)).toBe("Work · Tab to focus");
   });
-  test("Tab-consuming views advertise click instead (research/knowledge own Tab)", () => {
-    expect(paneTitle("research", false)).toBe("Research · click to focus");
-    expect(paneTitle("knowledge", false)).toBe("Knowledge · click to focus");
+  test("Tab-consuming views advertise the focus chord (research/knowledge own Tab)", () => {
+    expect(paneTitle("research", false)).toBe("Research · F8 to focus");
+    expect(paneTitle("knowledge", false)).toBe("Knowledge · F8 to focus");
   });
-  test("terminal keeps its click-only hint", () => {
-    expect(paneTitle("term", false)).toBe("Terminal · click to focus");
+  test("the terminal names the chord too (its shell takes Tab)", () => {
+    expect(paneTitle("term", false)).toBe("Terminal · F8 to focus");
   });
 });

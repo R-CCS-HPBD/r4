@@ -93,9 +93,11 @@ async function tasksOn(tui: TuiProcess, text: string): Promise<void> {
   expect(tui.screen.dump().split("\n").find((row) => row.includes(text))).toContain("▌");
 }
 
-/** The accelerator the open menu shows for its row `label` (`▸ s stop`). */
+/** The accelerator the open menu shows for its row `label` (`▸ s stop`).
+ * 2026-12-30 (UX review rubric-28): beside the chat the menu is in the
+ * Tasks column, behind its border, not at the left edge. */
 function menuKey(frame: string, label: string): string {
-  const pattern = new RegExp(`^ [▸ ] (\\S) ${label}\\s`, "u");
+  const pattern = new RegExp(`(?:^|│) [▸ ] (\\S) ${label}(?:\\s|$)`, "u");
   for (const row of frame.split("\n")) {
     const match = pattern.exec(row);
     if (match) return match[1] ?? "";
@@ -119,7 +121,8 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
       try {
         await idle(tui);
         await typeLine(tui, "/workflow graph fxwf-run-0004");
-        const first = await expectScreen(tui, "graph (4 st");
+        // 2026-12-24 (lane runs): the count is a row of its own (`4 steps · ✓ 1 …`).
+        const first = await expectScreen(tui, "4 steps ·");
         const done = (frame: string): number => (frame.match(/✓/gu) ?? []).length;
         // Two poll periods and more, no key: a step glyph turns ✓.
         await tui.pump(7_000);
@@ -140,7 +143,7 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
         // The poll has tracked the run once the header counts it.
         await expectScreen(tui, " running");
         await typeLine(tui, "/workflow graph fxwf");
-        await expectScreen(tui, "graph (4 st");
+        await expectScreen(tui, "4 steps ·");
         expect(tui.screen.dump()).toContain("▤ fx-residuals");
       } finally {
         await tui.kill();
@@ -150,7 +153,7 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
   );
 
   it(
-    "J1: stop on a UMRS job sends /job cancel; no classic-shell refusal",
+    "J1: stop on a UMRS job asks first, then sends /job cancel; no classic-shell refusal",
     async () => {
       const { tui, requests } = await spawnWork();
       try {
@@ -159,6 +162,11 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
         const menu = await openMenu(tui, "fx-job-1");
         expect(menuKey(menu, "stop")).toBe("s");
         tui.send(menuKey(menu, "stop"));
+        // 2026-12-25: the question first (`menu/confirm.ts`).
+        const question = await expectScreen(tui, " . stop this job?");
+        expect(question).toContain("no, leave it");
+        expect(requests("dispatch_slash_command")).toEqual([]);
+        tui.send(menuKey(question, "stop"));
         const sent = await waitWire(tui, () => requests("dispatch_slash_command"), (rows) => rows.length > 0);
         expect(sent.map((row) => (row.params as Record<string, unknown>).command)).toContain("/job cancel fx-job-1");
         expect(tui.screen.dump()).not.toContain("classic shell");
@@ -205,12 +213,12 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
   );
 
   it(
-    "D6: Enter on a Library workflow shows its definition: the steps and how to run it",
+    "D6: Enter on a workflow of /workflow shows its definition: the steps and how to run it",
     async () => {
       const { tui } = await spawnWork(120, 40, { R4_PTY_FIXTURE_RICH: "1" });
       try {
         await idle(tui);
-        await typeLine(tui, "/library");
+        await typeLine(tui, "/workflow");
         await expectScreen(tui, "fx-residuals");
         tui.send(KEYS.enter);
         const frame = await expectScreen(tui, "how to run");
@@ -231,7 +239,8 @@ d("shell2 work journeys (lane L5, fixture bridge)", () => {
       try {
         await idle(tui);
         await typeLine(tui, "/models");
-        const frame = await expectScreen(tui, "MODELS (1)");
+        // 2026-12-25 (parity wave, compute IC-04): Models is grouped by source.
+        const frame = await expectScreen(tui, "REGISTRY (1)");
         expect(frame).toContain("fixture-model");
       } finally {
         await tui.kill();

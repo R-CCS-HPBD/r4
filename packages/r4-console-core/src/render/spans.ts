@@ -7,13 +7,21 @@
 import { displayWidth, sliceColumns } from "../lib/markdown-wrap";
 import { MARK, type StateKey } from "./glyphs";
 
-export type Style = "bold" | "dim" | "italic" | "code" | "link" | "heading" | "user" | "border" | "brand" | StateKey;
+/** `diffAdd`, `diffDel`, `diffHunk` (2026-12-24, parity rows G01, G04, G38):
+ * the lines of a unified diff. A client without colour still reads them:
+ * the `+`, `-` and `@@` that start the line are part of its text. */
+export type DiffStyle = "diffAdd" | "diffDel" | "diffHunk";
+
+export type Style = "bold" | "dim" | "italic" | "code" | "link" | "heading" | "user" | "border" | "brand" | DiffStyle | StateKey;
 
 export interface Span {
   text: string;
   style?: Style;
   /** The target of a `link` span. */
   href?: string;
+  /** What somebody wrote, in a style the console words its own rows in: the
+   * ASCII set leaves it as it is (`ascii.ts`, 2026-12-25). */
+  verbatim?: boolean;
 }
 
 /** One line of content before it is placed in a region. */
@@ -35,6 +43,17 @@ export interface Row extends Line {
 
 export function span(text: string, style?: Style): Span {
   return style ? { text, style } : { text };
+}
+
+/** A span of text somebody else wrote (`Span.verbatim`). */
+export function quoted(text: string, style?: Style): Span {
+  return { ...span(text, style), verbatim: true };
+}
+
+/** Joined text with its joints (` · `, ` › `, the minus of `−3`) in spans of
+ * their own: the ASCII set replaces them and leaves the words between. */
+export function jointed(text: string, style?: Style): Span[] {
+  return text.split(/( [·›] |−(?=\d))/u).filter((part) => part !== "").map((part) => span(part, style));
 }
 
 /** A line of the given spans; empty spans are left out. */

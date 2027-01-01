@@ -156,7 +156,10 @@ test("the job report names each attempt, its reason and its log", async () => {
   const report = await replyingClient({ job_id: "j1", job_type: "t", status: "failed", attempts }).getJobReport("j1");
   assert.match(report, /Attempt 1: failed/);
   assert.match(report, /exit reason: OOM/);
-  assert.match(report, /log: s3:\/\/b\/log/);
+  // Not a web address: named as a location, so it does not read as a link.
+  assert.match(report, /log location \(on the platform, not a web link\): s3:\/\/b\/log/);
+  const web = await replyingClient({ job_id: "j1", job_type: "t", status: "failed", attempts: [{ attempt_no: 1, log_uri: "https://logs.example/j1" }] }).getJobReport("j1");
+  assert.match(web, /^  log: https:\/\/logs\.example\/j1$/m);
 });
 
 test("a character split across two network chunks stays whole", async () => {

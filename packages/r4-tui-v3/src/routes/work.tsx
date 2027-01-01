@@ -39,8 +39,21 @@ import { planEventLine, planRowLabel, planRunIsTerminal, teamAgentChips } from "
 import { isOfflineBackend } from "../lib/console-mode";
 import { getCompanionBridge } from "../bridge";
 import { palette, statusIcon } from "../themes";
-import { truncate, truncateSmart } from "../lib/text";
+import { truncate, truncateSmart, wrapText } from "../lib/text";
 import { KeyTrap } from "../components/key-trap";
+import {
+  WORK_CURSOR,
+  WORKFLOW_ROW_GLYPH,
+  workEntries,
+  workHeaderText,
+  workflowsEmptyText,
+} from "../lib/work-sections";
+import { PaneFeedback } from "../components/pane-feedback";
+import { fitHints } from "../lib/fit-hints";
+import { paneInnerCols } from "../lib/pane-cols";
+import { armConfirm } from "../lib/confirm-action";
+import { cancelJobConfirm, retryJobConfirm } from "../lib/space-shortcuts";
+import { loopStopAsk, planCancelAsk, teamCancelAsk, workConfirm, workflowRunAsk, type WorkAsk } from "../lib/work-confirm";
 import type { UiEndpoint, UiJob } from "../types";
 import { PUBLIC_ENDPOINT_GLYPH, endpointLabel, endpointStateText } from "../lib/endpoint-label";
 
@@ -142,10 +155,25 @@ export function verbKeyName(event: { name?: string; shift?: boolean }): string {
   return event.shift && /^[a-z]$/.test(name) ? name.toUpperCase() : name;
 }
 
+/** The pane's key hints, one per part (wrapped by lib/fit-hints.ts). */
+export const WORK_KEY_HINTS = [
+  "↑↓ select",
+  "Enter detail",
+  "jobs: r retry",
+  "c cancel",
+  "teams/plans: c cancel",
+  "loops: x stop",
+  "workflows: t run",
+  "v version",
+  "A all-projects",
+];
+
 export function WorkRoute() {
   const [selected, setSelected] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
   const rowWidth = useWorkRowWidth();
+  /** Columns inside the pane's own padding (one column each side). */
+  const innerCols = () => paneInnerCols() - 2;
   /** ADR-113 WV4: the version `v`/`V` picked per catalog workflow (absent = default). */
   const [pickedVersions, setPickedVersions] = createSignal<Record<string, string>>({});
   const catalogRow = (name: string): VersionedRow =>
@@ -356,9 +384,10 @@ export function WorkRoute() {
       return {
         section: "work" as const,
         key: `wf:${name}`,
-        glyph: "▸",
+        // Never the cursor's mark (lib/work-sections.ts).
+        glyph: WORKFLOW_ROW_GLYPH,
         // ADR-113 D-3: default version + count; `v` picks another.
-        label: `trigger: ${catalogRowLabel(name, wf, pickedVersions()[name])}`,
+        label: catalogRowLabel(name, wf, pickedVersions()[name]),
         detail: wf.description ?? null,
       };
     });
@@ -385,25 +414,32 @@ export function WorkRoute() {
       }),
   );
 
-  /** Sectioned flat list: header rows interleaved. */
-  const rows = createMemo(() => {
-    const out: Array<{ kind: "header"; text: string } | { kind: "row"; row: WorkRow; index: number }> = [];
-    let index = 0;
-    const push = (title: string, list: WorkRow[]) => {
-      if (list.length === 0) return;
-      out.push({ kind: "header", text: `${title} (${list.length})` });
-      for (const row of list) out.push({ kind: "row", row, index: index++ });
-    };
-    push("approvals", approvals());
-    push("agents", agents());
-    push("jobs", jobs());
-    push("teams", teams());
-    push("endpoints", endpoints());
-    push("assets", assets());
-    push("workflows", workflows());
-    push("loops", loops());
-    return { list: out, count: index };
-  });
+  /** Sectioned flat list: header rows interleaved. The workflows section
+   *  is always there: empty, loading and failed each say so. */
+  const rows = createMemo(() =>
+    workEntries<WorkRow>(
+      [
+        { title: "approvals", rows: approvals() },
+        { title: "agents", rows: agents() },
+        { title: "jobs", rows: jobs() },
+        { title: "teams", rows: teams() },
+        { title: "endpoints", rows: endpoints() },
+        { title: "assets", rows: assets() },
+        {
+          title: "workflows",
+          rows: workflows(),
+          emptyText: workflowsEmptyText({
+            offline: isOfflineBackend(),
+            loading: umrsWorkflowStore.loading,
+            error: umrsWorkflowStore.catalogError,
+          }),
+        },
+        { title: "loops", rows: loops() },
+      ],
+      // A note row is indented two columns inside the pane's own padding.
+      innerCols() - 1,
+    ),
+  );
 
   const flat = createMemo<WorkRow[]>(() => [
     ...approvals(),
@@ -514,13 +550,22 @@ export function WorkRoute() {
         setBusy(false);
       }
     }
-    setBusy(true);
-    try {
-      await (name === "r" ? actions.retryJob(row.key) : actions.cancelJob(row.key));
-      return true;
-    } finally {
-      setBusy(false);
-    }
+    return askJobVerb(row.key, name);
+  };
+
+  /** D5 (UX review 2026-12-30): c and r on a job row ask first, with the
+   * Infrastructure pane's own questions and outcome texts. */
+  const askJobVerb = (jobId: string, name: string): boolean => {
+    const job = workspace.jobs.find((j) => j.id === jobId);
+    if (!job) return false;
+    armConfirm(name === "r" ? retryJobConfirm(job) : cancelJobConfirm(job));
+    return true;
+  };
+
+  /** D5: ask, then run under the busy flag (lib/work-confirm.ts). */
+  const askThen = (ask: WorkAsk, run: () => Promise<unknown>): boolean => {
+    armConfirm(workConfirm(ask, run, setBusy));
+    return true;
   };
 
   /** `T` on a job row (2026-09-27): execution traces into a keyed notice.
@@ -578,6 +623,16 @@ export function WorkRoute() {
     }
   };
 
+  /** Start the run now (after the confirmation). */
+  const runCatalogRow = async (workflowName: string, version: string | undefined): Promise<void> => {
+    try {
+      const exec = await umrsWorkflowActions.run(workflowName, version ? { version } : {});
+      announce(`triggered ${workflowRefLabel(workflowName, version)} → ${exec.execution_id.slice(0, 12)} (${exec.status})`);
+    } catch (err) {
+      announce(`workflow ${workflowRefLabel(workflowName, version)} did not start: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   /** `v` / `V` on a workflow row (ADR-113 WV4): step through its versions;
    * Enter then shows, and `t` runs, the picked one. */
   const pickVersion = (workflowName: string, step: number): boolean => {
@@ -609,8 +664,9 @@ export function WorkRoute() {
       return;
     }
     const version = (detail ? cardVersion(detail) : undefined) ?? parseWorkflowRef(ref).version;
-    const exec = await umrsWorkflowActions.run(workflowName, version ? { version } : {});
-    announce(`triggered ${workflowRefLabel(workflowName, version)} → ${exec.execution_id.slice(0, 12)} (${exec.status})`);
+    // D5: starting a run asks first (a workflow that needs values is
+    // already a draft in the composer, sent by the person's own Enter).
+    askThen(workflowRunAsk(workflowRefLabel(workflowName, version)), () => runCatalogRow(workflowName, version));
   };
 
   /** `T` on a workflow-execution row (batch 4, 2026-09-27): execution traces
@@ -649,7 +705,10 @@ export function WorkRoute() {
   const _teamsVerbRun = async (sid: string) => { await teamsActions.run(sid); return true; };
   const _teamsVerbPause = async (sid: string) => { await teamsActions.pause(sid); return true; };
   const _teamsVerbResume = async (sid: string) => { await teamsActions.resume(sid); return true; };
-  const _teamsVerbCancel = async (sid: string) => { await teamsActions.cancel(sid); return true; };
+  const _teamsVerbCancel = async (sid: string) =>
+    askThen(teamCancelAsk(sid, rowLabel(sid)), () => teamsActions.cancel(sid));
+  /** The label the row shows, for a question that names it. */
+  const rowLabel = (key: string): string => flat().find((r) => r.key === key)?.label ?? key;
   const _teamsVerbLogs = async (sid: string) => { await teamsActions.logs(sid, 12); return true; };
   const _teamsVerbReport = async (sid: string) => { await teamsActions.report(sid); return true; };
 
@@ -674,16 +733,11 @@ export function WorkRoute() {
   const handlePlanVerb = async (row: WorkRow, name: string): Promise<boolean> => {
     const runId = row.key.slice(PLAN_KEY.length);
     const live = !planRunIsTerminal(teamsStore.planRuns[runId]?.status);
-    const verb =
-      name === "c" && live
-        ? () => teamsActions.cancelPlan(runId)
-        : name === "return" || name === "enter"
-          ? () => teamsActions.planResult(runId)
-          : undefined;
-    if (!verb) return false;
+    if (name === "c" && live) return askThen(planCancelAsk(runId, row.label), () => teamsActions.cancelPlan(runId));
+    if (name !== "return" && name !== "enter") return false;
     setBusy(true);
     try {
-      await verb();
+      await teamsActions.planResult(runId);
       return true;
     } finally {
       setBusy(false);
@@ -717,13 +771,8 @@ export function WorkRoute() {
    * (Loop rows' Enter is primaryLoops; verbs live here like the other families.) */
   const handleVerbLoop = async (row: WorkRow, name: string): Promise<boolean> => {
     if (busy() || name !== "x") return false;
-    setBusy(true);
-    try {
-      await loopsActions.stop(row.key.slice(5));
-      return true;
-    } finally {
-      setBusy(false);
-    }
+    const loopId = row.key.slice(5);
+    return askThen(loopStopAsk(loopId, row.label), () => loopsActions.stop(loopId));
   };
 
   const sectionHandlers: Record<string, (row: WorkRow, name: string) => Promise<boolean>> = {
@@ -775,26 +824,24 @@ export function WorkRoute() {
 
   return (
     <box flexDirection="column" width="100%" height="100%" overflow="hidden" padding={1}>
-      <box height={1} width="100%" overflow="hidden" marginBottom={1}>
-        <text fg={palette.accent}>
-          {truncateSmart(
-            `work — agentic control (${activeTab().workScopeAll ? "ALL projects" : `project: ${activeProjectId() ?? "—"}`})`,
-            rowWidth(),
+      <box flexDirection="column" flexShrink={0} width="100%" marginBottom={1}>
+        <For each={wrapText(workHeaderText(Boolean(activeTab().workScopeAll), activeProjectId()), rowWidth(), 3)}>
+          {(line) => (
+            <box height={1} width="100%" overflow="hidden">
+              <text fg={palette.accent}>{line}</text>
+            </box>
           )}
-        </text>
+        </For>
       </box>
-      <Show
-        when={flat().length > 0}
-        fallback={
-          <box flexDirection="column" width="100%">
-            <box height={1}><text fg={palette.fgDim}>No active work.</text></box>
-            <box height={1}><text fg={palette.fgDim}>· local agent runs appear here while a turn executes</text></box>
-            <box height={1}><text fg={palette.fgDim}>· remote jobs appear via the backend poll (8s)</text></box>
-            <box height={1}><text fg={palette.fgDim}>· trigger a workflow: /workflow run &lt;name&gt;</text></box>
-            <box height={1}><text fg={palette.fgDim}>· A: show all projects (this pane scopes to the active project)</text></box>
-          </box>
-        }
-      >
+      <Show when={flat().length === 0}>
+        <box flexDirection="column" flexShrink={0} width="100%">
+          <box height={1}><text fg={palette.fgDim}>No active work.</text></box>
+          <box height={1}><text fg={palette.fgDim}>· local agent runs appear here while a turn executes</text></box>
+          <box height={1}><text fg={palette.fgDim}>· remote jobs appear via the backend poll (8s)</text></box>
+          <box height={1}><text fg={palette.fgDim}>· A: show all projects (this pane scopes to the active project)</text></box>
+        </box>
+      </Show>
+      <box flexGrow={1} flexDirection="column" overflow="hidden">
         <scrollbox flexGrow={1} scrollY overflow="hidden">
           <For each={rows().list}>
             {(entry) => {
@@ -802,6 +849,13 @@ export function WorkRoute() {
                 return (
                   <box height={1} width="100%" marginTop={1}>
                     <text fg={palette.accent2}>{entry.text}</text>
+                  </box>
+                );
+              }
+              if (entry.kind === "note") {
+                return (
+                  <box height={1} width="100%" overflow="hidden">
+                    <text fg={palette.fgDim}>{`  ${entry.text}`}</text>
                   </box>
                 );
               }
@@ -817,7 +871,7 @@ export function WorkRoute() {
                   <box height={1} width="100%" overflow="hidden">
                     <text fg={isSel() ? palette.fgBright : palette.fg}>
                       {truncateSmart(
-                        `${isSel() ? "▸" : " "} ${entry.row.glyph} ${entry.row.label}`,
+                        `${isSel() ? WORK_CURSOR : " "} ${entry.row.glyph} ${entry.row.label}`,
                         rowWidth(),
                       )}
                     </text>
@@ -832,11 +886,22 @@ export function WorkRoute() {
             }}
           </For>
         </scrollbox>
-      </Show>
-      <box height={1} width="100%" overflow="hidden" marginTop={1}>
-        <text fg={palette.fgDim}>
-          {`↑↓ select · Enter detail · jobs: r retry · c cancel · teams/plans: c cancel · workflows: t trigger · v version · A all-projects · ${busy() ? "working…" : "ready"}`}
-        </text>
+      </box>
+      <PaneFeedback cols={innerCols()} />
+      {/* The key hints wrap to the pane (they were cut after "c cancel ·"). */}
+      <box flexDirection="column" flexShrink={0} width="100%" marginTop={1}>
+        <For each={fitHints(WORK_KEY_HINTS, innerCols())}>
+          {(row) => (
+            <box height={1} width="100%" overflow="hidden">
+              <text fg={palette.fgDim}>{row}</text>
+            </box>
+          )}
+        </For>
+        <Show when={busy()}>
+          <box height={1} width="100%" overflow="hidden">
+            <text fg={palette.statusWarn}>working…</text>
+          </box>
+        </Show>
       </box>
       {/* The definition card holds the keys while open. KeyTrap takes focus
           when it mounts, so remounting it on close hands the keys back. */}

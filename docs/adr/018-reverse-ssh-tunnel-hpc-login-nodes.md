@@ -136,10 +136,15 @@ reconnection) and falls back to plain `ssh` if `autossh` is not installed.
    own ED25519 keypair (`umrs_reverse_tunnel_<cluster>_ed25519`), generated on
    the login node and never reused for interactive login or Slurm delegation.
    The corresponding entry in data0's `~/.ssh/authorized_keys` carries
-   `restrict,port-forwarding` — `restrict` disables PTY allocation, agent
-   forwarding, X11 forwarding, and arbitrary command execution;
+   `restrict,port-forwarding,command="/bin/false"` plus one `permitopen` for
+   the object-store port and one `permitlisten` for each reverse port, all on
+   `127.0.0.1`. `restrict` disables PTY allocation, agent forwarding, X11
+   forwarding and `~/.ssh/rc`; `command=` stops command execution;
    `port-forwarding` is re-enabled explicitly since that is the only
-   capability this key needs.
+   capability this key needs, and the two `permit*` options limit it to the
+   ports in the table above. (Amended 2026-12-26: the port limits and
+   `command=` are new. `restrict` does not stop commands, as this text
+   said before.)
 2. **GatewayPorts stays at its secure default (`no`).** All `-R` listen
    sockets on data0 bind to `127.0.0.1` only — never `0.0.0.0`. This is the
    default OpenSSH behavior when `GatewayPorts no` (the default) and an
@@ -160,9 +165,9 @@ reconnection) and falls back to plain `ssh` if `autossh` is not installed.
    re-authenticate after a network blip, VPN reconnect, or login node reboot
    (once lingering is enabled).
 5. **Blast radius if the dedicated key is compromised.** An attacker with the
-   dedicated tunnel private key can open TCP forwards through data0's sshd as
-   the configured tunnel user — but cannot get a shell, run commands, or
-   forward agent/X11 sessions on data0 (enforced by `restrict`). They would
+   dedicated tunnel private key can open the TCP forwards listed above, and no
+   other, through data0's sshd as the configured tunnel user — but cannot get
+   a shell, run commands, or forward agent/X11 sessions on data0. They would
    still need separate credentials to do anything with an opened forward
    (e.g., the SSH-back port still requires valid login-node credentials to
    authenticate through).

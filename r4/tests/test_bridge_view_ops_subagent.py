@@ -149,6 +149,19 @@ def test_a_page_for_an_unannounced_agent_announces_its_task() -> None:
     assert log.task == "check the fit\nwith care" and log.last_event_id == 0
 
 
+def test_a_first_page_makes_the_child_known_by_its_task() -> None:
+    # 2026-12-25 (TS 2026-12-24, audit AGENT-4): no ``agent_spawn`` named this
+    # child on the wire; its first page does, so its next page can be asked
+    # for by Task. An announced child keeps the Task it was announced with.
+    p = _p()
+    assert p.task_of_child == {}
+    subagent.subagent_log(p, T + 5, _page(status="running"), HANDLERS)
+    assert p.task_of_child == {"kid-1": "a1"}
+    p.task_of_child["kid-1"] = "announced"
+    subagent.subagent_log(p, T + 6, _page(status="running"), HANDLERS)
+    assert p.task_of_child == {"kid-1": "announced"}
+
+
 @pytest.mark.parametrize(
     ("status", "state"),
     [

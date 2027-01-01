@@ -102,6 +102,8 @@ class UmrsRuntime:
             kwargs["agentic"] = True
         if spec.workflow_name:
             kwargs["workflow_name"] = spec.workflow_name
+        if spec.catalog:
+            kwargs["catalog"] = spec.catalog
         if spec.max_tracks > 1:
             kwargs["max_tracks"] = spec.max_tracks
         try:
@@ -130,7 +132,8 @@ class UmrsRuntime:
         payload = self._client.list_loop_iterations(loop_id)
         raw = payload.get("iterations", []) if isinstance(payload, dict) else payload
         states = [IterationState.from_mapping(item) for item in raw]
-        return states[-limit:]
+        states.sort(key=lambda state: state.iteration_number, reverse=True)
+        return states[:limit]
 
     def stop_loop(self, loop_id: str) -> LoopState:
         state = self.get_loop(loop_id)

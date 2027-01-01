@@ -33,14 +33,16 @@ function isWriteTool(name: string | undefined): boolean {
   return WRITE_FAMILY.has(name.trim().toLowerCase());
 }
 
+/** Where the diff a write tool put after its summary line starts (the
+ * first `---`, `@@` or `diff ` line); -1 when the result has none.
+ * Exported 2026-12-24 for the projection (`project/edits.ts`). */
+export function embeddedDiffStart(lines: readonly string[]): number {
+  return lines.findIndex((l) => l.startsWith("---") || l.startsWith("@@") || l.startsWith("diff "));
+}
+
 /** First embedded-diff offset: the earlier of the first `---` header or `@@` hunk. */
 function diffStart(resultText: string): number {
-  const lines = resultText.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]!;
-    if (l.startsWith("---") || l.startsWith("@@") || l.startsWith("diff ")) return i;
-  }
-  return -1;
+  return embeddedDiffStart(resultText.split("\n"));
 }
 
 /** Tools whose result tail is an embedded unified diff (card renders it). */

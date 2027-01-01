@@ -99,7 +99,7 @@ def test_files_download_refuses_login_page(monkeypatch, tmp_path):
     monkeypatch.setattr(fc._http, "_client", _client)
     out = tmp_path / "out.h5"
     with pytest.raises(AuthenticationError):
-        fc.download_file("results/out.h5", dest=out)
+        fc.download_file("results/out.h5", dest=out, transfer="relay")
     assert not out.exists()  # the HTML page is never saved as the file
 
 

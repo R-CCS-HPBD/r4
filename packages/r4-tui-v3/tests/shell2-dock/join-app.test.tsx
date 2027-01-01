@@ -11,7 +11,7 @@ import { FakeBridge, initResult, settle } from "../shell2/helpers";
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const CARD_KEYS = "1-3 or ↑↓ enter";
-const INBOX_KEYS = "enter open · ^R rename";
+const INBOX_KEYS = "enter open · . actions";
 
 async function mount() {
   const bridge = new FakeBridge();

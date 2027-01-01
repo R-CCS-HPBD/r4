@@ -16,6 +16,8 @@ export interface PlayableDerivative {
   key: string;
   bucket?: string | null;
   content_type?: string | null;
+  etag?: string | null;
+  size?: number | null;
   sha256?: string | null;
   verification?: PlayableVerification | null;
   [key: string]: unknown;
@@ -37,6 +39,7 @@ export interface MediaNotPlayable {
   status?: "not_playable";
   reason?: string | null;
   reason_code?: string | null;
+  original?: PlayableOriginal;
   [key: string]: unknown;
 }
 
@@ -126,7 +129,8 @@ function readPlayableStatus(payload: JsonObject): boolean | null {
 
 function candidateOf(payload: JsonObject, name: "original" | "derivative"): PlayableDerivative {
   const candidate = payload[name] === undefined && name === "derivative" ? payload : payload[name];
-  if (!isJsonObject(candidate) || typeof candidate.key !== "string" || !candidate.key) {
+  if (!isJsonObject(candidate)) malformed(`response has no ${name} key.`);
+  if (typeof candidate.key !== "string" || !candidate.key) {
     malformed(`response has no ${name} key.`);
   }
   validateOptionalText(candidate.bucket, `${name}.bucket`);
@@ -151,7 +155,12 @@ function derivativeWithVerification(
 function notPlayableResult(payload: JsonObject): MediaNotPlayable {
   validateOptionalText(payload.reason, "reason");
   validateOptionalText(payload.reason_code, "reason_code");
-  return { ...payload, playable: false } as MediaNotPlayable;
+  const original = originalOf(payload);
+  return {
+    ...payload,
+    playable: false,
+    ...(original === undefined ? {} : { original }),
+  } as MediaNotPlayable;
 }
 
 function parseResponse(payload: unknown): MediaPlayableResult {
@@ -174,20 +183,36 @@ export interface MediaPlaybackSelection {
   url: string;
 }
 
-/** Prefer the verified original only when the browser reports support for its type. */
+function originalPlayback(
+  result: MediaPlayableResult,
+  canPlayType: (contentType: string) => string,
+): MediaPlaybackSelection | null {
+  const original = result.original;
+  if (original?.verification?.server_attested !== true) return null;
+  const url = buildMediaReviewUrl(original);
+  const contentType = original.content_type;
+  if (url === null || typeof contentType !== "string" || contentType.trim() === "") return null;
+  const support = canPlayType(contentType);
+  if (support === "" || support === "no") return null;
+  return { candidate: original, kind: "original", url };
+}
+
+/** Prefer an attested original only when the browser reports support for its type. */
 export function selectMediaPlayback(
   result: MediaPlayable,
   canPlayType: (contentType: string) => string,
-): MediaPlaybackSelection {
-  const original = result.original;
-  const originalUrl = original ? buildMediaReviewUrl(original) : null;
-  const contentType = original?.content_type;
-  const support = typeof contentType === "string" && contentType.trim() !== ""
-    ? canPlayType(contentType)
-    : "";
-  if (original && originalUrl !== null && support !== "" && support !== "no") {
-    return { candidate: original, kind: "original", url: originalUrl };
-  }
+): MediaPlaybackSelection;
+export function selectMediaPlayback(
+  result: MediaPlayableResult,
+  canPlayType: (contentType: string) => string,
+): MediaPlaybackSelection | null;
+export function selectMediaPlayback(
+  result: MediaPlayableResult,
+  canPlayType: (contentType: string) => string,
+): MediaPlaybackSelection | null {
+  const original = originalPlayback(result, canPlayType);
+  if (original !== null) return original;
+  if (!result.playable) return null;
   const url = buildMediaReviewUrl(result.derivative);
   if (url === null) throw new Error("The verified derivative has no complete download location.");
   return { candidate: result.derivative, kind: "derivative", url };
@@ -228,6 +253,24 @@ export async function verifyMediaPlayback(
     throw originalEtagMismatch();
   }
   return selection;
+}
+
+export type PlayedMedia = Pick<MediaPlaybackSelection, "candidate" | "url">;
+
+/**
+ * Whether another object is stored now at the played location. Only a clear
+ * answer counts: without an ETag to compare, or when the request fails, false.
+ */
+export async function mediaEtagChanged(played: PlayedMedia): Promise<boolean> {
+  const expected = normalizedEtag(played.candidate.etag);
+  if (expected === null) return false;
+  try {
+    const response = await gatewayFetch(played.url, { method: "HEAD" });
+    const current = normalizedEtag(response.headers.get("ETag"));
+    return response.ok && current !== null && current !== expected;
+  } catch {
+    return false;
+  }
 }
 
 async function httpError(response: Response): Promise<Error> {

@@ -60,7 +60,10 @@ describe("plain incremental transcript", () => {
     const h = harness(running);
     h.session.flush();
     const during = h.text();
-    expect(during).toContain("context: 2 passages · 4/20 tools");
+    // 2027-01-01 (UX review 2026-12-30, web-next-rubric-26): the context
+    // row no longer counts tool schemas (`· 4/20 tools`).
+    expect(during).toContain("context: 2 passages");
+    expect(during).not.toContain("4/20 tools");
     expect(during).toContain("thought");
     expect(during).toContain("The first input is ready.");
     expect(during).toContain("read_file data/one.csv");
@@ -78,7 +81,7 @@ describe("plain incremental transcript", () => {
     const finished = h.text();
     expect(finished).toContain("read_file data/two.csv");
     expect(finished).toContain("Both inputs agree.");
-    for (const settled of ["context: 2 passages · 4/20 tools", "The first input is ready.", "read_file data/one.csv"]) {
+    for (const settled of ["context: 2 passages", "The first input is ready.", "read_file data/one.csv"]) {
       expect(occurrences(finished, settled)).toBe(1);
     }
   });
@@ -90,7 +93,7 @@ describe("plain incremental transcript", () => {
     const frame = { turns: plainTurns(log.view(), 100, { now: T0 + 900 }), asks: [] };
     const first = printStep(before, frame);
     expect(before).toEqual(beforeCopy);
-    expect(first.lines.join("\n")).toContain("context: 2 passages · 4/20 tools");
+    expect(first.lines.join("\n")).toContain("context: 2 passages");
 
     log.op(850, "block.patch", { blockId: "t1/context", patch: { summary: "3 passages · 6/24 tools" } });
     const changed = printStep(first.state, { turns: plainTurns(log.view(), 100, { now: T0 + 1000 }), asks: [] });

@@ -187,14 +187,14 @@ def test_legacy_mode_and_the_k_max_clamp_are_requests_the_route_accepts(client, 
 def test_the_fetch_handle_reaches_the_route(client, monkeypatch, gateway):
     seen: list[tuple] = []
 
-    def fetch(_request, _db, project_id, node_id, window, max_chars):
-        seen.append((project_id, node_id, window, max_chars))
+    def fetch(_request, _db, project_id, node_id, window, max_chars, review):
+        seen.append((project_id, node_id, window, max_chars, review))
         return {"source_id": node_id, "text": "full chunk", "window": window}
 
     monkeypatch.setattr(rag_retrieve, "fetch_passage", fetch)
     body = client.rag.fetch_passage("node-chunk-g-1a2b-art-7-3", window=2, max_chars=900)
     assert body["text"] == "full chunk"
-    assert seen == [("p-verified", "node-chunk-g-1a2b-art-7-3", 2, 900)]
+    assert seen == [("p-verified", "node-chunk-g-1a2b-art-7-3", 2, 900, False)]
     assert gateway.paths == ["/umrs/rag/passages/node-chunk-g-1a2b-art-7-3"]
 
 

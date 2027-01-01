@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { type TaskRowRef, type TaskSections, askQueue, attention, headerAttention, renderTaskLines, sectionRows, taskSections } from "../../src/tasks";
+import { GATE_ACTIVITY, type TaskRowRef, type TaskSections, askQueue, attention, gateActivity, gatedRuns, headerAttention, renderTaskLines, sectionRows, taskSections } from "../../src/tasks";
 import { Log, MIN, NOW, SEC, T0, fold, job, mouse, paperReview } from "./helpers";
 
 /** The id of the row's node; `session` for an Ask no node owns. */
@@ -168,7 +168,7 @@ describe("taskSections: every open Ask has a row", () => {
     const state = fold(toolApproval());
     const out = taskSections(state, { now: NOW, focusSid: "s1" });
     expect(headerAttention(state, "s1")).toBe("1 running · 1 needs you");
-    expect(out.needs.map((row) => [row.ask.id, row.node, row.title, row.origin])).toEqual([["ok", undefined, "bash rm -rf build", "this session"]]);
+    expect(out.needs.map((row) => [row.ask?.id, row.node, row.title, row.origin])).toEqual([["ok", undefined, "bash rm -rf build", "this session"]]);
     expect(out.counts.needs).toBe(attention(state).needsYou);
     const lines = renderTaskLines(state, 80, { now: NOW, focusSid: "s1" }).map((line) => line.trim().replace(/\s+/g, " "));
     expect(lines).toEqual(["NEEDS YOU (1)", "? bash rm -rf build Run this command? this session 3s"]);
@@ -176,13 +176,13 @@ describe("taskSections: every open Ask has a row", () => {
 
   test("an Ask without a block is named by its kind", () => {
     const out = sections([openAsk(new Log("s1"), "q", NOW, { kind: "question" })]);
-    expect(out.needs.map((row) => `${row.title} | ${row.ask.prompt}`)).toEqual(["question | q?"]);
+    expect(out.needs.map((row) => `${row.title} | ${row.ask?.prompt}`)).toEqual(["question | q?"]);
   });
 
   test("two Asks on one Task and an Ask on an unknown Task are three rows", () => {
     const state = fold(threeAsks());
     const out = taskSections(state, { now: NOW, focusSid: "s1" });
-    expect(out.needs.map((row) => `${row.node?.task.id ?? "session"} ${row.ask.prompt} (${row.origin})`)).toEqual([
+    expect(out.needs.map((row) => `${row.node?.task.id ?? "session"} ${row.ask?.prompt} (${row.origin})`)).toEqual([
       "agent:a first? (this session)",
       "agent:a second? (this session)",
       "session third? (this session)",
@@ -196,7 +196,7 @@ describe("taskSections: every open Ask has a row", () => {
     const state = fold(paperReview().ask("s", NOW), threeAsks2(), mouse().ask("m", NOW, "workflow:video-ai"));
     const out = taskSections(state, { now: NOW, focusSid: "s1" });
     expect(out.counts.needs).toBe(attention(state).needsYou);
-    expect(out.needs.map((row) => row.ask.id)).toEqual(["a1", "x1", "x2", "s", "m"]);
+    expect(out.needs.map((row) => row.ask?.id)).toEqual(["a1", "x1", "x2", "s", "m"]);
   });
 
   function threeAsks2(): Log {
@@ -212,9 +212,79 @@ describe("taskSections: every open Ask has a row", () => {
 
   test("the filter keeps a session Ask by its own words, a node's Ask with its node", () => {
     const logs = () => [toolApproval().task(node("agent:a")).ask("a1", NOW, "agent:a", "overwrite?")];
-    expect(sections(logs(), { filter: "RM -RF" }).needs.map((row) => row.ask.id)).toEqual(["ok"]);
-    expect(sections(logs(), { filter: "this command" }).needs.map((row) => row.ask.id)).toEqual(["ok"]);
-    expect(sections(logs(), { filter: "overwrite" }).needs.map((row) => row.ask.id)).toEqual(["a1"]);
+    expect(sections(logs(), { filter: "RM -RF" }).needs.map((row) => row.ask?.id)).toEqual(["ok"]);
+    expect(sections(logs(), { filter: "this command" }).needs.map((row) => row.ask?.id)).toEqual(["ok"]);
+    expect(sections(logs(), { filter: "overwrite" }).needs.map((row) => row.ask?.id)).toEqual(["a1"]);
     expect(sections(logs(), { filter: "nothing" }).needs).toEqual([]);
+  });
+});
+
+/** Run `r1` parked at the manual gate of its step `train`. */
+function gated(sid: string, fields: Record<string, unknown> = {}): Log {
+  return new Log(sid, sid)
+    .task(node("workflow:r1", undefined, { kind: "workflow", title: "fx@1.0.0", state: "waiting", activity: gateActivity("train"), progress: { n: 1, m: 3 }, startedAt: NOW - 9 * MIN, ...fields }))
+    .task(node("step:r1:train", "workflow:r1", { kind: "step", title: "train", state: "waiting", activity: GATE_ACTIVITY, startedAt: NOW - 2 * MIN }));
+}
+
+describe("a run parked at a manual gate (2026-12-25)", () => {
+  test("it is counted and listed under Needs you, with the step and the time it waits", () => {
+    const state = fold(gated("s1"));
+    const out = taskSections(state, { now: NOW, focusSid: "s1" });
+    expect(attention(state)).toEqual({ running: 1, needsYou: 1 });
+    expect(out.counts.needs).toBe(1);
+    expect(out.needs.map((row) => [row.ask, row.node?.task.id])).toEqual([[undefined, "workflow:r1"]]);
+    // It has steps below it, so it stays under Running, where it says it needs you.
+    expect(ids(out.running)).toEqual(["workflow:r1", "  step:r1:train"]);
+    const lines = renderTaskLines(state, 120, { now: NOW, focusSid: "s1" });
+    expect(lines[1]).toMatch(/^ +\? wf fx@1\.0\.0 +waiting for approval at train +this session +2m00s$/);
+    expect(lines[3]).toContain("← needs you");
+  });
+
+  test("Asks and gates share one order: the longest wait first, a gate without a time last", () => {
+    const state = fold(gated("s1").ask("young", NOW - SEC).ask("old", NOW - 5 * MIN), new Log("s2").task(node("workflow:r2", undefined, { kind: "workflow", state: "waiting", activity: gateActivity("x") })));
+    expect(taskSections(state, { now: NOW }).needs.map((row) => row.ask?.id ?? row.node?.task.id)).toEqual(["old", "workflow:r1", "young", "workflow:r2"]);
+  });
+
+  test("an ended run, a run that waits for something else, and a filtered one are not listed", () => {
+    expect(sections([gated("s1", { state: "stopped" })]).needs).toEqual([]);
+    expect(sections([new Log("s1").task(node("workflow:r1", undefined, { kind: "workflow", state: "waiting", activity: "train" }))]).needs).toEqual([]);
+    expect(sections([gated("s1")], { filter: "nothing like it" }).needs).toEqual([]);
+  });
+
+  test("Ctrl+G has no Ask to open, so the gated runs are given", () => {
+    const state = fold(gated("s1"), gated("s2"));
+    expect(askQueue(state)).toEqual([]);
+    expect(gatedRuns(state, "s2")).toEqual([{ sid: "s2", taskId: "workflow:r1" }]);
+  });
+});
+
+describe("one row per Task over the sessions (2026-12-25)", () => {
+  const loop = (state: string) => node("loop:l1", undefined, { kind: "loop", title: "tune", state, endedAt: state === "done" ? NOW : undefined });
+
+  test("the copy of the session on screen wins, in the list and in the counts", () => {
+    // s1 was on screen when the loop ran; since the switch the poll feeds s2.
+    const state = fold(new Log("s1", "one").task(loop("running")), new Log("s2", "two").task(loop("done")));
+    const out = taskSections(state, { now: NOW, focusSid: "s2" });
+    expect([ids(out.running), ids(out.done)]).toEqual([[], ["loop:l1"]]);
+    expect(out.counts).toEqual({ needs: 0, running: 0, done: 1 });
+    expect(attention(state, "s2")).toEqual({ running: 0, needsYou: 0 });
+    expect(headerAttention(state, "s2")).toBe("idle");
+    // With s1 on screen its own copy is the one.
+    expect(attention(state, "s1")).toEqual({ running: 1, needsYou: 0 });
+  });
+
+  test("a gated run several sessions keep needs you once", () => {
+    const state = fold(gated("s1"), gated("s2"), gated("s3"));
+    expect(attention(state, "s3")).toEqual({ running: 1, needsYou: 1 });
+    expect(taskSections(state, { now: NOW, focusSid: "s3" }).needs.map((row) => row.sid)).toEqual(["s3"]);
+  });
+
+  test("a copy nested elsewhere goes too; what only the other session has stays", () => {
+    const one = new Log("s1", "one").task(node("agent:a")).task(node("job:9", "agent:a", { kind: "job" })).task(node("agent:b"));
+    const two = new Log("s2", "two").task(node("job:9", undefined, { kind: "job" }));
+    const out = taskSections(fold(one, two), { now: NOW, focusSid: "s2" });
+    expect(ids(out.running)).toEqual(["job:9", "agent:a", "agent:b"]);
+    expect(out.running[1]?.node.size).toBe(0);
+    expect(out.counts.running).toBe(3);
   });
 });

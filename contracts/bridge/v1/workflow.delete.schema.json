@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/workflow.delete.schema.json",
+  "title": "workflow.delete",
+  "description": "workflow.delete: the deleted workflow identity and UMRS result.",
+  "x-bridge-protocol": 1,
+  "$ref": "#/$defs/WorkflowDeleteResult",
+  "$defs": {
+    "WorkflowDeleteResult": {
+      "type": "object",
+      "description": "workflow.delete: the deleted workflow identity and UMRS result.",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "workflow_name": {
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removed": {
+          "type": "integer"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "files_deferred": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workflow_name",
+        "versions",
+        "files_deferred",
+        "message"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

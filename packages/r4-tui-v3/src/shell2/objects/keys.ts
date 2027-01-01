@@ -8,20 +8,22 @@ export interface ObjectKeyBinding {
   readonly action: string;
 }
 
-/** One help/key-routing table for the parent; no bare-letter object verbs. */
+/** One help/key-routing table for the parent; no bare-letter object verbs.
+ * The actions are the help page's rows, in a researcher's words (UX review
+ * 2026-12-30, rubric-20: `Thread object`, `Ask card`, `disclose`). */
 export const OBJECT_KEY_BINDINGS: readonly ObjectKeyBinding[] = [
-  { chord: "up", keys: "ArrowUp", action: "focus the previous object (the last when entering)" },
-  { chord: "down", keys: "ArrowDown", action: "focus the next object (the first when entering)" },
-  { chord: "pageup", keys: "PgUp", action: "focus one page of objects earlier" },
-  { chord: "pagedown", keys: "PgDn", action: "focus one page of objects later" },
-  { chord: "home", keys: "Home", action: "focus the first object" },
-  { chord: "end", keys: "End", action: "focus the last object" },
-  { chord: "enter", keys: "Enter", action: "open a Task Thread or Artifact, focus an open Ask card, or disclose" },
-  { chord: "right", keys: "ArrowRight", action: "open the focused Task's existing Thread (no pane opens by itself)" },
-  { chord: ".", keys: ".", action: "show the focused object's actual-owner actions" },
-  { chord: "escape", keys: "Esc", action: "leave Thread focus for the composer" },
-  { chord: "tab", keys: "Tab", action: "leave Thread focus for the composer; on an empty composer enter Thread focus" },
-  { chord: "left", keys: "ArrowLeft", action: "leave a Task Thread through the existing parent Task controller" },
+  { chord: "up", keys: "Up", action: "go to the item above (the last one when you arrive)" },
+  { chord: "down", keys: "Down", action: "go to the item below" },
+  { chord: "pageup", keys: "PgUp", action: "one page of items up" },
+  { chord: "pagedown", keys: "PgDn", action: "one page of items down" },
+  { chord: "home", keys: "Home", action: "the first item" },
+  { chord: "end", keys: "End", action: "the last item" },
+  { chord: "enter", keys: "Enter", action: "open it: a task's conversation, a file or figure, a waiting question's card; else show or hide its detail" },
+  { chord: "right", keys: "Right", action: "open the conversation of the task on this row" },
+  { chord: ".", keys: ".", action: "what you can do with this item (open, copy, and its own actions)" },
+  { chord: "escape", keys: "Esc", action: "back to the composer" },
+  { chord: "tab", keys: "Tab", action: "back to the composer; on an empty composer, go to the last item" },
+  { chord: "left", keys: "Left", action: "leave a task's conversation for the one it came from" },
 ];
 
 const MOVES: Readonly<Record<string, FocusMove>> = {
@@ -38,6 +40,8 @@ function rightKey(selection: ObjectSelection): ObjectKeyResult {
   return { selection, used: true, action: resolveObjectAction(selection, "open_thread") };
 }
 
+const LEAVE_KEYS: ReadonlySet<string> = new Set(["escape", "tab"]);
+
 function leaveKey(selection: ObjectSelection): ObjectKeyResult {
   return { selection: blurObject(selection), used: true, leaveFocus: true };
 }
@@ -50,6 +54,6 @@ export function objectKey(selection: ObjectSelection, chord: string, page = 10):
   if (chord === "enter") return { ...activateObject(selection), used: true };
   if (chord === ".") return { selection, used: true, menuObjectId: selection.focused.id };
   if (chord === "right") return rightKey(selection);
-  if (chord === "escape" || chord === "tab") return leaveKey(selection);
+  if (LEAVE_KEYS.has(chord)) return leaveKey(selection);
   return { selection, used: false };
 }

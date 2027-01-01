@@ -19,7 +19,7 @@ describe("SessionList", () => {
   test("groups with titles, rows with title, counts and question", () => {
     const { container } = mount(<SessionList state={world()} currentSid="c" onOpen={vi.fn()} />);
     const nav = one(container, "nav.r4-sessions");
-    expect(nav.getAttribute("aria-label")).toBe("Sessions");
+    expect(nav.getAttribute("aria-label")).toBe("Conversations");
     const groups = all(nav, "section.r4-session-group");
     expect(groups.map((g) => g.getAttribute("data-group"))).toEqual(["needs", "working", "recent"]);
     expect(groups.map((g) => one(g, "h3").textContent)).toEqual(["Needs you", "Working", "Recent"]);
@@ -68,7 +68,7 @@ describe("SessionList", () => {
 
   test("no sessions", () => {
     const { container } = mount(<SessionList state={emptyViewState()} onOpen={vi.fn()} />);
-    expect(one(container, "nav.r4-sessions p").textContent).toBe("no sessions");
+    expect(one(container, "nav.r4-sessions p").textContent).toBe("No conversations yet");
     expect(container.querySelector("section")).toBeNull();
   });
 

@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Space } from "../types";
 import { configRoot } from "../lib/config-root";
+import { glyph } from "../lib/a11y-flags";
 
 export const aurora = {
   bg: "#111018",
@@ -672,25 +673,34 @@ export function statusColor(state: string): string {
   }
 }
 
+type StatusKind = "ok" | "running" | "failed" | "warning" | "other";
+
+const STATUS_KIND: Record<string, StatusKind> = {
+  ready: "ok",
+  completed: "ok",
+  success: "ok",
+  running: "running",
+  thinking: "running",
+  executing: "running",
+  failed: "failed",
+  error: "failed",
+  warning: "warning",
+  degraded: "warning",
+};
+
+/** The mark of each kind, and its ASCII form (`--ascii`, the set the next
+ * shell uses: + done, * running, x failed, ! warning, o other). */
+const STATUS_MARK: Record<StatusKind, [unicode: string, ascii: string]> = {
+  ok: [icons.check, "+"],
+  running: ["◐", "*"],
+  failed: [icons.error, "x"],
+  warning: [icons.warning, "!"],
+  other: ["○", "o"],
+};
+
 export function statusIcon(state: string): string {
-  switch (state) {
-    case "ready":
-    case "completed":
-    case "success":
-      return icons.check;
-    case "running":
-    case "thinking":
-    case "executing":
-      return "◐";
-    case "failed":
-    case "error":
-      return icons.error;
-    case "warning":
-    case "degraded":
-      return icons.warning;
-    default:
-      return "○";
-  }
+  const [unicode, ascii] = STATUS_MARK[STATUS_KIND[state] ?? "other"];
+  return glyph(unicode, ascii);
 }
 
 export function spaceColor(space: Space): string {

@@ -6,7 +6,12 @@
  */
 
 import * as opsText from "../lib/ops-text";
-import { PROJECT_REGISTER_HELP, createdNote, handleProjectRegister } from "./project-register-command";
+import { paneOpenHelp } from "../lib/pane-title";
+import { createdNote, handleProjectRegister } from "./project-register-command";
+import {
+  ENDPOINT_SUBCOMMANDS,
+  PROJECT_SUBCOMMANDS as PROJECT_SUBCOMMAND_METADATA,
+} from "./subcommand-catalog";
 import fuzzysort from "fuzzysort";
 import { actions, setWorkspace, workspace, activeTab } from "../stores";
 import { readStatuslineCommand, statuslinePath, writeStatuslineCommand } from "../lib/statusline";
@@ -35,7 +40,11 @@ import { trackActiveProjectJob, wireProjectJobEventsOnce } from "./project-job-e
 import { trackSlashInFlight } from "../lib/slash-in-flight";
 import { longSlashNotice, slashRpcTimeoutMs } from "../lib/slash-timeout";
 import { rpc } from "../bridge/rpc";
+import { plainErrorText } from "../lib/error-words";
+import { nearestCommands, notUnderstoodMessage, unknownCommandMessage } from "../lib/slash-suggest";
+import type { ResearchLoopPublicationResult } from "../bridge/rpc-types.gen";
 import { isChatPrompt } from "../lib/tui-parity";
+import { withoutProjectContext } from "../lib/project-context";
 import { openContextPopup } from "../lib/context-popup";
 import {
   aliasCanon,
@@ -92,81 +101,45 @@ export interface SlashCommandEntry {
   subs?: SlashSubcommandEntry[];
 }
 
+/** Transport bindings stay beside the dispatcher; the shared tour metadata
+ * remains independent of the Bun bridge and its RPC surface. */
+const PROJECT_RPC_BINDINGS: Array<{ name: string; rpc: string }> = [
+  { name: "list", rpc: "project_list" },
+  { name: "current", rpc: "project_current" },
+  { name: "create", rpc: "project_create" },
+  { name: "register", rpc: "project_register" },
+  { name: "switch", rpc: "project_switch" },
+  { name: "delete", rpc: "project_delete" },
+  { name: "import", rpc: "project_import" },
+  { name: "init", rpc: "project_init" },
+  { name: "verify", rpc: "project_verify" },
+  { name: "readiness", rpc: "project_readiness" },
+  { name: "plan", rpc: "project_plan" },
+  { name: "run", rpc: "project_run" },
+  { name: "cancel", rpc: "project_cancel_job" },
+  { name: "status", rpc: "project_status" },
+  { name: "findings", rpc: "project_findings" },
+  { name: "ingest", rpc: "project_ingest" },
+  { name: "session", rpc: "project_session_create" },
+];
+
+function projectRpc(name: string): string {
+  const binding = PROJECT_RPC_BINDINGS.find((row) => row.name === name);
+  if (!binding) throw new Error(`Missing project RPC binding: ${name}`);
+  return binding.rpc;
+}
+
+export const PROJECT_SUBCOMMANDS = PROJECT_SUBCOMMAND_METADATA.map((spec) => ({
+  ...spec,
+  rpc: projectRpc(spec.name),
+}));
+export { ENDPOINT_SUBCOMMANDS };
+
 export type SlashDispatchResult =
   | { kind: "handled" }
   | { kind: "insert"; text: string }
-  | { kind: "error"; message: string };
-
-/** Bun-only project subcommands — do NOT add these to Python SUBCOMMANDS["project"]. */
-export const PROJECT_SUBCOMMANDS: Array<{
-  name: string;
-  help: string;
-  takesArgs: boolean;
-  rpc: string;
-  unavailable?: boolean;
-  phase: "c1" | "c2";
-}> = [
-  { name: "list", help: "List projects", takesArgs: false, rpc: "project_list", phase: "c1" },
-  { name: "current", help: "Show current project", takesArgs: false, rpc: "project_current", phase: "c1" },
-  { name: "create", help: "Create and select a project: /project create <id> [--name …]", takesArgs: true, rpc: "project_create", phase: "c1" },
-  { name: "register", help: PROJECT_REGISTER_HELP, takesArgs: true, rpc: "project_register", phase: "c1" },
-  { name: "switch", help: "Switch active project: /project switch <id>", takesArgs: true, rpc: "project_switch", phase: "c1" },
-  { name: "delete", help: "Delete a project: /project delete <id>", takesArgs: true, rpc: "project_delete", phase: "c1" },
-  { name: "import", help: "Import sources: /project import <id> <paths…>", takesArgs: true, rpc: "project_import", phase: "c2" },
-  { name: "init", help: "Initialize knowledge graph: /project init <id>", takesArgs: true, rpc: "project_init", phase: "c2" },
-  { name: "verify", help: "Verify knowledge: /project verify <id> <question>", takesArgs: true, rpc: "project_verify", phase: "c2" },
-  { name: "readiness", help: "Readiness report: /project readiness <id>", takesArgs: true, rpc: "project_readiness", phase: "c2" },
-  { name: "plan", help: "Generate research plan: /project plan <id> <goal>", takesArgs: true, rpc: "project_plan", phase: "c2" },
-  {
-    name: "run",
-    help: "Start the UMRS research loop: /project run <id> [--approve] [--max-iterations N]",
-    takesArgs: true,
-    rpc: "project_run",
-    phase: "c2",
-  },
-  { name: "cancel", help: "Cancel a lifecycle job: /project cancel <job-id>", takesArgs: true, rpc: "project_cancel_job", phase: "c2" },
-  {
-    name: "status",
-    help: "Project status summary (current project + ingested files / plan)",
-    takesArgs: true,
-    rpc: "project_status",
-    phase: "c2",
-  },
-  {
-    name: "findings",
-    help: "Verification findings: /project findings <id>",
-    takesArgs: true,
-    rpc: "project_findings",
-    phase: "c2",
-  },
-  {
-    name: "ingest",
-    help: "Ingest into named graph: /project ingest <id> --graph <name> [--url U…] [--file F…]",
-    takesArgs: true,
-    rpc: "project_ingest",
-    phase: "c2",
-  },
-  {
-    name: "session",
-    help: "Create research session: /project session <id> <goal> [--title T]",
-    takesArgs: true,
-    rpc: "project_session_create",
-    phase: "c2",
-  },
-];
-
-/** Companion /endpoint subcommands — slash-bar autocomplete only. */
-export const ENDPOINT_SUBCOMMANDS: Array<{
-  name: string;
-  help: string;
-  takesArgs: boolean;
-}> = [
-  { name: "list", help: "List active (ready/degraded) endpoints", takesArgs: false },
-  { name: "up", help: "Provision an endpoint", takesArgs: true },
-  { name: "down", help: "Tear down an endpoint", takesArgs: true },
-  { name: "status", help: "Show endpoint status", takesArgs: true },
-  { name: "help", help: "Show endpoint help", takesArgs: false },
-];
+  /** `keepLine`: the typed line names no command; it returns to the composer. */
+  | { kind: "error"; message: string; keepLine?: boolean };
 
 /** T5 (2026-09-19): teamup verbs as their own family — same grammar the
  * endpoint family uses (visible only when rows exist; never a deck-pair). */
@@ -205,6 +178,9 @@ const CODE_WORKBENCH_SUBS: SlashSubcommandEntry[] = [
   { name: "review", help: "Agentic code review (runs as a chat turn)", takesArgs: true },
   { name: "fix", help: "Agentic diagnose-and-fix loop (runs as a chat turn)", takesArgs: true },
 ];
+
+const RESEARCH_HELP = "Research loops: list|status|start|stop|session · publication <loop_id> <iteration> (stored Markdown + provenance)";
+const RESEARCH_SUBCOMMANDS = ["list", "status", "start", "stop", "session", "publication"];
 
 export function localSlashCommands(): SlashCommandEntry[] {
   const fromRegistry: SlashCommandEntry[] = getCommands()
@@ -878,7 +854,7 @@ export function localSlashCommands(): SlashCommandEntry[] {
     // the verb family is dispatched in wave-intercepts (bare/new/kill).
     {
       name: "term",
-      help: "Terminal pane — interactive shell docked right of chat (click to focus)",
+      help: "Terminal pane — interactive shell docked right of chat (F8 moves the keys in and out)",
       category: "ui",
       takesArgs: true,
       argsHint: "[new|kill|share [lines]]",
@@ -910,9 +886,11 @@ export function localSlashCommands(): SlashCommandEntry[] {
       name,
       // /loop is the research-loop verbs when live (dispatchManagedVerbs);
       // the picker said only "Open detail pane → loop" (2026-11-03).
-      help: name === "loop" ? opsText.LOOP_PICKER_HELP : `Open detail pane → ${view}`,
+      help: name === "loop" ? opsText.LOOP_PICKER_HELP : name === "research" ? RESEARCH_HELP : paneOpenHelp(view),
       category: "ui" as const,
-      takesArgs: false,
+      takesArgs: name === "research",
+      argsHint: name === "research" ? "[list|status|start|stop|session|publication <loop_id> <iteration>]" : undefined,
+      subcommands: name === "research" ? RESEARCH_SUBCOMMANDS : undefined,
       localRun: () => {
         actions.openPane(view);
       },
@@ -1301,14 +1279,27 @@ type ProjectCommandHandler = (
 
 /** A failed slash RPC; the server's recovery hint (401 → /login, …) rides
  * along on its own line (TUI audit r2 #28). */
-function slashError(err: unknown): SlashDispatchResult {
-  return { kind: "error", message: slashErrorText(err) };
+function slashError(err: unknown, what?: string): SlashDispatchResult {
+  return { kind: "error", message: slashErrorText(err, what) };
 }
 
-function slashErrorText(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
+/** `what` names the command that failed; with it the text is a plain
+ * sentence with a next step, the raw detail second (decision D6). */
+function slashErrorText(err: unknown, what?: string): string {
   const hint = bridgeErrorHint(err);
+  if (what) return plainErrorText(err, what, hint);
+  const message = err instanceof Error ? err.message : String(err);
   return hint ? `${message}\n  → ${hint}` : message;
+}
+
+/** A name that is no command: say so, offer the near names, keep the line. */
+function unknownCommand(name: string, catalog: SlashCommandEntry[]): SlashDispatchResult {
+  return { kind: "error", message: unknownCommandMessage(name, nearestCommands(name, catalog)), keepLine: true };
+}
+
+/** The merged catalog when it has loaded, else the local rows (sync). */
+export function cachedSlashCatalog(): SlashCommandEntry[] {
+  return catalogCache ?? localSlashCommands();
 }
 
 /** Subcommands that hint `/project <name> ` when invoked with no further args. */
@@ -1706,7 +1697,7 @@ async function dispatchProjectCommand(args: string): Promise<SlashDispatchResult
     const handler = PROJECT_RPC_HANDLERS[spec.rpc] ?? handleProjectLongOp;
     return await handler(bridge, spec, prep.tokens!);
   } catch (err) {
-    return slashError(err);
+    return slashError(err, `/project ${prep.spec!.name}`);
   }
 }
 
@@ -1862,6 +1853,36 @@ async function handleLoopMgmt(bridge: ProjectBridge, tokens: string[]): Promise<
     default:
       return handleLoopControl(verb, tokens);
   }
+}
+
+const RESEARCH_PUBLICATION_USAGE = "usage: /research publication <loop_id> <iteration>";
+
+/** Read one already-stored publication; never start or mutate a research loop. */
+async function researchPublication(args: string): Promise<SlashDispatchResult> {
+  const tokens = tokenizeSlashArgs(args);
+  const loopId = tokens[1];
+  const iterationText = tokens[2];
+  if (!loopId || !iterationText) return { kind: "error", message: RESEARCH_PUBLICATION_USAGE };
+  if (!/^\d+$/.test(iterationText)) {
+    return { kind: "error", message: `research publication: iteration must be a non-negative integer\n${RESEARCH_PUBLICATION_USAGE}` };
+  }
+  const iteration = Number(iterationText);
+  if (!Number.isSafeInteger(iteration)) {
+    return { kind: "error", message: `research publication: iteration must be a safe integer\n${RESEARCH_PUBLICATION_USAGE}` };
+  }
+  if (isOfflineBackend()) return { kind: "error", message: "research publication requires a live backend" };
+  try {
+    const payload = await rpc(getCompanionBridge(), "research_loop.publication", { loop_id: loopId, iteration }, 30_000);
+    if (payload.type === "research_loop_error") return { kind: "error", message: payload.message };
+    return researchPublicationNotice(payload);
+  } catch (err) {
+    return slashError(err);
+  }
+}
+
+function researchPublicationNotice(payload: ResearchLoopPublicationResult): SlashDispatchResult {
+  actions.sendSystemNotice(`${payload.title}\n\n${payload.body_md}\n\nProvenance: ${payload.content_uri}`);
+  return { kind: "handled" };
 }
 
 const LOOP_CONTROL_VERBS = new Set(["stop", "pause", "resume"]);
@@ -2489,7 +2510,11 @@ function usageRowLine(r: Record<string, unknown>): string {
   const prompt = typeof r.total_prompt_tokens === "number" ? `p=${r.total_prompt_tokens}` : "";
   const completion = typeof r.total_completion_tokens === "number" ? `c=${r.total_completion_tokens}` : "";
   const total = typeof r.total_tokens === "number" ? `Σ=${r.total_tokens}` : "";
-  return `  ${tupleJoin([model, prompt, completion, total])}`;
+  const cost = r.estimated_cost_usd;
+  const estimate = typeof cost === "number" && Number.isFinite(cost)
+    ? `est. cost $${cost.toFixed(6)}`
+    : "";
+  return `  ${tupleJoin([model, prompt, completion, total, estimate])}`;
 }
 
 // The ops verbs' texts are pure, in lib/ops-text.ts (the VS Code host prints
@@ -2869,6 +2894,9 @@ Object.assign(OWNER_OWNER_VERBS, {
 async function dispatchManagedVerbs(
   parsed: { name: string; args: string },
 ): Promise<SlashDispatchResult | null> {
+  if (parsed.name === "research" && parsed.args.trim().split(/\s+/, 1)[0]?.toLowerCase() === "publication") {
+    return researchPublication(parsed.args);
+  }
   if (parsed.name === "workflow") {
     const managed = await dispatchWorkflowManagement(parsed.args);
     if (managed) return managed;
@@ -2988,7 +3016,7 @@ async function bridgeDispatchSlash(parsed: { name: string; args: string }, line:
   applyBridgeStatePatch(patch);
   sendFollowUpTurns(stringList(result.follow_up_messages));
   if (!result.handled && lines.length === 0) {
-    return { kind: "error", message: `Command not handled: ${line.trim()}` };
+    return { kind: "error", message: notUnderstoodMessage(line, (await resolveCatalogEntry(parsed))?.subcommands) };
   }
   return { kind: "handled" };
 }
@@ -2996,16 +3024,6 @@ async function bridgeDispatchSlash(parsed: { name: string; args: string }, line:
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-}
-
-/** The project-context preamble sendChatMessage adds to the wire text; a
- * /retry hands the stored (wire) text back, and it must not be doubled. */
-const PROJECT_CONTEXT_PREFIX = "[Project context] ";
-
-function withoutProjectContext(text: string): string {
-  if (!text.startsWith(PROJECT_CONTEXT_PREFIX)) return text;
-  const cut = text.indexOf("\n\n");
-  return cut < 0 ? text : text.slice(cut + 2);
 }
 
 /**
@@ -3026,7 +3044,7 @@ async function dispatchViaCatalog(
 ): Promise<SlashDispatchResult> {
   const entry = await resolveCatalogEntry(parsed);
   if (!entry) {
-    return { kind: "error", message: `Unknown slash command: /${parsed.name}` };
+    return unknownCommand(parsed.name, await loadSlashCatalog());
   }
   if (needsArgPrompt(entry, parsed.args)) {
     return { kind: "insert", text: `/${entry.name} ` };
@@ -3036,7 +3054,7 @@ async function dispatchViaCatalog(
   try {
     return await bridgeDispatchSlash(parsed, line);
   } catch (err) {
-    return slashError(err);
+    return slashError(err, `/${entry.name}`);
   }
 }
 
@@ -3085,7 +3103,7 @@ export async function dispatchSlashCommand(rawLine: string): Promise<SlashDispat
   const waveHit = await applyWaveIntercepts(parsed);
   if (waveHit) return waveHit;
   const result = await dispatchParsedCommand(parsed, line);
-  return result ?? { kind: "error", message: `Unknown slash command: /${parsed.name}` };
+  return result ?? unknownCommand(parsed.name, cachedSlashCatalog());
 }
 
 export function resetSlashCatalogCache() {

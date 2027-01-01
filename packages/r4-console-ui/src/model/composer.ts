@@ -2,12 +2,14 @@
  * The composer's behaviour (plan sections 2.5 "Queue" and 2.7): Enter
  * sends, or queues while a turn runs; Shift+Enter is a newline (the
  * browser's own); Up on an empty composer takes back the last queued
- * message, then walks the history; Esc Esc stops the turn. Pure.
+ * message, then walks the history; Esc Esc stops the turn; one `/word`
+ * is a command of the mount or is not sent; a queued message can be
+ * withdrawn or taken back. Pure.
  * Task w1-04.
  */
 
 import { ESC_ESC_MS, HISTORY_MAX, isChord } from "../types";
-import type { ComposerEffect, ComposerEnv, ComposerKeyResult, ComposerState, KeyPress } from "../types";
+import type { ComposerEffect, ComposerEnv, ComposerIntent, ComposerKeyResult, ComposerState, KeyPress } from "../types";
 
 function unused(state: ComposerState): ComposerKeyResult {
   return { state, used: false };
@@ -24,9 +26,46 @@ function recordHistory(history: readonly string[], body: string): readonly strin
   return [...history, body].slice(-HISTORY_MAX);
 }
 
+/** One word after a slash: `/help`, `/Stop`. A path (`/home/x`) or a
+ * sentence (`/help me`) is not one. */
+const COMMAND_WORD = /^\/([A-Za-z][A-Za-z0-9-]*)$/;
+
+/** The lower-cased word of `body` when it is one `/word` and the mount has
+ * commands; undefined: `body` is a message. */
+function commandWord(body: string, commands: readonly string[] | undefined): string | undefined {
+  return commands === undefined ? undefined : COMMAND_WORD.exec(body)?.[1]?.toLowerCase();
+}
+
+/**
+ * What Enter does with `text` now, for the line under the input and the
+ * button beside it: `none` when it is blank; with `commands` given and
+ * `text` (trimmed) one `/word`: `command` when the lower-cased word is in
+ * `commands`, else `no-command`; otherwise `queue` while a turn runs,
+ * else `send`. It is what `composerKey` does on Enter.
+ */
+export function composerIntent(text: string, env: Pick<ComposerEnv, "running" | "commands">): ComposerIntent {
+  const body = text.trim();
+  if (body === "") return "none";
+  const name = commandWord(body, env.commands);
+  if (name !== undefined) return env.commands?.includes(name) === true ? "command" : "no-command";
+  return env.running ? "queue" : "send";
+}
+
+/** Enter on one `/word` when the mount has commands: an exact name runs
+ * (the input is emptied); any other is not sent and stays in the input.
+ * Never the nearest match. Undefined: the text is a message. */
+function commandEnter(state: ComposerState, body: string, env: ComposerEnv): ComposerKeyResult | undefined {
+  const name = commandWord(body, env.commands);
+  if (name === undefined) return undefined;
+  if (env.commands?.includes(name) !== true) return { state, used: true, effect: { kind: "no-command", typed: body } };
+  return { state: withoutBrowsing(state, { text: "", draft: "" }), used: true, effect: { kind: "command", name } };
+}
+
 function enter(state: ComposerState, env: ComposerEnv): ComposerKeyResult {
   const body = state.text.trim();
   if (body === "") return { state, used: true };
+  const command = commandEnter(state, body, env);
+  if (command !== undefined) return command;
   const effect: ComposerEffect = env.running ? { kind: "queued", text: body } : { kind: "send", text: body };
   const queued = env.running ? [...state.queued, body] : state.queued;
   const next = withoutBrowsing(state, {
@@ -107,6 +146,13 @@ export function composerInput(state: ComposerState, text: string): ComposerState
  *   `env.running` false: effect `{ kind: "send", text: body }`.
  *   `env.running` true: `body` is also appended to `queued` and the effect
  *   is `{ kind: "queued", text: body }`.
+ *   With `env.commands` given, a `body` that is one `/word` (a slash, a
+ *   letter, then letters, digits or `-`; nothing else) is never sent or
+ *   queued. Its lower-cased word is in `env.commands`: `text` and `draft`
+ *   become "", effect `{ kind: "command", name }`. It is not: `{ state,
+ *   used: true, effect: { kind: "no-command", typed: body } }` with
+ *   `state` itself, so the text stays in the input. `/home/x` and
+ *   `/help me` are messages.
  * - `ArrowUp`:
  *   1. `text` is "", not browsing, `queued` not empty: the LAST queued
  *      message is taken back: it becomes `text` and leaves `queued`.
@@ -148,6 +194,25 @@ export function composerKey(state: ComposerState, press: KeyPress, env: Composer
 export function takeQueued(state: ComposerState): { state: ComposerState; text?: string } {
   if (state.queued.length === 0) return { state };
   return { state: { ...state, queued: state.queued.slice(1) }, text: state.queued[0] };
+}
+
+/** The queued message at `index` is withdrawn: it leaves `queued` and is
+ * not sent. An index that names none: `state` itself. */
+export function removeQueued(state: ComposerState, index: number): ComposerState {
+  if (!Number.isInteger(index) || index < 0 || index >= state.queued.length) return state;
+  return { ...state, queued: state.queued.filter((_, at) => at !== index) };
+}
+
+/** The queued message at `index` is taken back into the input to be
+ * edited: it leaves `queued` and becomes `text`. Text already in the input
+ * is kept after it, on a new line (nothing typed is lost). Browsing ends.
+ * An index that names none: `state` itself. */
+export function editQueued(state: ComposerState, index: number): ComposerState {
+  const message = removeQueued(state, index) === state ? undefined : state.queued[index];
+  if (message === undefined) return state;
+  const typed = state.browsing === undefined ? state.text : state.draft;
+  const text = typed.trim() === "" ? message : `${message}\n${typed}`;
+  return withoutBrowsing(removeQueued(state, index), { text, draft: "" });
 }
 
 /** Effects a mount turns into commands; re-exported for its switch. */

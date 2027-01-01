@@ -1,7 +1,9 @@
 """MCP workflow tool surface checks."""
 
+from r4_contracts.workflows import WORKFLOW_MUTATION_OPERATIONS, WORKFLOW_OPERATIONS
+
 from r4_mcp.servers.platform import PlatformServer
-from r4_mcp.workflow_policy import load_policy
+from src.r4_mcp.workflow_policy import load_policy
 
 
 def test_mcp_policy_defaults_when_unconfigured():
@@ -18,6 +20,21 @@ def test_mcp_policy_missing_file_keeps_reads_enabled(monkeypatch, tmp_path):
     assert policy["describe"] is True
     assert policy["run"] is False
     assert policy["upload"] is False
+
+
+def test_malformed_policy_defaults_fail_closed(monkeypatch, tmp_path):
+    import json
+
+    malformed = tmp_path / "policy.json"
+    malformed.write_text(json.dumps({"version": "1", "defaults": None}), encoding="utf-8")
+    monkeypatch.setenv("R4_WORKFLOW_POLICY_FILE", str(malformed))
+
+    policy = load_policy()
+
+    assert set(policy) == set(WORKFLOW_OPERATIONS)
+    assert all(policy[operation] is False for operation in WORKFLOW_MUTATION_OPERATIONS)
+    read_only = set(WORKFLOW_OPERATIONS) - WORKFLOW_MUTATION_OPERATIONS
+    assert all(policy[operation] is True for operation in read_only)
 
 
 def test_platform_server_exposes_full_workflow_lifecycle():

@@ -6,6 +6,7 @@
  * renaming, or recursively walking the tree; the recursive read below reuses it.
  */
 
+import { HttpFailure } from "./format";
 import { gatewayFetch } from "./gateway";
 import { IncrementalSha256 } from "./sha256";
 
@@ -186,7 +187,7 @@ function parsePage(value: unknown): MediaTreePage {
 
 async function readPage(response: Response): Promise<MediaTreePage> {
   if (!response.ok) {
-    throw new Error(`file listing request failed: HTTP ${response.status}`);
+    throw new HttpFailure(`file listing request failed: HTTP ${response.status}`, response.status);
   }
   let body: unknown;
   try {
@@ -240,7 +241,8 @@ export const fetchMediaTree = listMediaTree;
  *
  * Objects retain their raw keys and metadata. Every child prefix is retained as
  * a directory entry and visited at most once, including when pages repeat a
- * prefix or a server response contains a cycle.
+ * prefix or a server response contains a cycle. Child prefixes must remain in
+ * the requested subtree; an outside prefix makes the listing malformed.
  */
 export async function listMediaTreeRecursive(
   bucket: string,
@@ -260,6 +262,9 @@ export async function listMediaTreeRecursive(
       entries.push({ ...object, bucket, is_dir: false });
     }
     for (const childPrefix of level.prefixes) {
+      if (!childPrefix.startsWith(prefix)) {
+        throw malformed("child prefix outside requested subtree");
+      }
       if (visited.has(childPrefix)) {
         continue;
       }

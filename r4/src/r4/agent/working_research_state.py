@@ -13,13 +13,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from .belief_state import BeliefState
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _section_or_default(data: dict[str, Any], key: str, default: Any) -> Any:
+    """Use an empty default for an omitted or explicit null section only."""
+    value = data.get(key)
+    return default if value is None else value
 
 
 # ── Data Classes ───────────────────────────────────────────────────
@@ -310,6 +316,7 @@ class WorkingResearchState:
                 "goals": self.program.goals,
                 "questions": self.program.questions,
                 "status": self.program.status,
+                "created_at": self.program.created_at.isoformat(),
             }
             if self.program
             else None,
@@ -350,3 +357,30 @@ class WorkingResearchState:
             "current_entropy": self.current_entropy,
             "last_synced_at": (self.last_synced_at.isoformat() if self.last_synced_at else None),
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "WorkingResearchState":
+        """Restore working state from a dictionary produced by :meth:`to_dict`."""
+        program_data = data.get("program")
+        if program_data and program_data.get("created_at"):
+            program_data = dict(program_data)
+            program_data["created_at"] = datetime.fromisoformat(program_data["created_at"])
+        return cls(
+            program=ResearchProgram(**program_data) if program_data else None,
+            questions={
+                question_id: ResearchQuestion(**question_data)
+                for question_id, question_data in _section_or_default(data, "questions", {}).items()
+            },
+            beliefs=BeliefState.from_dict(_section_or_default(data, "beliefs", {})),
+            reward_history=[
+                RewardEntry(**reward_data)
+                for reward_data in _section_or_default(data, "reward_history", [])
+            ],
+            budget=BudgetState(**_section_or_default(data, "budget", {})),
+            portfolio=PortfolioState(**_section_or_default(data, "portfolio", {})),
+            last_synced_at=(
+                datetime.fromisoformat(data["last_synced_at"])
+                if data.get("last_synced_at")
+                else None
+            ),
+        )

@@ -70,6 +70,13 @@ probes.
      source). The built-in `http://localhost:8080` is never recorded unless
      one of those two names it: a profile or repo TOML often kept it as the
      old prompt default. With nothing to record, the home stays unknown.
+     `r4 init --gateway-url URL` names the gateway of the next login: when it
+     stores no credential itself, the next login of that profile that names no
+     gateway goes to `URL`, not to the one recorded before or the one in
+     `R4_GATEWAY_URL` or `R4_SOURCE`. A login that only
+     finds a valid OIDC login keeps that one where it was made, and the CLI
+     says so. When `r4 init` itself stores a credential and the platform in use
+     named the OIDC login it replaces, that platform source moves to `URL` too.
   2. the `gateway_url` claim of the stored token;
   3. with `R4_GATEWAY_URL` set, the profile's `gateway_url` when it is a
      registered platform deployment and `R4_GATEWAY_URL` is another
@@ -205,6 +212,10 @@ r4 source add-ollama --use
 - `sources.json` is written in one atomic step, with mode 0600.
 - `r4 source list --json` shows `default_model` and `project` for each row. It
   shows `has_api_key`, never the key.
+- After [one login for every site](03-authentication.md#one-login-for-every-site),
+  r4 keeps a platform source for each site of the login service. The site's token is
+  in `tokens.json`, not in `sources.json`. If you remove such a source, the next
+  login or `r4 auth refresh` adds it again.
 - `r4 auth login`, `r4 login` and `r4 onboard` update the row whose URL they
   log in to. Since 2026-10-15 they keep every other field of it (the default
   model and project, OIDC, CURVE and tunnel settings).
@@ -472,7 +483,8 @@ You choose your chat model. Three client-side roles can additionally resolve
 to live `svc-*` platform aliases, even when chat uses your own public endpoint:
 
 - **decision**: plan/choice gates and `decision_evaluate` use `svc-decision`;
-- **fast**: sub-agents without an explicit model use `svc-fast`;
+- **fast**: sub-agents without an explicit model use `svc-fast` (review
+  sub-agents do not: they use your chat model, or `R4_REVIEW_MODEL`);
 - **vision**: VS Code describes an attached image with `svc-vision` when the
   chat model cannot read images.
 
@@ -498,7 +510,9 @@ those roles are actually served.
 
 Each registered **platform** source is an HPC site (its own gateway, login
 and project). One session can use all of them; nothing is copied between
-sites, and each site receives only its own credential.
+sites, and each site receives only its own credential. Where the gateway names a
+login service, [one login](03-authentication.md#one-login-for-every-site) adds
+these sources; elsewhere you add them and log in at each.
 
 ```bash
 r4 hpc sites            # every site: health, access mode, your account, scheduler, staged lane, GPU
@@ -516,6 +530,17 @@ bare id with the reason in brackets. `r4 hpc cancel|retry <id>` without
 action to the gateway of the site that runs it; when that site cannot be
 told it asks you to name it as `<id>@<site>`. `r4 hpc jobs` exits 1 when no
 site could be listed.
+
+**What a site has (2026-12-29).** `r4 hpc capabilities [site]` shows what each
+site measured about itself: partitions and their limits, one compute node of
+each surveyed partition, modules, tools and file systems (for example
+`r4 hpc capabilities examplehpc --partition gpu-a`). These facts grant
+nothing: the site's policy and UMRS decide what a job may ask. An entry that
+reads `?`, `not measured`, `not surveyed` or `pending` is unknown, not absent,
+and a site without a record says nothing about what it has. A site admin
+starts a new measurement with `r4 hpc checkup <site>` in their own terminal;
+the assistant cannot start one. See
+[Chapter 13](13-cli-reference.md#site-capabilities-2026-12-29).
 
 **In the agent.** With two or more sites, the agent receives the list with
 its first message (`<hpc_sites>`; refreshed every 15 minutes, every 30 s

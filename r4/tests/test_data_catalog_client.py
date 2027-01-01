@@ -41,6 +41,53 @@ def test_data_catalog_list_merges_ready_and_pending() -> None:
     assert client.get.call_count == 2
 
 
+def test_data_catalog_list_respects_limit_after_merging_states() -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    client.get = MagicMock(
+        side_effect=[
+            {
+                "results": [
+                    {"s3_key": "proj-1/a.csv", "state": "ready"},
+                    {"s3_key": "proj-1/b.csv", "state": "ready"},
+                    {"s3_key": "proj-1/c.csv", "state": "ready"},
+                ]
+            },
+            {
+                "results": [
+                    {"s3_key": "proj-1/d.csv", "state": "pending"},
+                    {"s3_key": "proj-1/e.csv", "state": "pending"},
+                    {"s3_key": "proj-1/a.csv", "state": "pending"},
+                ]
+            },
+        ]
+    )
+    catalog = DataCatalogClient(client)
+
+    items = catalog.list("proj-1", limit=2)
+
+    assert [item["s3_key"] for item in items] == [
+        "proj-1/a.csv",
+        "proj-1/b.csv",
+    ]
+    assert items[0]["state"] == "pending"
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_data_catalog_list_rejects_nonpositive_limit(limit: int) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    client.get.return_value = {"results": []}
+    catalog = DataCatalogClient(client)
+
+    with pytest.raises(R4Error, match="limit must be positive"):
+        catalog.list("proj-1", limit=limit)
+
+    client.get.assert_not_called()
+
+
 @pytest.mark.parametrize("malformed_state", ["ready", "pending"])
 @pytest.mark.parametrize(
     "malformed_results",
@@ -85,6 +132,48 @@ def test_data_catalog_search_builds_url() -> None:
     )
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_search_rejects_non_positive_limit_before_request(limit: int) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    catalog = DataCatalogClient(client)
+
+    with pytest.raises(R4Error, match="limit must be positive"):
+        catalog.search(limit=limit)
+
+    client.get.assert_not_called()
+
+
+@pytest.mark.parametrize("limit", [101, 1000])
+def test_search_rejects_limit_above_100_before_request(limit: int) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    catalog = DataCatalogClient(client)
+
+    with pytest.raises(R4Error, match="limit must be at most 100"):
+        catalog.search(limit=limit)
+
+    client.get.assert_not_called()
+
+
+@pytest.mark.parametrize("limit", [1, 100])
+def test_search_accepts_limit_bounds(limit: int) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    client.get.return_value = {"results": []}
+    catalog = DataCatalogClient(client)
+
+    catalog.search(query="batch", limit=limit)
+
+    client.get.assert_called_once_with(
+        "http://gateway/gw/catalog/search",
+        params={"q": "batch", "limit": limit},
+    )
+
+
 def test_data_catalog_stats_builds_url() -> None:
     client = MagicMock()
     client.config.gateway_url = "http://gateway"
@@ -122,5 +211,29 @@ def test_data_catalog_read_rejects_bad_source() -> None:
 
     with pytest.raises(Exception, match="source must be"):
         catalog.read("p/a.csv", source="bogus")
+
+    client.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("offset", "length", "message"),
+    [
+        (-1, 1, "offset must be non-negative"),
+        (0, 0, "length must be positive"),
+        (0, -1, "length must be positive"),
+    ],
+)
+def test_data_catalog_read_rejects_invalid_bounds(
+    offset: int,
+    length: int,
+    message: str,
+) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    catalog = DataCatalogClient(client)
+
+    with pytest.raises(R4Error, match=message):
+        catalog.read("p/a.csv", offset=offset, length=length)
 
     client.get.assert_not_called()

@@ -52,10 +52,28 @@
  * `form.version` only when it is not "" (no `version` key otherwise), and
  * `params.parameters` an object of every field whose value is not
  * `undefined`, keyed by name, in field order.
+ *
+ * ## 2026-12-24 (lane runs; audit WJ-05, WJ-06, WJ-07)
+ *
+ * - `withProject(form, project)`: the session's project; `formParams` sends
+ *   it as `project_id` (the form sent none, and the client fell back to the
+ *   configured project, which can differ from the session's).
+ * - `withDefinition(form, detail)`: the parameters the registered package
+ *   reads beyond its schema (`workflowRunSpec`: templates, built-ins,
+ *   `config.get("x")` in step code) become fields after the schema's, with
+ *   their default (which also gives the type of one no schema types) and
+ *   whether a run needs them; a workflow that reads
+ *   `input_files` gets the field `input files`. A name the form already has
+ *   is left as it is. Applying it twice adds nothing.
+ * - The `input files` field (`role: "inputFiles"`) is not a parameter: its
+ *   words, split at commas and blanks, are `params.input_files`; empty, the
+ *   key is absent.
  */
 
+import type { WorkflowDefinitionDetail } from "../../lib/workflow-def-types";
+import { type WorkflowParam, workflowRunSpec } from "../../lib/workflow-params";
 import { oneLine } from "../sessions/entry";
-import type { FieldType, RunField, RunForm, RunParamsResult } from "./types";
+import type { FieldType, RunField, RunForm, RunParams, RunParamsResult } from "./types";
 
 export type CoerceResult = { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -133,6 +151,49 @@ export function formFromDescribe(reply: unknown, name: string, version: string):
   };
 }
 
+/** `form` under the session's project (`""`: none). */
+export function withProject(form: RunForm, project: string): RunForm {
+  return project === "" ? form : { ...form, project };
+}
+
+/** The label of the field whose words are the run's `input_files`. */
+export const INPUT_FILES_FIELD = "input files";
+export const INPUT_FILES_HELP = "storage keys of the input files, separated by commas or blanks";
+
+function inferredHelp(param: WorkflowParam): string {
+  const stated = text(param.description);
+  if (stated !== "") return stated;
+  const readers = param.usedBy.map((one) => oneLine(one)).filter((one) => one !== "");
+  return readers.length === 0 ? "not in the schema: found in the definition" : `not in the schema: read by ${readers.join(", ")}`;
+}
+
+/** The type of a parameter no schema types: its default's (`config.get("workers", 2)`
+ * is a number, and a run must not send it back as the text "2"); text
+ * when it has none. */
+function typeOfDefault(value: unknown): FieldType {
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  return isObject(value) ? "object" : "string";
+}
+
+function inferredField(param: WorkflowParam): RunField {
+  const type = param.type === undefined ? typeOfDefault(param.default) : fieldType(param.type);
+  return { name: param.name, type, required: param.required, description: inferredHelp(param), value: defaultText(param.default) };
+}
+
+/** `form` with the fields the definition adds (see the header). `detail`
+ * null (the package could not be read): `form` as it is. */
+export function withDefinition(form: RunForm, detail: WorkflowDefinitionDetail | null): RunForm {
+  if (detail === null) return form;
+  const spec = workflowRunSpec(detail);
+  const known = new Set(form.fields.map((field) => field.name));
+  const inferred = spec.params.filter((param) => !known.has(param.name)).map(inferredField);
+  const hasFiles = form.fields.some((field) => field.role === "inputFiles");
+  const files: RunField[] = spec.readsInputFiles && !hasFiles ? [{ name: INPUT_FILES_FIELD, type: "string", required: false, description: INPUT_FILES_HELP, value: "", role: "inputFiles" }] : [];
+  return inferred.length + files.length === 0 ? form : { ...form, fields: [...form.fields, ...inferred, ...files] };
+}
+
 function failure(field: RunField, message: string): CoerceResult {
   return { ok: false, error: `${field.name} ${message}` };
 }
@@ -197,19 +258,32 @@ export function coerceField(field: RunField): CoerceResult {
   return COERCERS[field.type](field, value);
 }
 
+/** The words of the `input files` field: split at commas and blanks. */
+function inputFiles(form: RunForm): string[] {
+  const field = form.fields.find((one) => one.role === "inputFiles");
+  return field === undefined ? [] : field.value.split(/[\s,]+/u).filter((key) => key !== "");
+}
+
+/** What a run carries beside its parameters: the version, the project, the
+ * input files; each only when the form has one. */
+function runContext(form: RunForm): Partial<RunParams> {
+  const files = inputFiles(form);
+  return {
+    ...(form.version === "" ? {} : { version: form.version }),
+    ...(form.project ? { project_id: form.project } : {}),
+    ...(files.length === 0 ? {} : { input_files: files }),
+  };
+}
+
 export function formParams(form: RunForm): RunParamsResult {
   if (form.workflow === "") return { ok: false, error: "no workflow", field: 0 };
   const entries: [string, unknown][] = [];
   for (const [index, field] of form.fields.entries()) {
+    if (field.role === "inputFiles") continue;
     const result = coerceField(field);
     if (!result.ok) return { ok: false, error: result.error, field: index };
     if (result.value !== undefined) entries.push([field.name, result.value]);
   }
   // fromEntries defines own keys: a field named `__proto__` stays a parameter.
-  const params: RunParamsResult = {
-    ok: true,
-    params: { workflow_name: form.workflow, parameters: Object.fromEntries(entries) },
-  };
-  if (form.version !== "") params.params.version = form.version;
-  return params;
+  return { ok: true, params: { workflow_name: form.workflow, parameters: Object.fromEntries(entries), ...runContext(form) } };
 }

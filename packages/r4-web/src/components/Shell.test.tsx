@@ -1,114 +1,78 @@
 // @ts-expect-error -- the production tsconfig does not include Bun's test types.
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
-import {
-  PROJECT_SELECTION_CHANGE_EVENT,
-  PROJECT_STORAGE_KEY,
-  type ProjectSelectionChangeDetail,
-} from "../companion/project";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PROJECT_STORAGE_KEY } from "../companion/project";
+import { firstOffer, projectOptions, typedProject } from "./ProjectPicker";
+import { Shell } from "./Shell";
 
-declare const require: (id: string) => typeof import("react");
-
-interface TestElement {
-  type: unknown;
-  props: Record<string, any>;
-}
-
-const react = require("react");
-const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-const hookState: unknown[] = [];
-let hookCursor = 0;
-let storage: Storage;
-
-mock.module("react", () => ({
-  ...react,
-  useState: <T,>(initial: T | (() => T)) => {
-    const index = hookCursor++;
-    if (!(index in hookState)) {
-      hookState[index] = typeof initial === "function" ? (initial as () => T)() : initial;
-    }
-    const setState = (next: T | ((previous: T) => T)) => {
-      hookState[index] = typeof next === "function"
-        ? (next as (previous: T) => T)(hookState[index] as T)
-        : next;
-    };
-    return [hookState[index] as T, setState] as const;
-  },
-}));
-
-const { Shell } = await import("./Shell");
-
-function makeStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() { return values.size; },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    removeItem: (key) => values.delete(key),
-    setItem: (key, value) => values.set(key, value),
-  };
-}
-
-function findElement(
-  value: unknown,
-  predicate: (element: TestElement) => boolean,
-): TestElement | null {
-  if (!react.isValidElement(value)) return null;
-  const element = value as unknown as TestElement;
-  if (predicate(element)) return element;
-  for (const child of react.Children.toArray(element.props.children as ReactNode)) {
-    const found = findElement(child, predicate);
-    if (found) return found;
-  }
-  return null;
-}
-
-function renderShell() {
-  hookCursor = 0;
-  return Shell({ title: "Console", children: <p>Project content</p> });
-}
-
-const selectionEvents: CustomEvent<ProjectSelectionChangeDetail>[] = [];
-const recordSelection = (event: Event) => {
-  selectionEvents.push(event as CustomEvent<ProjectSelectionChangeDetail>);
-};
+let saved: string | null;
 
 beforeEach(() => {
-  storage = makeStorage();
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
-  hookState.length = 0;
-  selectionEvents.length = 0;
-  globalThis.addEventListener(PROJECT_SELECTION_CHANGE_EVENT, recordSelection);
+  saved = null;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => (key === PROJECT_STORAGE_KEY ? saved : null), setItem: () => undefined },
+  });
 });
 
-afterEach(() => {
-  globalThis.removeEventListener(PROJECT_SELECTION_CHANGE_EVENT, recordSelection);
-  if (originalStorage) {
-    Object.defineProperty(globalThis, "localStorage", originalStorage);
-  } else {
-    Reflect.deleteProperty(globalThis, "localStorage");
-  }
+const MINE = [
+  { id: "default", name: "" },
+  { id: "seismo-lab", name: "Seismology lab" },
+];
+
+describe("Shell", () => {
+  test("one title, one main area, and one field named Project holding the saved project", () => {
+    saved = "project-alpha";
+    const markup = renderToStaticMarkup(<Shell title="Console"><p>Project content</p></Shell>);
+    expect(markup.match(/<h1/g)).toHaveLength(1);
+    expect(markup.match(/<main/g)).toHaveLength(1);
+    expect(markup.match(/id="project-selector"/g)).toHaveLength(1);
+    expect(markup).toContain('<label for="project-selector">Project</label>');
+    // Until the list is here the field is a list of one: the saved project.
+    expect(markup).toMatch(/<select id="project-selector"[^>]*aria-busy="true"[^>]*><option value="project-alpha" selected="">project-alpha<\/option><\/select>/);
+    expect(markup).toContain('<p role="status" class="r4-project-note"></p>');
+    expect(markup).not.toContain('role="alert"');
+  });
 });
 
-describe("Shell project switcher", () => {
-  test("initializes the saved selection, persists changes, and notifies console surfaces", () => {
-    storage.setItem(PROJECT_STORAGE_KEY, "project-alpha");
-    let tree = renderShell();
-    let input = findElement(tree, (element) => element.props.id === "project-selector");
-    const label = findElement(tree, (element) => element.type === "label");
+describe("the project list", () => {
+  test("offers the person's projects, by name and id", () => {
+    expect(projectOptions(MINE, "seismo-lab")).toEqual([
+      { id: "default", label: "default" },
+      { id: "seismo-lab", label: "Seismology lab (seismo-lab)" },
+    ]);
+  });
 
-    expect(input?.props.value).toBe("project-alpha");
-    expect(label?.props.htmlFor).toBe("project-selector");
-    expect(label?.props.children).toBe("Project");
+  test("keeps a saved project that is not one of theirs, and says so", () => {
+    expect(projectOptions(MINE, "my-project")).toEqual([
+      { id: "my-project", label: "my-project (not in your projects)" },
+      { id: "default", label: "default" },
+      { id: "seismo-lab", label: "Seismology lab (seismo-lab)" },
+    ]);
+    expect(projectOptions([], "default")).toEqual([{ id: "default", label: "default (not in your projects)" }]);
+  });
 
-    input?.props.onChange({ target: { value: "project-beta" } });
-    tree = renderShell();
-    input = findElement(tree, (element) => element.props.id === "project-selector");
+  test("a name that only repeats the id is not shown twice", () => {
+    expect(projectOptions([{ id: "scratch", name: "scratch" }], "scratch")).toEqual([{ id: "scratch", label: "scratch" }]);
+  });
+});
 
-    expect(input?.props.value).toBe("project-beta");
-    expect(storage.getItem(PROJECT_STORAGE_KEY)).toBe("project-beta");
-    expect(selectionEvents).toHaveLength(1);
-    expect(selectionEvents[0].detail).toEqual({ projectId: "project-beta" });
+describe("a typed project (the list is unavailable)", () => {
+  test("is taken as typed, without the spaces around it", () => {
+    expect(typedProject("  project-beta ", "default")).toEqual({ kind: "change", id: "project-beta" });
+  });
+
+  test("an empty field is refused, and the same project is no change", () => {
+    expect(typedProject("   ", "default")).toEqual({ kind: "empty" });
+    expect(typedProject("", "default")).toEqual({ kind: "empty" });
+    expect(typedProject("default ", "default")).toEqual({ kind: "same" });
+  });
+});
+
+describe("the control a page starts with", () => {
+  test("is the one the last request ended with: the field stays a field when the list is unavailable", () => {
+    expect(firstOffer(null)).toEqual({ status: "loading" });
+    expect(firstOffer("unavailable")).toEqual({ status: "unavailable" });
+    expect(firstOffer(MINE)).toEqual({ status: "ready", projects: MINE });
   });
 });

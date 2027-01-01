@@ -85,6 +85,7 @@ _PLATFORM_TOOL_NAMES = frozenset(
     {
         "platform_health",
         "hpc_sites",
+        "hpc_capabilities",
         "list_models",
         "search_agentic",
         "search_docs",
@@ -106,6 +107,7 @@ _PLATFORM_TOOL_NAMES = frozenset(
         "kg_path",
         "kg_lineage",
         "kg_runs",
+        "kg_proposals",
     }
 )
 _PLATFORM_TOOL_PREFIXES = (

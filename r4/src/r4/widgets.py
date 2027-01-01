@@ -194,7 +194,7 @@ class ChatWidget:
 
     def __init__(
         self,
-        model: str = "rivault-gpt-oss-static",
+        model: str = "svc-chat",
         system_prompt: Optional[str] = None,
         client: Optional[Client] = None,
     ):
@@ -219,11 +219,7 @@ class ChatWidget:
     def client(self) -> Client:
         """Get or create client instance."""
         if self._client is None:
-            config = get_config()
-            self._client = Client(
-                gateway_url=config.gateway_url,
-                api_key=config.api_key,
-            )
+            self._client = Client(config=get_config())
         return self._client
 
     def chat(
@@ -374,11 +370,7 @@ class RAGWidget:
     def client(self) -> Client:
         """Get or create client instance."""
         if self._client is None:
-            config = get_config()
-            self._client = Client(
-                gateway_url=config.gateway_url,
-                api_key=config.api_key,
-            )
+            self._client = Client(config=get_config())
         return self._client
 
     def query(

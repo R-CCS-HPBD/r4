@@ -46,6 +46,7 @@ export class RemoteWatch {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private stopped = false;
+  private turnWasOpen = false;
   private readonly turnMs: number;
   private readonly idleMs: number;
 
@@ -59,8 +60,12 @@ export class RemoteWatch {
 
   /** Something changed: start ticking when there is something to watch. */
   arm(): void {
+    const turnOpen = this.ports.turnOpen();
+    if (!turnOpen) this.turnWasOpen = false;
     if (this.stopped || this.timer !== null || this.running || !this.wanted()) return;
-    const ms = this.ports.turnOpen() ? this.turnMs : this.idleMs;
+    const firstTurnTick = turnOpen && !this.turnWasOpen;
+    this.turnWasOpen = turnOpen;
+    const ms = firstTurnTick ? 0 : turnOpen ? this.turnMs : this.idleMs;
     this.timer = setTimeout(() => void this.tick(), ms);
     (this.timer as { unref?: () => void }).unref?.();
   }

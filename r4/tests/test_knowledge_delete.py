@@ -227,6 +227,23 @@ def test_delete_with_yes_prints_the_counts(fake_client, capsys):
     assert "⚠ object k2: failed — S3 refused" in out
 
 
+def test_a_removed_contribution_is_not_called_deleted(capsys):
+    """The server answers 200 with ``deleted: false`` while others hold it."""
+    from r4._cli.knowledge import print_delete_result
+    from r4.knowledge import ArtifactDeleteResult
+
+    print_delete_result(
+        ArtifactDeleteResult.from_dict(
+            {"artifact_id": "art-a", "project_id": "p1", "deleted": False, "counts": {"nodes": 2}}
+        )
+    )
+
+    out = capsys.readouterr().out
+    assert "Deleted" not in out
+    assert "Removed your contribution to artifact art-a" in out
+    assert "nodes           : 2" in out
+
+
 def test_delete_asks_and_a_no_deletes_nothing(fake_client, monkeypatch, capsys):
     prompts: list[str] = []
     monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "n")

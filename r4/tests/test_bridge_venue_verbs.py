@@ -292,6 +292,17 @@ class TestSources:
         assert rows["rccs"]["remote"] == "-" and rows["rccs"]["eligible"] is False
         assert "api_key" not in rows["openai-main"]
 
+    def test_list_remote_counts_a_login_as_a_credential(self, tmp_path, monkeypatch):
+        from r4.source import Source, SourceStore
+
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+        url = "https://gw.example"
+        SourceStore().add(Source(name="none", kind="platform", url=url))
+        SourceStore().add(Source(name="oidc", kind="platform", url=url, login_profile="mine"))
+        server, _, _, _ = _server(tmp_path, monkeypatch)
+        rows = server.source_list_remote({})["rows"]
+        assert [(r["has_api_key"], r["eligible"]) for r in rows] == [(False, False), (True, False)]
+
     def test_push_refusal_and_success(self, tmp_path, monkeypatch):
         from r4.source import Source, SourceStore
 

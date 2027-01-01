@@ -21,7 +21,7 @@ import time
 from argparse import ArgumentParser, Namespace, _SubParsersAction
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, BinaryIO, Iterator
 
 from ..files import FilesClient
 from .base import CommandHandler
@@ -88,8 +88,12 @@ class IntakeCommand(CommandHandler):
         )
         tree.add_argument(
             "--ext",
+            action="append",
             metavar="SUFFIX",
-            help="Retain only files with this suffix, case-insensitively (for example .mp4)",
+            help=(
+                "Retain only files with this suffix, case-insensitively "
+                "(repeatable; for example .mp4)"
+            ),
         )
         status = verbs.add_parser(
             "status",
@@ -170,6 +174,12 @@ class IntakeCommand(CommandHandler):
             action="store_true",
             help="Preview verified, resumable, and pending files without transferring bytes",
         )
+        push.add_argument(
+            "--transfer",
+            choices=("auto", "relay", "direct"),
+            default="auto",
+            help="Upload transfer: auto uses direct when allowed, relay always uses UMRS",
+        )
         return parser
 
     def handle(self, args: Namespace) -> int:
@@ -211,6 +221,7 @@ def _push(args: Namespace) -> int:
             args.batch,
             as_json=as_json,
             dry_run=dry_run,
+            transfer=args.transfer,
         )
     except Exception as exc:  # noqa: BLE001 - gateway errors become clean CLI errors
         print(f"Error: intake push setup failed: {exc}", file=sys.stderr)
@@ -265,6 +276,7 @@ def _push_entries(
     *,
     as_json: bool = False,
     dry_run: bool = False,
+    transfer: str = "relay",
 ) -> int:
     root_label = root.name or "root"
     states = _lookup_states(client, bucket, entries, root_label=root_label, batch_id=batch)
@@ -283,7 +295,16 @@ def _push_entries(
             as_json=as_json,
         )
     return _upload_entries(
-        client, root, entries, bucket, root_label, batch, states, manifests, as_json=as_json
+        client,
+        root,
+        entries,
+        bucket,
+        root_label,
+        batch,
+        states,
+        manifests,
+        as_json=as_json,
+        transfer=transfer,
     )
 
 
@@ -298,13 +319,14 @@ def _upload_entries(
     manifests: dict[str, list[dict[str, Any]]],
     *,
     as_json: bool,
+    transfer: str = "relay",
 ) -> int:
     failed = False
     results: list[dict[str, str]] = []
     for entry in entries:
         path = entry["path"]
         status, result_failed = _push_entry_result(
-            client, root, entry, bucket, root_label, batch, manifests, states
+            client, root, entry, bucket, root_label, batch, manifests, states, transfer
         )
         if as_json:
             results.append({"path": path, "status": status})
@@ -324,10 +346,11 @@ def _push_entry_result(
     batch: str | None,
     manifests: dict[str, list[dict[str, Any]]],
     states: dict[str, str],
+    transfer: str = "relay",
 ) -> tuple[str, bool]:
     if states.get(entry["path"]) == "present_verified":
         return "present_verified", False
-    return _push_one(client, root, entry, bucket, root_label, batch, manifests)
+    return _push_one(client, root, entry, bucket, root_label, batch, manifests, transfer)
 
 
 def _print_push_results(root: Path, results: list[dict[str, str]], *, as_json: bool) -> None:
@@ -417,6 +440,7 @@ def _push_one(
     root_label: str,
     batch: str | None,
     manifests: dict[str, list[dict[str, Any]]],
+    transfer: str = "relay",
 ) -> tuple[str, bool]:
     try:
         result = push_entry(
@@ -429,6 +453,7 @@ def _push_one(
             resume_manifest=_matching_manifest(
                 manifests, entry, bucket, root_label=root_label, batch_id=batch
             ),
+            transfer=transfer,
         )
         return _push_result_status(_settle_upload(client, result))
     except Exception as exc:  # noqa: BLE001 - report this file and continue the batch
@@ -803,10 +828,35 @@ def _is_regular_file(path: Path) -> bool:
     return stat.S_ISREG(path.lstat().st_mode)
 
 
+def _open_regular_for_hash(path: Path) -> BinaryIO:
+    """Open a regular file without following a final symlink."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow and not _is_regular_file(path):
+        raise ValueError(f"intake entry is not a regular file: {path}")
+    descriptor = os.open(path, os.O_RDONLY | nofollow)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"intake entry is not a regular file: {path}")
+        if not nofollow:
+            current = path.lstat()
+            if not stat.S_ISREG(current.st_mode) or (
+                current.st_dev,
+                current.st_ino,
+            ) != (opened.st_dev, opened.st_ino):
+                raise ValueError(f"intake entry changed while opening: {path}")
+        stream = os.fdopen(descriptor, "rb")
+        descriptor = -1
+        return stream
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 def _describe_file(path: Path, relative_path: str) -> dict[str, Any]:
     digest = hashlib.sha256()
     size = 0
-    with path.open("rb") as stream:
+    with _open_regular_for_hash(path) as stream:
         while chunk := stream.read(_READ_CHUNK_BYTES):
             digest.update(chunk)
             size += len(chunk)

@@ -1,7 +1,7 @@
 /**
  * R4 Language Model Chat Provider.
  *
- * Registers R4 Platform LLM endpoints (served through the Gateway
+ * Registers UMRS Platform LLM endpoints (served through the Gateway
  * OpenAI-compatible /gw/llm/* routes) as native VS Code language models.
  * This makes them selectable in the Copilot chat/edit/agent model picker.
  *
@@ -136,7 +136,7 @@ function buildModelDetail(sourceLabel: string, sourceKind: "platform" | "public"
   if (sourceKind === "public") {
     return named ? `R4 Public (${sourceLabel})` : "R4 Public";
   }
-  return named ? `R4 Platform (${sourceLabel})` : "R4 Platform";
+  return named ? `UMRS Platform (${sourceLabel})` : "UMRS Platform";
 }
 
 function lower(value: unknown): string {

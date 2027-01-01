@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { displayWidth } from "../../../r4-console-core/src/lib/markdown-wrap";
 import { type Row, rowText, spansText } from "../../../r4-console-core/src/render/index";
 import { type TaskSections, sectionLines } from "../../../r4-console-core/src/tasks/index";
-import { filterRow, panelLines, panelRows } from "../../src/shell2/tasks/panel";
+import { filterRow, headRows, panelLines, panelRows } from "../../src/shell2/tasks/panel";
 import type { PanelInput } from "../../src/shell2/tasks/types";
 import { Log, MIN, NOW, fold, scenario, sectionsOf } from "./fixtures";
 
@@ -106,6 +106,20 @@ describe("panelRows, a page", () => {
     ]);
   });
 
+  test("a filter that asks for workflows says where they are listed (UX review 2026-12-30, persona-08)", () => {
+    // No task of the list matches (the fixture's workflow run is left out).
+    const unmatched = sectionsOf(scenario(), "zzz");
+    expect(panelLines(input({ sections: unmatched, filter: "workflow" })).map((line) => line.text)).toEqual([
+      ' · no task matches "workflow"',
+      " · /workflows lists the workflows",
+    ]);
+    // A drawer cuts neither line's start; any other filter has one line.
+    const drawer = panelLines(input({ sections: unmatched, filter: "wor", mode: "drawer", width: 38 }));
+    expect(drawer.map((line) => line.text)).toEqual([' · no task matches "wor"', " · /workflows lists the workflows"]);
+    expect(panelLines(input({ sections: unmatched, filter: "wo" }))).toHaveLength(1);
+    expect(panelLines(input({ sections: unmatched, filter: "works" }))).toHaveLength(1);
+  });
+
   test("the empty line is dim", () => {
     const rows = panelRows(input({ sections: sectionsOf(fold(new Log("s1"))), height: 3 }));
     expect(rows[0]!.spans).toEqual([{ text: " · no tasks", style: "dim" }]);
@@ -144,34 +158,40 @@ describe("panelRows, a drawer and a dock", () => {
     expect(rows.every((row) => row.region === "thread")).toBe(true);
   });
 
-  test("the head names the region and how to filter", () => {
-    const head = panelRows(input({ mode: "drawer", width: 40, height: 16 }))[0]!;
-    expect(spansText(head.spans)).toBe(`│ Tasks${" ".repeat(19)}type to filter`);
-    expect(displayWidth(spansText(head.spans))).toBe(40);
+  // UX review 2026-12-30 (rubric-27): the filter has a row of its own, as
+  // on every page; the title carried `type to filter` at its right.
+  test("the head names the region; the row under it is the filter row of every list", () => {
+    const [head, filter] = panelRows(input({ mode: "drawer", width: 40, height: 16 })) as [Row, Row];
+    expect(spansText(head.spans)).toBe("│ Tasks");
     expect(head.spans[1]).toEqual({ text: " Tasks", style: "bold" });
-    expect(head.spans.at(-1)).toEqual({ text: "type to filter", style: "dim" });
+    expect(spansText(filter.spans)).toBe("│ › type to filter");
+    expect(filter.spans.slice(1)).toEqual(filterRow("", 39).spans);
+    expect(filter.spans.at(-1)).toEqual({ text: "type to filter", style: "dim" });
   });
 
-  test("the head shows the filter once there is one", () => {
-    const head = panelRows(input({ mode: "dock", width: 44, height: 16, filter: "fit" }))[0]!;
-    expect(spansText(head.spans)).toBe(`│ Tasks${" ".repeat(32)}/ fit`);
-    expect(head.spans.at(-1)).toEqual({ text: "/ fit", style: "dim" });
+  test("the filter row shows the filter once there is one", () => {
+    const [head, filter] = panelRows(input({ mode: "dock", width: 44, height: 16, filter: "fit" })) as [Row, Row];
+    expect(spansText(head.spans)).toBe("│ Tasks");
+    expect(spansText(filter.spans)).toBe("│ › fit");
+    expect(headRows({ mode: "dock" })).toBe(2);
+    expect(headRows({ mode: "page" })).toBe(0);
   });
 
   test("the lines follow the head, then the border alone", () => {
     const rows = panelRows(input({ mode: "drawer", width: 40, height: 16, cursor: 2 }));
     const all = sectionLines(SECTIONS, 39, { now: NOW, cursor: 2 });
-    expect(texts(rows).slice(1, 13)).toEqual(all.map((line) => `│${line}`));
-    expect(rows.slice(13).map((row) => row.spans)).toEqual([[{ text: "│", style: "border" }], [{ text: "│", style: "border" }], [{ text: "│", style: "border" }]]);
-    expect(rows[2]!.spans[1]!.style).toBe("needsYou");
-    expect(rows[1]!.spans[1]!.style).toBe("bold");
+    expect(texts(rows).slice(2, 14)).toEqual(all.map((line) => `│${line}`));
+    expect(rows.slice(14).map((row) => row.spans)).toEqual([[{ text: "│", style: "border" }], [{ text: "│", style: "border" }]]);
+    expect(rows[3]!.spans[1]!.style).toBe("needsYou");
+    expect(rows[2]!.spans[1]!.style).toBe("bold");
   });
 
   test("the window: the head stays, the list moves", () => {
     const all = sectionLines(SECTIONS, 43, { now: NOW });
     const rows = panelRows(input({ mode: "dock", width: 44, height: 5, start: 6 }));
     expect(rowText(rows[0]!)).toContain("Tasks");
-    expect(texts(rows).slice(1)).toEqual(all.slice(6, 10).map((line) => `│${line}`));
+    expect(texts(rows)[1]).toBe("│ › type to filter");
+    expect(texts(rows).slice(2)).toEqual(all.slice(6, 9).map((line) => `│${line}`));
   });
 
   test("a region one row high is the head", () => {

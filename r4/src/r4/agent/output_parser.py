@@ -185,7 +185,7 @@ class LLMParser(OutputParser):
     def __init__(
         self,
         client: Any = None,
-        model: str = "rivault-gpt-oss-static",
+        model: str = "svc-chat",
         max_output_chars: int = 8000,
     ) -> None:
         self._client = client

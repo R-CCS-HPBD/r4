@@ -139,6 +139,8 @@ class ExperimentResults:
     log_uri: Optional[str] = None
     raw_status: str = ""
     completed_at: Optional[datetime] = None
+    commit_attempt_id: Optional[str] = None
+    result_manifest: Optional[Dict[str, Any]] = None
 
     @property
     def succeeded(self) -> bool:
@@ -149,9 +151,11 @@ class ExperimentResults:
             "exit_code": self.exit_code,
             "stdout_summary": self.stdout_summary,
             "parsed_outputs": self.parsed_outputs,
+            "result_manifest": self.result_manifest,
             "artifacts": self.artifacts,
             "resource_usage": self.resource_usage,
             "log_uri": self.log_uri,
+            "commit_attempt_id": self.commit_attempt_id,
             "raw_status": self.raw_status,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
         }
@@ -165,9 +169,11 @@ class ExperimentResults:
             exit_code=data.get("exit_code", -1),
             stdout_summary=data.get("stdout_summary", ""),
             parsed_outputs=data.get("parsed_outputs", {}),
+            result_manifest=data.get("result_manifest"),
             artifacts=data.get("artifacts", []),
             resource_usage=data.get("resource_usage", {}),
             log_uri=data.get("log_uri"),
+            commit_attempt_id=data.get("commit_attempt_id"),
             raw_status=data.get("raw_status", ""),
             completed_at=completed_at,
         )
@@ -431,6 +437,15 @@ class ExperimentRunner:
             raise RuntimeError(f"Failed to fetch job {experiment.job_id}: {exc}") from exc
 
         results = self._parse_job_results(job)
+        try:
+            receipt = self._client.jobs.receipt(experiment.job_id)
+        except Exception as exc:
+            logger.debug("Could not collect receipt for job %s: %s", experiment.job_id, exc)
+        else:
+            if isinstance(receipt, dict):
+                manifest = receipt.get("result_manifest")
+                if isinstance(manifest, dict):
+                    results.result_manifest = manifest
         experiment.results = results
         if experiment.status.is_terminal and experiment.completed_at is None:
             experiment.completed_at = datetime.now(timezone.utc)
@@ -548,6 +563,7 @@ class ExperimentRunner:
         results = ExperimentResults(
             raw_status=job.status,
             exit_code=0 if job.status == "completed" else 1,
+            commit_attempt_id=job.commit_attempt_id,
         )
 
         # Extract commit attempt details

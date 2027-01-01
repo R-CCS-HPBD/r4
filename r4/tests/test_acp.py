@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -886,6 +887,10 @@ def test_ask_user_thread_mapping_cleared_on_end_chat() -> None:
 _ACP_SERVING = {"v": 1, "unavailable": "record_not_in_memory"}
 
 
+def _return_manifest(_execution_id: str, manifest: dict[str, Any]) -> dict[str, Any]:
+    return manifest
+
+
 def _fake_workflow_client() -> Any:
     def _status(execution_id: str, status: str = "running") -> SimpleNamespace:
         return SimpleNamespace(
@@ -942,6 +947,7 @@ def _fake_workflow_client() -> Any:
             error=None,
         ),
         get_result_manifest=_get_result_manifest,
+        complete_result_manifest=_return_manifest,
         cancel=lambda execution_id: _status(execution_id, "cancelled"),
         approve_gate=lambda execution_id, step_name, **kwargs: _status(
             execution_id, "waiting_gate"
@@ -970,6 +976,40 @@ def test_workflows_list_serializes_definitions() -> None:
     assert result["count"] == 1
     assert result["workflows"][0]["workflow_name"] == "demo-wf"
     assert result["workflows"][0]["tags"] == ["lab"]
+
+
+def test_workflows_executions_list_filters_and_paginates() -> None:
+    calls: list[dict[str, Any]] = []
+    page = {
+        "status": "ok",
+        "count": 1,
+        "executions": [{"execution_id": "exec-1", "status": "running"}],
+        "next_cursor": "next-page",
+        "summary": {"total": 2, "by_status": {"running": 1}, "by_type": {"demo": 2}},
+    }
+
+    def list_executions(query: dict[str, Any]) -> dict[str, Any]:
+        calls.append(query)
+        return page
+
+    client = SimpleNamespace(workflows=SimpleNamespace(list_executions=list_executions))
+    server = _studio_server(client)
+    filters = {
+        "status": "running",
+        "fields": "execution_id,status",
+        "summary": True,
+        "limit": 2,
+        "cursor": "opaque-cursor",
+    }
+
+    result = invoke(server, "workflows/executions", filters)[-1]["result"]
+
+    assert result == page
+    assert calls == [filters]
+
+    invoke(server, "workflows/executions", {})
+
+    assert calls[-1] == {"limit": 50}
 
 
 def test_workflows_trigger_status_detail_and_results() -> None:
@@ -1037,6 +1077,56 @@ def test_workflows_trigger_wait_includes_native_result_manifest() -> None:
     }
     assert waited[-1]["result"]["result_manifest"] is client.result_manifest
     assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_results_native_reads_every_manifest_page() -> None:
+    from unittest.mock import MagicMock
+
+    client = _fake_workflow_client()
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-1",
+        "outputs": [{"bucket": "project-output", "key": "runs/exec-1/first.csv"}],
+        "next_cursor": "page-2",
+    }
+    complete_manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-1",
+        "outputs": [
+            {"bucket": "project-output", "key": "runs/exec-1/first.csv"},
+            {"bucket": "project-output", "key": "runs/exec-1/second.csv"},
+        ],
+        "next_cursor": None,
+    }
+    client.workflows.get_result_manifest = MagicMock(return_value=first_page)
+    client.workflows.complete_result_manifest = MagicMock(return_value=complete_manifest)
+    client.workflows.trigger = lambda _name, **_kwargs: SimpleNamespace(
+        execution_id="exec-1",
+        workflow_name="demo-wf",
+        workflow_id="demo-wf",
+        status="completed",
+        artifacts=[],
+        outputs={"ok": True},
+        error=None,
+    )
+    server = _studio_server(client)
+
+    waited = invoke(
+        server,
+        "workflows/trigger",
+        {"workflow_name": "demo-wf", "wait": True},
+    )[-1]["result"]
+    native = invoke(
+        server,
+        "workflows/results",
+        {"execution_id": "exec-1", "native": True},
+        request_id=2,
+    )[-1]["result"]
+
+    assert waited["result_manifest"] == complete_manifest
+    assert native == complete_manifest
+    assert client.workflows.complete_result_manifest.call_count == 2
+    client.workflows.complete_result_manifest.assert_called_with("exec-1", first_page)
 
 
 def test_workflows_trigger_wait_omits_missing_native_manifest() -> None:
@@ -1151,6 +1241,7 @@ def test_workflows_results_returns_native_manifest(monkeypatch) -> None:
     }
     workflows = SimpleNamespace(
         get_result_manifest=MagicMock(return_value=manifest),
+        complete_result_manifest=MagicMock(side_effect=_return_manifest),
         get_results=MagicMock(side_effect=AssertionError("legacy results must not be read")),
     )
     serializer = MagicMock(side_effect=AssertionError("legacy serializer must not be used"))
@@ -1187,6 +1278,7 @@ def test_workflows_results_native_downloads_to_requested_destination(tmp_path) -
     downloaded = [destination / "runs/exec-native/result.csv"]
     workflows = SimpleNamespace(
         get_result_manifest=MagicMock(return_value=manifest),
+        complete_result_manifest=MagicMock(side_effect=_return_manifest),
         download_result_outputs=MagicMock(return_value=downloaded),
         get_results=MagicMock(side_effect=AssertionError("legacy results must not be read")),
     )
@@ -1718,10 +1810,455 @@ def test_knowledge_graph_content_passthrough() -> None:
     result = output[-1]["result"]
     assert result["graph_id"] == "g-abc"
     assert result["nodes"][0]["type"] == "finding"
-    assert calls[0]["node_limit"] == 200
+
+    bounded = invoke(
+        server,
+        "knowledge/graph_content",
+        {"graph_id": "g-abc", "node_limit": 1000, "edge_limit": 2000},
+        request_id=13,
+    )
+    assert bounded[-1]["result"] == result
+    assert calls == [
+        {"graph_id": "g-abc", "node_limit": 200, "edge_limit": 400},
+        {"graph_id": "g-abc", "node_limit": 1000, "edge_limit": 2000},
+    ]
 
     missing = invoke(server, "knowledge/graph_content", {}, request_id=12)
     assert missing[-1]["error"]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({"graph_id": "g-abc", "node_limit": "100"}, id="node-string"),
+        pytest.param({"graph_id": "g-abc", "node_limit": 1.5}, id="node-float"),
+        pytest.param({"graph_id": "g-abc", "node_limit": True}, id="node-boolean"),
+        pytest.param({"graph_id": "g-abc", "node_limit": 0}, id="node-zero"),
+        pytest.param({"graph_id": "g-abc", "node_limit": -1}, id="node-negative"),
+        pytest.param({"graph_id": "g-abc", "node_limit": 1001}, id="node-over-limit"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": "400"}, id="edge-string"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": 1.5}, id="edge-float"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": False}, id="edge-boolean"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": 0}, id="edge-zero"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": -1}, id="edge-negative"),
+        pytest.param({"graph_id": "g-abc", "edge_limit": 2001}, id="edge-over-limit"),
+    ],
+)
+def test_knowledge_graph_content_rejects_unbounded_limits(params: dict[str, Any]) -> None:
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    knowledge = SimpleNamespace(
+        graph_content=lambda *args, **kwargs: calls.append((args, kwargs)) or {}
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    output = invoke(server, "knowledge/graph_content", params)
+
+    name = "edge_limit" if "edge_limit" in params else "node_limit"
+    maximum = 2000 if name == "edge_limit" else 1000
+    assert output[-1]["error"] == {
+        "code": -32602,
+        "message": f"{name} must be an integer from 1 to {maximum}",
+    }
+    assert calls == []
+
+
+def test_knowledge_graph_discovery_reads_are_bounded() -> None:
+    neighbors_page = {
+        "graph_id": "g-1",
+        "node_id": "n-1",
+        "neighbors": [{"node_id": "n-2"}],
+        "offset": 2,
+        "limit": 3,
+        "next_cursor": 5,
+    }
+    find_page = {
+        "graph_id": "g-1",
+        "rows": [{"id": "n-2"}],
+        "limit": 1,
+        "next_cursor": "find-page-2",
+    }
+    knowledge = SimpleNamespace(
+        graph_neighbors=Mock(return_value=neighbors_page),
+        graph_find=Mock(return_value=find_page),
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    neighbors = invoke(
+        server,
+        "knowledge/graph_neighbors",
+        {
+            "graph_id": "g-1",
+            "node_id": "n-1",
+            "rel": "r4:relatedTo",
+            "direction": "outgoing",
+            "node_type": "concept",
+            "collapse": "neighbor",
+            "offset": 2,
+            "limit": 3,
+        },
+        request_id=31,
+    )
+    assert neighbors[-1] == {"jsonrpc": "2.0", "id": 31, "result": neighbors_page}
+    knowledge.graph_neighbors.assert_called_once_with(
+        "g-1",
+        "n-1",
+        rel="r4:relatedTo",
+        direction="outgoing",
+        node_type="concept",
+        collapse="neighbor",
+        offset=2,
+        limit=3,
+    )
+
+    where = [{"attribute": "r4:score", "name": "ge", "value": 0.5}]
+    related = {"node": "n-root", "rel": "r4:derivedFrom", "direction": "outgoing"}
+    found = invoke(
+        server,
+        "knowledge/graph_find",
+        {
+            "graph_id": "g-1",
+            "class_name": "r4:Dataset",
+            "q": "needle",
+            "node_type": "concept",
+            "where": where,
+            "related": related,
+            "cols": ["id", "label"],
+            "sort": "-r4:score",
+            "limit": 1,
+            "cursor": "find-page-1",
+        },
+        request_id=32,
+    )
+    assert found[-1] == {"jsonrpc": "2.0", "id": 32, "result": find_page}
+    knowledge.graph_find.assert_called_once_with(
+        "g-1",
+        class_name="r4:Dataset",
+        q="needle",
+        node_type="concept",
+        where=where,
+        related=related,
+        cols=["id", "label"],
+        sort="-r4:score",
+        limit=1,
+        cursor="find-page-1",
+    )
+
+    knowledge.graph_neighbors.reset_mock()
+    knowledge.graph_find.reset_mock()
+    invoke(server, "knowledge/graph_neighbors", {"graph_id": "g-1", "node_id": "n-1"})
+    invoke(server, "knowledge/graph_find", {"graph_id": "g-1"})
+    assert knowledge.graph_neighbors.call_args == call("g-1", "n-1")
+    assert knowledge.graph_find.call_args == call("g-1")
+
+    knowledge.graph_neighbors.reset_mock()
+    knowledge.graph_find.reset_mock()
+    invalid_calls = (
+        ("knowledge/graph_neighbors", {"graph_id": "g-1", "node_id": "n-1", "offset": -1}),
+        ("knowledge/graph_neighbors", {"graph_id": "g-1", "node_id": "n-1", "limit": 101}),
+        ("knowledge/graph_find", {"graph_id": "g-1", "limit": 0}),
+        ("knowledge/graph_find", {"graph_id": "g-1", "limit": 51}),
+        ("knowledge/graph_find", {"graph_id": "g-1", "include_invalidated": True}),
+    )
+    for method, params in invalid_calls:
+        response = invoke(server, method, params)
+        assert response[-1]["error"]["code"] == -32602
+    knowledge.graph_neighbors.assert_not_called()
+    knowledge.graph_find.assert_not_called()
+
+
+def test_knowledge_graph_node_and_path_passthrough() -> None:
+    calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+    node_payload = {"node": {"id": "n-1"}, "edges": [{"id": "e-1"}]}
+    path_payload = {"paths": [{"nodes": ["n-1", "n-2"]}], "truncated": False}
+
+    def graph_node(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(("node", args, kwargs))
+        return node_payload
+
+    def graph_path(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(("path", args, kwargs))
+        return path_payload
+
+    def graph_content(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise AssertionError("bounded reads must not fall back to graph_content")
+
+    knowledge = SimpleNamespace(
+        graph_node=graph_node, graph_path=graph_path, graph_content=graph_content
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    node = invoke(
+        server,
+        "knowledge/graph_node",
+        {"graph_id": "g-1", "node_id": "n-1", "rels": ["uses", "derives"]},
+        request_id=21,
+    )
+    path = invoke(
+        server,
+        "knowledge/graph_path",
+        {
+            "graph_id": "g-1",
+            "source": "n-1",
+            "target": "n-2",
+            "rels": "uses,derives",
+            "direction": "outgoing",
+            "max_depth": 3,
+        },
+        request_id=22,
+    )
+
+    assert node[-1] == {"jsonrpc": "2.0", "id": 21, "result": node_payload}
+    assert path[-1] == {"jsonrpc": "2.0", "id": 22, "result": path_payload}
+    assert calls == [
+        ("node", ("g-1", "n-1"), {"rels": ["uses", "derives"]}),
+        (
+            "path",
+            ("g-1", "n-1", "n-2"),
+            {"rels": "uses,derives", "direction": "outgoing", "max_depth": 3},
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "params", "message"),
+    [
+        ("knowledge/graph_node", {"node_id": "n-1"}, "graph_id must be a non-empty string"),
+        ("knowledge/graph_node", {"graph_id": "g-1"}, "node_id must be a non-empty string"),
+        (
+            "knowledge/graph_node",
+            {"graph_id": "g-1", "node_id": "n-1", "rels": "uses"},
+            "rels must be an array of at most 8 strings",
+        ),
+        (
+            "knowledge/graph_node",
+            {"graph_id": "g-1", "node_id": "n-1", "rels": [f"r{i}" for i in range(9)]},
+            "rels must be an array of at most 8 strings",
+        ),
+        (
+            "knowledge/graph_path",
+            {"source": "n-1", "target": "n-2"},
+            "graph_id must be a non-empty string",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "target": "n-2"},
+            "source must be a non-empty string",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "source": "n-1"},
+            "target must be a non-empty string",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "source": "n-1", "target": "n-2", "rels": ""},
+            "rels must contain 1 to 8 relation names",
+        ),
+        (
+            "knowledge/graph_path",
+            {
+                "graph_id": "g-1",
+                "source": "n-1",
+                "target": "n-2",
+                "rels": "a,b,c,d,e,f,g,h,i",
+            },
+            "rels must contain 1 to 8 relation names",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "source": "n-1", "target": "n-2", "direction": "sideways"},
+            "direction must be one of outgoing|incoming|both",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "source": "n-1", "target": "n-2", "max_depth": 5},
+            "max_depth must be an integer from 0 to 4",
+        ),
+        (
+            "knowledge/graph_path",
+            {"graph_id": "g-1", "source": "n-1", "target": "n-2", "max_depth": True},
+            "max_depth must be an integer from 0 to 4",
+        ),
+    ],
+)
+def test_knowledge_graph_node_and_path_reject_invalid_params(
+    method: str, params: dict[str, Any], message: str
+) -> None:
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    knowledge = SimpleNamespace(
+        graph_node=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+        graph_path=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+        graph_content=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    output = invoke(server, method, params, request_id=23)
+
+    assert output[-1]["error"] == {"code": -32602, "message": message}
+    assert calls == []
+
+
+def test_knowledge_graph_metadata_reads_passthrough() -> None:
+    responses = {
+        "schema": {"graph_id": "g-meta", "schema": {"classes": [{"name": "Finding"}]}},
+        "claims": [{"id": "claim-1", "status": "current", "valid": False}],
+        "lineage": {"graph_id": "g-meta", "node_id": "node-1", "tree": []},
+        "runs": {"graph_id": "g-meta", "rows": [{"id": "run-1"}], "next_cursor": "1"},
+    }
+    knowledge = SimpleNamespace(
+        graph_schema=Mock(return_value=responses["schema"]),
+        graph_claims=Mock(return_value=responses["claims"]),
+        graph_lineage=Mock(return_value=responses["lineage"]),
+        graph_runs=Mock(return_value=responses["runs"]),
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    schema = invoke(server, "knowledge/graph_schema", {"graph_id": "g-meta"})
+    claims = invoke(server, "knowledge/graph_claims", {"graph_id": "g-meta"})
+    lineage = invoke(server, "knowledge/graph_lineage", {"graph_id": "g-meta", "node_id": "node-1"})
+    runs = invoke(server, "knowledge/graph_runs", {"graph_id": "g-meta", "run_key": "key-1"})
+
+    assert (
+        schema[-1]["result"],
+        claims[-1]["result"],
+        lineage[-1]["result"],
+        runs[-1]["result"],
+        knowledge.graph_schema.call_args_list,
+        knowledge.graph_claims.call_args_list,
+        knowledge.graph_lineage.call_args_list,
+        knowledge.graph_runs.call_args_list,
+    ) == (
+        responses["schema"],
+        responses["claims"],
+        responses["lineage"],
+        responses["runs"],
+        [call("g-meta")],
+        [call("g-meta")],
+        [call("g-meta", "node-1")],
+        [call("g-meta", "key-1")],
+    )
+
+    filtered = invoke(
+        server,
+        "knowledge/graph_claims",
+        {
+            "graph_id": "g-meta",
+            "subject": "node-1",
+            "status": "current",
+            "kind": "finding",
+            "valid": False,
+            "limit": 7,
+        },
+    )
+    bounded_lineage = invoke(
+        server,
+        "knowledge/graph_lineage",
+        {"graph_id": "g-meta", "node_id": "node-1", "depth": 0},
+    )
+    paged_runs = invoke(
+        server,
+        "knowledge/graph_runs",
+        {"graph_id": "g-meta", "run_key": "key-1", "limit": 2, "cursor": "1"},
+    )
+
+    assert (
+        filtered[-1]["result"],
+        bounded_lineage[-1]["result"],
+        paged_runs[-1]["result"],
+        knowledge.graph_claims.call_args_list[1:],
+        knowledge.graph_lineage.call_args_list[1:],
+        knowledge.graph_runs.call_args_list[1:],
+    ) == (
+        responses["claims"],
+        responses["lineage"],
+        responses["runs"],
+        [
+            call(
+                "g-meta",
+                subject="node-1",
+                status="current",
+                kind="finding",
+                valid=False,
+                limit=7,
+            )
+        ],
+        [call("g-meta", "node-1", depth=0)],
+        [call("g-meta", "key-1", limit=2, cursor="1")],
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "params", "message"),
+    [
+        ("knowledge/graph_schema", {"graph_id": " "}, "graph_id must be a non-empty string"),
+        (
+            "knowledge/graph_claims",
+            {"graph_id": "g-meta", "limit": 0},
+            "limit must be an integer from 1 to 1000",
+        ),
+        (
+            "knowledge/graph_claims",
+            {"graph_id": "g-meta", "limit": 1001},
+            "limit must be an integer from 1 to 1000",
+        ),
+        (
+            "knowledge/graph_claims",
+            {"graph_id": "g-meta", "limit": True},
+            "limit must be an integer from 1 to 1000",
+        ),
+        (
+            "knowledge/graph_lineage",
+            {"graph_id": "g-meta", "node_id": ""},
+            "node_id must be a non-empty string",
+        ),
+        (
+            "knowledge/graph_lineage",
+            {"graph_id": "g-meta", "node_id": "node-1", "depth": -1},
+            "depth must be an integer from 0 to 4",
+        ),
+        (
+            "knowledge/graph_lineage",
+            {"graph_id": "g-meta", "node_id": "node-1", "depth": 5},
+            "depth must be an integer from 0 to 4",
+        ),
+        (
+            "knowledge/graph_runs",
+            {"graph_id": "g-meta", "run_key": None},
+            "run_key must be a non-empty string",
+        ),
+        (
+            "knowledge/graph_runs",
+            {"graph_id": "g-meta", "run_key": "key-1", "limit": 0},
+            "limit must be an integer from 1 to 50",
+        ),
+        (
+            "knowledge/graph_runs",
+            {"graph_id": "g-meta", "run_key": "key-1", "limit": 51},
+            "limit must be an integer from 1 to 50",
+        ),
+        (
+            "knowledge/graph_runs",
+            {"graph_id": "g-meta", "run_key": "key-1", "limit": 1.5},
+            "limit must be an integer from 1 to 50",
+        ),
+    ],
+)
+def test_knowledge_graph_metadata_reject_invalid_params(
+    method: str, params: dict[str, Any], message: str
+) -> None:
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    knowledge = SimpleNamespace(
+        graph_schema=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+        graph_claims=lambda *args, **kwargs: calls.append((args, kwargs)) or [],
+        graph_lineage=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+        graph_runs=lambda *args, **kwargs: calls.append((args, kwargs)) or {},
+    )
+    server = _studio_server(SimpleNamespace(knowledge=knowledge))
+
+    output = invoke(server, method, params, request_id=24)
+
+    assert output[-1]["error"] == {"code": -32602, "message": message}
+    assert calls == []
 
 
 def test_acp_loop_start_agentic_and_requires_echo() -> None:

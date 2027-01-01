@@ -1,7 +1,11 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { thinkingText, useApp, type SessionEdit, type ThinkingTrace, type ToolCallCard as ToolCallCardModel } from '@/state/store';
+import { thinkingText, useApp, useAppDispatch, type SessionEdit, type ThinkingTrace, type ToolCallCard as ToolCallCardModel } from '@/state/store';
 import { acceptEdit, openFile, rejectEdit, requestToolResult, reviewEdit } from '@/lib/actions';
 import { resolveMgmtVerb } from '@/lib/mgmt-slash';
+import { forcesScroll } from '@/lib/ask-text';
+import { afterScroll, ownRowTarget } from '@/lib/transcript-scroll';
+import { turnNavigationTargets, type TurnNavigationTarget } from '@/lib/turn-navigation';
+import { openAsks } from '@/state/asks';
 import { toolGroupBadge, toolGroupCounts, toolStatusBadge, type ToolCardStatus } from '@/lib/tool-status';
 import MessageBubble from './MessageBubble';
 import { isFinalAnswer, turnOfEntry } from '@/lib/turn-of-entry';
@@ -22,7 +26,9 @@ function entryTurnProps(
   return isFinalAnswer(entries, index) ? { turnId, citations: citations[turnId] } : {};
 }
 import Mascot from './Mascot';
-import MgmtCardRow from './MgmtCardRow';
+import { cardSlots } from '@/lib/mgmt-card-order';
+import type { MgmtCardMessage } from '@/types/protocol';
+import MgmtCardRow, { openWorkflowDefinition } from './MgmtCardRow';
 
 /** Rotating cognition verbs shown while the agent works with no stream yet. */
 const THINKING_VERBS = [
@@ -335,31 +341,60 @@ function shouldShowVerbEcho(entries: { text: string; kind: string; role?: string
   return entry.kind !== 'msg' || resolveMgmtVerb(entry.text) === null;
 }
 
-export default function Transcript() {
-  const { currentId, transcripts, streaming, toolCalls, usage, runStates, edits, thinking, cards, extras } = useApp();
-  const turnCitations = currentId ? (extras.citations[currentId] ?? {}) : {};
+/** A row the user caused or must see, brought into view (tool cards are
+ * drawn below the rows: a Stop or failure row can sit above a tall one). */
+function showOwnRow(scroller: HTMLElement, entries: TranscriptEntry[], askOpen: boolean, placed: (top: number | null) => void): void {
+  const target = ownRowTarget(entries, askOpen, forcesScroll);
+  const row = target ? scroller.querySelector(`[data-own-row="${target.id}"]`) : null;
+  if (!row || !target) return placed(null);
+  const place = () => {
+    row.scrollIntoView({ block: target.block });
+    placed(scroller.scrollTop);
+  };
+  place();
+  // A row still sliding in is measured where it is drawn, a few pixels off
+  // (a card can open within the animation): place it again once it rests.
+  const moving = row.getAnimations?.() ?? [];
+  if (moving.length === 0) return;
+  void Promise.allSettled(moving.map((animation) => animation.finished)).then(() => {
+    if (row.isConnected) place();
+  });
+}
+
+/** The transcript's scrolling: pinned to the bottom until the reader scrolls
+ * up, with a pill to jump back. A row the user caused or must see (their
+ * message, a Stop, a failure, an answered card) pins it again: it used to be
+ * written below the fold of an earlier long reply. `askOpen`: a card that
+ * opens takes room from the transcript; the message it is about (the user's
+ * last one) is brought into what is left of it. */
+function useTranscriptScroll(entries: TranscriptEntry[], currentId: string | undefined, callCount: number, askOpen: boolean) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  // Where the view itself scrolled to show an own row (lib/transcript-scroll.ts).
+  const ownRowTopRef = useRef<number | null>(null);
   // State mirror of pinnedRef so the jump-to-bottom pill re-renders.
   const [showJump, setShowJump] = useState(false);
-
-  const entries = currentId ? (transcripts[currentId] ?? []) : [];
-  const isStreaming = currentId ? Boolean(streaming[currentId]) : false;
-  const isRunning = currentId ? runStates[currentId] === 'running' : false;
-  const calls = currentId ? (toolCalls[currentId] ?? []) : [];
-  const usageData = currentId ? usage[currentId] : undefined;
-  const sessionEdits = currentId ? (edits[currentId] ?? []) : [];
-  const thinkingTrace = currentId ? thinking[currentId] : undefined;
-  const mgmtCards = currentId ? (cards[currentId] ?? []) : [];
-
+  const lastEntry = entries[entries.length - 1];
+  const lastEntryId = lastEntry?.id;
   // Length of the tail entry changes on every delta, so this covers streaming.
-  const tailLength = entries.length > 0 ? entries[entries.length - 1].text.length : 0;
+  const tailLength = lastEntry?.text.length ?? 0;
+
+  useEffect(() => {
+    if (!forcesScroll(lastEntry)) return;
+    pinnedRef.current = true;
+    setShowJump(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastEntryId]);
 
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || !pinnedRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [entries.length, tailLength, calls.length, currentId]);
+    showOwnRow(el, entries, askOpen, (top) => {
+      ownRowTopRef.current = top;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries.length, tailLength, callCount, currentId, lastEntryId, askOpen]);
 
   // Reset pinning when switching to another session.
   useEffect(() => {
@@ -371,9 +406,12 @@ export default function Transcript() {
     const el = scrollerRef.current;
     if (!el) return;
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    pinnedRef.current = gap < 40;
-    // Only offer the pill when content actually moved below the fold.
-    setShowJump(!pinnedRef.current && gap > 80);
+    // Only offer the pill when content actually moved below the fold, and
+    // not over a row the view has just brought to the reader.
+    const stand = afterScroll({ gap, top: el.scrollTop }, ownRowTopRef.current);
+    pinnedRef.current = stand.pinned;
+    ownRowTopRef.current = stand.ownRowTop;
+    setShowJump(stand.showJump);
   }
 
   function jumpToBottom(): void {
@@ -384,29 +422,109 @@ export default function Transcript() {
     setShowJump(false);
   }
 
+  // The pill is not drawn over a waiting card's message.
+  return { scrollerRef, showJump: showJump && !askOpen, onScroll, jumpToBottom };
+}
+
+interface TurnNavigationControlsProps {
+  targets: ReturnType<typeof turnNavigationTargets>;
+  onNavigate: (target: TurnNavigationTarget) => void;
+}
+
+/** Local, read-only navigation; the existing transcript owns all scrolling. */
+function TurnNavigationControls({ targets, onNavigate }: TurnNavigationControlsProps) {
+  return (
+    <div className="r4-turn-navigation" role="group" aria-label="Turn navigation">
+      <button
+        type="button"
+        className="r4-btn r4-btn-icon"
+        aria-label="Previous turn"
+        title="Previous turn"
+        disabled={!targets.previous}
+        onClick={() => targets.previous && onNavigate(targets.previous)}
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        className="r4-btn r4-btn-icon"
+        aria-label="Next turn"
+        title="Next turn"
+        disabled={!targets.next}
+        onClick={() => targets.next && onNavigate(targets.next)}
+      >
+        ↓
+      </button>
+    </div>
+  );
+}
+
+/** The typing indicator: a running turn with no text yet, and not while a
+ * card waits (the turn is then waiting for the user, not thinking). */
+function showsThinking(running: boolean, streaming: boolean, askOpen: boolean): boolean {
+  return running && !streaming && !askOpen;
+}
+
+export default function Transcript() {
+  const { currentId, transcripts, streaming, toolCalls, usage, runStates, edits, thinking, cards, extras, asks } = useApp();
+  const askOpen = openAsks(asks, currentId) !== null;
+  const dispatch = useAppDispatch();
+  const openWorkflow = (workflowName: string): void => openWorkflowDefinition(dispatch, workflowName);
+  const turnCitations = currentId ? (extras.citations[currentId] ?? {}) : {};
+  const entries = currentId ? (transcripts[currentId] ?? []) : [];
+  const [turnPosition, setTurnPosition] = useState<{ sessionId: string; turnId: string } | null>(null);
+  useEffect(() => setTurnPosition(null), [currentId]);
+  const isStreaming = currentId ? Boolean(streaming[currentId]) : false;
+  const isRunning = currentId ? runStates[currentId] === 'running' : false;
+  const calls = currentId ? (toolCalls[currentId] ?? []) : [];
+  const usageData = currentId ? usage[currentId] : undefined;
+  const sessionEdits = currentId ? (edits[currentId] ?? []) : [];
+  const thinkingTrace = currentId ? thinking[currentId] : undefined;
+  const mgmtCards = currentId ? (cards[currentId] ?? []) : [];
+
+  const { scrollerRef, showJump, onScroll, jumpToBottom } = useTranscriptScroll(entries, currentId, calls.length, askOpen);
+  const targets = turnNavigationTargets(entries, turnPosition && turnPosition.sessionId === currentId ? turnPosition.turnId : undefined);
+
+  const navigateToTurn = (target: TurnNavigationTarget): void => {
+    const scroller = scrollerRef.current;
+    const row = scroller?.querySelector(`[data-own-row="${target.id}"]`);
+    if (!scroller || !row) return;
+    if (currentId) setTurnPosition({ sessionId: currentId, turnId: target.turnId });
+    row.scrollIntoView({ block: 'start' });
+  };
+
+  const slots = cardSlots(entries.map((entry) => entry.id), mgmtCards);
+  const cardRow = (card: MgmtCardMessage): React.ReactNode => (
+    <MgmtCardRow key={`mgmt-${card.requestId}`} card={card} onOpenWorkflow={openWorkflow} />
+  );
+
   function renderBody() {
     const parts: React.ReactNode[] = [];
 
     // Message entries (stable entry.id keys — mid-list inserts no longer
-    // remount trailing entries).
+    // remount trailing entries). A management card sits where it was asked
+    // for, between the rows (review 2026-12-30).
+    parts.push(...slots.lead.map(cardRow));
     if (entries.length > 0) {
       parts.push(
-        ...entries.map((entry, index) => {
+        ...entries.flatMap((entry, index) => {
+          const cardsHere = (slots.after.get(entry.id) ?? []).map(cardRow);
           // Hide management-verb command echoes whose card answer is queued
           // or delivered — card is the reply on every surface.
-          if (!shouldShowVerbEcho(entries, index)) return null;
-          return (
+          if (!shouldShowVerbEcho(entries, index)) return cardsHere;
+          return [
             <MessageBubble
               key={entry.id}
               entry={entry}
               isStreaming={isStreaming && index === entries.length - 1}
               sessionId={currentId ?? undefined}
               {...entryTurnProps(entries, index, turnCitations)}
-            />
-          );
+            />,
+            ...cardsHere,
+          ];
         }),
       );
-    } else if (calls.length === 0) {
+    } else if (calls.length + mgmtCards.length === 0) {
       parts.push(
         <div key="placeholder" className="r4-emptystate">
           <Mascot state="idle" size={44} />
@@ -426,7 +544,7 @@ export default function Transcript() {
     }
 
     // Typing indicator: the turn is running but no text has streamed yet.
-    if (isRunning && !isStreaming) {
+    if (showsThinking(isRunning, isStreaming, askOpen)) {
       parts.push(<ThinkingIndicator key="thinking-ind" />);
     }
 
@@ -469,16 +587,9 @@ export default function Transcript() {
       parts.push(...sessionEdits.map((edit) => <EditCard key={`edit-${edit.editId}`} edit={edit} />));
     }
 
-    // M5 management cards: rendered after tools/edits so they carry their own
-    // ask→answer pairing (the TUI convention — card content mirrors the v3
+    // M5 management cards with no known place (card content mirrors the v3
     // mgmt-card.v1 contract payload-for-payload).
-    if (mgmtCards.length > 0) {
-      parts.push(
-        ...mgmtCards.map((card, index) => (
-          <MgmtCardRow key={`mgmt-${card.requestId}-${index}`} card={card} />
-        )),
-      );
-    }
+    parts.push(...slots.rest.map(cardRow));
 
     if (usageData) {
       parts.push(<UsageFooter key="usage" {...usageData} />);
@@ -500,6 +611,7 @@ export default function Transcript() {
       <section className="r4-transcript" ref={scrollerRef} onScroll={onScroll}>
         {renderBody()}
       </section>
+      <TurnNavigationControls targets={targets} onNavigate={navigateToTurn} />
       {showJump && (
         <button
           type="button"

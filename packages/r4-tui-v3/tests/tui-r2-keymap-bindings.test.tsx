@@ -19,6 +19,10 @@ import { stopKnowledgePoller } from "../src/hooks/useKnowledge";
 import { setCompanionBridgeForTests } from "../src/bridge/jsonl-client";
 import { getRegisteredBindings } from "../src/keymap";
 import { getCommands } from "../src/commands";
+import { LETTER_WINDOW_MS, settleCardGuardForTests } from "../src/lib/card-guard";
+
+/** A lone letter answers when its window ends (2027-01-01, lib/card-guard). */
+const LETTER_WAIT_MS = LETTER_WINDOW_MS + 150;
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 
@@ -119,10 +123,11 @@ describe("tool-approval card owns its keys (#3)", () => {
     const setup = await mountApp();
     setWorkspace("toolApproval", { id: "t1", tool: "bash", description: "ls", options: ["once", "always", "reject"] });
     await settle(setup);
+    settleCardGuardForTests(); // the person has read the card (lib/card-guard)
     setup.mockInput.pressKey("n");
-    await settle(setup);
+    await settle(setup, LETTER_WAIT_MS);
     expect(workspace.toolApproval).not.toBeNull();
-    expect(setup.captureCharFrame()).toContain("Reject with feedback");
+    expect(setup.captureCharFrame()).toContain("Rejecting this call");
     await setup.mockInput.typeText("try yarn");
     await settle(setup);
     expect(decisions).toEqual([]);
@@ -139,8 +144,9 @@ describe("tool-approval card owns its keys (#3)", () => {
     const setup = await mountApp();
     setWorkspace("toolApproval", { id: "t2", tool: "bash", description: "ls", options: ["once", "reject"] });
     await settle(setup);
+    settleCardGuardForTests(); // the person has read the card (lib/card-guard)
     setup.mockInput.pressKey("y");
-    await settle(setup);
+    await settle(setup, LETTER_WAIT_MS);
     expect(decisions).toEqual([["t2", "once"]]);
     setup.renderer.destroy();
   });
@@ -300,7 +306,7 @@ const NOT_INVOKED = new Set([
 
 /** Help-legend keys owned by the composer (src/components/chat.tsx), not
  * by the global keymap (docs/r4/TUI_REFERENCE.md "Key ownership"). */
-const COMPOSER_LEGEND_KEYS = new Set(["ctrl+r", "ctrl+s", "ctrl+return", "↑", "pgup", "pgdn"]);
+const COMPOSER_LEGEND_KEYS = new Set(["ctrl+r", "ctrl+s", "ctrl+return", "↑", "↓", "pgup", "pgdn"]);
 
 /** "Ctrl+Shift+H" → "ctrl+shift+h"; "Esc" → "escape"; "Enter" → "return". */
 function normaliseLegendKey(token: string): string {
@@ -356,13 +362,15 @@ describe("binding lint (H-6.3)", () => {
     setup.renderer.destroy();
   });
 
-  it("the help overlay's live keymap rows list every registered binding", async () => {
+  // The key table is searched, not listed (UX review 2026-12-30,
+  // rubric-24): "→" is in every row of it, so that search shows all of it.
+  it("the help overlay's key table holds every registered binding", async () => {
     const setup = await mountApp();
     const { buildHelpRows } = await import("../src/lib/help-rows");
     const { groupBindings, whichKeyRows } = await import("../src/lib/which-key");
     const bindings = getRegisteredBindings();
     const keyRows = whichKeyRows(groupBindings(bindings), Number.MAX_SAFE_INTEGER);
-    const text = new Set(buildHelpRows({ entries: [], keyRows, projectSubs: [] }).map((r) => r.text.trim()));
+    const text = new Set(buildHelpRows({ entries: [], keyRows, projectSubs: [], filter: "→" }).map((r) => r.text.trim()));
     const missing = bindings.filter((b) => !text.has(`${b.key} → ${b.cmd}`));
     expect(missing).toEqual([]);
     setup.renderer.destroy();

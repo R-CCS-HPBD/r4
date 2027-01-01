@@ -18,10 +18,12 @@ Three groups:
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from copy import deepcopy
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict
 
 import pytest
@@ -457,6 +459,65 @@ def test_publication_markdown_escapes_untrusted_link_fields():
     assert "[forged](https://attacker.invalid)" not in body
 
 
+@pytest.mark.parametrize(
+    ("reference", "escaped"),
+    [
+        ("javascript:alert(1)", "javascript:alert\\(1\\)"),
+        ("data:alert(1)", "data:alert\\(1\\)"),
+        ("vbscript:alert(1)", "vbscript:alert\\(1\\)"),
+        ("javascript&colon;alert(1)", "javascript&colon;alert\\(1\\)"),
+        ("data&#58;alert(1)", "data&#58;alert\\(1\\)"),
+        ("vbscript&colon;alert(1)", "vbscript&colon;alert\\(1\\)"),
+    ],
+)
+def test_publication_markdown_neutralizes_unsafe_evidence_scheme(reference, escaped):
+    pub = _build()
+    pub["claims"][0]["evidence"][0]["ref"] = reference
+
+    body = render_round_publication_markdown(pub)
+
+    evidence_line = next(line for line in body.splitlines() if "score:" in line)
+    assert evidence_line == f"- {escaped} — score: 8.5"
+    assert "](" not in evidence_line
+
+
+def test_round_publication_markdown_neutralizes_control_character_schemes():
+    pub = _build()
+    unsafe = "java\x00script:alert(1)"
+    safe = "https://example.invalid/evidence"
+    pub["claims"][0]["evidence"] = [
+        {**_item(), "ref": unsafe},
+        {**_item(), "ref": safe},
+    ]
+
+    body = render_round_publication_markdown(pub)
+
+    unsafe_text = "java\x00script:alert\\(1\\)"
+    assert f"- {unsafe_text} — score: 8.5" in body
+    assert f"- [{unsafe_text}]({unsafe_text})" not in body
+    assert f"- [{safe}]({safe}) — score: 8.5" in body
+
+
+@pytest.mark.parametrize(
+    "reference",
+    (
+        "team_run:run-7#review/design-1",
+        "artifact:art-17",
+        "knowledge_proposal:prop-1",
+        "catalog:catalog-1",
+        "http://example.invalid/evidence",
+        "https://example.invalid/evidence",
+    ),
+)
+def test_publication_markdown_keeps_safe_evidence_links(reference):
+    pub = _build()
+    pub["claims"][0]["evidence"][0]["ref"] = reference
+
+    body = render_round_publication_markdown(pub)
+
+    assert f"- [{reference}]({reference}) — score: 8.5" in body
+
+
 def test_publication_markdown_escapes_title_without_changing_publication():
     pub = _build()
     pub["title"] = "[linked](https://attacker.invalid) *emphasis* _result_"
@@ -540,6 +601,7 @@ def test_loop_a_published_round_stores_a_publication_with_evidence(world):
         "evidence": (f"team_run:{run_id}#review/design-0", 9.0),
         "linked": "knowledge_proposal:prop-1",
     }
+    assert "job_ids" not in evidence
 
 
 def test_loop_publication_stores_body_and_content_uri(world):
@@ -549,23 +611,75 @@ def test_loop_publication_stores_body_and_content_uri(world):
     pub = summary["publication"]
     client = world["client"]
     expected_body = render_round_publication_markdown(pub)
+    result_doc = json.loads(Path(summary["plan"]["result_path"]).read_text(encoding="utf-8"))
 
     assert client.uploads == [
+        (
+            f"team-run-result-{pub['id']}.json",
+            Path(summary["plan"]["result_path"]).read_bytes(),
+            "application/json",
+            "publications",
+        ),
         (
             f"publication-{pub['id']}.md",
             expected_body.encode("utf-8"),
             "text/markdown",
             "publications",
-        )
+        ),
+        (
+            f"publication-{pub['id']}.json",
+            (json.dumps(pub, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+            "application/json",
+            "publications",
+        ),
     ]
     assert client.artifacts.registrations == [
+        (
+            "result",
+            f"team-run-result-{pub['id']}.json",
+            "round-owner",
+            "memory://round-body",
+            {
+                "project_id": "proj",
+                "metadata": {
+                    "publication_id": pub["id"],
+                    "run_id": result_doc["run_id"],
+                    "kind": "team_run_result",
+                },
+            },
+        ),
         (
             "result",
             f"publication draft {pub['id']}",
             "round-owner",
             "memory://round-body",
-            {"project_id": "proj", "metadata": {"publication_id": pub["id"], "kind": "draft"}},
-        )
+            {
+                "project_id": "proj",
+                "metadata": {
+                    "publication_id": pub["id"],
+                    "kind": "draft",
+                    "loop_id": pub["loop_id"],
+                },
+            },
+        ),
+        (
+            "result",
+            f"publication record {pub['id']}",
+            "round-owner",
+            "memory://round-body",
+            {
+                "project_id": "proj",
+                "metadata": {
+                    "publication_id": pub["id"],
+                    "kind": "record",
+                    "loop_id": pub["loop_id"],
+                    "title": pub["title"],
+                    "content_uri": pub["content_uri"],
+                    "claims": len(pub["claims"]),
+                    "evidence": sum(len(claim["evidence"]) for claim in pub["claims"]),
+                },
+            },
+        ),
     ]
     assert pub["content_uri"] == "memory://round-body"
     assert pub["artifact_id"] == "artifact-round-body"

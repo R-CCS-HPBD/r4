@@ -9,17 +9,24 @@ A-102: API key support
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
 import stat
 import tempfile
 import time
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, ContextManager, Iterator, Optional
 
 from ._atomic import atomic_write_text
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
     from .curve_session import CurveSession
@@ -36,6 +43,11 @@ class TokenInfo:
     expires_at: Optional[float] = None  # Unix timestamp
     refresh_token: Optional[str] = None
     scope: Optional[str] = None
+    # A site token (ADR-137): the login service that gave it, the site it is good
+    # at, and when it came. :mod:`r4.site_tokens` renews it.
+    login_url: Optional[str] = None
+    site: Optional[str] = None
+    received_at: Optional[float] = None
 
     @property
     def is_expired(self) -> bool:
@@ -46,13 +58,19 @@ class TokenInfo:
 
     def to_dict(self) -> dict:
         """Convert to dictionary for storage."""
-        return {
+        entry = {
             "access_token": self.access_token,
             "token_type": self.token_type,
             "expires_at": self.expires_at,
             "refresh_token": self.refresh_token,
             "scope": self.scope,
         }
+        issued = {
+            "login_url": self.login_url,
+            "site": self.site,
+            "received_at": self.received_at,
+        }
+        return {**entry, **{k: v for k, v in issued.items() if v is not None}}
 
     @classmethod
     def from_dict(cls, data: dict) -> "TokenInfo":
@@ -63,7 +81,94 @@ class TokenInfo:
             expires_at=data.get("expires_at"),
             refresh_token=data.get("refresh_token"),
             scope=data.get("scope"),
+            login_url=data.get("login_url"),
+            site=data.get("site"),
+            received_at=data.get("received_at"),
         )
+
+
+@dataclass
+class LoginGrant:
+    """One login at a login service (ADR-137), good for every site it serves.
+
+    ``url`` is that service's address, and the grant is sent there only. Its
+    entry in ``tokens.json`` has no access token, so no reader takes it for one.
+    """
+
+    url: str
+    grant: str = field(repr=False)
+    username: str
+    expires_at: float
+
+    @property
+    def key(self) -> str:
+        return f"{_GRANT_KEY}{self.url}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "access_token": "",
+            "expires_at": self.expires_at,
+            "login_grant": self.grant,
+            "username": self.username,
+        }
+
+    @classmethod
+    def from_entry(cls, key: str, entry: dict[str, Any]) -> LoginGrant:
+        url = key[len(_GRANT_KEY) :]
+        return cls(url, entry["login_grant"], entry["username"], entry["expires_at"])
+
+
+#: What the ``tokens.json`` key of a :class:`LoginGrant` begins with. A profile
+#: name has no space.
+_GRANT_KEY = "login "
+
+
+#: How long a command waits for another r4 process that changes the login.
+LOCK_SEC = 20.0
+
+
+class LoginBusy(TimeoutError):
+    """Another r4 process held the login for longer than the time allowed."""
+
+
+def _took_lock(handle: Any) -> bool:
+    """False while another one holds it; True on a file system without locks."""
+    if fcntl is None:
+        return True
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError as exc:
+        logger.debug("no lock on %s: %s", handle.name, exc)
+    return True
+
+
+@contextmanager
+def file_lock(path: Path, seconds: float) -> Iterator[None]:
+    """Hold ``path`` against other threads and processes; not reentrant.
+    :class:`LoginBusy` when it was not free within ``seconds``: a process that
+    was stopped must not hold up every other one for ever."""
+    with open(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "w") as handle:
+        ends = time.monotonic() + seconds
+        while not _took_lock(handle):
+            if time.monotonic() >= ends:
+                raise LoginBusy("another r4 process is busy with this login")
+            time.sleep(0.05)
+        yield
+
+
+#: The key of a ``tokens.json`` entry that names the profile it was renamed from.
+_RENAMED_FROM = "renamed_from"
+
+
+def _forget_rename(tokens: dict[str, Any], profile: str) -> bool:
+    """Drop the note that ``profile``'s login was renamed: it has a new login,
+    or was logged out. Returns whether there was one."""
+    noted = [entry for entry in tokens.values() if entry.get(_RENAMED_FROM) == profile]
+    for entry in noted:
+        del entry[_RENAMED_FROM]
+    return bool(noted)
 
 
 class TokenStore:
@@ -91,13 +196,111 @@ class TokenStore:
         Uses atomic write (write-to-temp + rename) so the token file is
         never world-readable, even momentarily.
         """
+        with self._locked():
+            tokens = self._load_all()
+            self._put(tokens, token, profile)
+            self._write_all(tokens)
+
+        logger.debug(f"Saved token for profile: {profile}")
+
+    @staticmethod
+    def _put(tokens: dict[str, Any], token: TokenInfo, profile: str) -> None:
+        _forget_rename(tokens, profile)
+        entry = token.to_dict()
+        renamed_from = tokens.get(profile, {}).get(_RENAMED_FROM)
+        if renamed_from:
+            entry[_RENAMED_FROM] = renamed_from
+        tokens[profile] = entry
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """One change of the file at a time: a renewal in one process must not
+        bring back what another one just logged out."""
         self._config_dir.mkdir(parents=True, exist_ok=True)
+        with file_lock(self._config_dir / ".tokens.lock", LOCK_SEC):
+            yield
 
-        # Load existing tokens
-        tokens = self._load_all()
-        tokens[profile] = token.to_dict()
+    def login_lock(self, seconds: float = LOCK_SEC) -> ContextManager[None]:
+        """The one lock of everything that asks a login service for a token, or
+        stores or ends a login: login, refresh, renewal and logout."""
+        self._config_dir.mkdir(parents=True, exist_ok=True)
+        return file_lock(self._config_dir / ".login.lock", seconds)
 
-        # Atomic write: create temp file with 0o600, write, rename.
+    def grants(self) -> list[LoginGrant]:
+        """The logins at login services, at most one per service."""
+        found = self._load_all().items()
+        return [
+            LoginGrant.from_entry(key, entry)
+            for key, entry in found
+            if key.startswith(_GRANT_KEY) and entry.get("login_grant")
+        ]
+
+    def grant(self, url: Optional[str]) -> Optional[LoginGrant]:
+        return next((grant for grant in self.grants() if grant.url == url), None)
+
+    def site_logins(self, url: str) -> dict[str, TokenInfo]:
+        """The stored site tokens of the login on the origin of ``url``, by profile."""
+        from .source_context import same_origin
+
+        tokens = {name: self.load(name) for name in self.list_profiles()}
+        return {
+            name: token
+            for name, token in tokens.items()
+            if token is not None and token.login_url and same_origin(token.login_url, url)
+        }
+
+    def _grants_near(self, url: str) -> list[LoginGrant]:
+        from .source_context import same_origin
+
+        return [grant for grant in self.grants() if same_origin(grant.url, url)]
+
+    def save_grant(
+        self,
+        grant: LoginGrant,
+        tokens_by_profile: dict[str, TokenInfo],
+        *,
+        renewing: bool = False,
+    ) -> Optional[list[LoginGrant]]:
+        """Store a login and its site tokens in place of the one before it on this
+        origin; returns what it replaced, for the caller to end. ``renewing``:
+        only while ``grant`` is still the stored one, else None."""
+        with self._locked():
+            before = self._grants_near(grant.url)
+            if renewing and grant not in before:
+                return None
+            tokens = self._load_all()
+            closed = {*self.site_logins(grant.url)} - {*tokens_by_profile}
+            for key in closed | {old.key for old in before}:
+                del tokens[key]
+            for name, token in tokens_by_profile.items():
+                self._put(tokens, token, name)
+            tokens[grant.key] = grant.to_dict()
+            self._write_all(tokens)
+        return [old for old in before if old.grant != grant.grant]
+
+    def renew(self, grant: LoginGrant, profile: str, token: TokenInfo) -> bool:
+        """Store a renewed site token, unless the login it came from ended or was
+        replaced meanwhile."""
+        with self._locked():
+            tokens = self._load_all()
+            now = tokens.get(grant.key, {}).get("login_grant")
+            if now != grant.grant or tokens.get(profile, {}).get("login_url") != grant.url:
+                return False
+            self._put(tokens, token, profile)
+            self._write_all(tokens)
+            return True
+
+    def drop_grant(self, grant: LoginGrant) -> None:
+        """Forget ``grant``, unless a newer login took its place. Its site tokens
+        stay: each is good until it ends."""
+        with self._locked():
+            tokens = self._load_all()
+            if tokens.get(grant.key, {}).get("login_grant") == grant.grant:
+                del tokens[grant.key]
+                self._write_all(tokens)
+
+    def _write_all(self, tokens: dict[str, Any]) -> None:
+        """Atomic write: create temp file with 0o600, write, rename."""
         content = json.dumps(tokens, indent=2).encode()
         fd, tmp_path = tempfile.mkstemp(dir=str(self._config_dir), prefix=".tokens-", suffix=".tmp")
         try:
@@ -115,8 +318,6 @@ class TokenStore:
                 pass
             raise
 
-        logger.debug(f"Saved token for profile: {profile}")
-
     def load(self, profile: str = "default") -> Optional[TokenInfo]:
         """Load token for a profile."""
         tokens = self._load_all()
@@ -126,33 +327,40 @@ class TokenStore:
 
     def delete(self, profile: str = "default") -> bool:
         """Delete token for a profile (atomic rewrite)."""
+        if not self._token_file.exists():
+            return False
+        with self._locked():
+            tokens = self._load_all()
+            renamed = _forget_rename(tokens, profile)
+            deleted = tokens.pop(profile, None) is not None
+            if renamed or deleted:
+                self._write_all(tokens)
+        return deleted
+
+    def rename(self, old: str, new: str) -> None:
+        """Move the login of profile ``old`` to ``new`` and note where it came
+        from: a process that names ``old`` follows it (:meth:`renamed_to`)."""
+        if not self._token_file.exists():
+            return
+        with self._locked():
+            tokens = self._load_all()
+            entry = tokens.pop(old, None)
+            if entry is not None:
+                tokens[new] = {**entry, _RENAMED_FROM: old}
+                self._write_all(tokens)
+
+    def renamed_to(self, profile: str) -> Optional[str]:
+        """The profile that holds the login last stored under ``profile``, when
+        a login renamed it; None when it was not, or ended by a logout."""
         tokens = self._load_all()
         if profile in tokens:
-            del tokens[profile]
-            content = json.dumps(tokens, indent=2).encode()
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(self._config_dir), prefix=".tokens-", suffix=".tmp"
-            )
-            try:
-                os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
-                os.write(fd, content)
-                os.close(fd)
-                fd = -1
-                os.rename(tmp_path, str(self._token_file))
-            except BaseException:
-                if fd >= 0:
-                    os.close(fd)
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
-            return True
-        return False
+            return None
+        names = (name for name, entry in tokens.items() if entry.get(_RENAMED_FROM) == profile)
+        return next(names, None)
 
     def list_profiles(self) -> list[str]:
         """List all stored profiles."""
-        return list(self._load_all().keys())
+        return [name for name in self._load_all() if not name.startswith(_GRANT_KEY)]
 
     def _load_all(self) -> dict:
         """Load all tokens from file."""
@@ -297,12 +505,14 @@ def _login_deployments(
 #: login that named it stored (:func:`credential_digest`; stab cycle 3 r5).
 LOGIN_BINDING = "login_credential_sha256"
 
+#: The profile field with the gateway ``r4 init --gateway-url`` named without
+#: storing a credential: the next login that names no gateway goes there (ADR-137).
+INIT_GATEWAY = "init_gateway_url"
+
 
 def credential_digest(credential: str) -> str:
     """A one-way digest of ``credential`` (stored, never sent): which credential
     a login's ``login_gateway_url`` was recorded for."""
-    import hashlib
-
     return hashlib.sha256(credential.encode()).hexdigest()
 
 
@@ -332,6 +542,16 @@ def revocation_home(credential: str, stored: dict[str, Any]) -> str:
     return ""
 
 
+def row_secret(row: Any) -> str:
+    """The credential a platform row uses, an expired token included ("" = none):
+    its key, else the stored token of the login it names."""
+    if row is None:
+        return ""
+    login = getattr(row, "login_profile", None)
+    token = TokenStore().load(login) if login and not row.api_key else None
+    return row.api_key or (token.access_token if token else "")
+
+
 class AuthManager:
     """
     Unified authentication manager.
@@ -347,7 +567,6 @@ class AuthManager:
         self.profile = profile
         self._token_store = TokenStore(config_dir)
         self._api_key_manager = APIKeyManager(config_dir)
-        self._cached_token: Optional[TokenInfo] = None
         #: The CURVE sessions the last :meth:`logout` deleted (local only;
         #: ``r4 logout`` reports them and how to revoke them on the server).
         self.forgotten_curve_sessions: list[CurveSession] = []
@@ -357,20 +576,15 @@ class AuthManager:
         Get authentication header.
 
         Tries in order:
-        1. Valid cached token
-        2. Stored token (if not expired)
-        3. API key
+        1. Stored token (if not expired), read each time: another r4
+           process may have stored a newer one
+        2. API key
         """
-        # Try cached token
-        if self._cached_token and not self._cached_token.is_expired:
-            token_type = self._cached_token.token_type
-            access_token = self._cached_token.access_token
-            return {"Authorization": f"{token_type} {access_token}"}
-
         # Try stored token
-        token = self._token_store.load(self.profile)
+        from .site_tokens import fresh
+
+        token = fresh(self.profile, self._token_store.load(self.profile))
         if token and not token.is_expired:
-            self._cached_token = token
             return {"Authorization": f"{token.token_type} {token.access_token}"}
 
         # Try API key
@@ -381,9 +595,12 @@ class AuthManager:
         return None
 
     def save_token(self, token: TokenInfo) -> None:
-        """Save token and update cache."""
+        """Save token, dropping copies of the one it replaces first (a copy is
+        only recognised while the stored token still equals it)."""
+        from .config import _drop_login_token_copies
+
+        _drop_login_token_copies()
         self._token_store.save(token, self.profile)
-        self._cached_token = token
 
     def save_api_key(self, api_key: str) -> None:
         """Save API key."""
@@ -399,7 +616,6 @@ class AuthManager:
         self._forget_curve_session()
         token_cleared = self._token_store.delete(self.profile)
         key_cleared = self._api_key_manager.delete_api_key(self.profile)
-        self._cached_token = None
         self._unbind_login()
         return token_cleared or key_cleared
 
@@ -480,7 +696,7 @@ class AuthManager:
         """
         stored, row = self._login_row()
         header = (self.get_auth_header() or {}).get("Authorization", "").split()[-1:]
-        row_key = (row.api_key if row is not None else None) or ""
+        row_key = row_secret(row)
         credentials = _non_empty(*header, *self.stored_credentials(), row_key)
         return credentials, _login_deployments(credentials, stored, row, self.profile)
 
@@ -493,7 +709,7 @@ class AuthManager:
         before :meth:`logout` deletes them.
         """
         stored, row = self._login_row()
-        row_key = (row.api_key if row is not None else None) or ""
+        row_key = row_secret(row)
         credential = self.stored_login_credential() or row_key
         return credential, revocation_home(credential, stored)
 
@@ -502,9 +718,9 @@ class AuthManager:
         auth store's API key ("" = none; an env key never counts)."""
         token = self._token_store.load(self.profile)
         valid = token.access_token if token is not None and not token.is_expired else ""
-        return valid or self._stored_api_key()
+        return valid or self.stored_api_key()
 
-    def _stored_api_key(self) -> str:
+    def stored_api_key(self) -> str:
         """The API key the profile stores in the auth store (no env var)."""
         profiles = self._api_key_manager._load_config().get("profiles", {})
         entry = profiles.get(self.profile) if isinstance(profiles, dict) else None
@@ -514,7 +730,7 @@ class AuthManager:
     def stored_credentials(self) -> tuple[str, ...]:
         """Every credential the profile stores, an expired token included."""
         token = self._token_store.load(self.profile)
-        return _non_empty(token.access_token if token else "", self._stored_api_key())
+        return _non_empty(token.access_token if token else "", self.stored_api_key())
 
     def _login_row(self) -> tuple[dict[str, Any], Any]:
         """The profile's stored config and its platform source row (best effort, local)."""

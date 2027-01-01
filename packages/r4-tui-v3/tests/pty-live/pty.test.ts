@@ -50,7 +50,7 @@ async function boot(opts: { live: boolean }): Promise<TuiProcess> {
   if (first.includes("esc to skip")) {
     tui.send(KEYS.esc);
   }
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   return tui;
 }
 
@@ -151,27 +151,36 @@ suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
       const openFrame = await tui.waitFor("help — F12 opens it", 8_000);
       await tui.snap("pty-help-f12-open");
       expect(openFrame).toContain("help — F12 opens it");
-      expect(openFrame).toContain("Slash catalog");
+      // It opens on what this screen can do (UX review 2026-12-30,
+      // tui-classic-rubric-24); the commands and the key table follow.
+      expect(openFrame).toContain("On this screen");
+      expect(openFrame).toContain("Search: type a word");
 
-      // The FULL catalog is long by design — the keymap section lives at the
-      // bottom of the scroll region (End jumps there; the pre-scrollbox fixed
-      // box simply clipped everything below the fold). At max scroll the
-      // section header is above the fold (the keymap itself is taller than
-      // the viewport), so pin the LAST keymap group + its footer note.
+      // The FULL help is long by design: End jumps to its last section.
       tui.send(KEYS.end);
-      const bottomFrame = await tui.waitFor("transcript", 8_000);
+      const bottomFrame = await tui.waitFor("All key bindings (advanced)", 8_000);
       await tui.snap("pty-help-f12-end");
-      expect(bottomFrame).toContain("transcript");
-      expect(bottomFrame).toContain("Esc closes");
+      expect(bottomFrame).toContain("Type a key (ctrl+g) or a word");
       tui.send(KEYS.home);
       const topFrame = await tui.waitFor("help — F12 opens it", 8_000);
       await tui.snap("pty-help-f12-home");
-      expect(topFrame).toContain("Slash catalog");
+      expect(topFrame).toContain("On this screen");
+
+      // Typing searches: the key table is found by a key or a name.
+      tui.send("ctrl+g");
+      const found = await tui.waitFor("transcript.cursor.enter", 8_000);
+      expect(found).toContain("Search: ctrl+g");
+      expect(found).not.toContain("On this screen");
+      // Esc clears the search first; the second Esc closes help.
+      tui.send(KEYS.esc);
+      const cleared = await tui.waitFor("On this screen", 8_000);
+      expect(cleared).toContain("help — F12 opens it");
+      await tui.pump(400);
 
       tui.send(KEYS.esc);
       await tui.pump(900);
       const closed = await tui.snap("pty-help-f12-closed");
-      expect(closed).not.toContain("Slash catalog");
+      expect(closed).not.toContain("On this screen");
 
       tui.send("/help");
       await tui.pump(400);
@@ -196,9 +205,9 @@ suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
       tui.send("/work");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const frame = await tui.waitFor("work — agentic control", 8_000);
+      const frame = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
       await tui.snap("pty-work-pane-open");
-      expect(frame).toContain("work — agentic control");
+      expect(frame).toContain("Jobs, endpoints and workflows");
       // Honesty state suite presence: approvals/agents sections appear only
       // when their queues are non-empty (never fabricated rows).
       expect(frame).toMatch(/approvals|agents \(|jobs \(|workflows \(/);
@@ -209,9 +218,9 @@ suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
       tui.send("/workflows");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      await tui.waitFor("work — agentic control", 8_000);
+      await tui.waitFor("Jobs, endpoints and workflows", 8_000);
       const aliased = await tui.snap("pty-workflows-alias-open");
-      expect(aliased).toContain("work — agentic control");
+      expect(aliased).toContain("Jobs, endpoints and workflows");
     } finally {
       tui.kill();
     }
@@ -226,9 +235,9 @@ suite("pty-live T5 teams section (2026-09-19; friendly frame only)", () => {
       tui.send("/team");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const workFrame = await tui.waitFor("work — agentic control", 8_000);
+      const workFrame = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
       await tui.snap("pty-team-alias-work");
-      expect(workFrame).toContain("work — agentic control");
+      expect(workFrame).toContain("Jobs, endpoints and workflows");
 
       // teams section now: closed if no rows (never fabricated), open if any
       const hasTeams = workFrame.includes("teams (");
@@ -237,14 +246,14 @@ suite("pty-live T5 teams section (2026-09-19; friendly frame only)", () => {
       tui.send("/teams");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const same = await tui.waitFor("work — agentic control", 8_000);
-      expect(same).toContain("work — agentic control");
+      const same = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
+      expect(same).toContain("Jobs, endpoints and workflows");
 
       tui.send("/teamup");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const third = await tui.waitFor("work — agentic control", 8_000);
-      expect(third).toContain("work — agentic control");
+      const third = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
+      expect(third).toContain("Jobs, endpoints and workflows");
 
       if (hasTeams) {
         await tui.snap("pty-team-section-live");
@@ -281,7 +290,7 @@ suite("pty-live T5 /teamup create→real session tick (2026-09-19)", () => {
       // was the ambient-flake class).
       const workFrame = await tui.waitFor("teams (", 8_000);
       await tui.snap("pty-teamup-create-row-after");
-      expect(workFrame).toContain("work — agentic control");
+      expect(workFrame).toContain("Jobs, endpoints and workflows");
       if (workFrame.includes("probe-x")) {
         expect(workFrame).toContain("teams (");
       }
@@ -298,9 +307,9 @@ suite("pty-live T5 endpoints section (2026-09-19)", () => {
       tui.send("/endpoint");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const frame = await tui.waitFor("work — agentic control", 8_000);
+      const frame = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
       await tui.snap("pty-endpoint-bare-work");
-      expect(frame).toContain("work — agentic control");
+      expect(frame).toContain("Jobs, endpoints and workflows");
 
       // endpoints section: contents follow venue reality (offline = no rows
       // honestly; live venue would carry real project's rows). both shapes
@@ -353,7 +362,7 @@ suite("pty-live T5 endpoints section (2026-09-19)", () => {
       tui.send("/work");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const frame = await tui.waitFor("work — agentic control", 8_000);
+      const frame = await tui.waitFor("Jobs, endpoints and workflows", 8_000);
       // agents section exists only when the substrate has runtime agents —
       // offline keeps slots hidden honestly; probe the cursor-reachability
       // for row-glyph ◉/◐ (each running agent glyph), never positional.

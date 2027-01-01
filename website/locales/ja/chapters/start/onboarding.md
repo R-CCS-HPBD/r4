@@ -1,9 +1,13 @@
-<!-- r4-source-sha256: f852bb9d6257dccf22f62e8ea9461874495b607df2c1646330f11462e00cda8c -->
+<!-- r4-source-sha256: 3f92c48ee9be0f19b599b224b67019b51fbd5609fd2a4e077cdd583e032387a7 -->
 
 # 0. アカウント作成とオンボーディング
 
 このガイドでは、管理者と新規ユーザーそれぞれの視点から、ユーザーアカウントの作成と
 初回ログインの完了までを説明します。
+
+UMRS は、アカウント、プロジェクト、モデル実行、ストレージ、永続ジョブを所有します。R4 は任意で使用するエージェントクライアントです。
+モデル実行と、mini-RiVault にマウントされた MCP サーバーは、UMRS の mini-RiVault モデルサンドボックス内で動作します。
+ローカルのエージェントプロセスとローカル stdio MCP サーバーは、mini-RiVault 内ではなくワークステーション上で動作します。
 
 両方の役割を順に説明します。管理者がパート A を完了し、その後、資格情報を
 新規ユーザーに送って、ユーザーにはパート B の手順を実行してもらいます。
@@ -58,6 +62,14 @@ umrs-server admin user add <username> \
 
 > **ヒント:** `--issue-token` を指定して実行すると、1 つのコマンドでアカウントの作成とログイン
 > トークンの生成を行えます（下記 A3 のワンライナーを参照）。
+
+サイトに[ログインサービス](03-authentication.md#one-login-for-every-site)がある場合は、トークンを作る
+（A3）代わりに、本人のアカウントがあるすべてのサイトで、アカウントを所属機関のログインに関連付けます。
+本人には Gateway のアドレスを知らせてください。
+
+```bash
+umrs-server admin user set-oidc-subject <username> <oidc-subject>
+```
 
 ### A3. ログイントークンを生成する
 
@@ -178,7 +190,14 @@ r4 --version
 
 ### B2. 認証を行う
 
-管理者から提供されたトークンを使用します（`TOKEN` をそのトークンに置き換えてください）。
+管理者から受け取ったのが Gateway のアドレスだけで、トークンがない場合は、次のように一度ログインすれば
+すべてのサイトを使えます。
+
+```bash
+r4 login --gateway-url "https://HOST/SITE"
+```
+
+トークンがある場合は、それを使います（`TOKEN` をそのトークンに置き換えてください）。
 
 ```bash
 r4 login --api-key TOKEN
@@ -200,21 +219,8 @@ ssh -fN \
 r4 login --gateway-url http://127.0.0.1:<gateway-port> --api-key TOKEN
 ```
 
-**OIDC / Okta の例**（共有デプロイメント。現在の RIKEN の issuer は
-`https://riken.okta.com`）:
-
-```bash
-r4 login \
-  --gateway-url http://<gateway-host>:<port> \
-  --project <project-id> \
-  --oidc \
-  --oidc-issuer https://riken.okta.com \
-  --oidc-client-id <client-id>
-```
-
-Okta の**カスタム認可サーバー**を使う場合は、代わりにそのサーバーの issuer を指定します
-（例: `https://riken.okta.com/oauth2/default`）。`/oauth2/v1` を issuer URL に
-使用しないでください。
+[第 3 章](03-authentication.md)では、OIDC も含めたすべてのログイン方法と、Gateway ごとにどの方法を
+使うかを説明しています。
 
 ### B3. （任意）レガシーな experience/config テンプレートをインポートする
 
@@ -254,6 +260,7 @@ Checked context: profile=default project=<project>
 
 もし `r4 model list` が `Authentication failed` を返す場合は、トークンの有効期限が切れているか、
 Gateway URL が誤っている可能性があります。管理者にトークンの再発行を依頼してください。
+一度のログインですべてのサイトを使っている場合は、`r4 auth status` が対処方法を表示します。
 
 ---
 
@@ -300,10 +307,10 @@ umrs-server admin user disable <username>
 umrs-server admin user enable <username>
 ```
 
-### OIDC ログイン（Okta）— 既存ユーザーを IdP サブジェクトに結び付ける
+### ブラウザーでのログイン — 既存ユーザーを IdP サブジェクトに結び付ける
 
 ```bash
-# Find the OIDC subject from the identity provider (e.g. Okta user ID "00u1a2b3")
+# Take the OIDC subject from the identity provider's user administration
 umrs-server admin user set-oidc-subject <username> <oidc-subject>
 ```
 
@@ -316,7 +323,7 @@ umrs-server admin user set-oidc-subject <username> <oidc-subject>
 | `Authentication failed` — 発生箇所: `r4 model list` | トークンの有効期限切れ、または誤ったトークン | 再生成に使用するコマンド: `umrs-server admin token generate-jwt` |
 | `Connection refused` — 発生箇所: `r4 health` | SSH トンネルが開いていない | トンネルを開く: `ssh -fN -L <gateway-port>:127.0.0.1:<gateway-port> <gateway-host>` |
 | `Cannot provision endpoint` | Slurm アカウントが未設定 | 管理者が実行: `umrs-server admin user set-slurm-account` |
-| `OIDC login fails` | サブジェクトが結び付けられていない | 管理者が実行: `umrs-server admin user set-oidc-subject` |
+| ブラウザーでのログインに失敗する（どのサイトにも該当するアカウントがない、またはアカウントが関連付けられていない） | サブジェクトが結び付けられていない | 管理者が実行: `umrs-server admin user set-oidc-subject` |
 | `r4 login` は成功するがモデルがない | モデルがステージングされていない | 実行: `r4 model list --scope system`。その後、管理者にモデルのステージングを依頼する |
 
 ---
@@ -324,6 +331,6 @@ umrs-server admin user set-oidc-subject <username> <oidc-subject>
 ## 次のステップ
 
 - [第 2 章 — クイックスタート](02-quickstart.md) — 最初のチャット、RAG、エンドポイントのワークフロー
-- [第 3 章 — 認証](03-authentication.md) — プロファイル管理、複数のデプロイメント
+- [第 3 章 — 認証](03-authentication.md) — すべてのサイトで使える一度のログイン、トークン、セキュリティキー、プロファイル
 - [第 6 章 — エンドポイント](06-endpoints.md) — モデルエンドポイントのプロビジョニングと管理
 - [第 20 章 — ユーザーとアクセス管理](20-user-management.md) — 完全な管理者向けリファレンス

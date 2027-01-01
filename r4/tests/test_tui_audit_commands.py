@@ -102,15 +102,19 @@ def test_workflow_delete_without_a_workflow_client_explains() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "expected", "absent"),
+    ("status", "state", "expected", "absent"),
     [
-        ("succeeded", "already succeeded", "workflow cancelled"),
-        ("running", "cancel requested", "workflow cancelled"),
-        ("cancelled", "workflow cancelled: exec-1", "already"),
+        ("succeeded", None, "already succeeded", "workflow cancelled"),
+        ("running", None, "cancel requested", "workflow cancelled"),
+        # ADR-139 D-5: a cancelled status is a request until the state confirms it.
+        ("cancelled", None, "exec-1: Cancel requested.", "workflow cancelled"),
+        ("cancelled", "cancel_acknowledged", "may still be running", "workflow cancelled"),
+        ("cancelled", "cancelled", "workflow cancelled: exec-1", "already"),
     ],
 )
-def test_12_workflow_cancel_reports_the_returned_status(status, expected, absent) -> None:
+def test_12_workflow_cancel_reports_the_returned_status(status, state, expected, absent) -> None:
     result = WorkflowStatus(execution_id="exec-1", workflow_name="wf", status=status)
+    setattr(result, "cancel_state", state)
     app = _app(workflows=SimpleNamespace(cancel=lambda _id: result))
 
     _dispatch(app, "/workflow cancel exec-1")

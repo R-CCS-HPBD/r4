@@ -35,13 +35,16 @@ offset are arguments, so a golden is the same on every run.
 
 ## Rules
 
-1. **Needs you comes from open Asks only.** A node needs the user when an
+1. **Needs you comes from open Asks, and from a run parked at a manual gate**
+   (2026-12-25; the run is `waiting` and its row names the step, or says
+   `waiting for approval`). A node needs the user when an
    open Ask names it (`Ask.taskId`) or it points at one (`Task.askId`). A
    Task in state `waiting` without an open Ask waits for something else and
    reads `◦ waiting`. An Ask has one owner: the Task it names when the
    session has that Task, else the first Task that points at it, else the
    session. A node keeps all its open Asks (`TaskNode.asks`, oldest first;
-   `ask` is the oldest).
+   `ask` is the oldest). A gate has no Ask: its row (`GateRowRef`) is the
+   run, and approve and reject are the run's verbs.
 2. **The badge is on every ancestor.** `TaskNode.asksBelow` counts every open
    Ask below a node (two on one child count two); a row prints `?` (`?3` for
    three). The mark of the row itself and of its ancestors, and the elapsed
@@ -62,9 +65,10 @@ offset are arguments, so a golden is the same on every run.
    parent (a loop's iteration rows carry no times), so a finished run or
    loop folds 60 s after its own end; a run or a loop without an end time
    stays open.
-5. **Order.** Siblings: needs you, running, queued or waiting, sleeping,
-   ended; arrival order inside a rank. Steps and iterations are a sequence
-   and keep their order.
+5. **Order.** Steps and iterations first, in the order they arrived (since
+   2026-12-25 also when a job is nested beside them); then the other
+   siblings: needs you, running, queued or waiting, sleeping,
+   ended; arrival order inside a rank.
 6. **Sections.** Needs you is flat, one row per open Ask, oldest first, with
    the parent (or the session) as origin. A row is an `AskRowRef`: the Ask,
    the owning node when there is one, and a title (the owner's, else the
@@ -74,7 +78,9 @@ offset are arguments, so a golden is the same on every run.
    an iteration, which stays in its parent's sequence.
 7. **Attention.** `running` counts top-level work per session: roots with
    something live, plus the session's own running turn unless that turn
-   shows one of those Tasks as a task block. `needsYou` counts open Asks.
+   shows one of those Tasks as a task block. `needsYou` counts open Asks
+   and gates. A Task two sessions both list counts once, and shows once:
+   the session on screen has its copy win (`sessionTrees`, 2026-12-25).
    Counts are per session; the header shows the sum.
 8. **What is live follows the store of the kind.** A workflow run is live
    only under the seven words of `_NON_TERMINAL` in the TUI's
@@ -125,7 +131,9 @@ For the reviewers of this lane and for the v1 freeze (UX-C3):
   where it should move once UX-R1's `tokens.json` table has merged). Kind
   glyphs: `⤷` agent and role, `▶` team-up and workflow, `↻` loop, `▣` job,
   `☑` plan; a step and an iteration lead with their state glyph.
-- **Verbs** are offered only where the classic shell already has a way to do
+- **Verbs** are listed in the order of `VERB_IDS`: what reads comes before
+  what stops, so the preselected first item never ends anything
+  (2026-12-25). They are offered only where the classic shell already has a way to do
   them (the header comment of `verbs.ts` has the table of what was checked,
   RPC by RPC). A team-up and a loop have stop, pause and resume
   (`loops.pause`, `loops.resume`). A workflow run has no retry: no RPC

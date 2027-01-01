@@ -11,8 +11,8 @@
 
 | Lane | Transport | Carries |
 |---|---|---|
-| Data | ZeroMQ, CurveZMQ encryption + ZAP (session mode) | files, jobs, models, workflows, embedding export |
-| Control | HTTPS to UMRS's edge process | chat, MCP, knowledge, sessions, catalog, projects, venue, remaining families |
+| Data | ZeroMQ, CurveZMQ encryption + ZAP (session mode) | files, jobs, models, embedding export |
+| Control | HTTPS to UMRS's edge process | chat, MCP, knowledge, sessions, catalog, projects, venue, workflows, remaining families |
 
 For R4↔UMRS protocol traffic, the workstation's outbound connections are the
 selected site's ZeroMQ channel and HTTPS to the edge (443). There is no
@@ -54,7 +54,7 @@ The v1 surface:
 | `FILE:<client>:<count>` | chunked file upload (`__END_OF_FILE__`) |
 | `STATUS…` | status payloads |
 | job lifecycle (submit / status / cancel) | durable job registry ops |
-| model / workflow ops | registry and provisioning verbs |
+| model ops | registry and provisioning verbs |
 
 Errors on the control socket: `CMD_ERROR:…` (malformed) or a named
 negative reply (`NO_DATA_QUEUE`, `NO_DATA_PORT_AVAILABLE:<range>`).

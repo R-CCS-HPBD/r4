@@ -8,6 +8,12 @@
  * Every line is wrapped to the overlay's width (2026-12-04): the fixed
  * 92-column wrap cut the text, the command and the footer on an 80-column
  * terminal.
+ *
+ * 2027-01-01 (UX review 2026-12-30, tui-next-rubric-24): the box is placed
+ * in the chat column (`tourColumn`), not across a docked side column; it
+ * is at least 76 columns wide where the column has them, and the body is
+ * wrapped once, by paragraph (`tourParagraphs`). The next shell's bare
+ * `/tour` walks the short first-run tour (`lib/tour-steps.ts` FIRST_STEPS).
  */
 
 import { For, Show, createEffect, createSignal, on } from "solid-js";
@@ -24,18 +30,30 @@ import {
   DEMO_WORKFLOW_NOTES,
   demoWorkflowAvailability,
   tourChapterPosition,
+  tourParagraphs,
   tourStepAt,
   tourStepCount,
   tourProgressBar,
   type DemoWorkflowAvailability,
   type TourStep,
 } from "../lib/tour-steps";
+import { tourColumn } from "../lib/tour-shell";
 import { Floating } from "../ui/Floating";
 
-/** The overlay takes 72% of the terminal; 2 border + 2 padding columns. */
+/** The overlay takes 72% of its column, and at least `MIN_BOX` columns
+ * where the column has them; 2 border + 2 padding columns. */
 const WIDTH_SHARE = 0.72;
+const MIN_BOX = 76;
+const BOX_MARGIN = 2;
 const CHROME_COLUMNS = 4;
 const INDENT = "  ";
+
+/** The box in a column of `columns`: its width, and its left edge. */
+export function tourBox(columns: number): { width: number; left: number } {
+  const most = Math.max(20, columns - BOX_MARGIN * 2);
+  const width = Math.min(most, Math.max(Math.floor(columns * WIDTH_SHARE), MIN_BOX));
+  return { width, left: Math.max(0, Math.floor((columns - width) / 2)) };
+}
 
 /** Greedy wrap of `parts` joined by `sep` into lines of at most `width`. */
 function wrapParts(parts: string[], sep: string, width: number): string[] {
@@ -65,8 +83,13 @@ function wrapRow(text: string, width: number): string[] {
   return lines.map((line, i) => (i === 0 ? `${INDENT}${line}` : `${INDENT}${INDENT}${line}`));
 }
 
-function footerParts(step: TourStep, offered: boolean, last: boolean): string[] {
-  if (offered) return ["Enter = put command in composer", "n next", "b back", "s skip to end", "Esc quit"];
+/** What Enter hands over: a slash command, or (first-run tour) a question. */
+function offerWords(offered: string): string {
+  return offered.startsWith("/") ? "Enter = put command in composer" : "Enter = put this question in the composer";
+}
+
+function footerParts(step: TourStep, offered: string, last: boolean): string[] {
+  if (offered) return [offerWords(offered), "n next", "b back", "s skip to end", "Esc quit"];
   if (last) return ["Enter/n = close tour", "b back", "Esc quit"];
   const keys = ["Enter/n next", "b back", "s skip to end", "Esc quit"];
   return step.shell ? ["run these in a shell", ...keys] : keys;
@@ -99,11 +122,13 @@ export interface TourWizardProps {
 export function TourWizardOverlay(props: TourWizardProps = {}) {
   const index = () => workspace.tourStep;
   const step = () => tourStepAt(index());
-  const count = tourStepCount();
+  // Counted when read: `/tour hpc` changes the list while the tour is open.
+  const count = () => tourStepCount();
   const dims = useTerminalDimensions();
-  const innerWidth = () => Math.max(20, Math.floor(dims().width * WIDTH_SHARE) - CHROME_COLUMNS);
+  const box = () => tourBox(tourColumn(dims().width));
+  const innerWidth = () => Math.max(20, box().width - CHROME_COLUMNS);
 
-  const isLast = () => index() >= count - 1;
+  const isLast = () => index() >= count() - 1;
 
   // The catalog is read once each time the tour opens; the demo steps then
   // know whether this platform publishes the workflow they name.
@@ -160,7 +185,7 @@ export function TourWizardOverlay(props: TourWizardProps = {}) {
 
   const close = () => actions.closeTour();
   const back = () => actions.setTourStep(Math.max(index() - 1, 0));
-  const skip = () => actions.setTourStep(count - 1);
+  const skip = () => actions.setTourStep(count() - 1);
   const KEY_ACTIONS: Record<string, () => void> = {
     escape: close,
     q: close,
@@ -183,14 +208,15 @@ export function TourWizardOverlay(props: TourWizardProps = {}) {
   // "step i of n" comes first: a narrow terminal cuts the chapter name last.
   const header = () => {
     const at = tourChapterPosition(index());
-    return truncate(`tour · step ${index() + 1} of ${count} · ${at.number}. ${at.title}`, innerWidth());
+    const chapter = at.number > 0 ? `${at.number}. ${at.title}` : at.title;
+    return truncate(`tour · step ${Math.min(index() + 1, count())} of ${count()} · ${chapter}`, innerWidth());
   };
   /** The chapter bar shows only when it fits beside the header. */
   const progress = () => {
     const bar = tourProgressBar(index());
     return header().length + bar.length + 1 <= innerWidth() ? bar : "";
   };
-  const bodyLines = () => step().body.flatMap((line) => wrap(line, innerWidth()));
+  const bodyLines = () => tourParagraphs(step().body).flatMap((line) => wrap(line, innerWidth()));
   const commandLines = () => (offered() ? wrapRow(step().command ?? "", innerWidth()) : []);
   const hintLines = () => {
     const hint = offered() ? step().commandHint : undefined;
@@ -204,14 +230,14 @@ export function TourWizardOverlay(props: TourWizardProps = {}) {
     return [...lines, ...wrapRow(`${step().requiresWorkflow}: ${DEMO_WORKFLOW_NOTES[state]}`, innerWidth())];
   };
   const actionRows = () => commandLines().length + shellLines().length + noteLines().length;
-  const footerLines = () => wrapParts(footerParts(step(), Boolean(offered()), isLast()), " · ", innerWidth());
+  const footerLines = () => wrapParts(footerParts(step(), offered(), isLast()), " · ", innerWidth());
 
   return (
     <Show when={workspace.tourOpen}>
       <Floating
         position="absolute"
-        width="72%"
-        left="14%"
+        width={box().width}
+        left={box().left}
         top="15%"
         flexDirection="column"
         padding={1}

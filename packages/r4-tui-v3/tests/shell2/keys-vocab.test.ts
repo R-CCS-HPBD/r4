@@ -1,7 +1,7 @@
 /** The footer-key vocabulary of shell2 (`src/shell2/keys-vocab.ts`, lane ux 2026-12-04). */
 
 import { describe, expect, it } from "bun:test";
-import { FOOTER_KEYS_MAX, KEY, choiceKeys, escKey, footerKeys, helpKey } from "../../src/shell2/keys-vocab";
+import { FOOTER_KEYS_MAX, KEY, TERSE_CARD_PAGE, choiceKeys, escKey, footerKeys, helpKey, terseKey } from "../../src/shell2/keys-vocab";
 
 describe("the vocabulary", () => {
   it("every label is a key and one word for what it does", () => {
@@ -52,5 +52,25 @@ describe("choiceKeys", () => {
     expect(choiceKeys(1)).toBe("1 or enter");
     expect(choiceKeys(3)).toBe("1-3 or ↑↓ enter");
     expect(choiceKeys(12)).toBe("1-9 or ↑↓ enter");
+  });
+});
+
+// UX review 2026-12-30, decision D1: fewer words, not fewer keys.
+describe("terseKey", () => {
+  it("writes enter as ↵ and leaves `or` out; the key stays named", () => {
+    expect(terseKey(choiceKeys(3))).toBe("1-3 ↑↓ ↵");
+    expect(terseKey(choiceKeys(1))).toBe("1 ↵");
+    expect(terseKey(KEY.confirm)).toBe("↵ confirm");
+    expect(terseKey(KEY.approveOnce)).toBe("↵ approve once");
+    expect(terseKey(KEY.reject)).toBe("esc reject");
+    expect(KEY.cardPage.startsWith(TERSE_CARD_PAGE)).toBe(true);
+  });
+
+  // Review of slice 1 (round 2): `--ascii` drew `1-3 ^v ↵`, the one mark
+  // the ASCII set does not map, for the key that confirms.
+  it("in the ASCII set Enter stays a word", () => {
+    expect(terseKey(choiceKeys(3), true)).toBe("1-3 ↑↓ enter");
+    expect(terseKey(KEY.confirm, true)).toBe("enter confirm");
+    expect(terseKey(KEY.approveOnce, true)).toBe("enter approve once");
   });
 });

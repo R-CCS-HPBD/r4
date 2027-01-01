@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 2bd281a0331935fef08d3a97d1cbff909f6c95ec1c8e94c31dcd945484838613 -->
+<!-- r4-source-sha256: ceed71ccbf5da87f7bed3ff7616a194e9149c4ca24e78a20430afb62470d8d1b -->
 
 # 27. ナレッジ管理
 
@@ -6,6 +6,10 @@ R4 プロジェクトには、ドキュメント、埋め込み、ナレッジ�
 エビデンスから成る永続的な研究レイヤーが蓄積されます。これらはすべて UMRS が所有し、
 プロジェクトごとにスコープが設定されます。本章では、このレイヤーを探索、検索、検証し、
 デプロイ環境間で移動する方法を説明します。
+
+R4 は、UMRS のオプションのクライアント／インターフェースです。UMRS が所有するオブジェクトパイプラインが
+バケットのアーティファクトを処理し、UMRS が所有するナレッジサービスがプロジェクトの
+ドキュメントを派生ナレッジに変換します。
 
 > **2026-09-24 更新**（27.3～27.5: エクスポート／インポートの転送方式、正準ドキュメント ID、
 > 管理者のみのリストア）。27.1～27.2 は、それぞれに記された日付時点の実装を説明したままです。
@@ -46,7 +50,7 @@ r4 knowledge query "transformer optimization" \
       This paper surveys attention mechanisms in transformer models...
 Unwired backends:
   - embeddings: query-embedding generation requires the embedding service
-  - rag: RAG search requires a deployed mini-rivault instance
+  - rag: RAG search requires the UMRS knowledge service's RAG backend
 ```
 
 検索範囲は `--scope catalog|knowledge_graph|embeddings|rag` で指定し、件数は
@@ -84,6 +88,10 @@ r4 knowledge query "binding sites" --exclude-graphs scratch
 メンバーとして所属するすべてのサークルが考慮され、`system` エントリーは管理者だけが付与できます。
 書き込み（メタデータ、アーカイブ、取り込み）は、従来どおり階層（owner / project / admin）で制御され、
 リストが*未設定*の場合は、従来の動作がそのまま維持されます。
+
+同じプロジェクトのグラフでは、`circle:` エントリーで読めるのは、そのプロジェクトに所属する人だけです。
+2026-12-25 以降、これは個人グラフにも当てはまります。プロジェクトを離れた人は、そのプロジェクトの
+サークルを通じてあなたのグラフを読めなくなります。そのような人と共有するには、`user:ID` で指定してください。
 
 ### プロジェクトが保持するナレッジの確認（`r4 knowledge ls`）
 
@@ -231,6 +239,10 @@ r4 knowledge delete art-0123abcd --yes --json     # scripted
 同じコンテンツハッシュで参照しているバイト列は保持されます（`kept_shared`）。オブジェクトの
 削除に失敗した場合は、理由とともに `failed` と表示されますが、行は削除されたままです。
 
+ほかの人も同じアーティファクトを追加している場合、`r4` は自分の追加分だけを取り除き、そのことを
+表示します。アーティファクトはほかの人のために残ります（`"deleted": false`、`--json` 指定時）。
+プロジェクトの所有者または管理者が削除すると、全員分が削除されます。自分が追加していないものは、サーバーが拒否します（403）。
+
 削除は自分のプロジェクトだけに作用します。別のプロジェクトの ID、未知の ID、すでに削除された ID
 では 404 が返され、何も削除されません。これはユーザー向けの操作であり、エージェントと
 Companion ツールは削除できません。
@@ -246,6 +258,15 @@ SDK からは `Client().knowledge.delete_artifact(artifact_id, project_id=...)` 
 established として取り込まれ、モデルによるその解釈は proposed として取り込まれます。
 インボックスの行の多くは、この抽出由来になると想定してください。
 
+**エージェントが開始するジョブ（2026-12-25）。** エージェントがジョブやワークフローを開始すると、
+そのジョブがグラフに追加するもの（ドキュメント、そのテキストチャンク、実行の記録）も、あなたのレビューを
+待ちます。ホスト型セッションでは、すべての呼び出しがエージェントのものとして扱われます。自分のマシンでは、
+r4 がエージェントの呼び出しに印を付け、プラットフォームはその印を信頼します。人が確定した行を
+エージェントが変えることはありません。確定済みのドキュメントを異なる内容で読み取った場合、ジョブは
+ドキュメントをそのまま残し、結果にその旨を記録します。テキストチャンクは 1 つずつが独立した行なので、
+インボックスは長くなると想定してください。`establish --run` を使うと、そのようなドキュメントのすべての行を
+1 回で確定できます。
+
 レビューインボックスには、プロジェクトのグラフと自分の個人グラフについて、保留中のグラフ拡張提案
 （提案者を含む）、proposed のノードとエッジが表示されます。実行ごとに 1 行で、行数と由来
 （`agent`、`loop`、またはアップロードからモデルが抽出した場合は `extracted`）が示されます。
@@ -253,11 +274,18 @@ established として取り込まれ、モデルによるその解釈は propose
 ```bash
 r4 knowledge review [-p PROJECT] [--graph G] [--json]   # the inbox, by run
 r4 knowledge review --rows                              # every row, with its id
+r4 knowledge review show node-9012                      # open one proposed node
 r4 knowledge review approve gp-1234                     # approve a proposal
 r4 knowledge review reject gp-1234                      # decline it
 r4 knowledge review establish art-5678                  # promote one row
 r4 knowledge review establish --run loop-42             # every row of one run
 ```
+
+ループやチームアップは、自身の作業レベルの下に提案を書き込みます。その行を確定するまで、ほかのレベルにも
+自分の検索にも表示されません。インボックスには表示されます。すべてのレベルの提案が一覧に含まれ、`scope=` が
+そのレベルを示します。`show` はノード ID を指定して 1 件を開き、テキスト、根拠、リンクを表示し、省略や欠落が
+あればその旨を示します。
+グラフへの書き込み権限が必要です。使えるのは自分だけで、アシスタントは使えません。
 
 インボックスには各グラフの最新行が表示され、さらに行があるグラフではその旨が示されます。
 `establish --run` と `establish <row-id>` は、どれほど古い行にも到達できます。実行とは、
@@ -272,6 +300,34 @@ r4 knowledge review establish --run loop-42             # every row of one run
 
 SDK からは `Client().knowledge.graph_proposed(graph_id, run_id=...)` と
 `Client().knowledge.establish(graph_id, row_id, kind="node"|"edge")` を使用します。
+
+### ループ、チーム実行、worktree のナレッジ
+
+2026-12-25 に追加されました。研究ループ、チーム実行、worktree は、それぞれ 1 つの作業レベルです。
+レベルが提案したものは、人が先へ移すかアーカイブするまで、そのレベルとその下のレベルの中だけに
+表示されます。worktree では、`r4 worktree merge` と `r4 worktree remove --discard` が、
+ブランチと一緒にこれを行います。それ以外のレベルの場合や、後からこの手順を繰り返す場合は、次を使います。
+
+```bash
+r4 knowledge ls --long                                  # shows each item's level
+r4 knowledge merge s-1/loop-42                          # move its proposals one level up
+r4 knowledge merge s-1/loop-42 --include-beneath        # and those of the levels beneath it
+r4 knowledge discard s-1/loop-42 --reason "dead end"    # archive them, and those beneath
+```
+
+- **マージは確定ではありません。** 最上位に移った項目は、ほかの提案と同じく `r4 knowledge review` で
+  レビューを待ちます。
+- **破棄は削除ではありません。** 項目は理由とともにアーカイブされ、どの回答にも表示されません。
+- **下のレベル。** 下のレベルが独自の提案を保持している間、マージは拒否されます。r4 がそのレベルを
+  示すので、それぞれについて決めるか、`--include-beneath` を付けます。
+- **実行中のジョブ。** まだ何かを追加する可能性のあるジョブの数を r4 が示します。約 1 分後に
+  コマンドを繰り返してください。繰り返しても安全です。
+- **サーバーが応答しない場合**も、完了した git のマージや worktree の削除はそのまま有効です。
+  r4 は残ったものを伝え、繰り返すためのコマンドを表示します。このコマンドは worktree が
+  なくなった後でも使えます。
+
+これを行えるのは人だけです。アシスタントのシェルではこれらのコマンドは拒否され、
+`r4 worktree merge` も拒否されます。
 
 ### オントロジー（LinkML）
 
@@ -439,6 +495,21 @@ pypdf でヒントなしにドキュメントを読み取ります。サービ�
   各試行の `Note:` 行が表示され、例えばモデルの回答に使用可能なグラフがなかった場合は
   `extract_window_unparsed:<n>` と表示されます（2026-11-14）。
 
+**スキャンされた PDF（2026-12-25）。** ページ画像だけで構成された PDF には、抽出できるテキストがありません。
+あなたのプロジェクトで使える画像読み取りモデルがプラットフォームにある場合、プラットフォームは専用の
+ジョブでページを読み取り、テキストを 2 つ目のドキュメント `<name>.ocr.md` として保存します。
+
+- テキストはモデルによる読み取り結果なので、すべての行があなたのレビューを待ちます。各テキストチャンクには、
+  元のページが記録されます。
+- 1 つのドキュメントで読み取るのは最大 50 ページ、最大 5 分です。長い PDF は分割してください。
+- `r4 job describe <understand-job-id>` は、OCR ジョブの名前、または PDF が読み取られなかった理由を表示します。
+  OCR ジョブの注記には、読み取られなかったページ（上限を超えたページ、破損したページ、テキストのないページ）が
+  示されます。
+- いずれかのページにテキストがある PDF は OCR に送られません。そのスキャンページは読み取られないままです。
+- 機密プロジェクトでは、サイト内のモデルだけが使われます。
+- PDF をアップロードした時点でモデルがなかった場合は、モデルが使えるようになってから、もう一度アップロード
+  してください。
+
 **プラットフォームが使用するモデルの確認。** `r4 doctor`（または `r4 health full`）を実行すると、
 `knowledge_models` 行が表示されます。
 
@@ -555,6 +626,46 @@ r4 knowledge info <job-id>.kb.tar.gz    # per-table counts + format version
 `r4 knowledge export`（`project` なし）も引き続き存在します。これは**クライアント側の投影**
 （グラフとカタログのみ、署名なし）を書き出すもので、ローカルで手早く検査するためのものです。
 完全なバンドルではありません。
+
+### Scientific Catalog メタデータのエクスポートとインポート
+
+`r4 catalog export <catalog-id>` を使用すると、1 つの Scientific Catalog について、決定論的な
+JSON メタデータバンドルを書き出せます。デフォルトでは、JSON ドキュメントは標準出力に書き出されます。
+`--out FILE` を指定すると、同じ JSON がそのファイルに書き出され、標準出力には何も書き出されません。
+キーのソート、2 スペースのインデント、末尾の改行により、サーバーの応答が同一であれば
+出力のバイト列は変わりません。
+
+```bash
+r4 catalog export <catalog-id>
+r4 catalog export <catalog-id> --out catalog-metadata.json
+```
+
+バンドルには、トップレベルのフィールドが 4 つあります。
+
+- `catalog` — サーバーが返した完全なカタログレコード。
+- `versions` — カタログのバージョン履歴。
+- `access` — カタログの現在の ADR-080 読み取りアクセススコープ。出力が決定論的になるように
+  ソートされます。空のリスト（`[]`）は**所有プロジェクトのみ**を意味します。
+- `pins` — 選択したカタログレコードの来歴ピン、または空のリスト。
+
+以前の版のエクスポートでは、`pins` は `null` で、`pins_note` が付いていました。現在の
+エクスポートにはピンが直接含まれます。
+
+選択したレコードは `r4 catalog import BUNDLE` でリストアします。インポーターは、作成時の
+メタデータを再作成し、エクスポートされたすべてのピンをリストアし、エクスポートされた
+アクセススコープを適用します。所有プロジェクトを上書きするには `--project PROJECT` を
+使用します。指定しない場合は、エクスポートされたレコードのプロジェクトが使われます。
+
+```bash
+r4 catalog import catalog-metadata.json
+r4 catalog import catalog-metadata.json --project destination-project
+```
+
+再作成されるのは、選択した `catalog` レコードだけです。`versions` は履歴を確認するための
+メタデータのままで、再適用されません。エクスポートとインポートの対象はメタデータだけです。
+エクスポートには、グラフやベクトルのペイロードは含まれません。インポートはメンバーの識別子を
+リストアしますが、その実体であるグラフ、ベクトル、スキル、MCP オブジェクトは転送しません。
+したがって、これらのコマンドは、前述の署名付きプロジェクトナレッジバンドルの代わりにはなりません。
 
 ---
 

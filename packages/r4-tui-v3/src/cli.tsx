@@ -10,6 +10,7 @@ import { resolveBootFlags, setDemoVisuals } from "./lib/console-mode";
 import { type ShellName, UnknownShellError, resolveShell } from "./shell2/state/flag";
 import { resolveA11y } from "./shell2/settings/a11y";
 import type { A11ySettings } from "./shell2/settings/types";
+import { setConsoleA11y } from "./lib/a11y-flags";
 import pkg from "../package.json" with { type: "json" };
 
 const HELP = `r4-console-v3 — R4 Research Operations Console
@@ -23,8 +24,9 @@ Options:
   --plain        Print the session as plain lines: no full screen, no spinner
                  (screen readers, pipes); stdin lines are messages and answers
   --no-color     No colour of its own (same as NO_COLOR); ASCII state glyphs
+                 (the classic shell keeps its colours and takes the ASCII marks)
   --ascii        ASCII state glyphs (* ? + x ! # o)
-  --reduced-motion  A static mark in place of the spinner
+  --reduced-motion  A static mark in place of the spinner; nothing animates
   --no-mouse     Leave the mouse to the terminal (native selection)
   --version, -v  Print version and exit
   --help, -h     Show this help and exit
@@ -36,8 +38,13 @@ Environment:
   NO_COLOR=<any>               Same as --no-color (no-color.org)
   R4_TUI_PLAIN=1, R4_TUI_ASCII=1, R4_TUI_REDUCED_MOTION=1, R4_TUI_MOUSE=off
                                Same as --plain, --ascii, --reduced-motion, --no-mouse
-                               (the next shell and plain mode; the classic shell ignores them)
   R4_TUI_PYTHON=<path>         Python with \`r4\` installed (set automatically by \`r4 console\`)
+
+The classic shell and the switches: --plain, --reduced-motion and --no-mouse
+hold in full. With --ascii its spinner, state marks, prompt mark and panel
+bars are ASCII; some lists and cards still draw line and symbol characters,
+and it says so when it starts. For a fully ASCII console use
+--shell next --ascii, or --plain.
 `;
 
 /** The shell to start; null (exit code 2, one line on stderr) for a name
@@ -96,6 +103,9 @@ export async function main(argv: string[] = []): Promise<void> {
   resetWorkspace();
   if (smoke) return;
   setDemoVisuals(boot.demoVisuals);
+  // The classic shell honours the switches it has a map for and says which
+  // it has not (lib/a11y-flags; it used to ignore them silently).
+  setConsoleA11y({ ascii: a11y.ascii, reducedMotion: a11y.reducedMotion });
   // Title screen is the front door in EVERY mode (offline demo chat accepts
   // the first message too). Headless tests render <App/> without chatFirst,
   // so store defaults stay off for them.
@@ -112,6 +122,7 @@ export async function main(argv: string[] = []): Promise<void> {
     ),
     {
       exitOnCtrlC: false,
+      useMouse: a11y.mouse,
       // Multiline composer needs REAL Shift+Enter / Alt+Enter delivery — the
       // kitty keyboard protocol is what disambiguates them from plain Enter
       // (terminals without kitty support still get Ctrl+J as the fallback).

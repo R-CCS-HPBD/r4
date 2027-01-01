@@ -9,7 +9,7 @@
  * the other lanes' files to one read each.
  */
 
-import { type GlyphOptions, stateGlyph } from "../../../../r4-console-core/src/render/index";
+import { type GlyphOptions, asciiText, stateGlyph } from "../../../../r4-console-core/src/render/index";
 import { type A11ySettings, DEFAULT_A11Y } from "./types";
 
 let active: Readonly<A11ySettings> = DEFAULT_A11Y;
@@ -35,6 +35,12 @@ export function glyphOptionsOf(settings: Readonly<A11ySettings>): GlyphOptions {
 /** `glyphOptionsOf(activeA11y())`. */
 export function activeGlyphOptions(): GlyphOptions {
   return glyphOptionsOf(active);
+}
+
+/** The console's own words in the set in use: every mark of them in ASCII
+ * when that is on (2026-12-25). Never for text somebody wrote. */
+export function shownText(text: string): string {
+  return active.ascii ? asciiText(text) : text;
 }
 
 /** The failed mark (`✗`, `x` in the ASCII set) for these settings: the

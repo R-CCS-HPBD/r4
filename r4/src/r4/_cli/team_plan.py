@@ -144,6 +144,16 @@ def _add_run_parser(ps) -> None:
     _add_args_options(p_run)
     p_run.add_argument("--max-tokens", type=int, help="Override budget.max_tokens (hard)")
     p_run.add_argument("--concurrency", type=int, help="Override concurrency (1-8)")
+    p_run.add_argument(
+        "--grant",
+        action="append",
+        default=None,
+        metavar="GRANT",
+        help=(
+            "Start-time scope grant (repeatable): ingest, web, upload, "
+            "workflow:NAME; a new run only"
+        ),
+    )
     p_run.add_argument("--model", help="Model (catalog name) for profiles that name none")
     p_run.add_argument(
         "--project", help="Project the run is scoped to (default: the active project)"
@@ -336,7 +346,8 @@ def _cmd_run(args: Namespace, client: Any) -> int:
     loaded = _load(args)
     if loaded is None:
         return EXIT_INVALID
-    mismatch = _project_mismatch(getattr(args, "project", None))
+    grants, problem = _start_time_scope_grants(args)
+    mismatch = problem or _project_mismatch(getattr(args, "project", None))
     if mismatch:
         return _invalid(mismatch)
     from ..teams.plan.engine import spec_from_plan
@@ -355,12 +366,37 @@ def _cmd_run(args: Namespace, client: Any) -> int:
         print(f"invalid: {len(problems)} problem(s)")
         _print_problems(problems)
         return EXIT_INVALID
+    spec = _with_start_time_scope_grants(spec, grants)
     if args.dry_run:
-        return _dry_run(_service(client), spec)
+        return _dry_run(_service(client), spec, client, getattr(args, "venue", None))
     if getattr(args, "venue", "local") == "server":
         return _run_on_server(args, client, _service(client), spec)
     service = _local_service(args, client)
     return _stream_to_exit(lambda: service.submit(spec, durable=args.durable))
+
+
+def _start_time_scope_grants(args: Namespace) -> tuple[tuple[str, ...] | None, str | None]:
+    """The declared start-time grants, or why this run cannot start."""
+    from ..scopes import LevelScopeError, check_grants
+
+    declared = getattr(args, "grant", None)
+    if declared is None:
+        return None, None
+    try:
+        return check_grants(declared), None
+    except LevelScopeError as exc:
+        return None, str(exc)
+
+
+def _with_start_time_scope_grants(spec: Any, grants: tuple[str, ...] | None) -> Any:
+    """A new run's spec with its declared grants; omission adds no context key."""
+    if grants is None:
+        return spec
+    import dataclasses
+
+    from ..teams.plan.run import SCOPE_GRANTS_KEY
+
+    return dataclasses.replace(spec, context={**(spec.context or {}), SCOPE_GRANTS_KEY: grants})
 
 
 def _project_mismatch(project: str | None) -> str | None:
@@ -387,7 +423,7 @@ def _project_mismatch(project: str | None) -> str | None:
     )
 
 
-def _dry_run(service: Any, spec: Any) -> int:
+def _dry_run(service: Any, spec: Any, client: Any, venue: str | None = None) -> int:
     """What a real run would start and spend; nothing executes."""
     from r4_teamengine_spi.errors import UnknownEngineError
 
@@ -395,17 +431,33 @@ def _dry_run(service: Any, spec: Any) -> int:
         resolution = service.resolve(spec)
     except UnknownEngineError as exc:
         return _invalid(str(exc))
-    _print_dry_run(spec, resolution)
+    _print_dry_run(spec, resolution, client, venue)
     issues = service.registry.get(resolution.engine_name).validate(spec)
     for issue in issues:
         print(f"  [{issue.severity}] {issue.field}: {issue.message}")
     if any(issue.severity == "error" for issue in issues):
         return EXIT_INVALID
+    refused = _effort_refusal(client, spec, venue)
+    if refused:
+        return _invalid(refused)
     print("(dry-run: nothing executed)")
     return EXIT_OK
 
 
-def _print_dry_run(spec: Any, resolution: Any) -> None:
+def _effort_refusal(client: Any, spec: Any, venue: str | None) -> str | None:
+    """Why a real run would refuse a profile's reasoning effort (ADR-129), or None."""
+    from ..errors import R4Error
+    from ..model_effort import EffortRefused
+    from ..teams.plan_effort import check_plan
+
+    try:
+        check_plan(client, spec, venue)
+    except (EffortRefused, R4Error) as exc:
+        return f"reasoning_effort: {exc}"
+    return None
+
+
+def _print_dry_run(spec: Any, resolution: Any, client: Any, venue: str | None) -> None:
     """The engine and why, the project, phases and steps, the agent bound,
     the models and tools that will run, and the budget (the D-9 card's facts).
 
@@ -426,7 +478,9 @@ def _print_dry_run(spec: Any, resolution: Any) -> None:
     print("phases:")
     _print_phases(summary)
     print(f"agent bound: {summary['agent_bound']}, concurrency {summary['concurrency']}")
-    models, *agents = agent_lines(spec.plan or {}, default_model, _CLIENT_DEFAULT_MODEL)
+    models, *agents = agent_lines(
+        spec.plan or {}, default_model, _CLIENT_DEFAULT_MODEL, client=client, venue=venue
+    )
     print(models)
     print("agents:")
     for line in agents:

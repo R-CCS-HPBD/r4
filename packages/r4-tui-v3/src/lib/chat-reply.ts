@@ -3,13 +3,25 @@
  * Must never claim side effects (indexing, plans, tasks) that did not run.
  */
 
+import { demoReason } from "./console-mode";
+import { demoChatNextStep } from "./demo-label";
+import { withoutProjectContext } from "./project-context";
+
 export type LocalReplyReason = "offline" | "companion-unavailable";
 
-const offlineReplies = [
-  "[Offline] Noted. No backend action ran — this is fixture/demo chat only.",
-  "[Offline] Local reply only. Tasks and Knowledge will not update from this message.",
-  "[Offline] Demo chat: I am not indexing files or creating plans.",
-  "[Offline] Got it as conversation context only. No project pipeline steps were started.",
+/* The demo chat says the same to any message: no model is connected, and
+ * how to get one (lib/demo-label: by why the demo is on). It used to pick a
+ * canned line by keyword and by turn ("Noted.", "Got it as conversation
+ * context only."), which read as an answer. */
+
+function quoted(userText: string, max = 40): string {
+  const oneLine = userText.replace(/\s+/g, " ").trim();
+  return oneLine.length <= max ? oneLine : `${oneLine.slice(0, max - 1)}…`;
+}
+
+const DEMO_TOPICS: Array<{ words: RegExp; cannot: string }> = [
+  { words: /\b(files?|materials?|papers?|upload\w*)\b/, cannot: "nothing was uploaded and no indexing started" },
+  { words: /\b(plans?|goals?|tasks?)\b/, cannot: "no plan was made and Tasks were not updated" },
 ];
 
 /** True when the failure is an HTTP 5xx from the provider/gateway API —
@@ -130,26 +142,18 @@ function truncateDetail(detail: string, max = 120): string {
 
 export function generateLocalReply(
   userText: string,
-  turn: number,
+  _turn: number,
   reason: LocalReplyReason = "offline",
 ): string {
   if (reason === "companion-unavailable") {
     return companionUnavailableReply();
   }
 
-  const text = userText.toLowerCase();
-
-  if (text.includes("file") || text.includes("material") || text.includes("paper") || text.includes("upload")) {
-    return `[Offline] I cannot upload or index “${userText.slice(0, 30)}…”. Use \`r4 project ingest\` or live Companion chat — no indexing started.`;
-  }
-
-  if (text.includes("plan") || text.includes("goal") || text.includes("task")) {
-    return `[Offline] I cannot create a research plan from “${userText.slice(0, 30)}…”. Use \`r4 project plan\` / Companion chat — Tasks were not updated.`;
-  }
-
-  if (text.includes("hi") || text.includes("hello") || text.includes("hey")) {
-    return "[Offline] Hello — this is demo/fixture chat, not Companion. Real replies need the Research Companion bridge.";
-  }
-
-  return offlineReplies[turn % offlineReplies.length]!;
+  // The wire text starts with the app's own project-context preamble: only
+  // the user's words are read and quoted.
+  const asked = withoutProjectContext(userText);
+  const text = asked.toLowerCase();
+  const topic = DEMO_TOPICS.find((t) => t.words.test(text));
+  const what = topic ? `, so ${topic.cannot}` : "";
+  return `[Offline] Demo: no model is connected${what}: “${quoted(asked)}” was not sent anywhere. ${demoChatNextStep(demoReason())}`;
 }

@@ -56,6 +56,34 @@ def test_execute_preserves_native_result_manifest():
     assert serialised["artifacts"] == [artifact_uri]
 
 
+def test_execute_preserves_execution_id():
+    """Terminal records retain their native identity through a round trip."""
+    for status in ("succeeded", "failed", "cancelled"):
+        record = SimpleNamespace(
+            status=status,
+            execution_id="exec-native-1",
+            results={},
+            logs="",
+            error=None,
+        )
+        exp = Experiment(hypothesis_id="h_native", workflow_ref="example_analyze")
+
+        def runner(*_args, _record=record, **_kwargs):
+            return _record
+
+        results = exp.execute(
+            workflow_runner=runner,
+            workflow_json={},
+        )
+
+        assert results.execution_id == "exec-native-1"
+        serialised = results.to_dict()
+        assert serialised["execution_id"] == "exec-native-1"
+        assert ExperimentResults.from_dict(serialised) == results
+
+    assert ExperimentResults.from_dict({}).execution_id is None
+
+
 def test_execute_preserves_failed_status_and_native_results():
     """A failed record retains its native outputs for later diagnosis."""
     manifest = {
@@ -106,6 +134,72 @@ def test_execute_preserves_failed_status_and_native_results():
         results.artifacts,
         record.logs,
     )
+
+
+def test_execute_preserves_cancelled_status_and_native_results():
+    """A cancelled record retains its native outputs and error detail."""
+    manifest = {
+        "schema_version": 1,
+        "execution_id": "exec-cancelled-1",
+        "outputs": [
+            {
+                "bucket": "research-results",
+                "key": "executions/exec-cancelled-1/partial-model.json",
+                "version_id": "version-cancelled-1",
+                "checksum": {"algorithm": "sha256", "value": "ef" * 32},
+            }
+        ],
+        "provenance": {"workflow_version": "1.2.0"},
+    }
+    record = SimpleNamespace(
+        execution_id="exec-cancelled-1",
+        status="cancelled",
+        results={"recall": 0.21, "result_manifest": manifest},
+        artifacts=["s3://research-results/executions/exec-cancelled-1/config.json"],
+        logs="training cancelled after writing a partial model",
+        error="cancelled by operator",
+    )
+
+    def runner(workflow_json, **kwargs):
+        return record
+
+    exp = Experiment(hypothesis_id="h_cancelled", workflow_ref="example_train")
+    results = exp.execute(workflow_runner=runner, workflow_json={})
+
+    expected_artifacts = [
+        "s3://research-results/executions/exec-cancelled-1/config.json",
+        "s3://research-results/executions/exec-cancelled-1/partial-model.json",
+    ]
+    assert (
+        exp.status,
+        results.succeeded,
+        results.error,
+        results.duration_seconds >= 0,
+        results.metrics,
+        results.logs,
+        results.result_manifest is manifest,
+        results.result_manifest == manifest,
+        results.artifacts,
+    ) == (
+        ExperimentStatus.CANCELLED,
+        False,
+        "cancelled by operator",
+        True,
+        {"recall": 0.21},
+        record.logs,
+        True,
+        True,
+        expected_artifacts,
+    )
+
+    serialised = exp.to_dict()
+    assert (
+        serialised["status"],
+        serialised["results"]["succeeded"],
+        serialised["results"]["result_manifest"] is manifest,
+        serialised["results"]["artifacts"],
+        serialised["results"]["logs"],
+    ) == ("cancelled", False, True, results.artifacts, record.logs)
 
 
 class TestExperimentCreation:

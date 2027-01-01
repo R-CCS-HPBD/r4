@@ -229,6 +229,33 @@ class SetWorkflowArmedResult:
 
 
 @dataclass(frozen=True)
+class SetReasoningEffortResult:
+    """set_reasoning_effort: the effort sent, the user's choice, the new snapshot.
+
+    ``effort`` is "" for none; ``asked`` is null when the session follows the
+    model's default. A read also has the ``levels`` the model takes, and
+    whether its catalog entry lists them."""
+
+    effort: str = ""
+    asked: Optional[str] = None
+    model: str = ""
+    message: str = ""
+    levels: List[str] = absent(factory=list)
+    levels_listed: bool = absent(False)
+    state: StateSnapshot = field(default_factory=StateSnapshot)
+
+
+@dataclass(frozen=True)
+class SetModelResult(StateSnapshot):
+    """set_model: the new snapshot, and a ``notice`` about the set effort.
+
+    ADR-129 D-9: the session's reasoning effort does not go with the new
+    model, or is not known to be honoured by it."""
+
+    notice: Optional[str] = absent(None)
+
+
+@dataclass(frozen=True)
 class SetWriteRequiresPlanResult:
     """set_write_requires_plan: the bare flag."""
 
@@ -500,6 +527,10 @@ class DurableJobRow:
     job_type: str = ""
     project_id: str = ""
     attempts: List[JobAttemptRow] = field(default_factory=list)
+    # ADR-139 D-5: how far a cancel got (cancel_requested, cancel_acknowledged
+    # or cancelled). Absent for a job nobody cancelled, from an older server,
+    # and from bridges before 2026-12-31.
+    cancel_state: str = absent("")
 
 
 @dataclass(frozen=True)
@@ -701,13 +732,14 @@ CONSOLE_RESULT_TYPES: Dict[str, ResultSchemaRoot] = {
     "inspect_subagent": InspectSubagentResult,
     "cancel_turn": OkResult,
     "shutdown": OkResult,
-    "set_model": StateSnapshot,
+    "set_model": SetModelResult,
     "permission_rules.list": PermissionRulesResult,
     "permission_rules.remove": PermissionRulesResult,
     "activate_skill": StateSnapshot,
     "set_interaction_mode": SetInteractionModeResult,
     "set_knowledge_acquisition": SetKnowledgeAcquisitionResult,
     "set_workflow_armed": SetWorkflowArmedResult,
+    "set_reasoning_effort": SetReasoningEffortResult,
     "set_write_requires_plan": SetWriteRequiresPlanResult,
     "list_models": ListModelsResult,
     "list_up_models": ListUpModelsResult,

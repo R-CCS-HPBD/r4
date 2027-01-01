@@ -156,7 +156,9 @@ describe("inherited Object.prototype names are not aliases", () => {
   for (const name of ["constructor", "__proto__", "valueof", "hasownproperty"]) {
     test(`/${name} is an unknown command`, async () => {
       const { result } = await run(`/${name}`);
-      expect(result).toEqual({ kind: "error", message: `Unknown slash command: /${name}` });
+      // No near name is offered for these: a one-letter alias ("h") does
+      // not make "hasownproperty" a near miss of /help.
+      expect(result).toEqual({ kind: "error", message: `Unknown slash command: /${name}`, keepLine: true });
     });
   }
 

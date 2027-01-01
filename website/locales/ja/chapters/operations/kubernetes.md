@@ -1,9 +1,9 @@
-<!-- r4-source-sha256: 98e763d9ce356940c12f82d87513a4ac89e620a5a1543bca5eb155a2ac9e81ea -->
+<!-- r4-source-sha256: 1fea9b39c73a74a6aff14d250c2f5f88942ee9f0daaed61b5ff818bcaf38576b -->
 
 # 19. Kubernetes デプロイ
 
 プラットフォームの個別の部分には Kubernetes アセットが存在します。このチェックアウトには、
-**検証済みで、チャート主導のフルスタック R4 デプロイ手順はありません**。
+**検証済みで、チャート主導のフルスタック R4 + UMRS デプロイ手順はありません**。
 
 > **過去の手順に関する注記（2026-12-03）：** この章の以前の版では、
 > `helm/r4-platform`、`helm/gateway`、`helm/umrs` を、プラットフォーム全体を
@@ -16,7 +16,7 @@
 
 | アセット | 実際の範囲 | 重要な境界 |
 |-------|--------------|--------------------|
-| [`helm/rivault/`](../../helm/rivault/README.md) | RiVault の**推論プレーン**：vLLM、LiteLLM、および関連するストレージ／ネットワークオブジェクト | ここで挙げる、範囲を限定した唯一の Helm チャートです。Gateway + UMRS プラットフォーム全体はインストールしません |
+| [`helm/rivault/`](../../helm/rivault/README.md) | mini-RiVault の**推論プレーン**：vLLM、LiteLLM、および関連するストレージ／ネットワークオブジェクト | ここで挙げる、範囲を限定した唯一の Helm チャートです。Gateway + UMRS プラットフォーム全体はインストールしません |
 | [`gateway/k8s/`](../../gateway/k8s/README.md) | 独立した Gateway の Kubernetes マニフェスト | デプロイ済みで到達可能な UMRS と、レビュー済みのシークレット／ネットワークポリシーが必要です。アンブレラチャートではありません |
 | [`umrs/docker/k8s/`](../../umrs/docker/k8s/) | 独立した UMRS 側の Kubernetes オブジェクト | サイト固有の構成で組み立てて検証してください。ファイルの存在から、サポート対象のフルスタックと推定しないでください |
 | [`umrs/docker/k8s/seaweedfs.yaml`](../../umrs/docker/k8s/seaweedfs.yaml) | S3 オブジェクトストア用の SeaweedFS Service と StatefulSet | 現在のオブジェクトストアの例です。認証情報、永続化、公開範囲、バックアップポリシーは各サイトの責任です |

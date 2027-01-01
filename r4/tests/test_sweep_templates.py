@@ -150,6 +150,48 @@ class TestTemplateLoading:
             SweepTemplate.from_dict({"name": "x", "script": "  "})
 
 
+def test_expand_grid_rejects_oversized_product_before_materializing(monkeypatch):
+    from r4 import sweep_templates
+
+    def unexpected_materialization(_grid):
+        raise AssertionError("oversized grid reached the Cartesian materializer")
+
+    monkeypatch.setattr(sweep_templates, "_cartesian_combos", unexpected_materialization)
+
+    with pytest.raises(ValueError) as exc_info:
+        expand_grid(grid={"a": list(range(20)), "b": list(range(20))}, max_jobs=16)
+
+    assert str(exc_info.value) == "sweep too large: 400 combos > max_jobs=16"
+
+
+def test_expand_grid_deduplicates_repeated_axis_values():
+    combos = expand_grid(
+        grid={"x": [2, 1, 2, 1], "y": ["b", "a", "b"]},
+        max_jobs=4,
+    )
+
+    assert combos == [
+        {"x": 2, "y": "b"},
+        {"x": 2, "y": "a"},
+        {"x": 1, "y": "b"},
+        {"x": 1, "y": "a"},
+    ]
+
+    repeated = expand_grid(grid={"x": [1, 1, 2], "y": ["a", "a"]}, max_jobs=2)
+    assert repeated == [{"x": 1, "y": "a"}, {"x": 2, "y": "a"}]
+    with pytest.raises(ValueError, match="sweep too large: 2 combos > max_jobs=1"):
+        expand_grid(grid={"x": [1, 1, 2], "y": ["a", "a"]}, max_jobs=1)
+
+    template = SweepTemplate(
+        name="dedup",
+        params={"x": {"required": True}, "y": {"required": True}},
+        script="echo {{x}} {{y}}",
+    )
+    plan = render_plan(template, repeated)
+    assert [job.job_name for job in plan] == ["r4sweep-dedup-001", "r4sweep-dedup-002"]
+    assert [job.script for job in plan] == ["echo 1 a", "echo 2 a"]
+
+
 class TestExpandGrid:
     def test_cartesian_grid_expansion(self):
         combos = expand_grid(grid={"a": [1, 2], "b": ["x", "y"]})
@@ -269,6 +311,15 @@ class TestRenderPlan:
         script = render_plan(t, [{}])[0].script
         assert script == "#SBATCH --qos=x\necho done\n"
 
+    def test_placeholder_values_are_not_recursively_expanded(self):
+        t = SweepTemplate(
+            name="literal-values",
+            params={"first": {"required": True}, "second": {"required": True}},
+            script="first={{first}}\nsecond={{second}}\n",
+        )
+        job = render_plan(t, [{"first": "{{second}}", "second": "{{first}}"}])[0]
+        assert job.script == "first={{second}}\nsecond={{first}}\n"
+
     def test_bench_requires_r4_src_instead_of_a_home_default(self):
         script = load_template("llm-bench").script
         assert "${R4_SRC:?" in script
@@ -308,8 +359,25 @@ class TestRenderPlan:
         assert '--models "m1"' in script
 
         manifest = json.loads((out["manifest"]).read_text())
+        assert set(manifest) == {"jobs"}
         assert manifest["jobs"][0]["job_name"] == "r4sweep-llm-bench-001"
         assert manifest["jobs"][0]["params"]["model"] == "m1"
+
+    def test_write_bundle_records_optional_render_metadata(self, tmp_path):
+        plan = render_plan(load_template("llm-bench"), [{"model": "m1"}])
+        metadata = {
+            "mode": "sample",
+            "seed": 23,
+            "sample": 1,
+            "max_jobs": 8,
+            "grid": {"model": ["m1", "m2"]},
+        }
+
+        out = write_bundle(plan, tmp_path / "bundle", metadata=metadata)
+
+        manifest = json.loads(out["manifest"].read_text(encoding="utf-8"))
+        assert manifest["render"] == metadata
+        assert manifest["jobs"][0]["params"] == plan[0].combo
 
     def test_write_bundle_removes_only_stale_scripts_from_previous_manifest(self, tmp_path):
         template = load_template("llm-bench")
@@ -458,6 +526,97 @@ def test_write_bundle_rejects_symlinked_output_directory(tmp_path):
 
     assert list(outside.iterdir()) == []
     assert bundle.is_symlink()
+
+
+def test_write_bundle_rejects_malformed_existing_manifest_before_changes(tmp_path):
+    bundle = tmp_path / "bundle"
+    jobs_dir = bundle / "jobs"
+    jobs_dir.mkdir(parents=True)
+    manifest = bundle / "manifest.json"
+    manifest_bytes = b'{"jobs": [{"script": "current.sbatch"}]\n'
+    manifest.write_bytes(manifest_bytes)
+    current_script = jobs_dir / "current.sbatch"
+    stale_script = jobs_dir / "stale.sbatch"
+    current_script.write_bytes(b"original current\n")
+    stale_script.write_bytes(b"original stale\n")
+    before = dict(
+        zip(
+            (manifest, current_script, stale_script),
+            map(Path.read_bytes, (manifest, current_script, stale_script)),
+        )
+    )
+    plan = [
+        RenderedJob(index=0, combo={}, script="replacement", job_name="current"),
+        RenderedJob(index=1, combo={}, script="new script", job_name="added"),
+    ]
+
+    with pytest.raises(ValueError) as exc_info:
+        write_bundle(plan, bundle)
+
+    message = str(exc_info.value)
+    assert str(manifest) in message
+    assert "malformed JSON" in message
+    assert manifest.read_bytes() == manifest_bytes
+    assert current_script.read_bytes() == b"original current\n"
+    assert stale_script.read_bytes() == b"original stale\n"
+    assert not (jobs_dir / "added.sbatch").exists()
+    assert dict(zip(before, map(Path.read_bytes, before))) == before
+
+
+@pytest.mark.parametrize(
+    "manifest_data, error",
+    [
+        (None, "top-level value must be an object"),
+        ([], "top-level value must be an object"),
+        ({"jobs": {}}, "'jobs' must be a list"),
+        ({"jobs": ["current.sbatch"]}, "jobs entry 0 must be an object"),
+        ({"jobs": [{}]}, "script must be a direct .sbatch filename"),
+        (
+            {"jobs": [{"script": "../stale.sbatch"}]},
+            "script must be a direct .sbatch filename",
+        ),
+    ],
+    ids=[
+        "null",
+        "top-level",
+        "jobs-not-list",
+        "entry-not-object",
+        "missing-script",
+        "unsafe-script",
+    ],
+)
+def test_write_bundle_rejects_invalid_existing_manifest_shape_before_changes(
+    tmp_path, manifest_data, error
+):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    manifest = bundle / "manifest.json"
+    manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    manifest_bytes = manifest.read_bytes()
+    job = RenderedJob(index=0, combo={}, script="replacement", job_name="current")
+
+    with pytest.raises(ValueError) as exc_info:
+        write_bundle([job], bundle)
+
+    assert str(manifest) in str(exc_info.value)
+    assert error in str(exc_info.value)
+    assert manifest.read_bytes() == manifest_bytes
+    assert not (bundle / "jobs").exists()
+
+
+def test_write_bundle_accepts_legacy_manifest_without_jobs(tmp_path):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    manifest = bundle / "manifest.json"
+    manifest.write_text(json.dumps({"template": {"name": "legacy"}}), encoding="utf-8")
+    job = RenderedJob(index=0, combo={}, script="new script", job_name="current")
+
+    write_bundle([job], bundle)
+
+    assert (bundle / "jobs" / "current.sbatch").read_text(encoding="utf-8") == "new script"
+    assert json.loads(manifest.read_text(encoding="utf-8"))["jobs"][0]["script"] == (
+        "current.sbatch"
+    )
 
 
 def test_write_bundle_records_script_sha256(tmp_path):
@@ -797,6 +956,30 @@ class TestCLIParserSetup:
         for job, entry in zip(reproduced, manifest["jobs"]):
             recorded = (bundle / "jobs" / entry["script"]).read_text(encoding="utf-8")
             assert job.script == recorded
+
+    def test_render_cli_records_grid_and_explicit_combination_inputs(self, tmp_path):
+        from r4._cli.sweep import _render
+
+        grid_out = tmp_path / "grid"
+        args = self._ns(out=str(grid_out), param=["model=m1,m2"], max_jobs=8)
+        assert _render(args) == 0
+        grid_manifest = json.loads((grid_out / "manifest.json").read_text(encoding="utf-8"))
+        assert grid_manifest["render"] == {
+            "mode": "grid",
+            "max_jobs": 8,
+            "grid": {"model": ["m1", "m2"]},
+        }
+
+        combos = [{"model": "m2"}, {"model": "m1", "suite": "s1"}]
+        combos_out = tmp_path / "combos"
+        args = self._ns(out=str(combos_out), combos=json.dumps(combos), max_jobs=8)
+        assert _render(args) == 0
+        combos_manifest = json.loads((combos_out / "manifest.json").read_text(encoding="utf-8"))
+        assert combos_manifest["render"] == {
+            "mode": "combos",
+            "max_jobs": 8,
+            "combos": combos,
+        }
 
     def test_unknown_template_dies_with_error_id(self, tmp_path):
         from r4._cli.sweep import _render

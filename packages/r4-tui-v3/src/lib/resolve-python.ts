@@ -203,3 +203,8 @@ export function resolveR4Command(): string[] {
     "import sys; from r4.cli import main; sys.argv = ['r4'] + sys.argv[1:]; raise SystemExit(main() or 0)",
   ];
 }
+
+/** Set for the r4 commands the console runs itself: `r4 workflow` and `r4 job`
+ *  then ask the platform in use, where the session's bridge works, and not the
+ *  profile's default venue. */
+export const SESSION_SITE_ENV = { R4_IGNORE_DEFAULT_VENUE: "1" } as const;

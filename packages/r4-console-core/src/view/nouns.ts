@@ -171,9 +171,9 @@ const OPTIONS = list(shape({ id, label: str })) as (value: unknown) => AskOption
 /** `ask.open`: what the emitter may set, `options` and `allowNote` aside. */
 export const ASK_OPEN: Spec = { taskId: id, blockId: id, kind: oneOf(ASK_KINDS), prompt: str, preview: str, reason: str };
 /** An ask inside a snapshot also carries its outcome and its opening time. */
-export const ASK_ROW: Spec = { ...ASK_OPEN, state: oneOf(ASK_STATES), answer: str, note: str, openedAt: num };
+export const ASK_ROW: Spec = { ...ASK_OPEN, state: oneOf(ASK_STATES), answer: str, note: str, dismissed: bool, openedAt: num };
 /** `ask.resolve`: what the answer carries. */
-export const ASK_ANSWER: Spec = { answer: str, note: str };
+export const ASK_ANSWER: Spec = { answer: str, note: str, dismissed: bool };
 
 /** An Ask, or null when `options` is not a list of `{ id, label }`. The
  * caller checked `input.id`. */

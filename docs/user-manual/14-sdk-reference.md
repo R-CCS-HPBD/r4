@@ -84,6 +84,7 @@ def chat(
     task: Optional[str] = None,       # X-R4-Task header for routing
     agent: Optional[str] = None,      # X-R4-Agent header for routing
     response_format: Optional[dict[str, Any]] = None,
+    reasoning_effort: Optional[str] = None,  # sent as given, unchecked; unset sends no key
 ) -> Union[ChatResponse, Iterator[str]]:
     ...
 ```
@@ -132,6 +133,7 @@ def chat_completion(
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
     response_format: dict = None,
+    reasoning_effort: str = None,
 ) -> Union[ChatResponse, Iterator[str]]:
     ...
 ```

@@ -1,5 +1,5 @@
 /**
- * R4 Platform VS Code Extension — main entry point.
+ * R4 VS Code Extension — main entry point.
  *
  * Wires up: auth, Gateway client, status bar, chat participant,
  * and sidebar tree views. All platform communication goes through
@@ -14,24 +14,22 @@ import { AuthManager } from "./auth";
 import { GatewayClient, GatewayError } from "./gateway-client";
 import type { ProvisionOptions } from "./gateway-client";
 import { StatusBar } from "./status-bar";
+import { serverNamer, type LoadOutcome } from "./views/row-item";
 import { R4ChatParticipant } from "./chat-participant";
 import { createEditSessionController } from "./edit-session";
 import { EndpointTreeProvider, EndpointItem } from "./views/endpoints";
-import { JobTreeProvider, JobItem } from "./views/jobs";
+import { JobTreeProvider } from "./views/jobs";
 import { ModelTreeProvider, ModelItem } from "./views/models";
 import { MCPTreeProvider, MCPToolItem } from "./views/mcp";
-import { WorkflowTreeProvider, WorkflowItem } from "./views/workflows";
-import {
-  needsVersionPick,
-  parseWorkflowRef,
-  runLabel,
-  versionPickItems,
-  workflowRefLabel,
-} from "./workflow-versions";
+import { WorkflowTreeProvider } from "./views/workflows";
+import { registerJobCommands } from "./commands/jobs";
+import { registerWorkflowCommands } from "./commands/workflows";
+import { registerAccountCommands, selectSwitchSourceName } from "./commands/account";
+import { showGatewayError } from "./gateway-error";
+import { RETRY_COMMAND } from "./views/tree-rows";
 import {
   CompanionTreeProvider,
   CompanionCapabilityItem,
-  type CompanionCapability,
 } from "./views/companion";
 import {
   R4McpDefinitionProvider,
@@ -42,8 +40,10 @@ import { setDefaultChatModel } from "./chat-model";
 import { configureVisionProxyModel } from "./vision-proxy";
 import { AcpProcessSupervisor } from "./acp-process";
 import { R4AgentViewProvider } from "./agent-view";
+import { publishSignedIn, registerAgentFocusCommands } from "./focus-agent";
 import { createVscodeAgentToolBridge } from "./vscode-agent-tools";
-import { consoleTerminalSpec } from "./console-launch";
+import { consoleCliProblem, consoleTerminalSpec } from "./console-launch";
+import { defaultModelItems, registerAgentCommands, type BackendItem, type ModelPickItem } from "./agent-commands";
 import { CompanionBridge } from "./bridge/companion-bridge";
 import { resolveBridgePython } from "./bridge/resolve-python";
 import { ChatPanels } from "./bridge/chat-panels";
@@ -110,16 +110,32 @@ export function activate(context: vscode.ExtensionContext): void {
   // ── Initialise client from stored credentials ──────────────
 
   void initClient(auth).then(() => statusBar.refresh());
+  // A site token lasts an hour at most: the client gets the next one in time.
+  const renewal = setInterval(async () => {
+    if (await auth.renewSiteToken(resolveCliPath())) {
+      await initClient(auth);
+      // What the lists said with the old sign-in ("Sign in again") no longer holds.
+      void statusBar.ask();
+      reloadLists();
+    }
+  }, 60_000);
+  context.subscriptions.push({ dispose: () => clearInterval(renewal) });
 
   // ── Status bar ─────────────────────────────────────────────
 
-  const statusBar = new StatusBar(auth, getClient);
+  const statusBar = new StatusBar(auth, getClient, {
+    isConnecting: () => connecting > 0,
+    reloadLists: () => reloadLists(),
+  });
   context.subscriptions.push(statusBar);
 
   const refreshInterval = vscode.workspace
     .getConfiguration("r4")
     .get<number>("autoRefreshInterval", 30);
   statusBar.startPolling(refreshInterval * 1000);
+  // A list that loads or fails tells the status bar item at once.
+  const noteLoad = (view: string) => (outcome: LoadOutcome): void => statusBar.noteLoad(outcome, view);
+  const where = serverNamer(auth);
 
   // ── Chat participant ───────────────────────────────────────
 
@@ -173,11 +189,19 @@ export function activate(context: vscode.ExtensionContext): void {
         // Still failing — will retry on next refresh
       }
     }
-  });
-  const jobTree = new JobTreeProvider(getClient);
-  const modelTree = new ModelTreeProvider(getClient, auth);
-  const mcpTree = new MCPTreeProvider(getClient);
-  const workflowTree = new WorkflowTreeProvider(getClient);
+  }, noteLoad("endpoints"));
+  const jobTree = new JobTreeProvider(getClient, noteLoad("jobs"), where);
+  const modelTree = new ModelTreeProvider(getClient, auth, noteLoad("models"));
+  const mcpTree = new MCPTreeProvider(getClient, noteLoad("mcp"), where);
+  const workflowTree = new WorkflowTreeProvider(getClient, noteLoad("workflows"), where);
+  // The lists that say whether the server answers; only one on screen loads.
+  const reloadLists = (): void => {
+    endpointTree.refresh();
+    jobTree.refresh();
+    modelTree.refresh();
+    mcpTree.refresh();
+    workflowTree.refresh();
+  };
   const companionTree = new CompanionTreeProvider(getClient);
 
   context.subscriptions.push(
@@ -207,7 +231,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const ok = await auth.login();
       if (ok) {
         await initClient(auth);
-        statusBar.refresh();
+        void statusBar.ask();
         endpointTree.refresh();
         jobTree.refresh();
         modelTree.refresh();
@@ -282,7 +306,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("r4.logout", async () => {
       await auth.logout();
       client = undefined;
-      statusBar.refresh();
+      publishSignedIn(vscode.commands.executeCommand, false);
+      void statusBar.ask();
       endpointTree.refresh();
       jobTree.refresh();
       modelTree.refresh();
@@ -293,30 +318,11 @@ export function activate(context: vscode.ExtensionContext): void {
       lmProvider?.refresh();
     }),
 
-    vscode.commands.registerCommand("r4.switchSource", async () => {
-      const sources = auth.listPlatformSources();
-      if (sources.length === 0) {
-        vscode.window.showInformationMessage(
-          "R4: No platform sources found. Add one with: r4 source add <name> --url <url> --kind platform",
-        );
-        return;
-      }
-      const currentName = await auth.getActiveSourceName();
-      const accountName = await auth.getAccountName();
-      const pick = await vscode.window.showQuickPick(
-        sources.map((s) => ({
-          label: s.name,
-          description: s.url ?? s.gateway_url ?? "",
-          detail: [
-            currentName === s.name ? "(current)" : "",
-            accountName ? `account: ${accountName}` : "",
-          ].filter(Boolean).join("  ·  "),
-        })),
-        { title: "Switch R4 Source" },
-      );
-      if (!pick) { return; }
+    vscode.commands.registerCommand("r4.switchSource", async (name?: string) => {
+      const sourceName = await selectSwitchSourceName(auth, name);
+      if (!sourceName) { return; }
 
-      const source = await auth.switchSource(pick.label);
+      const source = await auth.switchSource(sourceName);
       if (source) {
         // Some sources may share the same token, others may need re-auth.
         // Try to init client with existing token first.
@@ -328,7 +334,7 @@ export function activate(context: vscode.ExtensionContext): void {
             await initClient(auth);
           }
         }
-        statusBar.refresh();
+        void statusBar.ask();
         endpointTree.refresh();
         jobTree.refresh();
         modelTree.refresh();
@@ -432,32 +438,7 @@ export function activate(context: vscode.ExtensionContext): void {
       lmProvider?.refresh();
     }),
 
-    vscode.commands.registerCommand("r4.selectModel", async () => {
-      const c = getClient();
-      if (!c) {
-        vscode.window.showWarningMessage("R4: Not connected. Login first.");
-        return;
-      }
-      try {
-        const models = await c.listModels();
-        if (models.length === 0) {
-          vscode.window.showInformationMessage("R4: No models available.");
-          return;
-        }
-        const pick = await vscode.window.showQuickPick(
-          models.map((m) => ({
-            label: m.name,
-            description: `${m.scope}${m.model_type ? ` · ${m.model_type}` : ""}`,
-          })),
-          { title: "Select Default Model" },
-        );
-        if (pick) {
-          await setDefaultChatModel(pick.label, statusBar);
-        }
-      } catch (err) {
-        showGatewayError(err);
-      }
-    }),
+    vscode.commands.registerCommand("r4.selectModel", () => chooseDefaultModel(getClient, statusBar)),
 
     vscode.commands.registerCommand("r4.modelUp", async (item?: ModelItem) => {
       const c = clientForSource(item?.modelSource);
@@ -490,7 +471,7 @@ export function activate(context: vscode.ExtensionContext): void {
         endpointTree.refresh();
         jobTree.refresh();
       } catch (err) {
-        showGatewayError(err);
+        showGatewayError(err, `start an endpoint for ${item.modelName}`);
       }
     }),
 
@@ -659,8 +640,19 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showInformationMessage("R4: Endpoint teardown requested.");
         endpointTree.refresh();
       } catch (err) {
-        showGatewayError(err);
+        showGatewayError(err, `tear down the endpoint for ${item.modelName}`);
       }
+    }),
+
+    ...registerAccountCommands({ auth, status: () => ({ summary: statusBar.summary, reach: statusBar.reach, signedIn: statusBar.signedIn }) }),
+
+    // An error row's retry (and the account menu's "Try again"): every list
+    // and the status bar item ask the server again.
+    // The item forgets what the lists said before, so it recovers with no
+    // list on screen; a list that still fails says so again.
+    vscode.commands.registerCommand(RETRY_COMMAND, () => {
+      void statusBar.ask();
+      reloadLists();
     }),
 
     vscode.commands.registerCommand("r4.refreshEndpoints", () => {
@@ -906,7 +898,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        showGatewayError(err);
+        showGatewayError(err, `start an endpoint for ${model}`);
       }
     }),
 
@@ -934,7 +926,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showInformationMessage("R4: Endpoint teardown requested.");
         endpointTree.refresh();
       } catch (err) {
-        showGatewayError(err);
+        showGatewayError(err, `tear down the endpoint ${item.label}`);
       }
     }),
 
@@ -967,7 +959,7 @@ export function activate(context: vscode.ExtensionContext): void {
         endpointTree.refresh();
         jobTree.refresh();
       } catch (err) {
-        showGatewayError(err);
+        showGatewayError(err, "cancel the provisioning");
       }
     }),
 
@@ -999,33 +991,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await handleSelectEndpoint(getClient, statusBar);
     }),
 
-    vscode.commands.registerCommand("r4.jobCancel", async (item?: JobItem) => {
-      const c = getClient();
-      if (!c || !item?.jobId) { return; }
-
-      try {
-        await c.cancelJob(item.jobId);
-        vscode.window.showInformationMessage("R4: Job cancel requested.");
-        jobTree.refresh();
-      } catch (err) {
-        showGatewayError(err);
-      }
-    }),
-
-    vscode.commands.registerCommand("r4.jobLogs", async (item?: JobItem) => {
-      const c = getClient();
-      if (!c || !item?.jobId) { return; }
-
-      try {
-        const doc = await vscode.workspace.openTextDocument({
-          content: await c.getJobReport(item.jobId),
-          language: "log",
-        });
-        await vscode.window.showTextDocument(doc, { preview: true });
-      } catch (err) {
-        showGatewayError(err);
-      }
-    }),
+    ...registerJobCommands({ getClient, refreshJobs: () => jobTree.refresh() }),
 
     // ── MCP commands ───────────────────────────────────────────
 
@@ -1044,42 +1010,9 @@ export function activate(context: vscode.ExtensionContext): void {
       workflowTree.refresh();
     }),
 
-    vscode.commands.registerCommand("r4.triggerWorkflow", async (item?: WorkflowItem) => {
-      await handleTriggerWorkflow(getClient, workflowTree, item);
-    }),
-
-    vscode.commands.registerCommand("r4.cancelWorkflow", async () => {
-      const c = getClient();
-      if (!c) {
-        vscode.window.showWarningMessage("R4: Not connected. Login first.");
-        return;
-      }
-
-      const execId = await vscode.window.showInputBox({
-        title: "Cancel Workflow Execution",
-        prompt: "Execution ID",
-      });
-      if (!execId) { return; }
-
-      try {
-        await c.cancelWorkflowExecution(execId);
-        vscode.window.showInformationMessage("R4: Workflow cancellation requested.");
-        workflowTree.refresh();
-      } catch (err) {
-        showGatewayError(err);
-      }
-    }),
+    ...registerWorkflowCommands({ getClient, refreshWorkflows: () => workflowTree.refresh() }),
 
     // ── Companion commands ─────────────────────────────────────
-
-    vscode.commands.registerCommand("r4.companionChat", async (capability?: CompanionCapability) => {
-      if (!capability) { return; }
-      // Open VS Code Chat with the @r4 participant and companion command
-      void vscode.commands.executeCommand(
-        "workbench.action.chat.open",
-        { query: `@r4 /companion ${capability.id} `, isPartialQuery: true },
-      );
-    }),
 
     vscode.commands.registerCommand("r4.refreshCompanion", () => {
       companionTree.refresh();
@@ -1090,10 +1023,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     // ── R4-native chat keybindings ─────────────────────────────
-
-    vscode.commands.registerCommand("r4.focusChat", () => {
-      void vscode.commands.executeCommand("workbench.action.chat.open");
-    }),
 
     vscode.commands.registerCommand("r4.insertFileRef", () => {
       const editor = vscode.window.activeTextEditor;
@@ -1135,7 +1064,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeConfiguration(async (e) => {
       if (e.affectsConfiguration("r4.gatewayUrl") || e.affectsConfiguration("r4.profile")) {
         await initClient(auth);
-        statusBar.refresh();
+        void statusBar.ask();
         endpointTree.refresh();
         jobTree.refresh();
         modelTree.refresh();
@@ -1185,6 +1114,7 @@ function registerAgentView(context: vscode.ExtensionContext, auth: AuthManager):
     () => auth.listLlmSourceConfigs(),
   );
   agentView.setEditSession(editSession);
+  agentModelChoices = () => agentView.modelChoices();
   agentView.setBridgeFactory(() => createCompanionBridge());
   // ADR-103 VP-3b: chat tabs, each with its own bridge (the console's tab strip).
   const chatTabs = new ChatPanels(context.extensionUri, createCompanionBridge, () => agentView.startupMessages());
@@ -1192,9 +1122,22 @@ function registerAgentView(context: vscode.ExtensionContext, auth: AuthManager):
     vscode.window.registerWebviewViewProvider(R4AgentViewProvider.viewType, agentView, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand("r4.focusAgent", () =>
-      vscode.commands.executeCommand(`${R4AgentViewProvider.viewType}.focus`),
-    ),
+    // One destination (review 2026-12-30): R4: Focus Agent (Cmd+Alt+A), its
+    // alias `r4.focusChat` (hidden from the palette; it carries the
+    // Cmd+Escape chord and the keybindings users made) and a click on a
+    // Research Companion row all end in the R4 Agent view's composer, never
+    // in VS Code's own Chat.
+    ...registerAgentFocusCommands(vscode.commands, agentView),
+    // The stuck state's way out has palette entries (review 2026-12-30).
+    ...registerAgentCommands({
+      commands: vscode.commands,
+      view: agentView,
+      backend: {
+        get: () => vscode.workspace.getConfiguration("r4").get<string>("agent.backend", "bridge"),
+        set: (value) => vscode.workspace.getConfiguration("r4").update("agent.backend", value, vscode.ConfigurationTarget.Global),
+      },
+      pick: (items: BackendItem[], title: string) => vscode.window.showQuickPick(items, { title }),
+    }),
     vscode.commands.registerCommand("r4.openConsole", openConsoleInEditor),
     vscode.commands.registerCommand("r4.tab.new", () => chatTabs.open()),
     vscode.commands.registerCommand("r4.tab.reopen", () => chatTabs.reopen()),
@@ -1226,9 +1169,63 @@ function createCompanionBridge(initialSessionId?: string): CompanionBridge {
 
 /** ADR-103 VP-0: run `r4 console` in an editor-area terminal (every console
  * function, before the native ones land). */
+/** Set by registerAgentView: the Agent view's own model list. */
+let agentModelChoices: (() => Promise<Array<{ id: string; label: string }>>) | undefined;
+
+/** Registered models; none when signed out or the Gateway does not answer
+ * (the ready list above them still shows). */
+async function registeredModels(getClient: () => GatewayClient | undefined): Promise<Array<{ name: string; scope?: string }>> {
+  try {
+    return (await getClient()?.listModels()) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** "R4: Choose Default Model": the model `@r4` uses in VS Code's Chat when
+ * none is picked there. One list (review 2026-12-30): the ready models are
+ * the ones the Agent view's "Chat model" list shows, by the same names. */
+async function chooseDefaultModel(getClient: () => GatewayClient | undefined, statusBar: StatusBar): Promise<void> {
+  const ready = (await agentModelChoices?.().catch(() => [])) ?? [];
+  const current = vscode.workspace.getConfiguration("r4").get<string>("defaultModel", "");
+  const items = defaultModelItems(ready, await registeredModels(getClient), current);
+  if (items.length === 0) {
+    const signIn = "Sign in";
+    const picked = await vscode.window.showInformationMessage("R4: no model to choose from. Sign in, or start an endpoint (R4: Provision Endpoint).", signIn);
+    if (picked === signIn) await vscode.commands.executeCommand("r4.login");
+    return;
+  }
+  const pick = await vscode.window.showQuickPick<ModelPickItem>(items, {
+    title: "Default model for @r4 in VS Code's Chat (the R4 Agent view has its own Chat model list)",
+  });
+  if (pick?.model) await setDefaultChatModel(pick.model, statusBar);
+}
+
+function isExecutableFile(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The step that exists when r4 is not there: its setting (D6). */
+async function reportMissingCli(problem: string): Promise<void> {
+  const open = "Open Settings";
+  const picked = await vscode.window.showErrorMessage(problem, open);
+  if (picked === open) await vscode.commands.executeCommand("workbench.action.openSettings", "r4.cliPath");
+}
+
 function openConsoleInEditor(): void {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  const spec = consoleTerminalSpec(resolveCliPath(), folder);
+  const cliPath = resolveCliPath();
+  const problem = consoleCliProblem(cliPath, process.env.PATH, isExecutableFile);
+  if (problem) {
+    void reportMissingCli(problem);
+    return;
+  }
+  const spec = consoleTerminalSpec(cliPath, folder);
   const terminal = vscode.window.createTerminal({
     ...spec,
     location: vscode.TerminalLocation.Editor,
@@ -1303,7 +1300,7 @@ async function handleSelectEndpoint(
 
     await setDefaultChatModel(picked.label, statusBar);
   } catch (err) {
-    showGatewayError(err);
+    showGatewayError(err, "list the endpoints");
   }
 }
 
@@ -1354,93 +1351,27 @@ async function handleCallTool(
     });
     await vscode.window.showTextDocument(doc, { preview: true });
   } catch (err) {
-    showGatewayError(err);
+    showGatewayError(err, `call the tool ${toolName}`);
   }
-}
-
-async function handleTriggerWorkflow(
-  getClient: () => GatewayClient | undefined,
-  workflowTree: WorkflowTreeProvider,
-  item?: WorkflowItem,
-): Promise<void> {
-  const c = getClient();
-  if (!c) {
-    vscode.window.showWarningMessage("R4: Not connected. Login first.");
-    return;
-  }
-
-  const typed = item?.workflowName ?? await vscode.window.showInputBox({
-    title: "Trigger Workflow",
-    prompt: "Workflow name (name@version runs that version)",
-  });
-  if (!typed) { return; }
-  const ref = parseWorkflowRef(typed);
-  const name = ref.name;
-  const choice = await chooseWorkflowVersion(item, ref.version);
-  if (choice.cancelled) { return; }
-  const version = choice.version;
-  const label = workflowRefLabel(name, version);
-
-  const paramsStr = await vscode.window.showInputBox({
-    title: `Parameters for ${label}`,
-    prompt: "JSON parameters (or leave empty for {})",
-    placeHolder: '{"key": "value"}',
-  });
-
-  let params: Record<string, unknown> = {};
-  if (paramsStr) {
-    try {
-      params = JSON.parse(paramsStr);
-    } catch {
-      vscode.window.showErrorMessage("R4: Invalid JSON parameters.");
-      return;
-    }
-  }
-
-  try {
-    const execution = await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: `R4: Triggering workflow ${label}…`,
-        cancellable: false,
-      },
-      () => c.triggerWorkflow(name, params, version),
-    );
-    // ADR-113 D-4: name the version (and digest) the run pinned.
-    const ran = runLabel({ workflow_name: name, workflow_version: version, ...execution });
-    vscode.window.showInformationMessage(
-      `R4: Workflow ${ran} triggered — execution ${execution.execution_id}`,
-    );
-    workflowTree.refresh();
-  } catch (err) {
-    showGatewayError(err);
-  }
-}
-
-/**
- * The version a trigger runs (ADR-113 WV4): a version child's own version,
- * a typed `name@X`, else a quick pick (default first) when the workflow row
- * lists several; a workflow with one version (or an older server) asks
- * nothing and runs the server's default. Esc on the pick cancels.
- */
-async function chooseWorkflowVersion(
-  item: WorkflowItem | undefined,
-  typedVersion: string | undefined,
-): Promise<{ version?: string; cancelled?: boolean }> {
-  const fixed = item?.workflowVersion ?? typedVersion;
-  if (fixed) return { version: fixed };
-  const workflow = item?.workflow;
-  if (!workflow || !needsVersionPick(workflow)) return {};
-  const picked = await vscode.window.showQuickPick(versionPickItems(workflow), {
-    title: `Version of ${workflow.name} to run`,
-    placeHolder: "The default is the highest release",
-  });
-  return picked ? { version: picked.version } : { cancelled: true };
 }
 
 // ── Helpers ────────────────────────────────────────────────────
 
+/** How many `initClient` calls are running: the status bar item says
+ * "Connecting…" only meanwhile, never for a signed-out state that stays. */
+let connecting = 0;
+
 async function initClient(auth: AuthManager): Promise<void> {
+  connecting += 1;
+  try {
+    await connectClient(auth);
+  } finally {
+    connecting -= 1;
+  }
+}
+
+async function connectClient(auth: AuthManager): Promise<void> {
+  await auth.renewSiteToken(resolveCliPath());
   const url = await auth.getGatewayUrl();
   const token = await auth.getToken();
   const kind = await auth.getActiveSourceKind();
@@ -1464,41 +1395,7 @@ async function initClient(auth: AuthManager): Promise<void> {
   } else {
     client = undefined;
   }
-}
-
-function showGatewayError(err: unknown): void {
-  if (err instanceof GatewayError) {
-    if (err.status === 401) {
-      vscode.window.showErrorMessage("R4: Authentication failed. Run R4: Login to Gateway.");
-      return;
-    }
-
-    // Try to extract a meaningful message from the backend's JSON error body.
-    // Gateway/UMRS errors embed detail, message, or error fields that are
-    // more actionable than the HTTP status + path alone.
-    let backendMsg = "";
-    if (err.body) {
-      try {
-        const parsed = JSON.parse(err.body);
-        backendMsg = parsed.detail ?? parsed.message ?? parsed.error ?? "";
-        if (typeof backendMsg !== "string") {
-          backendMsg = "";
-        }
-      } catch {
-        // Not JSON — use raw body if short enough
-        backendMsg = err.body.length <= 120 ? err.body : "";
-      }
-    }
-
-    const detail = backendMsg ? ` — ${backendMsg}` : "";
-    vscode.window.showErrorMessage(
-      `R4: Gateway error ${err.status}${detail}`,
-    );
-  } else {
-    vscode.window.showErrorMessage(
-      `R4: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  publishSignedIn(vscode.commands.executeCommand, client !== undefined);
 }
 
 /**

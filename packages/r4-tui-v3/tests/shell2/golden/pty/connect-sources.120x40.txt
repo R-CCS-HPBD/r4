@@ -36,5 +36,5 @@
 
 
 
- › Message R4…
- fixture-model · chat · ctx 0%                                                                      ^K sessions · ? help
+ ›
+ fixture-model · chat · ctx 0%                                                                                 esc close

@@ -26,7 +26,11 @@
  *   `toast · mode · ctx`; at the right the exceptions, the two or three
  *   keys of the pane and the help key (`keys-vocab.ts`). The mode chip and
  *   an exception never yield (plan, "The mode chip is never truncated";
- *   the core's `pageFooterRow` has the same rule). What yields, in order:
+ *   the core's `pageFooterRow` has the same rule), but for one: the
+ *   autopilot mark (`tools run without asking`, `no asking` under 90
+ *   columns) says again what the mode chip `autopilot` says, so it goes
+ *   before any key does (2026-12-30: at 40 columns it took every key of
+ *   every page for as long as autopilot was on). What yields, in order:
  *   the model, `ctx`, then the keys one by one from the front (Esc is the
  *   last key to go), then the help key. A toast is kept whole and the keys
  *   yield to it; only when the toast, the mode and the exceptions do not
@@ -58,6 +62,7 @@ import { sessionAttention } from "../../../r4-console-core/src/tasks/index";
 import type { SessionView } from "../../../r4-console-core/src/view/index";
 import { footerKeys } from "./keys-vocab";
 import { activeAccount } from "./state/account";
+import { AUTOPILOT_MARK, autopilotMark } from "./state/mode-notice";
 import { PANE_PROMPT, type Screen } from "./state/screen";
 
 /** What the session gives every pane: the same words on every header and footer. */
@@ -117,6 +122,10 @@ export interface Pane {
   keys: readonly string[];
   /** The help key that works here (`helpKey`); "" for none. */
   help: string;
+  /** A key of the page as a whole, named after the keys of the focus and
+   * before the help key (`^W wide`, 2026-12-30). It is beside the three
+   * keys, not one of them, and is the first to go when the row is short. */
+  also?: string;
 }
 
 /** What a pane that takes no typed text says in the composer's place. */
@@ -155,12 +164,31 @@ function joined(parts: readonly Span[]): Span[] {
 
 /** ` project › Settings › Models` and, at the right, `⠋ loading · 1 needs you`. */
 export function paneHeaderRow(pane: Pick<Pane, "crumbs" | "state">, chrome: PaneChrome, width: number): Row {
-  const crumbs = pane.crumbs.map((crumb) => `${MARK.crumb} ${safeText(crumb)}`);
-  const left = [safeText(accountProject(activeAccount(), chrome.project)), ...crumbs].filter((part) => part !== "").join(" ");
   const chip = pane.state === undefined ? [] : stateChip(pane.state, chrome.glyphs);
   const summary = attentionSummary(chrome.attention);
   const between = chip.length > 0 && summary.length > 0 ? [span(SEP, "dim")] : [];
-  return { region: "header", spans: justify([span(` ${left}`, "bold")], [...chip, ...between, ...summary], width) };
+  const right = [...chip, ...between, ...summary];
+  const crumbs = pane.crumbs.map((crumb) => `${MARK.crumb} ${safeText(crumb)}`);
+  const parts = [safeText(accountProject(activeAccount(), chrome.project)), ...crumbs].filter((part) => part !== "");
+  const left = crumbPath(parts, width - spansWidth(right) - (right.length > 0 ? 3 : 1));
+  return { region: "header", spans: justify([span(` ${left}`, "bold")], right, width) };
+}
+
+/** What stands for the parts of a path left out at its start. */
+export const CRUMBS_CUT = "…";
+
+/** `project › Library › Workflows` in `room` columns, from its parts
+ * (`project`, `› Library`, `› Workflows`). A path that does not fit loses
+ * its first parts, never its last: the name of the page on screen stays
+ * (UX review 2026-12-30, rubric-06: `fixture-alpha › Library › Workfl…`
+ * named the project and cut the page). */
+export function crumbPath(parts: readonly string[], room: number): string {
+  const joinedParts = (from: number): string => [...(from > 0 ? [CRUMBS_CUT] : []), ...parts.slice(from)].join(" ");
+  for (let from = 0; from < parts.length; from += 1) {
+    const path = joinedParts(from);
+    if (displayWidth(path) <= room) return path;
+  }
+  return joinedParts(Math.max(0, parts.length - 1));
 }
 
 const sepJoined = (...parts: readonly string[]): string => parts.filter((part) => part !== "").join(SEP);
@@ -179,12 +207,13 @@ function footerLefts(chrome: PaneChrome, toast: string): string[] {
 /** The right sides to try, widest first: the keys go one by one from the
  * front (the last is Esc, the way out), then the help key. The exceptions
  * are in every one: an exception never yields to a key. */
-function footerRights(pane: Pick<Pane, "keys" | "help">, chrome: PaneChrome): Span[][] {
+function footerRights(pane: Pick<Pane, "keys" | "help" | "also">, chrome: PaneChrome): Span[][] {
   const warn = chrome.exceptions.map((text) => span(safeText(text), "failed"));
   const keys = footerKeys(pane.keys).map((text) => span(text, "dim"));
   const help = pane.help === "" ? [] : [span(pane.help, "dim")];
+  const also = (pane.also ?? "") === "" ? [] : [joined([...warn, ...keys, span(pane.also ?? "", "dim"), ...help])];
   const withKeys = keys.map((_key, index) => joined([...warn, ...keys.slice(index), ...help]));
-  return [...withKeys, joined([...warn, ...help]), joined(warn)];
+  return [...also, ...withKeys, joined([...warn, ...help]), joined(warn)];
 }
 
 function footerSpans(left: string, right: readonly Span[], width: number): Span[] | undefined {
@@ -206,16 +235,34 @@ function footerLastResort(toast: string, mode: string, warn: readonly Span[], wi
   return justify([span(" "), ...truncateSpans([span(toast)], Math.max(0, room)), span(tail)], right, width);
 }
 
+function firstFit(lefts: readonly string[], right: readonly Span[], width: number): Span[] | undefined {
+  for (const left of lefts) {
+    const spans = footerSpans(left, right, width);
+    if (spans) return spans;
+  }
+  return undefined;
+}
+
+/** The footer with the autopilot mark, as this width says it, beside
+ * every key of the pane; undefined when autopilot is off or a key would
+ * have to go for it (the mark goes instead: the mode chip stays). */
+function markedFooter(pane: Pick<Pane, "keys" | "help" | "also">, chrome: PaneChrome, lefts: readonly string[], width: number): Span[] | undefined {
+  if (!chrome.exceptions.includes(AUTOPILOT_MARK)) return undefined;
+  const exceptions = chrome.exceptions.map((one) => (one === AUTOPILOT_MARK ? autopilotMark(width) : one));
+  const whole = footerRights(pane, { ...chrome, exceptions })[0] ?? [];
+  return firstFit(lefts, whole, width);
+}
+
 /** The footer row (the rules are at the top of this file). */
-export function paneFooterRow(pane: Pick<Pane, "keys" | "help">, chrome: PaneChrome, width: number): Row {
+export function paneFooterRow(pane: Pick<Pane, "keys" | "help" | "also">, chrome: PaneChrome, width: number): Row {
   const toast = safeText(chrome.toast);
   const lefts = footerLefts(chrome, toast);
-  const rights = footerRights(pane, chrome);
+  const marked = markedFooter(pane, chrome, lefts, width);
+  if (marked) return { region: "footer", spans: marked };
+  const rights = footerRights(pane, { ...chrome, exceptions: chrome.exceptions.filter((one) => one !== AUTOPILOT_MARK) });
   for (const right of rights) {
-    for (const left of lefts) {
-      const spans = footerSpans(left, right, width);
-      if (spans) return { region: "footer", spans };
-    }
+    const spans = firstFit(lefts, right, width);
+    if (spans) return { region: "footer", spans };
   }
   const warn = rights[rights.length - 1] ?? [];
   return { region: "footer", spans: footerLastResort(toast, chrome.mode, warn, width) };

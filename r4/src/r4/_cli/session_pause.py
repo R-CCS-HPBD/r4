@@ -21,6 +21,10 @@ def _post_verb(args: Namespace, verb: str) -> int:
         client, store = cli._venue_client_and_store()
         cli._refuse_subagent_cli_session(store, session_id)
         payload = client.post(cli._venue_url(client, session_id, f"/{verb}"), json={}, timeout=60)
+        expected_state = "paused" if verb == "pause" else "running"
+        state = payload.get("state") if isinstance(payload, dict) else None
+        if state != expected_state:
+            raise ValueError(f"unexpected state {state!r}; expected {expected_state!r}")
     except Exception as exc:  # noqa: BLE001 — CLI renders the typed error code
         error = cli._venue_error(exc)
         if getattr(args, "as_json", False):

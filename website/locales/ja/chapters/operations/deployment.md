@@ -1,8 +1,8 @@
-<!-- r4-source-sha256: 429a6b512060fc8265a4050e27df77a89948fecc205051d08ab5b45a9e799c32 -->
+<!-- r4-source-sha256: b2de19cafd1dd2d36730912dec45d98d846a15ed769dc33909a5fe7435a397f4 -->
 
 # 16. デプロイ概要
 
-本章では、R4 プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。
+本章では、UMRS プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。
 
 > **2026-12-03 訂正：** 汎用的な Slurm + Singularity デプロイは廃止されました
 > （[ADR-061](../adr/061-mini-rivault-sandbox-profiles.md)）。現在の HPC の例では
@@ -28,7 +28,7 @@
 | モード | 追加要件 |
 |------|------------------------|
 | HPC | Slurm、Munge、Podman + Compose、CDI。サイト固有の AI4S Apptainer の例外には独自の要件があります |
-| Kubernetes | K8s クラスター、範囲を限定した RiVault チャート用の Helm 3、必要に応じて GPU Operator |
+| Kubernetes | K8s クラスター、範囲を限定した mini-RiVault チャート用の Helm 3、必要に応じて GPU Operator |
 | Docker/Podman Compose | Compose v2 と[第 29 章](29-standalone-deployment.md)のスタンドアロン前提条件 |
 
 ## デプロイモード
@@ -71,15 +71,17 @@
 ┌─────────────────────────────────────────────────────┐
 │  Compute Node(s)                                    │
 │  ┌──────────────────────────────────────────────┐   │
-│  │         Mini-RiVault (per endpoint)          │   │
+│  │         mini-RiVault (per endpoint)          │   │
 │  │  ┌────────┐  ┌─────────┐  ┌──────────────┐  │   │
-│  │  │  vLLM  │  │ LiteLLM │  │ MCP/RAG as   │  │   │
+│  │  │  vLLM  │  │ LiteLLM │  │ MCP as       │  │   │
 │  │  │        │  │         │  │ configured   │  │   │
 │  │  └────────┘  └─────────┘  └──────────────┘  │   │
 │  │  Pre-staged models (read-only mount)         │   │
 │  └──────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────┘
 ```
+
+RAG のインデックス作成と検索は UMRS ナレッジサービスのパスであり、mini-RiVault のエンドポイントサービスではありません。
 
 MinIO はサポート対象の S3 アダプターであり、`mc` ツールもサポート用の手段として残っていますが、
 現在の例でデフォルトのオブジェクトストアというわけではありません。

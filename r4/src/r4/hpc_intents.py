@@ -71,6 +71,9 @@ EXPORT_NOT_SOURCE = ("workflow.json", "EXPORT.json")
 #: Root of the person's own signed-intent ids (the witness compares the log
 #: with these).
 SIGNED_DIR_NAME = "signed"
+#: The ids of the build messages this r4 signed, kept apart from the intents:
+#: an id of one kind never vouches for a log entry of the other.
+SIGNED_BUILDS_DIR_NAME = "signed-builds"
 
 LABEL_LISTED = "chosen by you"
 LABEL_SERVER = "data chosen by UMRS"
@@ -98,6 +101,8 @@ _SHOWN_CAP = 120
 _UTF8_NAME_FLAG = 0x800
 _ENCRYPTED_FLAG = 0x1
 _SUBMIT_INTENT_RE = re.compile(r"\bintent=([0-9a-f]{64})\b")
+#: Gate v6: ``submit ok build=<id> plan=…`` (a signed native build, ADR-141).
+_SUBMIT_BUILD_RE = re.compile(r"\bbuild=([0-9a-f]{64})\b")
 _GRANT_ID_RE = re.compile(r"[0-9a-f]{32}")
 _MISSING = object()
 
@@ -637,12 +642,27 @@ def identity_problems(intent: dict[str, Any], exp: Expectations) -> list[str]:
     return problems
 
 
+PLAN_NONE = "none (you sign this run directly)"
+
+
+def plan_problems(intent: dict[str, Any]) -> list[str]:
+    """``workflow trigger --site`` starts a run from no UMRS plan, so the
+    intent r4 signs there names none (gate v6: ``plan_digest`` is ``""``)."""
+    if intent["plan_digest"] == "":
+        return []
+    return [
+        "plan_digest: the proposal names a plan, but `r4 workflow trigger --site` "
+        "signs a run directly, from no plan"
+    ]
+
+
 def all_problems(
     proposal: Proposal, tree: ExportTree, steps: list[ExpectedStep], exp: Expectations
 ) -> list[str]:
     intent = proposal.intent
     return (
         identity_problems(intent, exp)
+        + plan_problems(intent)
         + params_problems(intent["params"], exp.params)
         + code_problems(intent, tree, steps)
         + step_problems(intent, steps)
@@ -763,6 +783,7 @@ def _header(intent: dict[str, Any], intent_id: str) -> list[str]:
         f"  workflow    {shown(intent['workflow'])}@{shown(intent['version'])}   "
         f"(source sha256 {shown(intent['source_sha256'])[:16]})",
         f"  run         {shown(intent['run_id'])}   intent {intent_id}",
+        f"  plan        {shown(intent['plan_digest']) or PLAN_NONE}",
         f"  expires     {_local_time(intent['expires'])} (the first step must start before then)",
         f"  later steps may still start up to {duration(intent['max_run_seconds'])} "
         "after the first submit",
@@ -810,6 +831,7 @@ class TriggerRequest:
     site: Optional[str] = None
     yes: bool = False
     show_inputs: bool = False
+    graph_id: Optional[str] = None
 
 
 def split_name(name: str) -> tuple[str, Optional[str]]:
@@ -842,11 +864,30 @@ def proposal_body(request: TriggerRequest) -> dict[str, Any]:
     return body
 
 
-def trigger_body(proposal: Proposal, signature: str) -> dict[str, Any]:
+def _require_run_graphs(client: Any, request: TriggerRequest) -> None:
+    """Sign nothing for a server that would ignore the graph the run names."""
+    if not request.graph_id:
+        return
+    body = {
+        "parameters": dict(request.params),
+        "input_files": list(request.input_files),
+        "project_id": request.project,
+        "version": request.version,
+    }
+    named = {key: value for key, value in body.items() if value}
+    client.workflows.require_run_graphs(request.workflow, named)
+
+
+def trigger_body(
+    proposal: Proposal, signature: str, graph_id: Optional[str] = None
+) -> dict[str, Any]:
     """The existing trigger body plus ``intent`` and ``signature``; the params
-    are the intent's own, so the server's equality check passes (§10.3)."""
+    are the intent's own, so the server's equality check passes (§10.3).
+    ``graph_id`` is not part of the signed intent."""
     intent = proposal.intent
+    graph = {"graph_id": graph_id} if graph_id else {}
     return {
+        **graph,
         "intent": base64.b64encode(proposal.payload).decode("ascii"),
         "signature": signature,
         "version": intent["version"],
@@ -859,21 +900,41 @@ def signed_dir() -> Path:
     return signing_dir().parent / SIGNED_DIR_NAME
 
 
-def record_signed(intent_id: str, site: str) -> None:
-    """Keep the id of every intent this r4 signed (the witness flags others)."""
-    folder = signed_dir()
+def signed_builds_dir() -> Path:
+    return signing_dir().parent / SIGNED_BUILDS_DIR_NAME
+
+
+def _record_id(folder: Path, ident: str, site: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
-    fd = os.open(folder / intent_id, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(folder / ident, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as handle:
         handle.write(json.dumps({"site": site, "signed_at": int(time.time())}) + "\n")
 
 
-def signed_ids() -> set[str]:
+def _recorded_ids(folder: Path) -> set[str]:
     try:
-        return {p.name for p in signed_dir().iterdir() if re.fullmatch(r"[0-9a-f]{64}", p.name)}
+        return {p.name for p in folder.iterdir() if re.fullmatch(r"[0-9a-f]{64}", p.name)}
     except OSError:
         return set()
+
+
+def record_signed(intent_id: str, site: str) -> None:
+    """Keep the id of every intent this r4 signed (the witness flags others)."""
+    _record_id(signed_dir(), intent_id, site)
+
+
+def signed_ids() -> set[str]:
+    return _recorded_ids(signed_dir())
+
+
+def record_signed_build(build_id: str, site: str) -> None:
+    """Keep the id of every build this r4 signed (the witness flags others)."""
+    _record_id(signed_builds_dir(), build_id, site)
+
+
+def signed_build_ids() -> set[str]:
+    return _recorded_ids(signed_builds_dir())
 
 
 def sign_intent(proposal: Proposal, *, site: str, domain: str) -> str:
@@ -1083,12 +1144,14 @@ def _run_gated_trigger(
             confirm=confirm,
             out=out,
         )
+    _require_run_graphs(client, request)
     proposal, steps = prepare(client, request, site)
     out(render_summary(proposal, steps, show_inputs=request.show_inputs))
     if not request.yes and not confirm("Sign this run with your signing key?"):
         raise HpcSigningError("not signed: declined.")
     signature = sign_intent(proposal, site=site, domain=domain)
-    answer = client.workflow_trigger_signed(request.workflow, trigger_body(proposal, signature))
+    body = trigger_body(proposal, signature, request.graph_id)
+    answer = client.workflow_trigger_signed(request.workflow, body)
     return dict(answer or {}, intent_id=proposal.intent_id)
 
 
@@ -1157,6 +1220,10 @@ class WitnessReport:
     over_hour_cap: list[str] = field(default_factory=list)
     cancel_problems: list[str] = field(default_factory=list)
     fork_reason: str = ""
+    #: Gate v6: ``submit ok build=…`` entries, and the ids among them (and
+    #: among those still pending) that this r4 did not sign.
+    build_submits: list[tuple[int, str]] = field(default_factory=list)
+    unknown_builds: list[str] = field(default_factory=list)
 
 
 def _log_entries(data: bytes) -> Optional[list[dict[str, Any]]]:
@@ -1211,13 +1278,22 @@ def _ok(entry: dict[str, Any], verb: str) -> bool:
     return entry.get("verb") == verb and entry.get("result") == "ok"
 
 
-def _submits(entries: list[dict[str, Any]], since: int) -> list[tuple[int, str]]:
+def _submits(
+    entries: list[dict[str, Any]], since: int, pattern: re.Pattern[str] = _SUBMIT_INTENT_RE
+) -> list[tuple[int, str]]:
+    """``submit ok`` entries whose detail names an id by *pattern*: intents,
+    or builds with :data:`_SUBMIT_BUILD_RE`."""
     found = []
     for entry in entries[since:]:
-        match = _SUBMIT_INTENT_RE.search(str(entry.get("detail", "")))
+        match = pattern.search(str(entry.get("detail", "")))
         if _ok(entry, "submit") and match:
             found.append((int(entry["n"]), match.group(1)))
     return found
+
+
+def _not_signed(submits: list[tuple[int, str]], signed: Optional[set[str]]) -> list[str]:
+    """The ids among *submits* that are not in *signed* (None: none is)."""
+    return sorted({ident for _, ident in submits} - (signed or set()))
 
 
 def _fields(detail: Any) -> dict[str, str]:
@@ -1351,10 +1427,12 @@ def witness(
     signed: set[str],
     grants: Optional[GrantBook] = None,
     server_head: Any = None,
+    signed_builds: Optional[set[str]] = None,
 ) -> WitnessReport:
     """Check the gate log: the chain, that it extends the head r4 stored last
-    and holds the server's view of its head, and which intents and grants
-    were used since; flag any r4 did not sign and any grant over its jobs."""
+    and holds the server's view of its head, and which intents, builds and
+    grants were used since; flag any r4 did not sign and any grant over its
+    jobs. A build is known only by ``signed_builds`` (never by ``signed``)."""
     entries = _log_entries(data)
     if entries is None:
         return WitnessReport(False, False, {}, [], [])
@@ -1367,7 +1445,10 @@ def witness(
     grant_submits = _grant_submits(entries, since)
     totals = grant_totals(entries)
     settles = _grant_settlements(entries, since)
+    builds = _submits(entries, since, _SUBMIT_BUILD_RE)
     return WitnessReport(
+        build_submits=builds,
+        unknown_builds=_not_signed(builds, signed_builds),
         chain_ok=True,
         forked=False,
         head=head,
@@ -1450,7 +1531,7 @@ def witness_site(
     finding 2026-11-08)."""
     record = read_site_record(site)
     stored = None if clear_fork else record.get("witness")
-    report = witness(data, stored, signed_ids(), grant_book(site), server_head)
+    report = witness(data, stored, signed_ids(), grant_book(site), server_head, signed_build_ids())
     if not report.chain_ok:
         got = server_head or {"unverified": True}
         record_fork(site, record.get("witness"), got, "the gate log's hash chain is broken")
@@ -1461,11 +1542,17 @@ def witness_site(
         return report
     pending = sorted(set(_pending(record, _UNKNOWN_INTENTS)) | set(report.unknown))
     grants = sorted(set(_pending(record, _UNKNOWN_GRANTS)) | set(report.unknown_grants))
+    builds = sorted(set(_pending(record, _UNKNOWN_BUILDS)) | set(report.unknown_builds))
     cleared = {"witness_fork": None} if clear_fork else {}
     update_site_record(
-        site, witness=report.head, witness_unknown=pending, witness_unknown_grants=grants, **cleared
+        site,
+        witness=report.head,
+        witness_unknown=pending,
+        witness_unknown_grants=grants,
+        witness_unknown_builds=builds,
+        **cleared,
     )
-    return replace(report, unknown=pending, unknown_grants=grants)
+    return replace(report, unknown=pending, unknown_grants=grants, unknown_builds=builds)
 
 
 def live_fork(site: str, live_head: Any) -> str:
@@ -1490,6 +1577,7 @@ def live_fork(site: str, live_head: Any) -> str:
 
 _UNKNOWN_INTENTS = "witness_unknown"
 _UNKNOWN_GRANTS = "witness_unknown_grants"
+_UNKNOWN_BUILDS = "witness_unknown_builds"
 
 
 def _pending(record: dict[str, Any], key: str) -> list[str]:
@@ -1497,11 +1585,24 @@ def _pending(record: dict[str, Any], key: str) -> list[str]:
     return [i for i in raw if isinstance(i, str)] if isinstance(raw, list) else []
 
 
+def unknown_kind(site: str, ident: str) -> str:
+    """What a reported id names: ``grant`` (32 hex), ``build`` when it is
+    pending as an unknown build (a build id is 64 hex too), else ``intent``."""
+    if _GRANT_ID_RE.fullmatch(ident or ""):
+        return "grant"
+    pending = _pending(read_site_record(site), _UNKNOWN_BUILDS)
+    return "build" if ident in pending else "intent"
+
+
+_UNKNOWN_KEYS = {"grant": _UNKNOWN_GRANTS, "build": _UNKNOWN_BUILDS, "intent": _UNKNOWN_INTENTS}
+
+
 def acknowledge_unknown(site: str, ident: str) -> bool:
-    """Clear one reported unknown intent (64 hex) or grant (32 hex)
+    """Clear one reported unknown intent or build (64 hex) or grant (32 hex)
     (``--ack``); False when it was not pending."""
-    key = _UNKNOWN_GRANTS if _GRANT_ID_RE.fullmatch(ident or "") else _UNKNOWN_INTENTS
-    pending = _pending(read_site_record(site), key)
+    record = read_site_record(site)
+    key = _UNKNOWN_KEYS[unknown_kind(site, ident)]
+    pending = _pending(record, key)
     if ident not in pending:
         return False
     update_site_record(site, **{key: [i for i in pending if i != ident]})

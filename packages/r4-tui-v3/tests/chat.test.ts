@@ -214,10 +214,13 @@ describe("chat streaming", () => {
 
     actions.sendChatMessage("no backend output");
     await new Promise((resolve) => setTimeout(resolve, 200));
-    const last = workspace.chatMessages.at(-1)!;
-    expect(last.role).toBe("assistant");
+    const last = workspace.chatMessages.filter((m) => m.role === "assistant").at(-1)!;
     expect(last.fallback).toBe(true);
     expect(last.content.length).toBeGreaterThan(0);
+    // Wave decision D3 (UX review 2026-12-30): a message that got no answer
+    // at all returns to the composer, and a row says so.
+    expect(workspace.pendingChatDraft).toBe("no backend output");
+    expect(workspace.chatMessages.at(-1)!.content).toContain("back in the composer");
   });
 
   it("interrupts an in-flight stream", async () => {

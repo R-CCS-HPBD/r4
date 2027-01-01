@@ -83,7 +83,7 @@ def test_selection_stems_and_adr_byte_limit_name(capsys):
     args = _selection_args(["--select", "s3://media/one.mp4"])
 
     assert _cmd_trigger(wf, args) == 0
-    assert wf.trigger.call_args.kwargs["parameters"] == {"clips": ["one"]}
+    assert wf.trigger.call_args.kwargs["parameters"] == {"clips": ["s3://media/one.mp4"]}
     assert "Error" not in capsys.readouterr().err
 
 
@@ -108,6 +108,68 @@ def test_trigger_select_includes_frozen_digest(capsys):
             "selection_digest": digest,
         }
     }
+
+
+def test_select_from_file_loads_refs_and_digest(tmp_path, capsys):
+    refs = ["s3://media/one.mp4", "s3://media/two.mp4"]
+    digest = "sha256:" + "0123456789abcdef" * 4
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(
+        json.dumps({"refs": refs, "selection_digest": digest}), encoding="utf-8"
+    )
+    wf = _selection_workflow({"param": "videos", "form": "refs", "max_items": 2})
+    args = _selection_args(["--select-from", str(selection_file)])
+
+    assert _cmd_trigger(wf, args) == 0
+    wf.trigger.assert_called_once_with(
+        workflow_id="media",
+        version=None,
+        parameters={"videos": {"refs": refs, "selection_digest": digest}},
+        input_files=None,
+        project_id=None,
+        wait=False,
+    )
+    assert "Error" not in capsys.readouterr().err
+
+
+def test_run_select_from_file_loads_refs_and_digest(tmp_path, capsys):
+    refs = ["s3://media/one.mp4", "s3://media/two.mp4"]
+    digest = "sha256:" + "0123456789abcdef" * 4
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(
+        json.dumps({"refs": refs, "selection_digest": digest}), encoding="utf-8"
+    )
+    args = _run_selection_args(
+        tmp_path,
+        {"param": "videos", "form": "refs", "max_items": 2},
+        ["--select-from", str(selection_file)],
+    )
+    wf = _run_workflow()
+
+    assert _cmd_run(wf, args) == 0
+    assert wf.trigger.call_args.kwargs["parameters"] == {
+        "videos": {"refs": refs, "selection_digest": digest}
+    }
+    assert "Error" not in capsys.readouterr().err
+
+
+def test_run_select_from_file_accepts_supplied_digest(tmp_path, capsys):
+    refs = ["s3://media/one.mp4"]
+    digest = "sha256:" + "abcdef0123456789" * 4
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(json.dumps({"refs": refs}), encoding="utf-8")
+    args = _run_selection_args(
+        tmp_path,
+        {"param": "videos", "form": "refs"},
+        ["--select-from", str(selection_file), "--selection-digest", digest],
+    )
+    wf = _run_workflow()
+
+    assert _cmd_run(wf, args) == 0
+    assert wf.trigger.call_args.kwargs["parameters"] == {
+        "videos": {"refs": refs, "selection_digest": digest}
+    }
+    assert "Error" not in capsys.readouterr().err
 
 
 def test_selection_digest_matches_registered_declaration(capsys):
@@ -184,19 +246,30 @@ def test_selection_digest_rejects_malformed_value(capsys):
     assert "selection.selection_digest must be sha256" in capsys.readouterr().err
 
 
-def test_input_batch_is_nested_in_the_declared_parameter(capsys):
+def test_input_batch_is_sent_for_the_server_to_expand():
     wf = _selection_workflow({"param": "videos", "form": "refs"})
     args = _selection_args(["--input-batch", "batch-123"])
 
     assert _cmd_trigger(wf, args) == 0
-    assert wf.trigger.call_args.kwargs["parameters"] == {"videos": {"input_batch": "batch-123"}}
+    assert wf.trigger.call_args.kwargs["parameters"]["videos"] == {"input_batch": "batch-123"}
     wf._parent.files.metadata.assert_not_called()
-    assert "Error" not in capsys.readouterr().err
 
 
 def test_parser_rejects_select_with_input_batch():
     with pytest.raises(SystemExit):
         _selection_args(["--select", "s3://media/one.mp4", "--input-batch", "batch-123"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--select", "s3://media/one.mp4", "--select-from", "selection.json"],
+        ["--select-from", "selection.json", "--input-batch", "batch-123"],
+    ],
+)
+def test_parser_rejects_conflicting_select_from_flags(argv):
+    with pytest.raises(SystemExit):
+        _selection_args(argv)
 
 
 @pytest.mark.parametrize(
@@ -348,6 +421,84 @@ def test_invalid_selections_fail_before_trigger(selection, argv, message, capsys
     assert _cmd_trigger(wf, _selection_args(argv)) == 2
     wf.trigger.assert_not_called()
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ("{", "cannot read"),
+        (json.dumps([]), "JSON object"),
+        (json.dumps({"refs": []}), "must not be empty"),
+        (json.dumps({"refs": ["not-an-object-ref"]}), "s3://bucket/key"),
+        (json.dumps({"refs": ["s3://media/one.mp4"], "extra": True}), "only refs"),
+        (
+            json.dumps({"refs": ["s3://media/one.mp4"], "selection_digest": "bad"}),
+            "selection.selection_digest",
+        ),
+        (
+            json.dumps({"refs": ["s3://media/one.mp4"], "selection_digest": None}),
+            "selection_digest must be a string",
+        ),
+    ],
+)
+def test_invalid_select_from_files_fail_before_trigger(tmp_path, payload, message, capsys):
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(payload, encoding="utf-8")
+    wf = _selection_workflow({"param": "videos", "form": "refs"})
+
+    assert _cmd_trigger(wf, _selection_args(["--select-from", str(selection_file)])) == 2
+    wf.trigger.assert_not_called()
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["trigger", "run"])
+def test_empty_select_from_path_fails_before_launch(tmp_path, capsys, command):
+    selection = {"param": "videos", "form": "refs"}
+    if command == "trigger":
+        wf = _selection_workflow(selection)
+        rc = _cmd_trigger(wf, _selection_args(["--select-from", ""]))
+    else:
+        wf = _run_workflow()
+        args = _run_selection_args(tmp_path, selection, ["--select-from", ""])
+        rc = _cmd_run(wf, args)
+
+    assert rc == 2
+    wf.trigger.assert_not_called()
+    if command == "run":
+        wf.upload.assert_not_called()
+    assert "cannot read --select-from file" in capsys.readouterr().err
+
+
+def test_run_rejects_conflicting_select_from_before_upload(tmp_path, capsys):
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(json.dumps({"refs": ["s3://media/one.mp4"]}), encoding="utf-8")
+    args = _run_selection_args(
+        tmp_path,
+        {"param": "videos", "form": "refs"},
+        ["--select-from", str(selection_file), "--input-batch", "batch-123"],
+    )
+    wf = _run_workflow()
+
+    assert _cmd_run(wf, args) == 2
+    wf.upload.assert_not_called()
+    wf.trigger.assert_not_called()
+    assert "Use only one" in capsys.readouterr().err
+
+
+def test_run_rejects_select_and_select_from_before_upload(tmp_path, capsys):
+    selection_file = tmp_path / "selection.json"
+    selection_file.write_text(json.dumps({"refs": ["s3://media/two.mp4"]}), encoding="utf-8")
+    args = _run_selection_args(
+        tmp_path,
+        {"param": "videos", "form": "refs"},
+        ["--select", "s3://media/one.mp4", "--select-from", str(selection_file)],
+    )
+    wf = _run_workflow()
+
+    assert _cmd_run(wf, args) == 2
+    wf.upload.assert_not_called()
+    wf.trigger.assert_not_called()
+    assert "Use only one of --select and --select-from" in capsys.readouterr().err
 
 
 def test_selection_does_not_overwrite_an_existing_parameter(capsys):
@@ -582,12 +733,8 @@ def test_cmd_run_stops_when_upload_is_not_accepted(capsys):
             ],
             {"videos": ["s3://media/one.mp4", "s3://media/two.MP4"]},
         ),
-        (
-            ["--input-batch", "batch-123"],
-            {"videos": {"input_batch": "batch-123"}},
-        ),
     ],
-    ids=["refs", "input-batch"],
+    ids=["refs"],
 )
 def test_cmd_run_applies_local_selection(tmp_path, argv, expected):
     wf = _run_workflow()

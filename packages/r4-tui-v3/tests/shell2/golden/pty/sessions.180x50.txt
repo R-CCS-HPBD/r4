@@ -1,9 +1,9 @@
  › Sessions
  RECENT (4)
  ▌ ◦ fixture session                                                                                                                                                       on screen
-   ◦ fixture session 0 with a de…                                                                                                                                             3h ago
-   ✓ fixture session 1 with a de…                                                                                                                                             6h ago
-   ✓ fixture session 2 with a de…                                                                                                                                             9h ago
+   ◦ fixture session 0 with a deliberately long descriptive name for the pane                                                                                                 3h ago
+   ✓ fixture session 1 with a deliberately long descriptive name for the pane                                                                                                 6h ago
+   ✓ fixture session 2 with a deliberately long descriptive name for the pane                                                                                                 9h ago
 
 
 
@@ -47,4 +47,4 @@
 
 
  › type to filter
- fixture-model · chat · ctx 0%                                                                                                                    enter open · ^R rename · esc close
+ fixture-model · chat · ctx 0%                                                                                                          enter open · . actions · esc close · f1 help

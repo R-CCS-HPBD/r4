@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 33ea821c378094d8ac515b158576487fcf3dda331b4459b20963316619f434d5 -->
+<!-- r4-source-sha256: 88d1b083c54973741f6ebb1cf5a951a074b4c0d4dda5894a84982b47ad73227b -->
 
 # 用語集 — 正規用語
 
@@ -18,8 +18,8 @@
 | **Skill** | 標準的なタスクを正しく実行するためにエージェントが読み込む、再利用可能でバージョン管理された手順。カタログの一部です。 | Agent Skills の `SKILL.md` ディレクトリー（builtin、user、project）+ UMRS スキルレジストリー。 |
 | **MCP / custom MCP server** | Model Context Protocol。カスタムサーバーは、研究グループ固有のツールをラップし、エージェントから呼び出せるようにします。 | `umrs/src/umrs/mcp/` レジストリー、`mcp-servers/`、`r4/src/r4/mcp.py`。 |
 | **Hatch / Hatchling** | Hatch：MCP サーバーを構築・公開するためのフレームワーク（パッケージ形式は `hatch.json` + `server.py`）。Hatchling：それらを検出し、取得して実行するランタイム。 | `r4 mcp hatch …`、`r4/src/r4/integrations/hatchling.py`、`mcp-servers/hatch-registry/`。 |
-| **mini-RiVault** | 単一のサンドボックスタイプ。UMRS があらゆるジョブ、エージェントセッション、モデルサーバーを実行する、ファイアウォールで保護された Podman コンテナです。識別子形式：`mini-rivault`（パス、環境変数 `RIVAULT_*`）。 | コンピュート：Slurm 配下の podman-compose スタック（`umrs/src/umrs/mini-rivault-llm/`）。リモートセッション：フロントエンド上のルートレス Podman（`umrs/src/umrs/venues/`）。ギャップ D-12 には、依然としてサンドボックス外にあるワークロードが列挙されています。 |
-| **Sandbox profile** | 宣言された egress 許可リストとマウントを持つ、名前付き mini-RiVault 設定（gpu-job、cpu-agent、model-server、embedding-job、mcp-trusted）。 | まだコントラクトにはなっていません（ギャップ D-13）。現在は compose プロファイル + テナント階層 + EgressGuard です。 |
+| **mini-RiVault** | UMRS のモデルサービング用サンドボックス。モデルサーバーが動作する、ファイアウォールで保護された Podman コンテナです（ADR-128 D-1）。ジョブやエージェントセッションに対する普遍的な分離境界ではありません。識別子形式：`mini-rivault`（パス、環境変数 `RIVAULT_*`）。 | モデルサービング用コンピュート：Slurm 配下の podman-compose スタック（`umrs/src/umrs/mini-rivault-llm/`）。ギャップ D-12 は、その他のワークロードの分離を追跡しており、依然として Partial です。 |
+| **Sandbox profile** | 宣言された egress 許可リストとマウントを持つ、名前付きの実行サンドボックスプロファイル（gpu-job、cpu-agent、model-server、embedding-job、mcp-trusted）。mini-RiVault に該当するのはモデルサービングの場合だけです。 | まだコントラクトにはなっていません（ギャップ D-13）。現在は compose プロファイル + テナント階層 + EgressGuard です。 |
 | **Autonomous research / engineering loop** | R4 による、計画 → 実行 → 観測 → カタログ更新のサイクル。科学者への確認のために一時停止し、最終的に論文またはプロダクトを作成します。 | サーバーホスト型エンジン `umrs/src/umrs/knowledge/loop.py` がジョブ種別 `research_loop_job` として動作します（ADR-036）。クライアント側のトラッカーも依然として存在します（ギャップ D-32）。 |
 | **Multi-agent team-up** | R4 が 1 つのタスクのために編成する、複数の役割特化型エージェント（計画者、実験者、分析者、レビュアー）。 | Team Engine SPI（ADR-020）が接合点です。複数の古い仕組みが併存しています（ギャップ D-29）。 |
 | **Context control** | モデルのコンテキストに入れる内容に関する R4 の管理。検索、履歴、プロジェクト状態、トークン予算を対象とします。 | `r4/src/r4/companion/context.py`、`context_budget.py`。 |
@@ -53,7 +53,7 @@
 | **companion_trust** | オートパイロット向けの、サーバー側でスコープごとに管理する信頼許可リスト。 | `umrs/src/umrs/companion_trust/`（ADR-035） |
 | **Asset grant** | カタログアセットの、バージョン固定によるプロジェクト横断的な読み取り共有。 | `umrs/src/umrs/grants/`（ADR-041） |
 | **Inference proxy** | リモートセッションのために、UMRS 信頼ゾーン内で認証情報を注入するプロキシー。 | `umrs/src/umrs/infer_proxy/`（ADR-046） |
-| **LiteLLM / vLLM / BentoML** | コンピュート用 mini-RiVault 内の、OpenAI 互換ルーティングレイヤー、テキスト推論エンジン、ビジョンサービングフレームワーク。 | `umrs/src/umrs/mini-rivault-llm/`、`umrs/src/umrs/vision_service/` |
+| **LiteLLM / vLLM / BentoML** | モデルサービング用サンドボックスである mini-RiVault 内の、OpenAI 互換ルーティングレイヤー、テキスト推論エンジン、ビジョンサービングフレームワーク。 | `umrs/src/umrs/mini-rivault-llm/`、`umrs/src/umrs/vision_service/` |
 | **site.yaml + .env** | デプロイメントごとのサイト設定とシークレット。何もハードコードされていません。 | `umrs/deploy/*/site.yaml`、ADR-008 |
 | **genai / rivault-\*** | 設定内に今も残るレガシーなデプロイメント名およびユニット名。 | 識別子のみ |
 | **Wave** | メンテナーが指示し、台帳に記録される、1 つのエージェント作業単位。 | `docs/development/wave-ledger.md`、CONSTITUTION §9 |

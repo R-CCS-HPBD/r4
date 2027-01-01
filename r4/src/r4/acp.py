@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, Optional, Protocol
+from typing import Any, Callable, Dict, Optional, Protocol, cast
 
 from .agent.core import AgentCancelledError
 from .errors import R4Error
@@ -270,6 +270,14 @@ def _internal_error_message(exc: Exception) -> str:
     return f"{base}: {text}" if text else base
 
 
+def _typed_error_data(exc: Exception) -> Optional[Dict[str, Any]]:
+    """JSON-RPC ``error.data`` for a failure a client may branch on: the typed
+    code of a workflow start refused for want of a plan. None for the rest."""
+    from .workflow_plan_required import WorkflowPlanRequired
+
+    return exc.data if isinstance(exc, WorkflowPlanRequired) else None
+
+
 class AgentSessionProtocol(Protocol):
     """Agent session surface required by the editor protocol."""
 
@@ -484,15 +492,22 @@ class ACPServer:
             self._write_error(req_id, ERR_INVALID_PARAMS, str(exc))
         except Exception as exc:
             logger.exception("ACP request failed for method %s", method)
-            self._write_error(req_id, ERR_INTERNAL, _internal_error_message(exc))
+            self._write_error(
+                req_id, ERR_INTERNAL, _internal_error_message(exc), _typed_error_data(exc)
+            )
         finally:
             with self._state_lock:
                 self._cancelled_requests.discard(req_id)
                 self._cancel_callbacks.pop(req_id, None)
             self._request_context.request_id = None
 
-    def _write_error(self, req_id: int | str, code: int, message: str) -> None:
-        self._write(ACPResponse(id=req_id, error={"code": code, "message": message}).to_dict())
+    def _write_error(
+        self, req_id: int | str, code: int, message: str, data: Optional[Dict[str, Any]] = None
+    ) -> None:
+        error: Dict[str, Any] = {"code": code, "message": message}
+        if data:
+            error["data"] = data
+        self._write(ACPResponse(id=req_id, error=error).to_dict())
 
     def _write(self, data: Dict[str, Any]) -> None:
         """Write a JSON message to stdout."""
@@ -1399,8 +1414,10 @@ def _serialize_waited_workflow_result(runtime: _AgentSessionRuntime, result: Any
     payload = _serialize_workflow_result(result)
     if result.status in {"succeeded", "completed"}:
         try:
-            payload["result_manifest"] = runtime.client().workflows.get_result_manifest(
-                result.execution_id
+            workflows = runtime.client().workflows
+            manifest = workflows.get_result_manifest(result.execution_id)
+            payload["result_manifest"] = workflows.complete_result_manifest(
+                result.execution_id, manifest
             )
         except R4Error as exc:
             if not _is_absent_result_manifest_error(exc):
@@ -1498,6 +1515,19 @@ def _workflows_list(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Di
         "workflows": [_serialize_workflow_definition(wf) for wf in workflows],
         "count": len(workflows),
     }
+
+
+def _workflows_executions(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """One bounded owner-scoped execution page, with optional read shaping."""
+    from .companion.ui.bridge_server import _owner_list_params
+
+    shaping_keys = {"status", "fields", "summary"}
+    shaping = {key: params[key] for key in shaping_keys if key in params}
+    page_params = {key: value for key, value in params.items() if key not in shaping_keys}
+    query = _owner_list_params(page_params, "workflows/executions")
+    query.update(shaping)
+    result: Dict[str, Any] = runtime.client().workflows.list_executions(query)
+    return result
 
 
 def _resolve_project_id(client: Any, params: Dict[str, Any]) -> str:
@@ -1954,19 +1984,230 @@ def _mcp_server_health(runtime: _AgentSessionRuntime, params: Dict[str, Any]) ->
     return runtime.client().mcp.check_server_health(server_id)
 
 
+def _graph_content_limit(params: Dict[str, Any], name: str, default: int, maximum: int) -> int:
+    """Validate one limit against the existing graph-content read contract."""
+    value = params.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise TypeError(f"{name} must be an integer from 1 to {maximum}")
+    return value
+
+
+def _graph_metadata_limit(
+    params: Dict[str, Any], name: str, *, minimum: int, maximum: int
+) -> int | None:
+    """Validate a supplied metadata bound without inventing a default."""
+    if name not in params:
+        return None
+    value = params[name]
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise TypeError(f"{name} must be an integer from {minimum} to {maximum}")
+    return value
+
+
+def _knowledge_graph_schema(
+    runtime: _AgentSessionRuntime, params: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Return the server's graph schema response unchanged."""
+    graph_id = _require_string(params, "graph_id")
+    return cast(Dict[str, Any], runtime.client().knowledge.graph_schema(graph_id))
+
+
+def _knowledge_graph_claims(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Any:
+    """Return governed claims, forwarding only supplied filters."""
+    graph_id = _require_string(params, "graph_id")
+    subject = _optional_string(params, "subject")
+    status = _optional_string(params, "status")
+    kind = _optional_string(params, "kind")
+    valid = params.get("valid")
+    if valid is not None and not isinstance(valid, bool):
+        raise TypeError("valid must be a boolean")
+    limit = _graph_metadata_limit(params, "limit", minimum=1, maximum=1000)
+    filters = {
+        key: value
+        for key, value in {
+            "subject": subject,
+            "status": status,
+            "kind": kind,
+            "valid": valid,
+            "limit": limit,
+        }.items()
+        if value is not None
+    }
+    return runtime.client().knowledge.graph_claims(graph_id, **filters)
+
+
+def _knowledge_graph_lineage(
+    runtime: _AgentSessionRuntime, params: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Return one node's bounded lineage response unchanged."""
+    graph_id = _require_string(params, "graph_id")
+    node_id = _require_string(params, "node_id")
+    depth = _graph_metadata_limit(params, "depth", minimum=0, maximum=4)
+    kwargs = {"depth": depth} if depth is not None else {}
+    return cast(
+        Dict[str, Any], runtime.client().knowledge.graph_lineage(graph_id, node_id, **kwargs)
+    )
+
+
+def _knowledge_graph_runs(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Return one exact-run-key page, forwarding only supplied pagination."""
+    graph_id = _require_string(params, "graph_id")
+    run_key = _require_string(params, "run_key")
+    limit = _graph_metadata_limit(params, "limit", minimum=1, maximum=50)
+    cursor = _optional_string(params, "cursor")
+    kwargs = {
+        key: value for key, value in {"limit": limit, "cursor": cursor}.items() if value is not None
+    }
+    return cast(Dict[str, Any], runtime.client().knowledge.graph_runs(graph_id, run_key, **kwargs))
+
+
 def _knowledge_graph_content(
     runtime: _AgentSessionRuntime, params: Dict[str, Any]
 ) -> Dict[str, Any]:
     """Bounded nodes+edges for one registered knowledge graph (0069)."""
     graph_id = _require_string(params, "graph_id")
-    node_limit = params.get("node_limit", 200)
-    edge_limit = params.get("edge_limit", 400)
+    node_limit = _graph_content_limit(params, "node_limit", 200, 1000)
+    edge_limit = _graph_content_limit(params, "edge_limit", 400, 2000)
     return runtime.client().knowledge.graph_content(
         graph_id, node_limit=node_limit, edge_limit=edge_limit
     )
 
 
+def _knowledge_graph_neighbors(
+    runtime: _AgentSessionRuntime, params: Dict[str, Any]
+) -> Dict[str, Any]:
+    graph_id = _require_string(params, "graph_id")
+    node_id = _require_string(params, "node_id")
+    kwargs: Dict[str, Any] = {}
+    for name in ("rel", "direction", "node_type", "collapse"):
+        value = params.get(name)
+        if value is not None:
+            kwargs[name] = value
+    offset = params.get("offset")
+    if offset is not None:
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise TypeError("offset must be a non-negative integer")
+        kwargs["offset"] = offset
+    limit = _graph_metadata_limit(params, "limit", minimum=0, maximum=100)
+    if limit is not None:
+        kwargs["limit"] = limit
+    return cast(
+        Dict[str, Any],
+        runtime.client().knowledge.graph_neighbors(graph_id, node_id, **kwargs),
+    )
+
+
+def _knowledge_graph_find(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    graph_id = _require_string(params, "graph_id")
+    if "include_invalidated" in params:
+        raise TypeError("include_invalidated is not supported by knowledge/graph_find")
+    kwargs: Dict[str, Any] = {}
+    for name in ("class_name", "q", "node_type", "where", "related", "cols", "sort", "cursor"):
+        value = params.get(name)
+        if value is not None:
+            kwargs[name] = value
+    limit = _graph_metadata_limit(params, "limit", minimum=1, maximum=50)
+    if limit is not None:
+        kwargs["limit"] = limit
+    return cast(Dict[str, Any], runtime.client().knowledge.graph_find(graph_id, **kwargs))
+
+
+_GRAPH_PATH_DIRECTIONS = frozenset({"outgoing", "incoming", "both"})
+_GRAPH_PATH_MAX_DEPTH = 4
+_GRAPH_RELS_MAX = 8
+
+
+def _graph_node_rels(params: Dict[str, Any]) -> list[str] | None:
+    """Validate the node relation filter before calling the bounded client read."""
+    rels = params.get("rels")
+    if rels is None:
+        return None
+    if not isinstance(rels, list) or len(rels) > _GRAPH_RELS_MAX:
+        raise TypeError(f"rels must be an array of at most {_GRAPH_RELS_MAX} strings")
+    if any(not isinstance(rel, str) or not rel.strip() for rel in rels):
+        raise TypeError("rels must contain only non-empty strings")
+    if len(",".join(rels)) > 1000:
+        raise TypeError("rels must be at most 1000 characters when joined")
+    return rels
+
+
+def _knowledge_graph_node(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Read one node and its bounded incident edges through KnowledgeClient."""
+    graph_id = _require_string(params, "graph_id")
+    node_id = _require_string(params, "node_id")
+    return cast(
+        Dict[str, Any],
+        runtime.client().knowledge.graph_node(graph_id, node_id, rels=_graph_node_rels(params)),
+    )
+
+
+def _graph_path_endpoint(params: Dict[str, Any], name: str, alias: str) -> str:
+    """Accept the client names and the route's short endpoint names."""
+    if name in params:
+        return _require_string(params, name)
+    if alias in params:
+        return _require_string(params, alias)
+    return _require_string(params, name)
+
+
+def _graph_relation_names(rels: str) -> None:
+    """Apply the server's non-empty, bounded relation-name rule."""
+    names = [name.strip() for name in rels.split(",") if name.strip()]
+    if not names or len(names) > _GRAPH_RELS_MAX:
+        raise TypeError(f"rels must contain 1 to {_GRAPH_RELS_MAX} relation names")
+
+
+def _graph_path_rels(params: Dict[str, Any]) -> str | None:
+    """Validate the path relation filter using the UMRS route contract."""
+    rels = params.get("rels")
+    if rels is None:
+        return None
+    if not isinstance(rels, str):
+        raise TypeError("rels must be a string")
+    if len(rels) > 1000:
+        raise TypeError("rels must be at most 1000 characters")
+    _graph_relation_names(rels)
+    return rels
+
+
+def _graph_path_options(params: Dict[str, Any]) -> tuple[str | None, str, int]:
+    """Validate the bounded path options using the UMRS route contract."""
+    rels = _graph_path_rels(params)
+    direction = params.get("direction", "both")
+    if not isinstance(direction, str) or direction not in _GRAPH_PATH_DIRECTIONS:
+        raise TypeError("direction must be one of outgoing|incoming|both")
+    max_depth = params.get("max_depth", _GRAPH_PATH_MAX_DEPTH)
+    if (
+        isinstance(max_depth, bool)
+        or not isinstance(max_depth, int)
+        or not 0 <= max_depth <= _GRAPH_PATH_MAX_DEPTH
+    ):
+        raise TypeError(f"max_depth must be an integer from 0 to {_GRAPH_PATH_MAX_DEPTH}")
+    return rels, direction, max_depth
+
+
+def _knowledge_graph_path(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Read bounded shortest paths without reconstructing them from graph content."""
+    graph_id = _require_string(params, "graph_id")
+    source = _graph_path_endpoint(params, "source", "a")
+    target = _graph_path_endpoint(params, "target", "b")
+    rels, direction, max_depth = _graph_path_options(params)
+    return cast(
+        Dict[str, Any],
+        runtime.client().knowledge.graph_path(
+            graph_id,
+            source,
+            target,
+            rels=rels,
+            direction=direction,
+            max_depth=max_depth,
+        ),
+    )
+
+
 def _workflows_trigger(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    from .workflow_plan_required import plan_required_named
+
     workflow_name = str(params.get("workflow_name") or params.get("workflow_id") or "")
     if not workflow_name:
         raise ValueError("workflow_name is required")
@@ -1978,13 +2219,16 @@ def _workflows_trigger(runtime: _AgentSessionRuntime, params: Dict[str, Any]) ->
         raise ValueError("input_files must be an array")
     project_id = _optional_string(params, "project_id")
     wait = bool(params.get("wait", False))
-    result = runtime.client().workflows.trigger(
-        workflow_name,
-        parameters=parameters,
-        input_files=input_files,
-        project_id=project_id,
-        wait=wait,
-    )
+    # A project that starts workflows only from a plan refuses this call; the
+    # error then keeps the typed code and names the plan commands.
+    with plan_required_named():
+        result = runtime.client().workflows.trigger(
+            workflow_name,
+            parameters=parameters,
+            input_files=input_files,
+            project_id=project_id,
+            wait=wait,
+        )
     if wait:
         return _serialize_waited_workflow_result(runtime, result)
     return _serialize_workflow_result(result)
@@ -2043,11 +2287,14 @@ def _workflows_detail(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> 
 
 def _workflows_results(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
     from .errors import R4Error
+    from .workflows import with_downloads
 
     execution_id = _require_execution_id(params)
     if params.get("native") is True:
         try:
-            manifest: Dict[str, Any] = runtime.client().workflows.get_result_manifest(execution_id)
+            workflows = runtime.client().workflows
+            manifest: Dict[str, Any] = workflows.get_result_manifest(execution_id)
+            manifest = workflows.complete_result_manifest(execution_id, manifest)
         except R4Error as exc:
             if not _is_absent_result_manifest_error(exc):
                 raise
@@ -2058,12 +2305,14 @@ def _workflows_results(runtime: _AgentSessionRuntime, params: Dict[str, Any]) ->
             downloaded = runtime.client().workflows.download_result_outputs(
                 execution_id, Path(destination), manifest=manifest
             )
-            return {**manifest, "downloaded_files": [str(path) for path in downloaded]}
+            return with_downloads(manifest, downloaded)
         return manifest
     result = runtime.client().workflows.get_results(execution_id)
     payload = _serialize_workflow_result(result)
     try:
-        payload["result_manifest"] = runtime.client().workflows.get_result_manifest(execution_id)
+        workflows = runtime.client().workflows
+        manifest = workflows.get_result_manifest(execution_id)
+        payload["result_manifest"] = workflows.complete_result_manifest(execution_id, manifest)
     except R4Error as exc:
         if not _is_absent_result_manifest_error(exc):
             raise
@@ -2074,7 +2323,17 @@ def _workflows_cancel(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> 
     status = runtime.client().workflows.cancel(_require_execution_id(params))
     payload = _serialize_workflow_status(status)
     payload["ok"] = True
-    return payload
+    return _with_cancel_state(payload, status)
+
+
+def _with_cancel_state(payload: Dict[str, Any], answer: Any) -> Dict[str, Any]:
+    """Add how far a cancel got (ADR-139 D-5): ``cancel_state`` as the server
+    sent it (null from an older server) and its sentence under ``message``, so
+    an editor need not show a requested cancel as the end of the work."""
+    from .cancel_state import cancel_sentence, cancel_state_of
+
+    state = cancel_state_of(answer)
+    return {**payload, "cancel_state": state, "message": cancel_sentence(state)}
 
 
 def _workflows_approve_gate(
@@ -2135,8 +2394,12 @@ def _jobs_status(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[
 
 def _jobs_receipt(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
     job_id = _require_string(params, "job_id")
+    from .job_receipt_view import summary_field
+
     receipt = runtime.client().jobs.receipt(job_id)
-    return {"ok": True, "receipt": receipt}
+    # The receipt unchanged; beside it, for a server that sends attribution
+    # and cancellation, the lines the command prints for them (ADR-139 D-6).
+    return {"ok": True, "receipt": receipt, **summary_field(receipt)}
 
 
 def _jobs_cancel(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -2146,7 +2409,7 @@ def _jobs_cancel(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[
     job = runtime.client().jobs.cancel(job_id)
     payload = _serialize_job(job)
     payload["ok"] = True
-    return payload
+    return _with_cancel_state(payload, job)
 
 
 def _endpoints_list(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -2177,6 +2440,7 @@ ACP_PLATFORM_METHODS: Dict[str, Callable[[Any, Dict[str, Any]], Dict[str, Any]]]
     "workflows/status": _workflows_status,
     "workflows/detail": _workflows_detail,
     "workflows/results": _workflows_results,
+    "workflows/executions": _workflows_executions,
     "knowledge/graph": _knowledge_graph,
     "knowledge/graphs": _knowledge_graphs,
     "catalog/search": _catalog_search,
@@ -2199,6 +2463,14 @@ ACP_PLATFORM_METHODS: Dict[str, Callable[[Any, Dict[str, Any]], Dict[str, Any]]]
     "mcp/tools": _mcp_tools,
     "mcp/server_health": _mcp_server_health,
     "knowledge/graph_content": _knowledge_graph_content,
+    "knowledge/graph_neighbors": _knowledge_graph_neighbors,
+    "knowledge/graph_find": _knowledge_graph_find,
+    "knowledge/graph_node": _knowledge_graph_node,
+    "knowledge/graph_path": _knowledge_graph_path,
+    "knowledge/graph_schema": _knowledge_graph_schema,
+    "knowledge/graph_claims": _knowledge_graph_claims,
+    "knowledge/graph_lineage": _knowledge_graph_lineage,
+    "knowledge/graph_runs": _knowledge_graph_runs,
     "jobs/list": _jobs_list,
     "jobs/status": _jobs_status,
     "jobs/receipt": _jobs_receipt,

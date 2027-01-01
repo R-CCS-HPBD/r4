@@ -473,6 +473,10 @@ function lastExitReason(attempts: WireAttempt[]): string | undefined {
   return attempts[attempts.length - 1]?.exit_reason ?? undefined;
 }
 
+function isWebAddress(value: string | null | undefined): boolean {
+  return /^https?:\/\//i.test(value ?? "");
+}
+
 function attemptLines(attempt: WireAttempt): string[] {
   const fields: Array<[string, unknown]> = [
     ["backend", [attempt.backend, attempt.backend_ref].filter(Boolean).join(" ")],
@@ -480,7 +484,9 @@ function attemptLines(attempt: WireAttempt): string[] {
     ["ended", attempt.ended_at],
     ["detail", attempt.status_detail],
     ["exit reason", attempt.exit_reason],
-    ["log", attempt.log_uri],
+    // A web address is a link in the details document; any other place is
+    // named as a location, so it is not mistaken for something to click.
+    [isWebAddress(attempt.log_uri) ? "log" : "log location (on the platform, not a web link)", attempt.log_uri],
   ];
   return [
     `Attempt ${attempt.attempt_no ?? "?"}: ${attempt.status ?? "unknown"}`,
@@ -661,6 +667,11 @@ export class GatewayClient {
   // ── Health ─────────────────────────────────────────────────
 
   async checkHealth(): Promise<boolean> {
+    return (await this.probeHealth()) === "ok";
+  }
+
+  /** The health probe, telling "does not answer" from "answers, but the sign-in is refused". */
+  async probeHealth(): Promise<"ok" | "unauthorized" | "unreachable"> {
     // Public OpenAI-compatible endpoints have no /health route; a successful
     // model listing is the equivalent liveness signal.
     const probeUrl =
@@ -671,9 +682,10 @@ export class GatewayClient {
         headers: { Authorization: `Bearer ${this.token}` },
         timeoutMs: 5_000,
       });
-      return resp.status >= 200 && resp.status < 300;
+      if (resp.status === 401) return "unauthorized";
+      return resp.status >= 200 && resp.status < 300 ? "ok" : "unreachable";
     } catch {
-      return false;
+      return "unreachable";
     }
   }
 
@@ -934,6 +946,11 @@ export class GatewayClient {
   async cancelJob(jobId: string): Promise<void> {
     this.assertPlatform("Job cancellation");
     await this.request<unknown>("POST", `/gw/jobs/${encodeURIComponent(jobId)}/cancel`);
+  }
+
+  async retryJob(jobId: string): Promise<void> {
+    this.assertPlatform("Job retry");
+    await this.request<unknown>("POST", `/gw/jobs/${encodeURIComponent(jobId)}/retry`);
   }
 
   /** A readable report of one job and its attempts. UMRS serves no log text

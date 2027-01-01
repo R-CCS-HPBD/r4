@@ -43,6 +43,7 @@ from .project_retire import (
     project_owned,
     project_retire,
 )
+from .project_sources import add_sources_parser, project_sources
 from .project_storage import add_storage_parser, project_storage
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -162,13 +163,7 @@ class ProjectCommand(CommandHandler):
 
         sub.add_parser("current", help="Show current project")
 
-        sources_parser = sub.add_parser(
-            "sources", help="Allow and list model sources for the current project"
-        )
-        sources_sub = sources_parser.add_subparsers(dest="sources_command", required=True)
-        sources_allow = sources_sub.add_parser("allow", help="Allow a registered model source")
-        sources_allow.add_argument("name", help="Registered model source name")
-        sources_sub.add_parser("list", help="List allowed and active model sources")
+        add_sources_parser(sub)
 
         project_delete = sub.add_parser(
             "delete",
@@ -760,8 +755,7 @@ def cmd_project(args):
     active_profile = get_config().profile
     handler = _project_handlers().get(args.project_command)
     if handler is not None:
-        handler(args, pm, active_profile, reload_config, ProjectConfig)
-        return
+        return handler(args, pm, active_profile, reload_config, ProjectConfig)
 
     print(
         "Unknown project command. Use: list, create, register, owned, retire, switch, "
@@ -781,7 +775,7 @@ def _project_handlers():
         "register": _project_register,
         "switch": _project_switch,
         "current": _project_current,
-        "sources": _project_sources,
+        "sources": project_sources,
         "delete": _project_delete,
         "retire": project_retire,
         "owned": project_owned,
@@ -1068,39 +1062,6 @@ def _current_project_fields(config) -> list[tuple[str, object]]:
     if config.security_level != "standard":
         fields.append(("Security level", config.security_level))
     return [(label, value) for label, value in fields if value]
-
-
-def _project_sources(
-    args: Namespace,
-    pm: "ProjectManager",
-    _active_profile: str,
-    _reload_config: object,
-    _project_config: object,
-) -> None:
-    """Record or display the current project's local model-source policy."""
-    from ..source import SourceStore, resolve_active_source
-
-    project = pm.get_current_config()
-    if project is None:
-        print("✗ No current project set", file=sys.stderr)
-        raise SystemExit(1)
-    store = SourceStore()
-    if args.sources_command == "allow":
-        if store.get(args.name) is None:
-            print(f"✗ Unknown model source: {args.name} (not a registered source)", file=sys.stderr)
-            sys.exit(1)
-        if project.allow_source(args.name):
-            pm.save(project)
-            print(f"✓ Allowed model source '{args.name}' for project '{project.project_id}'")
-        else:
-            print(
-                f"Model source '{args.name}' is already allowed for project '{project.project_id}'"
-            )
-        return
-    allowed = project.allowed_sources
-    active = resolve_active_source()
-    print(f"Allowed model sources: {', '.join(allowed) if allowed else '(none)'}")
-    print(f"Active model source: {active.name if active else '(none)'}")
 
 
 def _project_delete(

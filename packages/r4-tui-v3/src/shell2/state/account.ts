@@ -13,12 +13,22 @@
  */
 
 let account = "";
+let credential = "";
 
 export function activeAccount(): string {
   return account;
 }
 
-/** Set the account; no argument clears it (sign-out, tests). */
-export function setActiveAccount(name = ""): void {
+/** How the console is signed in: `jwt`, `api-key`, `none` (signed out);
+ * "" while no reply has said (2026-12-30, persona-16: the first screen
+ * says who is signed in, `state/welcome.ts`). */
+export function activeCredential(): string {
+  return credential;
+}
+
+/** Set the account and the credential kind; no argument clears them
+ * (tests). */
+export function setActiveAccount(name = "", kind = ""): void {
   account = name.trim();
+  credential = kind.trim();
 }

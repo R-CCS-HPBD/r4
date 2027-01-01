@@ -20,8 +20,9 @@ describe("pageAside and asideCols", () => {
   });
 
   test("the classic pane widths: 38 % below 140, 45 % from 140", () => {
-    expect(asideCols(120)).toBe(45);
-    expect(asideCols(139)).toBe(52);
+    // 2026-12-30 (rubric-06): never under 60 columns (it was 45 and 52).
+    expect(asideCols(120)).toBe(60);
+    expect(asideCols(139)).toBe(60);
     expect(asideCols(140)).toBe(63);
     expect(asideCols(180)).toBe(81);
   });
@@ -45,7 +46,7 @@ describe("asideRows", () => {
 
   test("cut to the height; ASCII border", () => {
     const rows = asideRows(pane, 2, true).map((one) => rowText(one));
-    expect(rows).toEqual(["| › Log", "|12:00 session started"]);
+    expect(rows).toEqual(["| > Log", "|12:00 session started"]);
   });
 });
 

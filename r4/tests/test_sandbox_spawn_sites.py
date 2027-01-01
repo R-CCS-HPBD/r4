@@ -124,25 +124,33 @@ def _pid_gone(pid: int, wait_s: float = 5.0) -> bool:
     """True once ``pid`` no longer exists or is a zombie."""
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
-        try:
-            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-        except (OSError, IndexError):
-            return True
-        if state == "Z":
+        proc = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "stat="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        state = proc.stdout.strip()
+        if not state or state.startswith("Z"):
             return True
         time.sleep(0.05)
     return False
 
 
 def _marker_procs(marker: str) -> list[str]:
+    proc = subprocess.run(
+        ["ps", "-axo", "pid=,stat=,command="],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=True,
+    )
     found = []
-    for entry in Path("/proc").iterdir():
-        try:
-            cmdline = (entry / "cmdline").read_bytes()
-        except OSError:
-            continue
-        if marker.encode() in cmdline and entry.name.isdigit():
-            found.append(entry.name)
+    for line in proc.stdout.splitlines():
+        fields = line.strip().split(None, 2)
+        if len(fields) == 3 and not fields[1].startswith("Z") and marker in fields[2]:
+            found.append(fields[0])
     return found
 
 

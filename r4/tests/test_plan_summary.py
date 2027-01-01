@@ -70,6 +70,7 @@ def test_every_agent_row_names_its_effective_model_tools_and_multiplicity():
             "label": "fanned",
             "profile": "rev",
             "model": "m-rev",
+            "reasoning_effort": None,  # ADR-129: the profile names none
             "tools": ["file_read"],
             "replicas": 3,
             "max_items": None,
@@ -83,6 +84,7 @@ def test_every_agent_row_names_its_effective_model_tools_and_multiplicity():
             "label": "solo",
             "profile": "(default)",
             "model": "m-step",
+            "reasoning_effort": None,  # ADR-129: the profile names none
             "tools": list(DEFAULT_PROFILE_TOOLS),
             "replicas": 1,
             "max_items": None,
@@ -96,6 +98,7 @@ def test_every_agent_row_names_its_effective_model_tools_and_multiplicity():
             "label": "mapped",
             "profile": "rev",
             "model": "m-stage",
+            "reasoning_effort": None,  # ADR-129: the profile names none
             "tools": ["file_read"],
             "replicas": 1,
             "max_items": 7,
@@ -109,6 +112,7 @@ def test_every_agent_row_names_its_effective_model_tools_and_multiplicity():
             "label": "last",
             "profile": "plain",
             "model": "m-default",
+            "reasoning_effort": None,  # ADR-129: the profile names none
             "tools": list(DEFAULT_PROFILE_TOOLS),
             "replicas": 1,
             "max_items": 7,

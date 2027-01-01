@@ -17,6 +17,7 @@ from .control_schema import BudgetState, ThinkingDelta, ThinkingDone, ToolCallEn
 from .control_schema import to_dict as control_event_to_dict
 from .permissions import NEVER_AUTO_APPROVE
 from .session import CompanionSession
+from .session_effort import restore, switch_model
 from .session_store import CompanionSessionStore
 from .tool_summaries import (
     args_summary_for,
@@ -359,7 +360,7 @@ class CompanionAcpSession:
 
     def set_model(self, model: str | None) -> None:
         normalized = model.strip() if isinstance(model, str) and model.strip() else None
-        self._session.agent.model = normalized
+        switch_model(self._session, normalized)
         self.save()
 
     def set_mode(self, mode: str | None) -> None:
@@ -670,6 +671,7 @@ def load_companion_acp_session(
     session = session_store.load(session_id, client)
     if session is None:
         raise FileNotFoundError(f"Companion session not found: {session_id}")
+    restore(session)
     return CompanionAcpSession(session, store=session_store)
 
 

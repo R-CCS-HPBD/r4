@@ -70,29 +70,32 @@ Upgrade by running the installer again; pin a release with
 
 ### Authenticate
 
-An admin-issued token carries the server URL and your default project; with
-OIDC you pass the front-end URL yourself.
+Log in with the gateway address of your site, or with a token from your
+administrator, which carries that address and your default project.
 
 ```bash
-# Token login (server URL and project come from the token)
+# In the browser. Where the gateway names a login service: once, for every site
+r4 auth login --gateway-url https://<front-end>/<site>
+
+# With a token (server URL and project come from the token)
 r4 auth login --api-key <TOKEN>
 
-# Interactive OIDC login (browser-based)
-r4 auth login --gateway-url https://<front-end> --oidc
-
-# Show identity, expiry and bootstrap freshness
+# Show who you are and when the login ends
 r4 auth status
 
-# Refresh the access token / clear credentials
+# One login: read your sites again and renew their tokens
 r4 auth refresh
+
+# End the login
 r4 auth logout
 ```
 
+Security keys, the second factor and what to do when a site has no account for you:
+[Authentication](../user-manual/03-authentication.md).
+
 `r4 auth login` also discovers the ZeroMQ transport parameters from the
 server (`/gw/ops/connect-info`) and mints your session keys, so no manual
-transport configuration is needed. It still writes a per-user object-store
-configuration to your machine; the design says storage is reached only
-through UMRS, so expect this to disappear (D-16).
+transport configuration is needed.
 
 ### Local context
 
@@ -522,7 +525,7 @@ channel terminated by UMRS (D-01, D-02).
 ### Profiles
 
 ```bash
-r4 auth login --profile hpc --gateway-url https://<hpc-front-end> --oidc
+r4 auth login --profile hpc --gateway-url https://<hpc-front-end>/<site>
 R4_PROFILE=hpc r4 chat "Hello"
 r4 config context list
 ```
@@ -538,7 +541,7 @@ r4 config context list
 - Check VPN/network connectivity
 
 **"401 Unauthorized"**
-- Token may be expired: `r4 auth status`, then `r4 auth refresh` or `r4 auth login …`
+- The login may have ended: `r4 auth status` says so and names the command to log in again
 
 **"No endpoints available"**
 - Nothing provisioned: `r4 endpoint up --model <name> --wait`

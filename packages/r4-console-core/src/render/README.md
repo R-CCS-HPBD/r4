@@ -60,7 +60,7 @@ view, width and UI state always give the same rows.
 | Field | Meaning |
 |---|---|
 | `now` | The clock in epoch ms; a 1 Hz timer in the client drives it. Default: the latest time in the view |
-| `spinnerFrame`, `reducedMotion`, `ascii` | The running glyph: a frame, the static `●`, or the ASCII set |
+| `spinnerFrame`, `reducedMotion`, `ascii` | The running glyph: a frame, the static `●`, or the ASCII set. `ascii` also replaces every mark, separator, arrow and box line of the drawn rows, one column each (`ascii.ts`, 2026-12-25); code, links, quotes and prose stay as written |
 | `taskId` | Draw this Task's thread; the header becomes a breadcrumb |
 | `height` | Rows of the screen |
 | `detail` | Ctrl+O: every fold and detail open |

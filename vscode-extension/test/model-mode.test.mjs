@@ -85,12 +85,13 @@ test("/models: the picker over list_models; a new pick sets the model; the curre
   assert.equal(same.calls("set_model").length, 0);
 });
 
-test("/models with nothing provisioned names why; /models default <name> goes to the bridge", async () => {
+test("/models with nothing provisioned names why; /models default <name> persists natively", async () => {
   const ctx = await makeHost({ list_models: () => ({ models: [], problems: [{ source: "rikyu", error: "API key rejected" }] }) });
   await ctx.host.send("/models");
   assert.deepEqual(ctx.card().lines[0], { kind: "error", text: "no models to pick — rikyu: API key rejected" });
   await ctx.host.send("/models default qwen3");
-  assert.deepEqual(ctx.calls("dispatch_slash_command").at(-1)[1], { command: "/models default qwen3" });
+  assert.deepEqual(ctx.calls("set_model").at(-1)[1], { model: "qwen3", persist_default: true });
+  assert.equal(ctx.calls("dispatch_slash_command").length, 0);
 });
 
 test("/mode <name> switches the mode; write-plan on|off has its own verb; bare /mode goes to the bridge", async () => {

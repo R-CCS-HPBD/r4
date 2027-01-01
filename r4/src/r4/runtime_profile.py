@@ -22,6 +22,7 @@ _LOGIN_KEYS = frozenset(
     {
         "api_key",
         "gateway_url",
+        "init_gateway_url",
         "login_credential_sha256",
         "login_gateway_url",
         "umrs_username",

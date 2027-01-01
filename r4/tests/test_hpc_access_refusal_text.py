@@ -15,6 +15,8 @@ from r4._http import raise_for_status
 from r4.companion import tools as tools_mod
 
 ASK_OPERATOR = "Ask the site operator or an administrator"
+# The submit reads the project from the client, as the real one carries it.
+CONFIG = SimpleNamespace(project_id="p")
 MANUAL = Path(__file__).resolve().parents[2] / "docs/user-manual/31-own-hpc-accounts.md"
 
 
@@ -29,7 +31,7 @@ def _submit(monkeypatch, code: str) -> str:
         )
         raise_for_status(response)
 
-    client = SimpleNamespace(_api_prefix="/gw", post=post)
+    client = SimpleNamespace(_api_prefix="/gw", config=CONFIG, post=post)
     monkeypatch.setattr("r4.client.Client", lambda: client)
     out = tools_mod._hpc_submit_via_umrs("/tmp/job.sh")
     assert out is not None and code in out and "Nothing was submitted" in out
@@ -88,3 +90,67 @@ def test_the_named_hpc_command_parses(monkeypatch, code):
     HpcCommand().register(parser.add_subparsers())
 
     parser.parse_args(shlex.split(command.replace("<", "").replace(">", ""))[1:])
+
+
+@pytest.mark.parametrize("armed", [False, True])
+def test_a_project_that_requires_plans_names_the_plan_tools(monkeypatch, armed):
+    """An armed session answered "unreachable" for this 403 (gap row D-66)."""
+
+    def post(*_args, **_kwargs):
+        raise_for_status(
+            SimpleNamespace(
+                status_code=403,
+                text=json.dumps({"detail": "project 'p' requires a plan for script jobs"}),
+                headers={"x-platform-error-code": "jobs.plan_required"},
+            )
+        )
+
+    monkeypatch.setattr(tools_mod, "_WORKFLOW_ARMED", armed)
+    client = SimpleNamespace(_api_prefix="/gw", config=CONFIG, post=post)
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    out = tools_mod._hpc_submit_via_umrs("/work/job.sh") or ""
+
+    assert "needs a plan" in out and "Nothing was submitted" in out
+    assert "job_plan with script_path='/work/job.sh'" in out and "job_commit" in out
+
+
+@pytest.mark.parametrize("armed", [False, True])
+@pytest.mark.parametrize(
+    ("status", "code", "outcome"),
+    [
+        (503, "jobs.policy_unavailable", "Nothing was submitted"),
+        (400, "jobs.bad_request", "Nothing was submitted"),
+        (429, "quota.exceeded", "Nothing was submitted"),
+        (403, "hpcaccess.budget_exceeded", "Nothing was submitted"),
+        (503, "database.unavailable", "look for it with job_list"),
+    ],
+)
+def test_a_typed_answer_is_not_called_unreachable(monkeypatch, armed, status, code, outcome):
+    """The code is only in the header, as UMRS sends it."""
+    out = _submit_typed(monkeypatch, armed, status, code) or ""
+
+    assert code in out and "the server's words" in out and outcome in out
+    assert "reach" not in out and "/workflow off" not in out
+
+
+@pytest.mark.parametrize("armed", [False, True])
+def test_an_untyped_failure_stays_unreachable(monkeypatch, armed):
+    out = _submit_typed(monkeypatch, armed, 502, None)
+
+    assert out is None if armed else "durable UMRS submit failed" in str(out)
+
+
+def _submit_typed(monkeypatch, armed: bool, status: int, code: str | None) -> str | None:
+    def post(*_args, **_kwargs):
+        raise_for_status(
+            SimpleNamespace(
+                status_code=status,
+                text=json.dumps({"detail": "the server's words"}),
+                headers={"x-platform-error-code": code} if code else {},
+            )
+        )
+
+    monkeypatch.setattr(tools_mod, "_WORKFLOW_ARMED", armed)
+    client = SimpleNamespace(_api_prefix="/gw", config=CONFIG, post=post)
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    return tools_mod._hpc_submit_via_umrs("/work/job.sh")

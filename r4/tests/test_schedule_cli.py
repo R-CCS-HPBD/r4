@@ -40,6 +40,19 @@ def _assert_mutation_payload(payload, action, enabled, schedule_id=None, next_ru
         assert schedule["schedule_id"] == schedule_id
 
 
+def _assert_blank_mutation_error(captured, action, diagnostic, as_json):
+    if as_json:
+        assert captured.err == ""
+        assert json.loads(captured.out) == {
+            "action": action,
+            "schedule": None,
+            "error": diagnostic,
+        }
+    else:
+        assert captured.out == ""
+        assert captured.err == f"✗ {diagnostic}\n"
+
+
 def test_schedule_mutations_emit_json(schedule_store_path, capsys):
     command = ScheduleCommand()
     parser = ArgumentParser()
@@ -126,6 +139,115 @@ def test_schedule_edit_updates_cron_and_params_without_changing_identity(
         next_run="2025-01-03T04:30:00",
     )
     assert store.get(original.schedule_id) == expected
+
+
+def test_schedule_edit_unset_param_removes_only_named_keys(schedule_store_path, capsys):
+    store = ScheduleStore()
+    original = store.add(
+        "nightly",
+        "0 3 * * *",
+        "connector_sync",
+        {"alpha": "one", "beta": "two", "gamma": "three"},
+    )
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(
+        [
+            "schedule",
+            "edit",
+            original.schedule_id,
+            "--unset-param",
+            "alpha",
+            "--unset-param",
+            "absent",
+            "--param",
+            "beta=updated",
+            "--param",
+            "delta=four",
+        ]
+    )
+
+    assert command.handle(args) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == f"✓ Edited schedule: {original.schedule_id} (nightly)\n"
+    assert captured.err == ""
+    assert store.get(original.schedule_id).params == {
+        "beta": "updated",
+        "gamma": "three",
+        "delta": "four",
+    }
+
+
+def test_schedule_edit_unset_param_wins_over_simultaneous_param(schedule_store_path):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {"alpha": "one", "beta": "two"})
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(
+        [
+            "schedule",
+            "edit",
+            original.schedule_id,
+            "--param",
+            "alpha=updated",
+            "--unset-param",
+            "alpha",
+        ]
+    )
+
+    assert command.handle(args) == 0
+    assert store.get(original.schedule_id).params == {"beta": "two"}
+
+
+def test_schedule_edit_unset_param_json_success(schedule_store_path, capsys):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {"alpha": "one", "beta": "two"})
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    success_args = parser.parse_args(
+        ["schedule", "edit", original.schedule_id, "--unset-param", "alpha", "--json"]
+    )
+
+    assert command.handle(success_args) == 0
+    success = json.loads(capsys.readouterr().out)
+    assert success["action"] == "edit"
+    assert success["schedule"]["params"] == {"beta": "two"}
+
+
+def test_schedule_edit_unset_param_json_error_preserves_store(schedule_store_path, capsys):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {"alpha": "one", "beta": "two"})
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    original_contents = schedule_store_path.read_bytes()
+    error_args = parser.parse_args(
+        [
+            "schedule",
+            "edit",
+            original.schedule_id,
+            "--unset-param",
+            "beta",
+            "--cron",
+            "not a cron",
+            "--json",
+        ]
+    )
+    assert command.handle(error_args) == 1
+    error = json.loads(capsys.readouterr().out)
+    assert error["action"] == "edit"
+    assert error["schedule"] is None
+    assert "Invalid cron expression" in error["error"]
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(original.schedule_id).params == {"alpha": "one", "beta": "two"}
 
 
 @pytest.mark.parametrize(
@@ -299,7 +421,7 @@ def test_schedule_edit_identity_fields_change_independently(schedule_store_path,
         now=datetime(2025, 1, 1, 2, 59),
     )
 
-    assert edited == replace(original, **{field: value, "next_run": "2025-01-01T03:00:00"})
+    assert edited == replace(original, **{field: value})
 
 
 def test_schedule_edit_rejects_duplicate_name_without_writing(schedule_store_path):
@@ -335,6 +457,49 @@ def test_schedule_edit_rejects_blank_name_without_writing(schedule_store_path, n
     with pytest.raises(ValueError, match="Schedule name must not be blank"):
         store.edit(original.schedule_id, name=name)
 
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(original.schedule_id) == original
+
+
+@pytest.mark.parametrize("job_type", ["", " ", "\t"], ids=["empty", "spaces", "tab"])
+def test_schedule_edit_rejects_blank_job_type_without_writing(schedule_store_path, job_type):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    original_contents = schedule_store_path.read_bytes()
+
+    with pytest.raises(ValueError, match="Schedule job type must not be blank"):
+        store.edit(original.schedule_id, job_type=job_type)
+
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(original.schedule_id) == original
+
+
+@pytest.mark.parametrize(
+    "field, option, diagnostic",
+    [
+        ("name", "--name", "Schedule name must not be blank"),
+        ("job_type", "--job-type", "Schedule job type must not be blank"),
+    ],
+)
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+def test_schedule_edit_rejects_blank_required_fields_in_both_modes(
+    schedule_store_path, capsys, field, option, diagnostic, as_json
+):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    original_contents = schedule_store_path.read_bytes()
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    argv = ["schedule", "edit", original.schedule_id, option, " \t"]
+    if as_json:
+        argv.append("--json")
+    args = parser.parse_args(argv)
+
+    assert command.handle(args) == 1
+
+    _assert_blank_mutation_error(capsys.readouterr(), "edit", diagnostic, as_json)
     assert schedule_store_path.read_bytes() == original_contents
     assert store.get(original.schedule_id) == original
 
@@ -426,6 +591,189 @@ def test_pause_storage_failure_text_returns_error(schedule_store_path, capsys):
     assert "Resumed schedule" not in captured.out
 
 
+def test_schedule_list_json_outputs_records(schedule_store_path, capsys):
+    store = ScheduleStore()
+    active = store.add("active", "0 3 * * *", "connector_sync", {"alpha": "one"})
+    paused = store.add("paused", "0 4 * * *", "connector_sync", {})
+    store.pause(paused.schedule_id)
+
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(["schedule", "list", "--json"])
+
+    assert command.handle(args) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert set(payload) == {"action", "schedules", "count"}
+    assert payload["action"] == "list"
+    assert payload["count"] == len(payload["schedules"]) == 2
+    _assert_schedule_list_rows(payload["schedules"], active, paused)
+    assert "Schedules (local store:" not in captured.out
+    assert "note:" not in captured.out
+
+
+def _write_missed_entries(schedule_store_path):
+    entries = [
+        {
+            "schedule_id": "sched-b",
+            "name": "later",
+            "cron": "0 4 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "active",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": "2025-01-02T03:00:00",
+        },
+        {
+            "schedule_id": "sched-c",
+            "name": "same-time-c",
+            "cron": "15 3 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "active",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": "2025-01-01T03:00:00",
+        },
+        {
+            "schedule_id": "sched-a",
+            "name": "same-time-a",
+            "cron": "0 3 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "active",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": "2025-01-01T03:00:00",
+        },
+        {
+            "schedule_id": "sched-paused",
+            "name": "paused-overdue",
+            "cron": "0 2 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "paused",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": "2025-01-01T02:00:00",
+        },
+        {
+            "schedule_id": "sched-future",
+            "name": "old-but-not-overdue",
+            "cron": "0 5 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "active",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": "2025-01-03T00:00:00",
+        },
+        {
+            "schedule_id": "sched-no-cursor",
+            "name": "no-cursor",
+            "cron": "0 6 * * *",
+            "job_type": "connector_sync",
+            "params": {},
+            "status": "active",
+            "created_at": "2024-01-01T00:00:00",
+            "next_run": None,
+        },
+    ]
+    schedule_store_path.write_text(
+        json.dumps({"version": 1, "schedules": entries}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return schedule_store_path.read_bytes()
+
+
+def _assert_missed_json(command, parser, capsys):
+    at = "2025-01-03T00:00:00"
+    args = parser.parse_args(["schedule", "missed", "--at", at, "--json"])
+    assert command.handle(args) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "action": "missed",
+        "at": at,
+        "count": 3,
+        "schedules": [
+            {
+                "schedule_id": "sched-a",
+                "name": "same-time-a",
+                "cron": "0 3 * * *",
+                "next_run": "2025-01-01T03:00:00",
+            },
+            {
+                "schedule_id": "sched-c",
+                "name": "same-time-c",
+                "cron": "15 3 * * *",
+                "next_run": "2025-01-01T03:00:00",
+            },
+            {
+                "schedule_id": "sched-b",
+                "name": "later",
+                "cron": "0 4 * * *",
+                "next_run": "2025-01-02T03:00:00",
+            },
+        ],
+    }
+
+
+def _assert_missed_text(command, parser, capsys):
+    at = "2025-01-03T00:00:00"
+    args = parser.parse_args(["schedule", "missed", "--at", at])
+    assert command.handle(args) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.splitlines() == [
+        "Missed schedule runs before 2025-01-03T00:00:00:",
+        f"{'ID':<10} {'NAME':<20} {'CRON':<18} NEXT RUN",
+        "-" * 72,
+        f"{'sched-a':<10} {'same-time-a':<20} {'0 3 * * *':<18} 2025-01-01T03:00:00",
+        f"{'sched-c':<10} {'same-time-c':<20} {'15 3 * * *':<18} 2025-01-01T03:00:00",
+        f"{'sched-b':<10} {'later':<20} {'0 4 * * *':<18} 2025-01-02T03:00:00",
+    ]
+
+
+def _assert_empty_missed_json(command, parser, capsys):
+    args = parser.parse_args(["schedule", "missed", "--at", "2024-01-01T00:00:00", "--json"])
+    assert command.handle(args) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "action": "missed",
+        "at": "2024-01-01T00:00:00",
+        "count": 0,
+        "schedules": [],
+    }
+
+
+def test_missed_command_reports_due_occurrences_without_mutating_schedule(
+    schedule_store_path, capsys
+):
+    original = _write_missed_entries(schedule_store_path)
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+
+    _assert_missed_json(command, parser, capsys)
+    assert schedule_store_path.read_bytes() == original
+
+    _assert_missed_text(command, parser, capsys)
+    assert schedule_store_path.read_bytes() == original
+
+    _assert_empty_missed_json(command, parser, capsys)
+    assert schedule_store_path.read_bytes() == original
+
+
+def _assert_schedule_list_rows(rows, active, paused):
+    expected = [active.to_dict(), replace(paused, status="paused", next_run=None).to_dict()]
+    for row, expected_row in zip(rows, expected, strict=True):
+        assert row["created_at"]
+        expected_row["enabled"] = expected_row["status"] == "active"
+        assert row == expected_row
+
+
 def test_schedule_list_json_includes_enabled_state(schedule_store_path, capsys):
     store = ScheduleStore()
     store.add("active", "0 3 * * *", "connector_sync", {})
@@ -441,7 +789,7 @@ def test_schedule_list_json_includes_enabled_state(schedule_store_path, capsys):
     assert command.handle(args) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    rows = json.loads(captured.out)
+    rows = json.loads(captured.out)["schedules"]
     assert [(row["status"], row["enabled"], type(row["enabled"])) for row in rows] == [
         ("active", True, bool),
         ("paused", False, bool),
@@ -674,6 +1022,72 @@ def test_add_rejects_duplicate_name_without_rewriting_store(schedule_store_path,
     assert store.list() == original_records
 
 
+@pytest.mark.parametrize(
+    "field, diagnostic",
+    [
+        ("name", "Schedule name must not be blank"),
+        ("job_type", "Schedule job type must not be blank"),
+    ],
+)
+@pytest.mark.parametrize("value", ["", " ", "\t\n"], ids=["empty", "spaces", "whitespace"])
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+def test_schedule_add_rejects_blank_name_and_job_type(
+    schedule_store_path, capsys, field, diagnostic, value, as_json
+):
+    args = _add_args()
+    setattr(args, field, value)
+    args.as_json = as_json
+
+    assert ScheduleCommand()._add(args) == 1
+
+    _assert_blank_mutation_error(capsys.readouterr(), "add", diagnostic, as_json)
+    assert not schedule_store_path.exists()
+
+
+def _assert_unknown_job_type_error(captured):
+    assert captured.out == ""
+    assert "Unknown schedule job type" in captured.err
+    for job_type in ("connector_sync", "recipe_run", "maintenance"):
+        assert job_type in captured.err
+
+
+def test_schedule_add_and_edit_reject_unknown_job_type(schedule_store_path, capsys):
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(
+        [
+            "schedule",
+            "add",
+            "--name",
+            "nightly",
+            "--cron",
+            "0 3 * * *",
+            "--job-type",
+            "unknown",
+        ]
+    )
+
+    assert command.handle(args) == 1
+
+    captured = capsys.readouterr()
+    _assert_unknown_job_type_error(captured)
+    assert not schedule_store_path.exists()
+
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {"alpha": "one"})
+    original_contents = schedule_store_path.read_bytes()
+    args = parser.parse_args(["schedule", "edit", original.schedule_id, "--job-type", "unknown"])
+
+    assert command.handle(args) == 1
+
+    captured = capsys.readouterr()
+    _assert_unknown_job_type_error(captured)
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(original.schedule_id) == original
+
+
 def test_add_validation_errors_emit_json(schedule_store_path, capsys):
     store = ScheduleStore()
     store.add("nightly", "0 3 * * *", "connector_sync", {})
@@ -810,23 +1224,89 @@ def test_existing_duplicate_names_remain_readable_without_rewrite(schedule_store
     assert schedule_store_path.read_bytes() == original_contents
 
 
-@pytest.mark.parametrize("remove_by_id", [False, True], ids=["name", "exact-id"])
-def test_remove_deletes_only_addressed_duplicate_name(schedule_store_path, remove_by_id):
+def _assert_duplicate_name_store_mutation_rejected(store, mutate, path, original_contents):
+    with pytest.raises(ValueError, match="Schedule name is ambiguous: nightly"):
+        mutate()
+    assert path.read_bytes() == original_contents
+
+
+def _assert_duplicate_name_cli_mutation_rejected(
+    command, parser, action, as_json, path, original_contents, capsys
+):
+    argv = ["schedule", action, "nightly"]
+    if action == "edit":
+        argv.extend(["--param", "alpha=changed"])
+    if as_json:
+        argv.append("--json")
+
+    assert command.handle(parser.parse_args(argv)) == 1
+
+    captured = capsys.readouterr()
+    diagnostic = "Schedule name is ambiguous: nightly; use an exact schedule_id"
+    _assert_blank_mutation_error(captured, action, diagnostic, as_json)
+    assert "Traceback" not in captured.err
+    assert path.read_bytes() == original_contents
+
+
+def _assert_exact_id_mutations(store, first, second):
+    paused = store.pause(first.schedule_id)
+    assert paused.schedule_id == first.schedule_id
+    assert store.get(second.schedule_id) == second
+    resumed = store.resume(first.schedule_id)
+    assert resumed.schedule_id == first.schedule_id
+    assert store.get(second.schedule_id) == second
+    edited = store.edit(first.schedule_id, params={"alpha": "updated"})
+    assert edited.params == {"alpha": "updated"}
+    assert store.get(second.schedule_id) == second
+    removed = store.remove(first.schedule_id)
+    assert removed.schedule_id == first.schedule_id
+    assert store.list() == [second]
+
+
+def test_duplicate_name_mutations_require_exact_id(schedule_store_path, capsys):
     store = ScheduleStore()
-    store.add("first", "0 3 * * *", "connector_sync", {})
-    store.add("second", "0 4 * * *", "connector_sync", {})
+    store.add("first", "0 3 * * *", "connector_sync", {"alpha": "one"})
+    store.add("second", "0 4 * * *", "connector_sync", {"alpha": "two"})
     payload = json.loads(schedule_store_path.read_text(encoding="utf-8"))
     payload["schedules"][0]["name"] = "nightly"
     payload["schedules"][1]["name"] = "nightly"
     schedule_store_path.write_text(json.dumps(payload), encoding="utf-8")
+    original_contents = schedule_store_path.read_bytes()
     first, second = store.list()
 
-    target = second.schedule_id if remove_by_id else "nightly"
-    removed = second if remove_by_id else first
-    remaining = first if remove_by_id else second
+    # Reads retain the legacy first-name match and exact-ID lookup.
+    assert store.get("nightly") == first
+    assert store.get(first.schedule_id) == first
+    assert store.get(second.schedule_id) == second
 
-    assert store.remove(target) == removed
-    assert store.list() == [remaining]
+    mutations = (
+        lambda: store.pause("nightly"),
+        lambda: store.resume("nightly"),
+        lambda: store.edit("nightly", params={"alpha": "changed"}),
+        lambda: store.remove("nightly"),
+    )
+    for mutate in mutations:
+        _assert_duplicate_name_store_mutation_rejected(
+            store, mutate, schedule_store_path, original_contents
+        )
+
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    for action in ("pause", "resume", "edit", "remove"):
+        for as_json in (False, True):
+            _assert_duplicate_name_cli_mutation_rejected(
+                command,
+                parser,
+                action,
+                as_json,
+                schedule_store_path,
+                original_contents,
+                capsys,
+            )
+
+    _assert_exact_id_mutations(store, first, second)
 
 
 def _store_with_malformed_record(schedule_store_path):
@@ -1040,6 +1520,39 @@ def test_malformed_record_does_not_block_status_transitions(schedule_store_path)
     assert store.list() == []
 
 
+def test_active_schedule_non_timing_mutations_preserve_next_run(schedule_store_path):
+    store = ScheduleStore()
+    original = store.add(
+        "nightly",
+        "0 3 * * *",
+        "connector_sync",
+        {"alpha": "one"},
+        now=datetime(2025, 1, 1, 2, 59),
+    )
+    cursor = original.next_run
+    mutation_time = datetime(2025, 1, 2, 12, 0)
+
+    with patch("r4.schedule_store.datetime") as clock:
+        clock.now.return_value = mutation_time
+        resumed = store.resume(original.schedule_id)
+
+    assert resumed == original
+
+    non_timing_edits = (
+        {"name": "renamed"},
+        {"job_type": "recipe_run"},
+        {"params": {"alpha": "two"}},
+        {"unset_params": ["alpha"]},
+    )
+    for fields in non_timing_edits:
+        edited = store.edit(original.schedule_id, now=mutation_time, **fields)
+        assert edited.next_run == cursor
+
+    edited = store.edit(original.schedule_id, cron="30 4 * * *", now=mutation_time)
+
+    assert edited.next_run == "2025-01-03T04:30:00"
+
+
 def test_resume_recomputes_next_run_from_resume_time(schedule_store_path):
     store = ScheduleStore()
     pause_time = datetime(2025, 1, 1, 2, 59)
@@ -1056,3 +1569,29 @@ def test_resume_recomputes_next_run_from_resume_time(schedule_store_path):
     assert paused == replace(added, status="paused", next_run=None)
     assert resumed == replace(added, status="active", next_run="2025-01-03T03:00:00")
     assert store.get(added.schedule_id) == resumed
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_schedule_resume_rejects_cron_without_future_run_and_stays_paused(
+    schedule_store_path, capsys, as_json
+):
+    store = ScheduleStore()
+    added = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    paused = store.pause(added.schedule_id)
+    original_next_run = "2025-01-02T03:00:00"
+    payload = json.loads(schedule_store_path.read_text(encoding="utf-8"))
+    payload["schedules"][0]["cron"] = "0 0 31 2 *"
+    payload["schedules"][0]["next_run"] = original_next_run
+    schedule_store_path.write_text(json.dumps(payload), encoding="utf-8")
+    original_contents = schedule_store_path.read_bytes()
+    original = replace(paused, cron="0 0 31 2 *", next_run=original_next_run)
+    diagnostic = "Cron expression has no next run within one year: 0 0 31 2 *"
+
+    status = ScheduleCommand()._resume(Namespace(schedule_id=added.schedule_id, as_json=as_json))
+
+    assert status == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.out + captured.err
+    _assert_blank_mutation_error(captured, "resume", diagnostic, as_json)
+    assert store.get(added.schedule_id) == original
+    assert schedule_store_path.read_bytes() == original_contents

@@ -65,7 +65,7 @@ RUN python -c "import r4_contracts.hpc_gate as g, umrs_protocol.hpc_gate as p; a
 FROM python:3.11-slim AS runtime
 
 LABEL org.opencontainers.image.title="R4 Client"
-LABEL org.opencontainers.image.description="R4 Platform CLI (r4 + umrs)"
+LABEL org.opencontainers.image.description="R4 Client CLI for UMRS (r4 + umrs)"
 LABEL org.opencontainers.image.vendor="RCCS"
 LABEL org.opencontainers.image.version="0.1.0"
 

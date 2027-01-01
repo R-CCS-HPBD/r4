@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from r4._cli.data import (
@@ -11,6 +13,7 @@ from r4._cli.data import (
     _render_intake_board,
 )
 from r4.dashboard import DashboardClient
+from r4.errors import R4Error
 
 
 def _overview():
@@ -241,3 +244,55 @@ def test_data_catalog_alias_prints_rename_notice(capsys, monkeypatch):
     err = capsys.readouterr().err
     assert "now `r4 data assets`" in err
     assert "Scientific Catalog" in err
+
+
+@pytest.mark.parametrize(
+    ("error_type", "legacy_message"),
+    [
+        (RuntimeError, "Error: catalog request failed: gateway unavailable\n"),
+        (R4Error, "Error: gateway unavailable\n"),
+    ],
+    ids=("transport", "client"),
+)
+def test_data_assets_search_json_errors_are_machine_readable(
+    capsys, monkeypatch, error_type, legacy_message
+):
+    from argparse import Namespace
+
+    from r4._cli import data as data_cli
+
+    class FailingDataCatalogClient:
+        def search(self, **kwargs):
+            raise error_type("gateway unavailable")
+
+    class FakeClient:
+        data_catalog = FailingDataCatalogClient()
+
+    monkeypatch.setattr("r4.client.Client", FakeClient)
+    args = Namespace(
+        data_command="assets",
+        catalog_command="search",
+        query="seismic",
+        modality=None,
+        limit=20,
+        state=None,
+        tag=None,
+        prefix=None,
+        as_json=True,
+    )
+
+    rc = data_cli.DataCommand().handle(args)
+
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert json.loads(captured.out) == {"error": "gateway unavailable"}
+    assert captured.err == ""
+    assert "Traceback" not in captured.out + captured.err
+
+    args.as_json = False
+    rc = data_cli.DataCommand().handle(args)
+
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert captured.out == ""
+    assert captured.err == legacy_message

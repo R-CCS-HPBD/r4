@@ -152,3 +152,10 @@ def test_a_subagent_on_the_same_model_keeps_the_refusal() -> None:
     child = parent._new_subagent(parent.model)
     assert child.reasoning_effort == "high"
     assert "reasoning_effort" not in child._chat_payload(list(_MESSAGES), None)
+
+
+def test_a_refusal_does_not_reach_the_fast_role(monkeypatch) -> None:
+    monkeypatch.setattr("r4.companion.agent._fast_role_model", lambda _client: "svc-fast")
+    parent = _agent(reasoning_effort="high")
+    parent._reasoning_effort_refused = True
+    assert parent._new_subagent().sent_reasoning_effort() == "high"

@@ -19,7 +19,7 @@ from .config import Config, RepoConfig
 from .github import GitHub
 from .gitops import Git
 from .shell import Runner
-from .tasks import CI_OK, HOLD, Task
+from .tasks import CI_OK, HOLD, Task, size_note
 
 PR = "pr"
 FAILED = "failed"
@@ -28,6 +28,15 @@ STOPPED = "stopped"
 
 #: Worker issue codes that void the measurement (ADR-120 D-2, D-3).
 _VOIDING = ("worker_committed", "refs_changed", "measure_failed", "patch_changed")
+#: A stop requested by the no-change watchdog is ordinary only with these
+#: report markers; any other issue keeps the existing recovery path.
+_WATCHDOG_STOP_ISSUES = frozenset(("stopped", "no_files_modified"))
+
+
+#: The complexity check of each repository: the parent's, then UMRS's.
+RATCHETS = ("tools/complexity_baseline.py", "ratchets/complexity_baseline.py")
+PARENT_BASELINE = "tools/complexity_baseline_parent.json"
+RATCHET_SEC = 120
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,8 @@ class Outcome:
     #: What the attempt did, for the issue: measured lines first, the
     #: worker's own account marked as a claim.
     summary: tuple[str, ...] = ()
+    #: Added and removed lines of the whole change, once it was screened.
+    lines: int = 0
 
 
 @dataclass
@@ -55,6 +66,8 @@ class Job:
     feedback: str = ""
     ci_log: str = ""
     pr_number: int = 0
+    #: The record of the task this one replaces ("" when it replaces none).
+    before: str = ""
 
     @property
     def fix(self) -> bool:
@@ -368,6 +381,44 @@ class _LineFastForwards:
             return list(self._moves.get((checkout.resolve(), remote, base), []))
 
 
+class _NoChangeWatchdog:
+    """Ask the existing worker control to end a work turn with no task edits."""
+
+    def __init__(self, attempt: Attempt, grace: int) -> None:
+        self._attempt = attempt
+        self._grace = grace
+        self._base = carry.tree_base(attempt.git, attempt.worktree) if grace else ""
+        self._stopped = threading.Event()
+        self._timer = threading.Timer(grace, self._stop)
+        self._timer.daemon = True
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
+
+    def __enter__(self) -> _NoChangeWatchdog:
+        if self._grace:
+            self._timer.start()
+        return self
+
+    def __exit__(self, *_args: Any) -> None:
+        if self._grace:
+            self._timer.cancel()
+            self._timer.join()
+
+    def _stop(self) -> None:
+        attempt = self._attempt
+        if not self._base or carry.work_files(attempt.git, attempt.worktree, self._base):
+            return
+        done = attempt.runner.run(
+            [attempt.cfg.r4_bin, "worker", "stop", attempt.job.task_id, "--now"],
+            cwd=attempt.repo_dir,
+            timeout=60,
+        )
+        if done.ok:
+            self._stopped.set()
+
+
 class Attempt:
     def __init__(
         self, cfg: Config, runner: Runner, git: Git, gh: GitHub, seats: agents.Seats, job: Job
@@ -413,7 +464,7 @@ class Attempt:
                 *attempt_summary(self.report, self.review, self.stopped_at),
                 *self._keep(outcome),
             ]
-            return replace(outcome, summary=tuple(said))
+            return replace(outcome, summary=tuple(said), lines=self.lines)
         finally:
             self.git.worktree_remove(self.repo_dir, self.worktree, self.job.branch)
 
@@ -458,7 +509,11 @@ class Attempt:
         saved = self.carry.save(self.git, self.worktree, self.base, self._files(), outcome.code)
         if saved:
             self.carry.sign(job.task_id, on_branch=job.fix)
-            return ["- The change is kept: the next attempt continues from it."]
+            size = sum(carry.stat_of(self.carry.text()))
+            return [
+                "- The change is kept: the next attempt continues from it.",
+                size_note(size, len(self._files())),
+            ]
         return ["- The change is not kept: the next attempt starts from an empty tree."]
 
     def _bash(self, command: str, timeout: float):
@@ -489,19 +544,27 @@ class Attempt:
 
     def _work(self) -> Outcome | None:
         job = self.job
-        self.report = self.seats.run(
-            self.repo_dir,
-            task_id=job.task_id,
-            text=agents.work_text(
-                job.task, job.notes, job.feedback, job.ci_log, job.repo.pythonpath, bool(self.kept)
-            ),
-            worktree=self.worktree,
-            seat="work",
-            turn=job.turn,
-            continues=self._continues(),
-        )
+        watchdog = _NoChangeWatchdog(self, self.cfg.limits.no_change_grace_sec)
+        with watchdog:
+            self.report = self.seats.run(
+                self.repo_dir,
+                task_id=job.task_id,
+                text=agents.work_text(
+                    job.task,
+                    job.notes,
+                    job.feedback,
+                    job.ci_log,
+                    job.repo.pythonpath,
+                    bool(self.kept),
+                    job.before,
+                ),
+                worktree=self.worktree,
+                seat="work",
+                turn=job.turn,
+                continues=self._continues(),
+            )
         self.synced = self._base_synced()
-        return work_failure(
+        outcome = work_failure(
             self.report,
             self.record,
             self.cfg.sandbox,
@@ -510,6 +573,18 @@ class Attempt:
             self.job.repo.base,
             self.synced,
         )
+        issues = set(self.report.get("issues") or [])
+        if (
+            watchdog.stopped
+            and outcome is not None
+            and outcome.kind == FAILED
+            and outcome.code == "stopped"
+            and self.report.get("status") == "stopped"
+            and issues <= _WATCHDOG_STOP_ISSUES
+            and not carry.work_files(self.git, self.worktree, watchdog._base)
+        ):
+            return Outcome(FAILED, "no_change", _claim(self.report))
+        return outcome
 
     def _base_synced(self) -> bool:
         """The base is at its remote, or behind it only by recorded line moves."""
@@ -550,14 +625,15 @@ class Attempt:
 
     def _files(self) -> list[str]:
         """The files of the whole change: kept work and this turn's."""
-        return sorted(
-            {*self.kept, *(str(name) for name in self.report.get("modified_files") or [])}
-        )
+        return sorted(name for name in {*self.kept, *self._reported()} if not carry.scratch(name))
+
+    def _reported(self) -> list[str]:
+        return [str(name) for name in self.report.get("modified_files") or []]
 
     def _whole_patch(self) -> str:
         """The change to screen and to size. With kept work it is the tree
         against its base, not this turn's part of it."""
-        if not self.kept:
+        if not self.kept and not any(map(carry.scratch, self._reported())):
             return _log_tail(self.record, "patch.diff", chars=10**9)
         patch = carry.patch_of(self.git, self.worktree, self.base, self._files())
         added, removed = carry.stat_of(patch)
@@ -601,6 +677,32 @@ class Attempt:
         done = self._bash(gate, repo.gate_timeout_sec)
         return None if done.ok else _stopped("gate_failed", done.tail())
 
+    def _python_files(self) -> list[str]:
+        """The changed Python files that still exist."""
+        files = [name for name in self._files() if name.endswith(".py")]
+        return [name for name in files if (self.worktree / name).is_file()]
+
+    def _ratchet_command(self) -> str:
+        """The complexity check of the changed Python files, "" when the
+        repository has no gate, no such check, or nothing to measure."""
+        script = next((name for name in RATCHETS if (self.worktree / name).is_file()), "")
+        named = " ".join(map(shlex.quote, self._python_files()))
+        if not (self.job.repo.gate and script and named):
+            return ""
+        baseline = f"COMPLEXITY_BASELINE_FILE={PARENT_BASELINE} " if script == RATCHETS[0] else ""
+        return f"{baseline}python {script} check {named}"
+
+    def _ratchet(self) -> Outcome | None:
+        """The gate's complexity check alone, before a reviewer is started: it
+        takes a second, and 31 of the 67 gate failures of 2026-12-31 were
+        this one (D-32c). Only its own "no" (exit 1) stops the attempt here;
+        anything else is left to the gate."""
+        command = self._ratchet_command()
+        if not command:
+            return None
+        done = self._bash(self.job.repo.with_sources(self.worktree, command), RATCHET_SEC)
+        return _stopped("gate_failed", done.tail()) if done.code == 1 else None
+
     def _commit(self) -> Outcome | None:
         job = self.job
         message = (
@@ -629,8 +731,9 @@ class Attempt:
         reviewer reads a commit of the change made beside the work tree; the
         gate's failure comes first, since it is the cheaper one to act on."""
         title = f"autodev: {self.job.task.title} (task {self.job.task.number}), for review"
-        if self._light():
-            return self._stop("_gate", self._gate())
+        early = self._ratchet()
+        if early or self._light():
+            return self._stop("_gate", early or self._gate())
         seen = carry.snapshot(self.git, self.worktree, self.base, self._files(), title)
         if not seen:
             return self._stop("_gate", self._gate())
@@ -654,6 +757,18 @@ class Attempt:
             return None
         return self._stop("_review", self._review(self.head, "-c-r"))
 
+    def _before(self, commit: str) -> tuple[str, bool]:
+        """The commit the task's change started from, and whether commits of
+        the task lie between it and ``commit``. An attempt that continues an
+        open pull request starts at that branch: the parent of what it adds
+        is the task's own published work, not the code before the task."""
+        repo = self.job.repo
+        found = self.git.run(
+            self.repo_dir, "merge-base", commit, f"refs/remotes/{repo.remote}/{repo.base}"
+        )
+        before = found.out.strip() if found.ok else ""
+        return before, bool(before) and before != self.git.rev(self.repo_dir, f"{commit}~1")
+
     def _review(self, commit: str, suffix: str = "-r") -> Outcome | None:
         job = self.job
         review_id, branch = f"{job.task_id}{suffix}", f"autodev/review-{job.task_id}"
@@ -669,7 +784,7 @@ class Attempt:
             report = self.seats.run(
                 self.repo_dir,
                 task_id=review_id,
-                text=agents.review_text(job.task, job.repo.pythonpath),
+                text=agents.review_text(job.task, job.repo.pythonpath, *self._before(commit)),
                 worktree=tree,
                 seat="review",
                 turn=job.turn,

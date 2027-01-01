@@ -40,6 +40,48 @@ def test_valid_steps(field_index: int, token: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("expression", "matching", "non_matching"),
+    [
+        pytest.param(
+            "0 0 */3 * *",
+            datetime(2025, 1, 1),
+            datetime(2025, 1, 3),
+            id="day-of-month-starts-at-one",
+        ),
+        pytest.param(
+            "0 0 * */3 *",
+            datetime(2025, 1, 1),
+            datetime(2025, 3, 1),
+            id="month-starts-at-one",
+        ),
+        pytest.param(
+            "*/3 0 1 1 *",
+            datetime(2025, 1, 1, 0, 3),
+            datetime(2025, 1, 1, 0, 1),
+            id="minute-starts-at-zero",
+        ),
+        pytest.param(
+            "0 */3 1 1 *",
+            datetime(2025, 1, 1, 3, 0),
+            datetime(2025, 1, 1, 1, 0),
+            id="hour-starts-at-zero",
+        ),
+        pytest.param(
+            "0 0 * * */3",
+            datetime(2025, 1, 5),
+            datetime(2025, 1, 6),
+            id="weekday-starts-at-sunday-zero",
+        ),
+    ],
+)
+def test_wildcard_steps_start_at_each_fields_minimum(
+    expression: str, matching: datetime, non_matching: datetime
+) -> None:
+    assert cron_matches(expression, matching) is True
+    assert cron_matches(expression, non_matching) is False
+
+
+@pytest.mark.parametrize(
     ("field_index", "token"),
     [
         (0, "0-59"),
@@ -170,6 +212,33 @@ def test_day_of_week_accepts_zero_and_rejects_seven() -> None:
     assert validate_cron("0 0 1 1 7") == ["day_of_week: value 7 out of bounds (0-6)"]
 
 
+@pytest.mark.parametrize(
+    ("expression", "dt", "expected"),
+    [
+        ("0 3 * * 0", datetime(2025, 1, 5, 3, 0), True),
+        ("0 3 * * 0", datetime(2025, 1, 6, 3, 0), False),
+        ("0 3 * * 1", datetime(2025, 1, 6, 3, 0), True),
+        ("0 3 * * 1", datetime(2025, 1, 5, 3, 0), False),
+        # Restricted day-of-month and day-of-week fields use standard cron OR.
+        ("0 3 10 * 1", datetime(2025, 1, 6, 3, 0), True),
+        ("0 3 10 * 1", datetime(2025, 1, 10, 3, 0), True),
+        ("0 3 10 * 1", datetime(2025, 1, 5, 3, 0), False),
+        # A wildcard day field retains AND behavior with the other day field.
+        ("0 3 10 * *", datetime(2025, 1, 10, 3, 0), True),
+        ("0 3 10 * *", datetime(2025, 1, 6, 3, 0), False),
+        ("0 3 * * 1", datetime(2025, 1, 10, 3, 0), False),
+        # Month, hour and minute remain conjunctive with the day predicate.
+        ("0 3 10 2 1", datetime(2025, 1, 6, 3, 0), False),
+        ("0 4 10 * 1", datetime(2025, 1, 6, 3, 0), False),
+        ("1 3 10 * 1", datetime(2025, 1, 6, 3, 0), False),
+    ],
+)
+def test_cron_matches_uses_sunday_zero_and_standard_dom_dow_or(
+    expression: str, dt: datetime, expected: bool
+) -> None:
+    assert cron_matches(expression, dt) is expected
+
+
 def test_validate_cron_returns_a_list_of_strings() -> None:
     errors = validate_cron("not a cron expression")
     assert isinstance(errors, list)
@@ -189,3 +258,26 @@ def test_cron_matches_returns_false_for_malformed_expressions(
     expression: str,
 ) -> None:
     assert cron_matches(expression, datetime(2024, 1, 1)) is False
+
+
+def test_named_month_and_weekday_aliases() -> None:
+    cases = [
+        ("0 9 * jAn-MaR mOn,WeD,fRi", datetime(2025, 1, 6, 9, 0), True),
+        ("0 9 * jAn-MaR mOn,WeD,fRi", datetime(2025, 3, 5, 9, 0), True),
+        ("0 9 * jAn-MaR mOn,WeD,fRi", datetime(2025, 4, 7, 9, 0), False),
+        ("0 9 * jAn-MaR mOn,WeD,fRi", datetime(2025, 1, 7, 9, 0), False),
+        ("0 9 * JAN,MAR MON-FRI", datetime(2025, 3, 7, 9, 0), True),
+        ("0 9 * JAN,MAR MON-FRI", datetime(2025, 2, 8, 9, 0), False),
+    ]
+    for expression, dt, expected in cases:
+        assert validate_cron(expression) == []
+        assert cron_matches(expression, dt) is expected
+
+    for invalid in (
+        "0 0 * FOO *",
+        "0 0 * * FUNDAY",
+        "0 0 * JAN-FOO *",
+        "0 0 * * MON-FUNDAY",
+    ):
+        assert validate_cron(invalid)
+        assert cron_matches(invalid, datetime(2025, 1, 6, 9, 0)) is False

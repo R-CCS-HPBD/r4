@@ -1,5 +1,6 @@
 // @ts-expect-error -- the production tsconfig does not include Bun's test types.
 import { describe, expect, it, mock } from "bun:test";
+import { plainShell } from "../test-support/plainShell";
 import {
   saveMediaReviewDraft,
   type MediaReviewDraftStorage,
@@ -43,6 +44,8 @@ function renderAttribute(name: string, value: unknown): string {
 const hookStates = new Map<string, unknown[]>();
 let activeHooks: unknown[] | undefined;
 let activeHookCursor = 0;
+let executeEffects = false;
+const renderedElements: TestElement[] = [];
 
 function useState<T>(initial: T | (() => T)) {
   const hooks = activeHooks ?? [];
@@ -56,6 +59,10 @@ function useState<T>(initial: T | (() => T)) {
       : next;
   };
   return [hooks[index] as T, setState] as const;
+}
+
+function useEffect(effect: () => void | (() => void)) {
+  if (executeEffects) effect();
 }
 
 function renderChildren(value: unknown, path = "root"): string {
@@ -82,6 +89,7 @@ function renderElement(element: TestElement, path: string): string {
   }
   if (element.type === Fragment) return renderChildren(element.props.children, `${path}.fragment`);
   const tag = String(element.type);
+  renderedElements.push(element);
   const attributes = Object.entries(element.props)
     .filter(([name]) => name !== "children" && name !== "key" && name !== "style")
     .map(([name, value]) => renderAttribute(name, value))
@@ -92,13 +100,29 @@ function renderElement(element: TestElement, path: string): string {
     : `<${tag}${attributes}>${children}</${tag}>`;
 }
 
+function renderMarkup(value: unknown): string {
+  renderedElements.length = 0;
+  return renderChildren(value);
+}
+
+function findRenderedElement(tag: string): TestElement {
+  const element = renderedElements.find((candidate) => candidate.type === tag);
+  if (!element) throw new Error(`Expected a rendered ${tag} element.`);
+  return element;
+}
+
 // Keep these server-rendered tests runnable in the dependency-free Bun harness.
-mock.module("react", () => ({ useEffect: () => {}, useState }));
+mock.module("react", () => ({ useEffect, useState }));
 mock.module("react/jsx-runtime", () => ({ Fragment, jsx, jsxs: jsx }));
 mock.module("react/jsx-dev-runtime", () => ({ Fragment, jsxDEV: jsx }));
 let searchParams = new URLSearchParams();
-mock.module("react-router-dom", () => ({ useSearchParams: () => [searchParams, () => {}] }));
-mock.module("react-dom/server", () => ({ renderToStaticMarkup: renderChildren }));
+mock.module("react-router-dom", () => ({
+  useSearchParams: () => [searchParams, () => {}],
+  // A link without a router: the address as written.
+  Link: ({ to, ...rest }: { to: string }) => jsx("a", { href: to, ...rest }),
+}));
+mock.module("../components/Shell", () => plainShell(jsx));
+mock.module("react-dom/server", () => ({ renderToStaticMarkup: renderMarkup }));
 
 const { renderToStaticMarkup } = await import("react-dom/server") as unknown as {
   renderToStaticMarkup: (value: unknown) => string;
@@ -173,6 +197,63 @@ describe("Media review cancellation", () => {
 });
 
 describe("ReviewContent playable derivatives", () => {
+  it("keeps the original attested identity visible", () => {
+    const original = {
+      bucket: "source-bucket",
+      key: "sources/original.mov",
+      content_type: "video/quicktime",
+      sha256: "original-sha256",
+      verification: { manifest_sha256: "original-manifest", server_attested: true },
+    };
+    const derivative = {
+      bucket: "derivative-bucket",
+      key: "derivatives/played.mp4",
+      content_type: "video/mp4",
+      sha256: "derivative-sha256",
+      verification: { manifest_sha256: "derivative-manifest", server_attested: false },
+    };
+    const markup = renderToStaticMarkup(jsx(ReviewContent, {
+      state: { kind: "playable", original, derivative, url: verifiedUrl },
+      requestedSource: { bucket: "requested-bucket", key: "requests/source.mov" },
+    }));
+
+    expect(markup).toContain("Original media identity");
+    expect(markup).toContain("<dt>Original key</dt><dd>sources/original.mov</dd>");
+    expect(markup).toContain("<dt>Original SHA-256</dt><dd>original-sha256</dd>");
+    expect(markup).toContain("<dt>Original server attestation</dt><dd>Server-attested</dd>");
+    expect(markup).toContain("<dt>Key</dt><dd>derivatives/played.mp4</dd>");
+    expect(markup).toContain("<dt>SHA-256</dt><dd>derivative-sha256</dd>");
+    expect(markup).toContain("<dt>Server attestation</dt><dd>Not server-attested</dd>");
+    expect(markup.indexOf("Original media identity")).toBeLessThan(markup.indexOf("Server-verified derivative"));
+  });
+
+  it("labels an unattested original separately from the played derivative", () => {
+    const markup = renderToStaticMarkup(jsx(ReviewContent, {
+      state: {
+        kind: "playable",
+        original: {
+          bucket: "source-bucket",
+          key: "sources/original.mov",
+          sha256: "original-sha256",
+          verification: { server_attested: false },
+        },
+        derivative: {
+          bucket: "derivative-bucket",
+          key: "derivatives/played.mp4",
+          content_type: "video/mp4",
+          sha256: "derivative-sha256",
+          verification: { server_attested: true },
+        },
+        url: verifiedUrl,
+      },
+      requestedSource: { bucket: "requested-bucket", key: "requests/source.mov" },
+    }));
+
+    expect(markup).toContain("<dt>Original server attestation</dt><dd>Not server-attested</dd>");
+    expect(markup).toContain("<dt>Server attestation</dt><dd>Server-attested</dd>");
+    expect(markup).not.toContain("Server-verified original");
+  });
+
   it("shows the source identity alongside the verified derivative", () => {
     const requestedSource = { bucket: "requested-input", key: "requests/raw-original.mp4" };
     const markup = renderDerivative("video/mp4", requestedSource);
@@ -247,6 +328,15 @@ describe("ReviewContent playable derivatives", () => {
     expect(markup).toContain(openLink);
   });
 
+  it("labels verified audio derivatives for assistive review", () => {
+    renderDerivative("audio/mpeg");
+
+    const audio = findRenderedElement("audio");
+    expect(audio.props["aria-label"]).toBe("Verified audio derivative");
+    expect(audio.props.controls).toBe(true);
+    expect(audio.props.src).toBe(verifiedUrl);
+  });
+
   it("renders a verified image with useful alternative text and an open link", () => {
     const markup = renderDerivative("image/png");
 
@@ -313,7 +403,7 @@ describe("media review draft execution provenance", () => {
     }));
 
     expect(executionId).toBe("draft-execution");
-    expect(markup).toContain("Execution ID");
+    expect(markup).toContain("Run id");
     expect(markup).toContain("draft-execution");
   });
 
@@ -410,6 +500,343 @@ describe("media review draft execution identity", () => {
       expect(renderToStaticMarkup(jsx(MediaReview, {}))).toContain("First run note");
     } finally {
       searchParams = new URLSearchParams();
+      if (originalStorage) {
+        Object.defineProperty(globalThis, "localStorage", originalStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  });
+});
+
+describe("media review playback recovery", () => {
+  it("falls back to the verified derivative when original playback fails", async () => {
+    const original = {
+      bucket: "project-output",
+      key: "sources/original.mov",
+      content_type: "video/quicktime",
+      etag: '"original-etag"',
+      sha256: "original-sha256",
+      verification: { manifest_sha256: "original-manifest", server_attested: true },
+    };
+    const derivative = {
+      bucket: "project-output",
+      key: "derivatives/review.mp4",
+      content_type: "video/mp4",
+      sha256: "derivative-sha256",
+      verification: { manifest_sha256: "derivative-manifest", server_attested: true },
+    };
+    const originalUrl = "/gw/files/download/sources/original.mov?bucket=project-output&disposition=inline";
+    const derivativeUrl = "/gw/files/download/derivatives/review.mp4?bucket=project-output&disposition=inline";
+    const originalHtmlUrl = originalUrl.replaceAll("&", "&amp;");
+    const derivativeHtmlUrl = derivativeUrl.replaceAll("&", "&amp;");
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+    hookStates.clear();
+    gatewayFetchMock.mockReset();
+    gatewayFetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") {
+        expect(path).toBe(originalUrl);
+        return new Response(null, { status: 200, headers: { ETag: original.etag } });
+      }
+      return new Response(JSON.stringify({ playable: true, original, derivative }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { createElement: () => ({ canPlayType: () => "probably" }) },
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: memoryStorage(),
+    });
+    searchParams = new URLSearchParams({ bucket: "project-output", key: original.key });
+
+    try {
+      executeEffects = true;
+      const loading = renderToStaticMarkup(jsx(MediaReview, {}));
+      executeEffects = false;
+      expect(loading).toContain("Loading the server-verified media derivative");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const originalMarkup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(originalMarkup).toContain(originalHtmlUrl);
+      expect(originalMarkup).not.toContain(derivativeHtmlUrl);
+      expect(originalMarkup).toContain("<dt>Key</dt><dd>sources/original.mov</dd>");
+      expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
+      const originalResult = await fetchMediaPlayable(original.bucket, original.key);
+      expect(selectMediaPlayback(originalResult, () => "")?.kind).toBe("derivative");
+
+      const originalVideo = findRenderedElement("video");
+      expect(typeof originalVideo.props.onError).toBe("function");
+      await (originalVideo.props.onError as () => Promise<void>)();
+
+      const derivativeMarkup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(derivativeMarkup).toContain(derivativeHtmlUrl);
+      expect(derivativeMarkup).toContain("<dt>Key</dt><dd>derivatives/review.mp4</dd>");
+      expect(derivativeMarkup).toContain("<dt>SHA-256</dt><dd>derivative-sha256</dd>");
+      expect(derivativeMarkup).toContain("<dt>Server attestation</dt><dd>Server-attested</dd>");
+      expect(derivativeMarkup).toContain("<dt>Manifest SHA-256</dt><dd>derivative-manifest</dd>");
+      expect(derivativeMarkup).toContain("<dt>Original key</dt><dd>sources/original.mov</dd>");
+      expect(derivativeMarkup).toContain("<dt>Original SHA-256</dt><dd>original-sha256</dd>");
+      expect(derivativeMarkup).toContain("<dt>Original server attestation</dt><dd>Server-attested</dd>");
+      expect(derivativeMarkup).not.toContain(originalHtmlUrl);
+
+      const derivativeVideo = findRenderedElement("video");
+      expect(typeof derivativeVideo.props.onError).toBe("function");
+      await (derivativeVideo.props.onError as () => Promise<void>)();
+      const failedMarkup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(failedMarkup).toContain("Media review unavailable:");
+      expect(failedMarkup).toContain("The verified media failed to load or decode.");
+      expect(failedMarkup).not.toContain("<video");
+    } finally {
+      executeEffects = false;
+      searchParams = new URLSearchParams();
+      gatewayFetchMock.mockReset();
+      if (originalDocument) {
+        Object.defineProperty(globalThis, "document", originalDocument);
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
+      if (originalStorage) {
+        Object.defineProperty(globalThis, "localStorage", originalStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  });
+});
+
+describe("media review media-watch recovery", () => {
+  it("keeps original metadata after media-watch URL replacement", async () => {
+    const original = {
+      bucket: "project-output",
+      key: "sources/original.mov",
+      content_type: "video/quicktime",
+      etag: "original-etag",
+      sha256: "original-sha256",
+      verification: { manifest_sha256: "original-manifest", server_attested: true },
+    };
+    const derivative = {
+      bucket: "project-output",
+      key: "derivatives/review.mp4",
+      content_type: "video/mp4",
+      etag: "derivative-etag",
+      sha256: "derivative-sha256",
+      verification: { manifest_sha256: "derivative-manifest", server_attested: true },
+    };
+    const derivativeUrl = "/gw/files/download/derivatives/review.mp4?bucket=project-output&disposition=inline";
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+    hookStates.clear();
+    gatewayFetchMock.mockReset();
+    gatewayFetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") {
+        expect(path).toBe(derivativeUrl);
+        return new Response(null, { status: 200, headers: { ETag: "replacement-etag" } });
+      }
+      return new Response(JSON.stringify({ playable: true, original, derivative }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        createElement: () => ({
+          canPlayType: (contentType: string) => contentType === derivative.content_type ? "probably" : "",
+        }),
+      },
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: memoryStorage(),
+    });
+    searchParams = new URLSearchParams({ bucket: original.bucket, key: original.key });
+
+    try {
+      executeEffects = true;
+      renderToStaticMarkup(jsx(MediaReview, {}));
+      executeEffects = false;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const beforeReplacement = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(beforeReplacement).toContain(derivativeUrl.replaceAll("&", "&amp;"));
+      expect(beforeReplacement).toContain("<dt>Original key</dt><dd>sources/original.mov</dd>");
+      expect(beforeReplacement).toContain("<dt>Original SHA-256</dt><dd>original-sha256</dd>");
+
+      const video = findRenderedElement("video");
+      (video.props.onSeeked as () => void)();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const afterReplacement = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(afterReplacement).toContain("This media was replaced while you reviewed it.");
+      expect(afterReplacement).toContain("<dt>Original key</dt><dd>sources/original.mov</dd>");
+      expect(afterReplacement).toContain("<dt>Original SHA-256</dt><dd>original-sha256</dd>");
+      expect(afterReplacement).toContain("<dt>Original server attestation</dt><dd>Server-attested</dd>");
+      expect(afterReplacement).not.toContain("<video");
+      expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      executeEffects = false;
+      searchParams = new URLSearchParams();
+      gatewayFetchMock.mockReset();
+      if (originalDocument) {
+        Object.defineProperty(globalThis, "document", originalDocument);
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
+      if (originalStorage) {
+        Object.defineProperty(globalThis, "localStorage", originalStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  });
+});
+
+describe("media review original-only playback", () => {
+  it("plays an attested original and has no derivative fallback on decode error", async () => {
+    const original = {
+      bucket: "alice-data",
+      key: "videos/source.mov",
+      content_type: "video/quicktime",
+      etag: "etag-original",
+      size: 1234,
+      sha256: "a".repeat(64),
+      verification: { server_attested: true, manifest_sha256: null },
+    };
+    const originalUrl = "/gw/files/download/videos/source.mov?bucket=alice-data&disposition=inline";
+    const originalHtmlUrl = originalUrl.replaceAll("&", "&amp;");
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+    hookStates.clear();
+    gatewayFetchMock.mockReset();
+    gatewayFetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") {
+        expect(path).toBe(originalUrl);
+        return new Response(null, { status: 200, headers: { ETag: original.etag } });
+      }
+      return new Response(JSON.stringify({
+        playable: false,
+        status: "not_playable",
+        reason: "No verified playable copy is available.",
+        reason_code: "no_playable_copy",
+        original,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { createElement: () => ({ canPlayType: () => "probably" }) },
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: memoryStorage(),
+    });
+    searchParams = new URLSearchParams({ bucket: original.bucket, key: original.key });
+
+    try {
+      executeEffects = true;
+      renderToStaticMarkup(jsx(MediaReview, {}));
+      executeEffects = false;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const markup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(markup).toContain(originalHtmlUrl);
+      expect(markup).toContain("<dt>Key</dt><dd>videos/source.mov</dd>");
+      expect(markup).not.toContain("Not playable:");
+      expect(gatewayFetchMock).toHaveBeenCalledTimes(2);
+
+      const originalVideo = findRenderedElement("video");
+      await (originalVideo.props.onError as () => Promise<void>)();
+      const failedMarkup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(failedMarkup).toContain("Media review unavailable:");
+      expect(failedMarkup).toContain("The verified media failed to load or decode.");
+      expect(failedMarkup).not.toContain("<video");
+      expect(failedMarkup).not.toContain(originalHtmlUrl);
+      expect(failedMarkup).toContain("<dt>Original key</dt><dd>videos/source.mov</dd>");
+      expect(failedMarkup).toContain(`<dt>Original SHA-256</dt><dd>${"a".repeat(64)}</dd>`);
+    } finally {
+      executeEffects = false;
+      searchParams = new URLSearchParams();
+      gatewayFetchMock.mockReset();
+      if (originalDocument) {
+        Object.defineProperty(globalThis, "document", originalDocument);
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
+      if (originalStorage) {
+        Object.defineProperty(globalThis, "localStorage", originalStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  });
+
+  it.each([
+    { support: "", attested: true, reason: "No verified playable copy is available." },
+    { support: "probably", attested: false, reason: "The source object has no verified SHA-256." },
+  ])("keeps an unsupported or unattested original not playable", async (testCase: {
+    support: string;
+    attested: boolean;
+    reason: string;
+  }) => {
+    const original = {
+      bucket: "alice-data",
+      key: "videos/source.mov",
+      content_type: "video/quicktime",
+      etag: "etag-original",
+      size: 1234,
+      sha256: testCase.attested ? "a".repeat(64) : null,
+      verification: { server_attested: testCase.attested, manifest_sha256: null },
+    };
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+    hookStates.clear();
+    gatewayFetchMock.mockReset();
+    gatewayFetchMock.mockResolvedValue(new Response(JSON.stringify({
+      playable: false,
+      status: "not_playable",
+      reason: testCase.reason,
+      reason_code: testCase.attested ? "no_playable_copy" : "source_unverified",
+      original,
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { createElement: () => ({ canPlayType: () => testCase.support }) },
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: memoryStorage(),
+    });
+    searchParams = new URLSearchParams({ bucket: original.bucket, key: original.key });
+
+    try {
+      executeEffects = true;
+      renderToStaticMarkup(jsx(MediaReview, {}));
+      executeEffects = false;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const markup = renderToStaticMarkup(jsx(MediaReview, {}));
+      expect(markup).toContain(`Not playable: ${testCase.reason}`);
+      expect(markup).not.toContain("<video");
+      expect(markup).not.toContain("<audio");
+      expect(markup).not.toContain("<img");
+      expect(gatewayFetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      executeEffects = false;
+      searchParams = new URLSearchParams();
+      gatewayFetchMock.mockReset();
+      if (originalDocument) {
+        Object.defineProperty(globalThis, "document", originalDocument);
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
       if (originalStorage) {
         Object.defineProperty(globalThis, "localStorage", originalStorage);
       } else {

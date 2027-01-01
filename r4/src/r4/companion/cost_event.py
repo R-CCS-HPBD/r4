@@ -35,6 +35,11 @@ def _context_limit(session: Any) -> int:
     return limit or DEFAULT_CONTEXT_LIMIT_TOKENS
 
 
+def context_window_usage(session: Any) -> tuple[int, int]:
+    """The latest measured model-round prompt and its effective budget."""
+    return _last_prompt_tokens(session), _context_limit(session)
+
+
 def _session_cost_tracker(session: Any) -> Any | None:
     """Extract the per-client SessionCost tracker (None when unavailable)."""
     client = getattr(session, "client", None)
@@ -54,7 +59,8 @@ def _summarize_turns(turns: list[Any], cursor: int) -> tuple[int, int, float, st
     turn_tokens = sum(t.total_tokens for t in new_turns) or int(last.total_tokens or 0)
     cost_usd_turn = sum(t.cost_usd for t in new_turns)
     model = str(getattr(last, "model", "") or "")
-    price_known = any(t.cost_usd > 0 for t in turns)
+    charged_turns = new_turns or [last]
+    price_known = any(t.cost_usd > 0 for t in charged_turns)
     return next_cursor, int(turn_tokens), float(cost_usd_turn), model, bool(price_known)
 
 
@@ -77,6 +83,7 @@ def cost_event_payload(session: Any, cursor: int) -> tuple[dict[str, Any] | None
         return None, cursor
 
     next_cursor, turn_tokens, cost_usd_turn, model, price_known = _summarize_turns(turns, cursor)
+    context_used, context_limit = context_window_usage(session)
     event = SessionCost(
         session_id=str(getattr(session, "session_id", "") or ""),
         model=model,
@@ -85,7 +92,7 @@ def cost_event_payload(session: Any, cursor: int) -> tuple[dict[str, Any] | None
         cost_usd_turn=round(cost_usd_turn, 6),
         cost_usd_total=round(float(cost_state.total_cost_usd), 6),
         price_known=price_known,
-        context_used_tokens=_last_prompt_tokens(session),
-        context_limit_tokens=_context_limit(session),
+        context_used_tokens=context_used,
+        context_limit_tokens=context_limit,
     )
     return control_event_to_dict(event), next_cursor

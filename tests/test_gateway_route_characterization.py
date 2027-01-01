@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 CONF = ROOT / "gateway" / "nginx" / "conf.d" / "server.conf"
 
@@ -498,6 +500,9 @@ ANONYMOUS_UPSTREAM_LOCATIONS: dict[str, tuple[str, ...]] = {
     "/saml/": ("http://auth_sidecar",),
     "= /auth/cli-callback": ("http://auth_sidecar/auth/cli-callback",),
     "= /auth/web-login": ("http://auth_sidecar/auth/web-login",),
+    # ADR-137: the console login at the issuer, out and back.
+    "= /auth/web-login/start": ("http://auth_sidecar/auth/web-login/start",),
+    "= /auth/web-login/callback": ("http://auth_sidecar/auth/web-login/callback",),
     # R4 Workspace same-origin browser routes: the sidecar owns cookie session
     # lookup and logout's Origin/Sec-Fetch-Site refusal; no broad UMRS proxy.
     "= /auth/session": ("http://auth_sidecar/auth/session",),
@@ -541,17 +546,14 @@ def _app_d_mounts() -> set[str]:
     return names
 
 
-def _app_d_blocks() -> dict[str, str]:
-    """location path -> body of every app.d source, Jinja expressions blanked."""
-    blocks: dict[str, str] = {}
-    for source in APP_D_SOURCES.values():
-        blocks.update(_blocks_in(_JINJA.sub("TEMPLATED", source.read_text())))
-    return blocks
+def _app_d_blocks(source: Path) -> dict[str, str]:
+    """location path -> body of one app.d source, Jinja expressions blanked."""
+    return _blocks_in(_JINJA.sub("TEMPLATED", source.read_text()))
 
 
-def _served_blocks() -> dict[str, str]:
-    """server.conf plus the app.d fragments it includes (names must not clash)."""
-    server, app_d = _location_blocks(), _app_d_blocks()
+def _served_blocks(source: Path) -> dict[str, str]:
+    """server.conf plus the app.d fragment of one edge (names must not clash)."""
+    server, app_d = _location_blocks(), _app_d_blocks(source)
     assert not set(server) & set(app_d), "app.d location shadows a server.conf one"
     return {**server, **app_d}
 
@@ -571,9 +573,12 @@ def _anonymous_upstream_locations(blocks: dict[str, str]) -> dict[str, tuple[str
     return observed
 
 
-def test_anonymous_non_gw_upstream_routes_are_exactly_the_documented_ones():
+@pytest.mark.parametrize("fragment", sorted(APP_D_SOURCES))
+def test_anonymous_non_gw_upstream_routes_are_exactly_the_documented_ones(fragment):
+    """Each edge on its own: both fragments define /app/, so a merged scan
+    would show only one of them."""
     expected = {name: tuple(sorted(reach)) for name, reach in ANONYMOUS_UPSTREAM_LOCATIONS.items()}
-    assert _anonymous_upstream_locations(_served_blocks()) == expected
+    assert _anonymous_upstream_locations(_served_blocks(APP_D_SOURCES[fragment])) == expected
 
 
 def test_optional_auth_counts_as_anonymous_for_the_pinned_list():
@@ -592,7 +597,8 @@ def test_app_d_fragments_are_known_and_scanned():
     has its source listed, and that source parses into location blocks."""
     assert APP_D_INCLUDE in CONF.read_text()
     assert _app_d_mounts() == set(APP_D_SOURCES)
-    assert "^~ /app/" in _app_d_blocks()
+    for source in APP_D_SOURCES.values():
+        assert "^~ /app/" in _app_d_blocks(source)
 
 
 def test_status_badge_is_pinned_to_one_route_with_no_client_input():

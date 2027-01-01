@@ -16,7 +16,7 @@ from r4.research_loop.state import (
 )
 
 
-def _state(with_source: bool = True) -> ResearchLoopState:
+def _state(with_source: bool = True, sample_size: int | None = None) -> ResearchLoopState:
     state = ResearchLoopState(
         loop_id="d45", objective="Confirm the defect class", domain="materials"
     )
@@ -30,6 +30,7 @@ def _state(with_source: bool = True) -> ResearchLoopState:
         strength=0.8,
         summary="seg-recall rose 12 p.p.",
         source_artifact="a2l-art-77" if with_source else None,
+        sample_size=sample_size,
     )
     state.evidence_pool[ev.id] = ev
     return state
@@ -262,6 +263,17 @@ def test_report_escapes_hypothesis_identifiers() -> None:
     assert "- **Parent hypothesis:** H-000" in ordinary_report
 
 
+def test_paper_draft_reports_evidence_sample_size() -> None:
+    state = _state(sample_size=24)
+
+    for generate in (generate_report, generate_paper_draft):
+        assert "- **Sample size:** 24" in generate(state)
+
+    state_without_sample_size = _state()
+    for generate in (generate_report, generate_paper_draft):
+        assert "- **Sample size:**" not in generate(state_without_sample_size)
+
+
 def test_paper_draft_table_has_source_column() -> None:
     text = generate_paper_draft(_state())
     assert "| Evidence | Direction | Strength | Source | Summary |" in text
@@ -298,8 +310,11 @@ def test_paper_draft_includes_unlinked_evidence() -> None:
 
     text = generate_paper_draft(state)
 
-    assert "### 3.2 Unlinked Evidence" in text
-    assert text.count("ev-unlinked") == 1
+    results = text.split("## 3. Results\n\n", 1)[1].split("## 4. Discussion", 1)[0]
+    references = text.split("## References\n\n", 1)[1]
+    assert "### 3.2 Unlinked Evidence" in results
+    assert results.count("ev-unlinked") == 1
+    assert references.count("- ev-unlinked.") == 1
     assert text.count("| ev-1 | Supports | 0.80 | a2l-art-77 | seg-recall rose 12 p.p. |") == 1
 
 
@@ -436,6 +451,29 @@ def test_report_escapes_multiline_experiment_result_and_error() -> None:
         "| forged | error |",
     }
     assert not injected_lines.intersection(text.splitlines())
+
+
+def test_report_escapes_experiment_hypothesis_id() -> None:
+    state = _state()
+    hostile_id = "H-001 | metadata\n## Injected experiment heading\n| forged | table | row |"
+    experiment_id = state.add_experiment(hostile_id, name="Persisted hostile id")
+    restored = ResearchLoopState.from_dict(state.to_dict())
+    assert restored.experiments[experiment_id].hypothesis_id == hostile_id
+
+    lines = generate_report(restored).splitlines()
+
+    expected = (
+        "- **Hypothesis:** H-001 \\| metadata<br>"
+        "## Injected experiment heading<br>"
+        "\\| forged \\| table \\| row \\|"
+    )
+    assert expected in lines
+    injected_lines = {"## Injected experiment heading", "| forged | table | row |"}
+    assert not injected_lines.intersection(lines)
+
+    ordinary = _state()
+    ordinary.add_experiment("H-001", name="Ordinary id")
+    assert "- **Hypothesis:** H-001" in generate_report(ordinary).splitlines()
 
 
 def test_absent_source_renders_honest_placeholder() -> None:

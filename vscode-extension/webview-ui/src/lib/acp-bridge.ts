@@ -58,6 +58,14 @@ export function subscribe(fn: (event: InboundEvent) => void): () => void {
   };
 }
 
+/** R4: Focus Agent / Cmd+Escape (host message `focusComposer`): run `focus`
+ * each time the host asks for the caret in the composer. */
+export function onHostFocusRequest(focus: () => void): () => void {
+  return subscribe((event) => {
+    if (event.type === 'focusComposer') focus();
+  });
+}
+
 function onInbound(e: MessageEvent): void {
   const data: unknown = e.data;
   if (!data || typeof data !== 'object') return;

@@ -1,7 +1,8 @@
 """``r4 model`` command handler (Phase 2m, 2026-04-28).
 
 Owns the argparse subparser tree for `model list/info/stage/register/
-publish/delete`. Handler logic still lives in :func:`r4.cli.cmd_model`.
+publish/delete/certify/certifications/invalidate-certification`. Handler logic still lives in
+:func:`r4.cli.cmd_model`.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from argparse import ArgumentParser, ArgumentTypeError, Namespace, RawDescriptio
 from typing import Any
 
 from .base import CommandHandler
+from .model_effort import cmd_model_effort, register_effort_parser
 from .registry import command
 
 
@@ -325,11 +327,18 @@ class ModelCommand(CommandHandler):
         m_delete.add_argument("name", help="Model name or ID")
         m_delete.add_argument("--force", "-f", action="store_true", help="Skip confirmation")
 
+        _register_certify_parser(sub)
+        _register_certifications_parser(sub)
+        _register_invalidate_certification_parser(sub)
         _register_scale_parser(sub)
+        register_effort_parser(sub)
 
         return p
 
     def handle(self, args: Namespace) -> int:
+        if args.model_command == "invalidate-certification" and not args.reason.strip():
+            return _cmd_model_invalidate_certification(args, None)
+
         from ..source import resolve_active_source
         from ..source_context import use_source
 
@@ -343,12 +352,111 @@ class ModelCommand(CommandHandler):
             return _cmd_model_register(args, None) or 0
 
         # Skip preflight for purely local operations
-        if args.model_command not in ("route", "scale"):
+        if args.model_command not in ("route", "scale", "effort"):
             from ._helpers import _preflight_check
 
             _preflight_check(action="model")
 
         return cmd_model(args)
+
+
+def _certification_json_object(raw: str) -> dict[str, Any]:
+    """Parse one JSON object supplied as certification evidence."""
+    import json
+
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ArgumentTypeError(f"invalid JSON: {exc.msg}") from exc
+    if not isinstance(value, dict):
+        raise ArgumentTypeError("expected a JSON object")
+    return value
+
+
+def _certification_json_messages(raw: str) -> list[dict[str, Any]]:
+    """Parse the smoke-test message list without accepting arbitrary JSON."""
+    import json
+
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ArgumentTypeError(f"invalid JSON: {exc.msg}") from exc
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise ArgumentTypeError("expected a JSON array of message objects")
+    return value
+
+
+def _register_certify_parser(sub) -> None:
+    """Register the bounded writer for externally collected certification evidence."""
+    certify = sub.add_parser(
+        "certify",
+        help="Record model smoke-test evidence (administrator only)",
+        description=(
+            "Record smoke-test evidence for a model. This does not run a smoke test; "
+            "the caller supplies the outcome and evidence."
+        ),
+    )
+    certify.add_argument("model_id", help="Model ID to certify")
+    outcome = certify.add_mutually_exclusive_group(required=True)
+    outcome.add_argument(
+        "--passed",
+        dest="smoke_test_passed",
+        action="store_true",
+        help="Record that the external smoke test passed",
+    )
+    outcome.add_argument(
+        "--failed",
+        dest="smoke_test_passed",
+        action="store_false",
+        help="Record that the external smoke test failed",
+    )
+    certify.add_argument("--launcher-fingerprint", default="")
+    certify.add_argument("--sif-version", default="")
+    certify.add_argument("--sif-sha256", default="")
+    certify.add_argument("--certified-config", type=_certification_json_object, default={})
+    certify.add_argument("--smoke-test-duration-ms", type=float, default=0.0)
+    certify.add_argument("--smoke-test-output-hash", default="")
+    certify.add_argument("--smoke-test-prompt", default="")
+    certify.add_argument("--smoke-test-messages", type=_certification_json_messages, default=[])
+    certify.add_argument("--tester", default="")
+    certify.add_argument("--notes", default="")
+
+
+def _register_invalidate_certification_parser(sub: Any) -> None:
+    """Register the bounded administrator action for retiring stale evidence."""
+    invalidate = sub.add_parser(
+        "invalidate-certification",
+        help="Invalidate model certification evidence (administrator only)",
+        description=(
+            "Invalidate one certification record with a reason. This does not run "
+            "a smoke test or change model routing."
+        ),
+    )
+    invalidate.add_argument("model_id", help="Model ID whose certification is invalidated")
+    invalidate.add_argument("cert_id", help="Certification ID to invalidate")
+    invalidate.add_argument("--reason", required=True, help="Reason for invalidating the evidence")
+
+
+def _register_certifications_parser(sub: Any) -> None:
+    """Register read-only certification history and detail commands."""
+    certifications = sub.add_parser(
+        "certifications",
+        help="Read model certification history",
+        description="Read recorded certification history or one complete evidence record.",
+    )
+    certifications.add_argument("model_id", metavar="MODEL", help="Model ID to inspect")
+    certifications.add_argument(
+        "cert_id", metavar="CERT_ID", nargs="?", help="Optional certification ID"
+    )
+    certifications.add_argument(
+        "--limit", type=int, default=100, help="Maximum history records to return (default: 100)"
+    )
+    certifications.add_argument(
+        "--offset", type=int, default=0, help="History records to skip (default: 0)"
+    )
+    certifications.add_argument(
+        "--json", dest="as_json", action="store_true", help="Print the server JSON unchanged"
+    )
 
 
 _SCALE_ACTIONS = ("set", "unset", "list")
@@ -1410,6 +1518,104 @@ def _cmd_model_publish(args, client):
     return None
 
 
+def _cmd_model_certify(args: Namespace, client: Any) -> int:
+    """Record caller-supplied evidence; never run a smoke test here."""
+    from ..errors import R4Error
+
+    evidence = {
+        field: getattr(args, field)
+        for field in (
+            "launcher_fingerprint",
+            "sif_version",
+            "sif_sha256",
+            "certified_config",
+            "smoke_test_passed",
+            "smoke_test_duration_ms",
+            "smoke_test_output_hash",
+            "smoke_test_prompt",
+            "smoke_test_messages",
+            "tester",
+            "notes",
+        )
+    }
+    try:
+        certificate = client.record_certification(args.model_id, evidence)
+    except R4Error as exc:
+        print(f"Error: failed to record model certification: {exc}", file=sys.stderr)
+        return 1
+    print(f"Certification ID: {certificate['cert_id']}")
+    return 0
+
+
+def _cmd_model_invalidate_certification(args: Namespace, client: Any) -> int:
+    """Invalidate existing evidence without running a smoke test or changing routing."""
+    import json
+
+    from ..errors import R4Error
+
+    if not args.reason.strip():
+        print("Error: --reason must not be empty", file=sys.stderr)
+        return 1
+    try:
+        record = client.invalidate_certification(args.model_id, args.cert_id, args.reason)
+    except R4Error as exc:
+        print(f"Error: failed to invalidate model certification: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(record, indent=2))
+    return 0
+
+
+def _print_certification_history(records: list[dict[str, Any]]) -> None:
+    """Print the audit fields needed to scan a certification history."""
+    for record in records:
+        smoke_test = "PASS" if record.get("smoke_test_passed") else "FAIL"
+        invalidated = bool(record.get("invalidated_at"))
+        status = "yes" if invalidated else "no"
+        print(
+            f"cert_id: {record.get('cert_id', '')}  "
+            f"certified_at: {record.get('certified_at', '')}  "
+            f"Smoke test: {smoke_test}  Invalidated: {status}"
+        )
+        if invalidated and record.get("invalidated_reason"):
+            print(f"  invalidated_reason: {record['invalidated_reason']}")
+
+
+def _print_certification_detail(record: dict[str, Any]) -> None:
+    """Print every server field so no certification evidence is hidden."""
+    import json
+
+    for field, value in record.items():
+        if isinstance(value, (dict, list)):
+            value = json.dumps(value)
+        print(f"{field}: {value}")
+
+
+def _cmd_model_certifications(args: Namespace, client: Any) -> int:
+    """Read certification history through the existing model API transport."""
+    import json
+
+    from ..errors import R4Error
+
+    try:
+        if args.cert_id:
+            record = client.get_certification(args.model_id, args.cert_id)
+        else:
+            record = client.list_certifications(args.model_id, limit=args.limit, offset=args.offset)
+    except R4Error as exc:
+        print(f"Error: failed to read model certification history: {exc}", file=sys.stderr)
+        return 1
+
+    if args.as_json:
+        print(json.dumps(record, indent=2))
+    elif args.cert_id:
+        _print_certification_detail(record)
+    elif not record:
+        print(f"No certifications found for model '{args.model_id}'.")
+    else:
+        _print_certification_history(record)
+    return 0
+
+
 def _cmd_model_delete(args, client):
     model = _resolve_model_or_exit(client, args.name)
     if not args.force:
@@ -1842,11 +2048,15 @@ def _model_command_handlers():
         "stage": _cmd_model_stage,
         "register": _cmd_model_register,
         "publish": _cmd_model_publish,
+        "certify": _cmd_model_certify,
+        "certifications": _cmd_model_certifications,
+        "invalidate-certification": _cmd_model_invalidate_certification,
         "delete": _cmd_model_delete,
         "use": _cmd_model_use,
         "detect": _cmd_model_detect,
         "route": _cmd_model_route,
         "scale": _cmd_model_scale,
+        "effort": cmd_model_effort,
         "download": _cmd_model_removed_download,
         "provision": _cmd_model_removed_provision,
     }

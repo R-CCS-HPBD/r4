@@ -36,6 +36,18 @@ class _FakeUmrs:
     def __init__(self) -> None:
         self.status = {FINDING: "proposed", "loop:loop-7": "proposed", "e-prod": "proposed"}
         self.proposals = {"gp-1": "pending", "gp-2": "pending"}
+        self.proposal_detail = {
+            "proposal_id": "gp-1",
+            "target_graph_id": GRAPH,
+            "reason": "Add a measured relation",
+            "status": "pending",
+            "source_artifacts": ["art-1"],
+            "evidence": [{"artifact_id": "art-1", "quote": "measured"}],
+            "diff": {"nodes": [{"id": "n-2", "label": "Result"}], "edges": []},
+            "proposed_operations": [{"op": "add_edge", "source_id": "n-1", "target_id": "n-2"}],
+            "missing_information": [],
+        }
+        self.proposal_error: Exception | None = None
         self.calls: list[tuple[str, str, dict | None]] = []
 
     # -- routing -------------------------------------------------------------
@@ -65,6 +77,10 @@ class _FakeUmrs:
             }
         if path == f"graphs/{GRAPH}/proposed":
             return self._proposed()
+        if path == "proposals/gp-1":
+            if self.proposal_error is not None:
+                raise self.proposal_error
+            return self.proposal_detail
         raise AssertionError(f"unexpected GET {url}")
 
     def post(self, url: str, json: Any = None, **kwargs: Any) -> Any:
@@ -185,6 +201,37 @@ def test_approve_and_reject_name_the_proposal(umrs, capsys):
     assert "✓ proposal gp-2: approved" in capsys.readouterr().out
 
 
+def test_review_proposal_reads_one_visible_proposal(umrs, capsys, monkeypatch):
+    monkeypatch.setattr("r4._cli.knowledge._current_project_id", lambda: None)
+    assert _review("proposal", "gp-1", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == umrs.proposal_detail
+    assert umrs.calls == [("GET", "/gw/knowledge/proposals/gp-1", None)]
+
+
+def test_review_proposal_human_output_names_evidence_and_changes(umrs, capsys):
+    assert _review("proposal", "gp-1") == 0
+    output = capsys.readouterr().out
+    for text in (
+        "proposal gp-1",
+        f"graph={GRAPH}",
+        "evidence:",
+        "diff:",
+        "proposed_operations:",
+        "add_edge",
+        "art-1",
+    ):
+        assert text in output
+
+
+def test_review_proposal_transport_error_is_nonzero(umrs, capsys):
+    umrs.proposal_error = RuntimeError("transport unavailable")
+    assert _review("proposal", "gp-1") == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "✗ knowledge review proposal failed: transport unavailable" in captured.err
+    assert umrs.calls == [("GET", "/gw/knowledge/proposals/gp-1", None)]
+
+
 def test_an_unknown_row_is_said_not_guessed(umrs, capsys):
     assert _review("establish", "art-none", "-p", PROJECT) == 1
     assert "No proposed row for art-none" in capsys.readouterr().err
@@ -242,6 +289,59 @@ def test_graph_proposed_reads_the_review_route():
     KnowledgeClient(inner).graph_proposed("g-1", limit=50)  # type: ignore[arg-type]
     assert inner.calls[0]["url"] == "/gw/knowledge/graphs/g-1/proposed"
     assert inner.calls[0]["params"] == {"limit": 50}
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        pytest.param(
+            ["not", "an", "object"],
+            "malformed proposed response: payload must be an object",
+            id="non-object-payload",
+        ),
+        pytest.param(
+            {"nodes": "not-a-list", "edges": []},
+            "malformed nodes response: nodes must be a list of objects",
+            id="non-list-nodes",
+        ),
+        pytest.param(
+            {"nodes": [], "edges": None},
+            "malformed edges response: edges must be a list of objects",
+            id="non-list-edges",
+        ),
+        pytest.param(
+            {"nodes": [{"id": "n-1"}, "not-an-object"], "edges": []},
+            "malformed nodes response: nodes[1] must be an object",
+            id="scalar-node-row",
+        ),
+        pytest.param(
+            {"nodes": [], "edges": [{"id": "e-1"}, 7]},
+            "malformed edges response: edges[1] must be an object",
+            id="scalar-edge-row",
+        ),
+    ],
+)
+def test_graph_proposed_rejects_malformed_review_rows(payload: Any, message: str):
+    inner = _Recorder()
+    inner.get = lambda *_args, **_kwargs: payload  # type: ignore[method-assign]
+
+    with pytest.raises(ValueError) as exc_info:
+        KnowledgeClient(inner).graph_proposed("g-1")  # type: ignore[arg-type]
+
+    assert str(exc_info.value) == message
+
+
+def test_graph_proposed_returns_the_complete_server_payload():
+    inner = _Recorder()
+    payload = {
+        "nodes": [{"id": "n-1"}],
+        "edges": [{"id": "e-1"}],
+        "provenance": {"run_id": "run-1"},
+        "truncated": False,
+    }
+    inner.get = lambda *_args, **_kwargs: payload  # type: ignore[method-assign]
+
+    assert KnowledgeClient(inner).graph_proposed("g-1") is payload  # type: ignore[arg-type]
 
 
 # ── the agent actor flag ────────────────────────────────────────────────────

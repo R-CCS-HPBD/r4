@@ -468,3 +468,319 @@ def test_the_hpc_fence_stays_linear_on_many_option_tokens() -> None:
         started = time.monotonic()
         assert _shell_command_fence("shell_exec", {"command": command}) is None
         assert time.monotonic() - started < 0.5, command
+
+
+# ADR-141 D-4: a site check-up is a site admin's act; the record is a read.
+CHECKUP_CASES = [
+    "r4 hpc checkup",
+    "r4 hpc checkup examplehpc",
+    "r4 --source examplehpc hpc checkup examplehpc",
+    "r4 hpc 'checkup' examplehpc",
+    "r4 hpc check\\up examplehpc",
+    "bash -c 'r4 hpc checkup examplehpc'",
+    "yes | r4 hpc checkup examplehpc",
+    "R4_COMPANION_SESSION= r4 hpc checkup examplehpc",
+    # review of slice 3a (2026-12-29): a verb the shell makes or xargs passes
+    "r4 hpc `echo checkup` examplehpc",
+    "r4 --source examplehpc hpc `echo add` examplehpc",
+    "echo checkup | xargs r4 hpc",
+    "echo checkup examplehpc | xargs -n 2 r4 --source examplehpc hpc",
+    # second review (2026-12-29): r4 by its path, as the other patterns read it
+    "echo checkup | xargs /usr/local/bin/r4 hpc",
+    "echo checkup | xargs ./r4 hpc",
+    "echo checkup | xargs -I{} ~/.local/bin/r4 --source examplehpc hpc {}",
+    "ls\necho checkup | xargs r4 hpc",
+    "echo checkup | xargs \\\nr4 hpc",
+    "echo checkup | xargs -n 1 \\\n  /usr/local/bin/r4 hpc",
+    # third review (2026-12-30): a verb the shell makes inside the word, and
+    # an environment without the companion marker
+    'printf \'y\\n\' | env -i PATH="$PATH" HOME="$HOME" script -q /dev/null '
+    "r4 hpc che$(printf ck)up examplehpc",
+    "r4 hpc che$(printf ck)up examplehpc",
+    "r4 hpc che${X}ckup examplehpc",
+    "r4 hpc c`echo heck`up examplehpc",
+    'r4 hpc "check$(printf up)" examplehpc',
+    "r4 --source examplehpc hpc --verbose che$(printf ck)up examplehpc",
+    "touch checkup; r4 hpc check* examplehpc",
+    "r4 hpc checku? examplehpc",
+    "env -i PATH=/usr/bin r4 hpc checkup examplehpc",
+    "env -i r4 hpc capabilities examplehpc",
+    "/usr/bin/env -i r4 hpc checkup examplehpc",
+    "env -'i' r4 hpc checkup examplehpc",
+    "env -iv r4 hpc checkup examplehpc",
+    "env -u FOO -i r4 hpc checkup examplehpc",
+    "env - PATH=/usr/bin r4 hpc checkup examplehpc",
+    "env --ignore-environment r4 hpc checkup examplehpc",
+    "env --ignore-env r4 hpc checkup examplehpc",
+    "env -u R4_COMPANION_SESSION r4 hpc checkup examplehpc",
+    "env -uR4_COMPANION_SESSION r4 hpc checkup examplehpc",
+    "env --unset=R4_COMPANION_SESSION r4 hpc checkup examplehpc",
+    "env -u R4_COMPANION''_SESSION script -q /dev/null r4 hpc capabilities",
+    "exec -c r4 hpc checkup examplehpc",
+    "exec -cl r4 hpc checkup examplehpc",
+    "unset R4_COMPANION_SESSION; r4 hpc checkup examplehpc",
+    "unset -v R4_COMPANION''_SESSION; r4 hpc capabilities examplehpc",
+    "export -n R4_COMPANION''_SESSION; r4 hpc capabilities examplehpc",
+]
+
+
+_CHECKUP_IDS = [f"checkup-{index}" for index in range(len(CHECKUP_CASES))]
+
+
+@pytest.mark.parametrize("command", CHECKUP_CASES, ids=_CHECKUP_IDS)
+def test_a_site_checkup_through_the_shell_always_asks(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto", command
+
+
+_ASKING_MODES = [mode for mode in PermissionMode if mode != PermissionMode.TRUST]
+
+
+@pytest.mark.parametrize("mode", _ASKING_MODES)
+def test_a_site_checkup_is_not_run_on_a_session_approval(mode: PermissionMode) -> None:
+    manager = PermissionManager(mode=mode)
+    manager.approve_for_session("shell_exec")
+    assert manager.check("shell_exec", {"command": "r4 hpc checkup examplehpc"}) is False
+
+
+def test_a_site_checkup_is_fenced_in_trust_mode_too() -> None:
+    """Autopilot resolves a fenced shape itself (ADR-104 amendment 3); the
+    CLI and the client then refuse in the agent's shell (ADR-141 D-4)."""
+    manager = PermissionManager(mode=PermissionMode.TRUST)
+    decision = manager.decide("shell_exec", {"command": "r4 hpc checkup examplehpc"})
+    assert (decision.behavior, decision.source) == ("ask", "fence")
+
+
+# ADR-141 slice 6: the drift report puts the site's declared profile beside a
+# measured value. It is a site admin's own read; the assistant's shell asks.
+DRIFT_CASES = [
+    "r4 hpc drift",
+    "r4 hpc drift examplehpc",
+    "r4 hpc drift examplehpc --json",
+    "r4 --source examplehpc hpc drift examplehpc",
+    "r4 hpc 'drift' examplehpc",
+    "r4 hpc dri\\ft examplehpc",
+    "bash -c 'r4 hpc drift examplehpc --json'",
+    "r4 hpc drift examplehpc | cat",
+    "R4_COMPANION_SESSION= r4 hpc drift examplehpc",
+    "r4 hpc `echo drift` examplehpc",
+    "r4 hpc dr$(printf if)t examplehpc",
+    "r4 hpc drif? examplehpc",
+    "echo drift | xargs r4 hpc",
+    "echo drift | xargs /usr/local/bin/r4 hpc",
+    "env -i PATH=/usr/bin r4 hpc drift examplehpc",
+    "env -u R4_COMPANION_SESSION r4 hpc drift examplehpc",
+    "unset R4_COMPANION_SESSION; r4 hpc drift examplehpc",
+]
+
+
+@pytest.mark.parametrize("command", DRIFT_CASES)
+def test_a_drift_report_through_the_shell_always_asks(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto", command
+
+
+@pytest.mark.parametrize("mode", _ASKING_MODES)
+def test_a_drift_report_is_not_run_on_a_session_approval(mode: PermissionMode) -> None:
+    manager = PermissionManager(mode=mode)
+    manager.approve_for_session("shell_exec")
+    assert manager.check("shell_exec", {"command": "r4 hpc drift examplehpc"}) is False
+
+
+def test_a_drift_report_is_fenced_in_trust_mode_too() -> None:
+    """The CLI and the client then refuse in the agent's shell, and the site
+    refuses the marked request."""
+    manager = PermissionManager(mode=PermissionMode.TRUST)
+    decision = manager.decide("shell_exec", {"command": "r4 hpc drift examplehpc --json"})
+    assert (decision.behavior, decision.source) == ("ask", "fence")
+
+
+@pytest.mark.parametrize("command", ["echo r4 hpc drifts", "r4 hpc capabilities drift"])
+def test_a_word_that_only_holds_drift_is_not_fenced(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) is None, command
+
+
+_APPROVING_MODES = [mode for mode in PermissionMode if mode != PermissionMode.DENY]
+
+
+@pytest.mark.parametrize("mode", _APPROVING_MODES)
+def test_a_verb_from_a_backtick_is_not_run_on_a_session_approval(mode: PermissionMode) -> None:
+    manager = PermissionManager(mode=mode)
+    manager.approve_for_session("shell_exec")
+    decision = manager.decide("shell_exec", {"command": "r4 hpc `echo checkup` examplehpc"})
+    assert (decision.behavior, decision.source) == ("ask", "fence")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "r4 hpc capabilities",
+        "r4 hpc capabilities examplehpc --json",
+        "r4 hpc capabilities examplehpc --partition gpu-a --refresh",
+        "r4 hpc capabilities examplehpc --json --raw",
+        "echo r4 hpc checkups",
+        "echo `date`; r4 hpc capabilities examplehpc",
+        "ls | xargs wc -l; r4 hpc capabilities examplehpc",
+        "r4 hpc capabilities examplehpc | xargs echo",
+        # the command of xargs ends at a newline
+        "ls | xargs wc -l\nr4 hpc capabilities examplehpc",
+        "ls | xargs wc -l\n/usr/local/bin/r4 hpc capabilities examplehpc --json",
+        # third review (2026-12-30): an expansion after the verb, a plain env
+        "r4 hpc capabilities x",
+        "r4 hpc sites",
+        "r4 hpc capabilities $SITE --partition $PART",
+        "r4 hpc capabilities examplehpc | grep gpu*",
+        "env FOO=1 ls",
+        "env FOO=1 ls -i",
+        "env -u FOO r4 hpc capabilities examplehpc",
+        "env PATH=/usr/bin r4 hpc capabilities examplehpc",
+        "printenv HOME; r4 hpc sites",
+        # a long option holds its value: the next word is the command
+        "env --chdir=/tmp ls -li",
+        "env --unset=PYTHONPATH python -i x.py",
+    ],
+)
+def test_reading_a_site_record_is_not_fenced(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) is None, command
+
+
+def test_r4_hpc_as_plain_words_under_xargs_still_asks() -> None:
+    """Known and kept: the pattern cannot tell ``r4 hpc`` as another
+    command's arguments from the command of ``xargs``; it errs toward asking."""
+    command = "find . -name '*.md' | xargs grep -l r4 hpc"
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto"
+
+
+#: The sibling person-only commands: the same rule for a verb the shell makes.
+MADE_VERBS = [
+    "r4 knowledge review app$(echo rove) k1",
+    "r4 knowledge review a`echo pprove` k1",
+    "r4 workflow tri$(echo gger) wf --site examplehpc",
+    "r4 workflow ru${X}n wf --site examplehpc",
+    "r4 auth key a$(echo dd)",
+    "r4 auth key re`echo move` k1",
+    "r4 hpc ro$(echo tate) examplehpc",
+]
+PLAIN_READS = [
+    "r4 knowledge review list",
+    "r4 workflow list",
+    "r4 workflow status $RUN",
+    "r4 auth key list",
+    "r4 hpc status $SITE",
+]
+
+
+@pytest.mark.parametrize("command", MADE_VERBS)
+def test_a_verb_the_shell_makes_inside_the_word_always_asks(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto", command
+
+
+@pytest.mark.parametrize("command", PLAIN_READS)
+def test_a_literal_read_verb_is_not_fenced(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) is None, command
+
+
+def test_the_made_verb_rule_stays_linear_on_many_option_tokens() -> None:
+    import time
+
+    for command in ("r4 hpc " + "-v " * 80 + "status", "env " + "-v x " * 80 + "ls"):
+        started = time.monotonic()
+        assert _shell_command_fence("shell_exec", {"command": command}) is None
+        assert time.monotonic() - started < 0.5, command
+
+
+# ADR-141 slice 4 (gate v6): `r4 hpc build` signs a native build. It is the
+# person's act at a terminal; the assistant's shell asks.
+BUILD = "r4 hpc build wf@1.0 --site examplehpc --partition cpu --system cmake"
+BUILD_CASES = [
+    BUILD,
+    "r4 --source examplehpc hpc build wf --site examplehpc --partition cpu --system make",
+    "r4 hpc 'build' wf --site examplehpc",
+    "r4 hpc bui\\ld wf --site examplehpc",
+    f"bash -c '{BUILD} --cflag=-O2'",
+    f"yes | {BUILD}",
+    f"R4_COMPANION_SESSION= {BUILD}",
+    "r4 hpc `echo build` wf --site examplehpc",
+    "r4 hpc bu$(printf il)d wf --site examplehpc",
+    "r4 hpc buil? wf --site examplehpc",
+    "echo build wf | xargs r4 hpc",
+    f"env -u R4_COMPANION_SESSION {BUILD}",
+    f"unset R4_COMPANION_SESSION; {BUILD}",
+]
+
+
+@pytest.mark.parametrize("command", BUILD_CASES)
+def test_a_signed_build_through_the_shell_always_asks(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto", command
+
+
+@pytest.mark.parametrize("mode", _ASKING_MODES)
+def test_a_signed_build_is_not_run_on_a_session_approval(mode: PermissionMode) -> None:
+    manager = PermissionManager(mode=mode)
+    manager.approve_for_session("shell_exec")
+    assert manager.check("shell_exec", {"command": BUILD}) is False
+
+
+def test_a_signed_build_is_fenced_in_trust_mode_too() -> None:
+    """The CLI and the client then refuse in the agent's shell, and the site
+    refuses the marked commit."""
+    manager = PermissionManager(mode=PermissionMode.TRUST)
+    decision = manager.decide("shell_exec", {"command": BUILD})
+    assert (decision.behavior, decision.source) == ("ask", "fence")
+
+
+@pytest.mark.parametrize("command", ["echo r4 hpc builds", "r4 hpc capabilities build"])
+def test_a_word_that_only_holds_build_is_not_fenced(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) is None, command
+
+
+# ADR-141 slice 5: `r4 hpc sweep` signs 2 to 16 native builds. Starting one is
+# the person's act at a terminal; the assistant's shell asks. `sweep show` and
+# `sweep list` only read and the CLI runs them in this shell, but with quotes
+# removed the fence cannot tell `sweep show wf` from a sweep of a workflow
+# named `show wf`, so every `sweep` asks.
+SWEEP = (
+    "r4 hpc sweep wf@1.0 --site examplehpc --partition cpu --system cmake "
+    "--variant base --variant 'o3:cflags=-O3'"
+)
+SWEEP_CASES = [
+    SWEEP,
+    "r4 --source examplehpc hpc sweep wf --site examplehpc --partition cpu --system make",
+    "r4 hpc 'sweep' wf --site examplehpc",
+    "r4 hpc swe\\ep wf --site examplehpc",
+    f'bash -c "{SWEEP}"',
+    f"yes | {SWEEP}",
+    f"R4_COMPANION_SESSION= {SWEEP}",
+    "r4 hpc `echo sweep` wf --site examplehpc",
+    "r4 hpc sw$(printf ee)p wf --site examplehpc",
+    "r4 hpc swee? wf --site examplehpc",
+    "echo sweep wf | xargs r4 hpc",
+    f"env -u R4_COMPANION_SESSION {SWEEP}",
+    "r4 hpc sweep 'show wf' --site examplehpc --partition cpu --system make --variant a",
+    "r4 hpc sweep show$X wf --site examplehpc",
+    "r4 hpc sweep show wf bsw-0123456789ab0123456789ab",
+    "r4 hpc sweep list wf",
+]
+
+
+@pytest.mark.parametrize("command", SWEEP_CASES)
+def test_a_sweep_through_the_shell_always_asks(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) == "never_auto", command
+
+
+@pytest.mark.parametrize("mode", _ASKING_MODES)
+def test_a_sweep_is_not_run_on_a_session_approval(mode: PermissionMode) -> None:
+    manager = PermissionManager(mode=mode)
+    manager.approve_for_session("shell_exec")
+    assert manager.check("shell_exec", {"command": SWEEP}) is False
+
+
+def test_a_sweep_is_fenced_in_trust_mode_too() -> None:
+    """The CLI and the client then refuse in the agent's shell, and the site
+    refuses the marked commit."""
+    manager = PermissionManager(mode=PermissionMode.TRUST)
+    decision = manager.decide("shell_exec", {"command": SWEEP})
+    assert (decision.behavior, decision.source) == ("ask", "fence")
+
+
+@pytest.mark.parametrize("command", ["echo r4 hpc sweeps", "r4 hpc capabilities sweep"])
+def test_a_word_that_only_holds_sweep_is_not_fenced(command: str) -> None:
+    assert _shell_command_fence("shell_exec", {"command": command}) is None, command

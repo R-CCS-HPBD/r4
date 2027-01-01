@@ -74,7 +74,6 @@ class DataClient:
     - File upload via ZeroMQ (efficient binary transfer)
     - Directory batch upload
     - File download
-    - Presigned URL generation
 
     Transport:
     - Uses UMRS ZeroMQ transport when available (Control: 5555, Data: 5556)
@@ -380,7 +379,7 @@ class DataClient:
             file_id: File ID or S3 key to download.
             local_path: Local path to save the file.
             project_id: Project the file belongs to.
-            force_http: Force HTTP transport.
+            force_http: Retained for compatibility; downloads always use ZeroMQ.
 
         Returns:
             DownloadResult with local path and status.
@@ -389,15 +388,15 @@ class DataClient:
         if not project_id:
             raise R4Error("project_id is required for file downloads")
 
-        # Try UMRS ZeroMQ transport first
-        if not force_http and self._transport is not None:
+        # HTTP is retired; keep the argument for callers but never select it.
+        del force_http
+        if self._transport is not None:
             try:
                 return self._download_via_umrs(file_id, local_path, project_id)
             except Exception as e:
-                logger.warning(f"UMRS download failed, falling back to HTTP: {e}")
-
-        # Fallback to HTTP
-        return self._download_via_http(file_id, local_path, project_id)
+                logger.warning(f"UMRS download failed: {e}")
+                raise _zmq_unavailable(e, operation="download") from e
+        raise _zmq_unavailable(None, operation="download")
 
     def _download_via_umrs(
         self,
@@ -439,41 +438,6 @@ class DataClient:
         """Download via HTTP (retired R4, drift remediation 2026-08-22)."""
         raise self._raise_retired_http("/gw/data/download")
 
-    def get_presigned_url(
-        self,
-        file_id: str,
-        *,
-        project_id: Optional[str] = None,
-        expiry_seconds: int = 3600,
-    ) -> str:
-        """
-        Get a presigned URL for direct file access.
-
-        Args:
-            file_id: File ID or S3 key.
-            project_id: Project the file belongs to.
-            expiry_seconds: URL expiry time in seconds (default: 1 hour).
-
-        Returns:
-            Presigned URL string.
-        """
-        project_id = project_id or self._config.project_id
-        if not project_id:
-            raise R4Error("project_id is required")
-
-        # Try UMRS transport first
-        if self._transport is not None:
-            try:
-                transport = self._transport
-                if not transport.is_connected:
-                    transport.connect()
-                return transport.get_presigned_url(file_id, project_id, expiry_seconds)
-            except Exception as e:
-                logger.warning(f"UMRS presigned URL failed, falling back to HTTP: {e}")
-
-        # HTTP fallback retired (R4): /gw/data/presigned-url has no server route
-        raise self._raise_retired_http("/gw/data/presigned-url")
-
     def list_files(
         self,
         *,
@@ -500,7 +464,7 @@ class DataClient:
         raise self._raise_retired_http("/gw/data/files")
 
 
-def _zmq_unavailable(exc: Exception | None) -> "R4Error":
+def _zmq_unavailable(exc: Exception | None, *, operation: str = "upload") -> "R4Error":
     """Round-5 task 2: typed transport error replacing any retired-route path.
 
     When the client's ZMQ upload path failed at runtime, this text is what the
@@ -519,6 +483,6 @@ def _zmq_unavailable(exc: Exception | None) -> "R4Error":
         else:
             reason = "zmq_failed"
     return R4Error(
-        f"[zmq_unavailable:{reason}] file upload via ZeroMQ transport failed. "
+        f"[zmq_unavailable:{reason}] file {operation} via ZeroMQ transport failed. "
         "HTTP fallback is retired. Retry after re-authenticating, or use the catalog API."
     )

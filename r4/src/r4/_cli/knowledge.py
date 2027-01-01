@@ -14,6 +14,8 @@ Subtree::
     ├── validate <bundle>  Validate bundle integrity
     ├── delete <artifact>  Delete an artifact and everything derived (MD-16)
     ├── review [action]    Review proposed knowledge (K1.5; see knowledge_review)
+    ├── merge <level>      Move what a work level proposed up (ADR-108; knowledge_levels)
+    ├── discard <level>    Archive what a work level proposed (ADR-108; knowledge_levels)
     ├── ontology [action]  Register/list/show/retire ontologies (ADR-116; knowledge_ontology)
     ├── graph-bind         Bind a graph to an ontology (ADR-116; knowledge_ontology)
     └── allowlist          Web sites URL/repo ingest may fetch (knowledge_allowlist)
@@ -25,11 +27,13 @@ import argparse
 import hashlib
 import json
 import logging
+import re
 import sys
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, cast
 
+from ..errors import APIError
 from ..graph_constraints_store import load_constraints
 from ..knowledge_bundle import (
     BUNDLE_ACCEPTED_VERSIONS,
@@ -40,6 +44,7 @@ from ..knowledge_bundle import (
 from ._helpers import _current_project_id
 from .base import CommandHandler
 from .knowledge_allowlist import handle_allowlist, register_allowlist
+from .knowledge_levels import handle_discard, handle_merge, register_levels
 from .knowledge_ls import handle_ls, register_ls
 from .knowledge_ontology import (
     handle_graph_bind,
@@ -53,6 +58,8 @@ from .knowledge_review import handle_review, register_review
 from .registry import command
 
 logger = logging.getLogger(__name__)
+
+_HATCH_REGISTRY_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 
 def _knowledge_root() -> Path:
@@ -68,6 +75,93 @@ def _print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, default=str))
 
 
+def _install_missing_mcp_refs(
+    client: Any, refs: list[str]
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Install missing bundle refs through the existing Hatch registry path."""
+    if not refs:
+        return [], [], {}
+
+    import contextlib
+    import io
+
+    from .mcp import _cmd_hatch_install
+
+    install = cast(Callable[[argparse.Namespace, Any], None], _cmd_hatch_install)
+    installed: list[str] = []
+    unresolved: list[str] = []
+    errors: dict[str, str] = {}
+    for ref in refs:
+        if _HATCH_REGISTRY_REF.fullmatch(ref) is None:
+            unresolved.append(ref)
+            errors[ref] = "unsupported Hatch registry reference"
+            continue
+        install_args = argparse.Namespace(
+            package=ref, hatch_from="registry", registry=None, url=None
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                install(install_args, client)
+        except SystemExit as exc:
+            unresolved.append(ref)
+            errors[ref] = stderr.getvalue().strip() or f"Hatch install exited: {exc.code}"
+        except Exception as exc:  # noqa: BLE001 — one ref must not block the others
+            unresolved.append(ref)
+            errors[ref] = str(exc)
+        else:
+            installed.append(ref)
+    return installed, unresolved, errors
+
+
+def _report_restore_mcp_ref_installs(
+    client: Any, restore: dict[str, Any], *, enabled: bool, as_json: bool
+) -> None:
+    """Optionally install refs and add their outcome to the restore report."""
+    if not enabled:
+        return
+    installed, unresolved, errors = _install_missing_mcp_refs(
+        client, list(restore.get("mcp_refs_missing") or [])
+    )
+    restore["mcp_refs_installed"] = installed
+    restore["mcp_refs_unresolved"] = unresolved
+    if as_json:
+        return
+    for ref in installed:
+        print(f"  MCP ref installed: {ref}")
+    for ref in unresolved:
+        print(f"  MCP ref unresolved: {ref} ({errors[ref]})")
+
+
+class _ValidationWarningCapture(logging.Handler):
+    """Collect validation warnings without changing bundle validation rules."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+def _validate_bundle_for_cli(
+    bundle_path: Path,
+) -> tuple[KnowledgeBundleManifest, list[str]]:
+    """Return the manifest and any warnings emitted by the real validator."""
+    bundle_logger = logging.getLogger("r4.knowledge_bundle")
+    capture = _ValidationWarningCapture()
+    previous_level = bundle_logger.level
+    bundle_logger.addHandler(capture)
+    bundle_logger.setLevel(logging.WARNING)
+    try:
+        manifest = validate_bundle(bundle_path)
+    finally:
+        bundle_logger.removeHandler(capture)
+        bundle_logger.setLevel(previous_level)
+    return manifest, capture.messages
+
+
 def _graph_claim_row(claim: dict[str, Any]) -> str:
     """One compact human-readable claim row."""
     claim_id = claim.get("claim_id") or claim.get("id") or ""
@@ -75,6 +169,108 @@ def _graph_claim_row(claim: dict[str, Any]) -> str:
     status = claim.get("status") or claim.get("lifecycle") or ""
     statement = claim.get("statement") or claim.get("text") or ""
     return f"{claim_id}  {kind}  {status}  valid={claim.get('valid')}  {statement}"
+
+
+def _graph_neighbor_row(row: dict[str, Any]) -> str:
+    """One compact human-readable bounded-neighbor row."""
+    edge = row.get("edge") or {}
+    neighbor = row.get("neighbor") or {}
+    node_id = neighbor.get("node_id", "")
+    label = neighbor.get("label", "")
+    node_type = neighbor.get("node_type", "")
+    relation = edge.get("relation_type", "")
+    direction = row.get("direction", "")
+    return f"{node_id}  {label}  [{node_type}]  {relation}  {direction}".rstrip()
+
+
+def _graph_find_row(row: dict[str, Any]) -> str:
+    """One compact human-readable typed node row."""
+    node_id = row.get("id", row.get("node_id", ""))
+    label = row.get("label", "")
+    node_class = row.get("class", row.get("node_type", ""))
+    attrs = row.get("attrs")
+    rendered = f"{node_id}  {label}  [{node_class}]"
+    if row.get("node_type") and row.get("class"):
+        rendered += f"  {row['node_type']}"
+    if row.get("invalidated"):
+        rendered += "  [invalidated]"
+    if attrs:
+        rendered += f"  {json.dumps(attrs, sort_keys=True, default=str)}"
+    return rendered.rstrip()
+
+
+def _graph_content_node_row(row: dict[str, Any]) -> str:
+    """One compact human-readable graph-content node row."""
+    node_id = row.get("id", row.get("node_id", ""))
+    label = row.get("label", row.get("name", ""))
+    node_type = row.get("type", row.get("class", row.get("node_type", "")))
+    return f"{node_id}  {label}  [{node_type}]".rstrip()
+
+
+def _graph_content_edge_row(row: dict[str, Any]) -> str:
+    """One compact human-readable graph-content edge row."""
+    source = row.get("from", row.get("source", row.get("source_id", "")))
+    target = row.get("to", row.get("target", row.get("target_id", "")))
+    relation = row.get("label", row.get("relation", row.get("type", row.get("relation_type", ""))))
+    return f"{source}  {relation}  {target}".rstrip()
+
+
+def _print_graph_schema(payload: dict[str, Any], requested_graph_id: str) -> None:
+    """Render the server's graph schema without deriving new statistics."""
+    ontology = payload.get("ontology") or {}
+    schema = payload.get("schema") or {}
+    graph_id = payload.get("graph_id", requested_graph_id)
+    print(f"Graph {graph_id} (version {payload.get('graph_version', '?')})")
+    print(f"Ontology: {ontology.get('ontology_id', '?')}@{ontology.get('version', '?')}")
+    print("Classes:")
+    for name in ontology.get("entity_types") or []:
+        print(f"  {name}")
+    print("Relations:")
+    for name in ontology.get("relation_types") or []:
+        print(f"  {name}")
+    counts = schema.get("counts", {})
+    print(f"Observed: nodes={counts.get('nodes', 0)} edges={counts.get('edges', 0)}")
+    if "gap_count" in schema or "missing_required" in schema:
+        print(
+            f"Vocabulary gaps: {schema.get('gap_count', '?')} "
+            f"(missing required: {schema.get('missing_required', '?')})"
+        )
+
+
+def _graph_node_text(node: Any) -> str:
+    if not isinstance(node, dict):
+        return str(node)
+    node_id = str(node.get("id", "?"))
+    label = node.get("label")
+    return f"{node_id} ({label})" if label and label != node_id else node_id
+
+
+def _graph_path_text(path: dict[str, Any]) -> str:
+    nodes = path.get("nodes") or []
+    edges = path.get("edges") or []
+    if not nodes:
+        return "(empty path)"
+    parts = [_graph_node_text(nodes[0])]
+    for edge, node in zip(edges, nodes[1:]):
+        relation = edge.get("relation") or edge.get("rel") or "related"
+        direction = edge.get("direction") or "outgoing"
+        parts.append(f"-[{relation}/{direction}]-> {_graph_node_text(node)}")
+    return " ".join(parts)
+
+
+def _graph_lineage_text(entry: dict[str, Any]) -> str:
+    depth = entry.get("depth", 0)
+    indent = "  " * depth if isinstance(depth, int) and depth >= 0 else ""
+    direction = entry.get("direction") or "root"
+    relation = entry.get("rel")
+    edge = f", {relation}" if relation else ""
+    return f"{indent}{_graph_node_text(entry.get('node'))} [{direction}{edge}]"
+
+
+def _graph_path_rels(values: Any) -> str | None:
+    if isinstance(values, str):
+        return values or None
+    return ",".join(values or []) or None
 
 
 def _csv_list(raw: str | None) -> list[str]:
@@ -176,7 +372,10 @@ def print_delete_result(result: Any) -> None:
     """
     label = f"document {result.document_id} (artifact {result.artifact_id})"
     what = label if result.document_id else f"artifact {result.artifact_id}"
-    print(f"✓ Deleted {what} from project {result.project_id}")
+    if result.deleted:
+        print(f"✓ Deleted {what} from project {result.project_id}")
+    else:
+        print(f"✓ Removed your contribution to {what}; others in {result.project_id} still hold it")
     counts = result.counts
     for key in (*_DELETE_COUNT_KEYS, *sorted(set(counts) - set(_DELETE_COUNT_KEYS))):
         print(f"  {key:<16}: {counts.get(key, 0)}")
@@ -297,42 +496,31 @@ def _resolve_query_graph_args(args: argparse.Namespace) -> tuple[list[str], list
 def _fetch_knowledge_graph(
     client: Any, project_id: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Best-effort graph fetch → (entities, relations).
+    """Fetch a requested graph export → (entities, relations), failing closed.
 
     Reads through ``KnowledgeClient.get_graph`` — there is no
     ``client.knowledge_graph`` attribute on the R4 client.
 
     The UMRS payload is ``{"nodes": [...], "edges": [...]}``; older
-    ``entities``/``relations`` keys are accepted as a compat fallback. A
-    payload shape with neither emits a stderr warning instead of handing
-    the export an always-empty graph (#206).
+    ``entities``/``relations`` keys are accepted as a compat fallback.
+    Transport failures and unrecognized payloads propagate as export errors
+    so an unavailable graph cannot be exported as an empty one (#206).
     """
-    try:
-        graph = client.knowledge.get_graph(project_id=project_id)
-        entities = graph.get("nodes", graph.get("entities", []))
-        relations = graph.get("edges", graph.get("relations", []))
-        known_keys = {"nodes", "edges", "entities", "relations"}
-        if not (entities or relations) and not known_keys & set(graph or {}):
-            print(
-                "WARNING: knowledge graph payload has no nodes/edges keys — "
-                f"got keys {sorted((graph or {}).keys()) or '[]'}; exporting no graph rows.",
-                file=sys.stderr,
-            )
-        return entities, relations
-    except Exception as exc:
-        print(f"WARNING: failed to fetch knowledge graph: {exc}", file=sys.stderr)
-        logger.warning("Failed to fetch knowledge graph: %s", exc)
-        return [], []
+    graph = cast(dict[str, Any], client.knowledge.get_graph(project_id=project_id))
+    known_keys = {"nodes", "edges", "entities", "relations"}
+    if not isinstance(graph, dict) or not known_keys.intersection(graph):
+        raise ValueError(
+            "Unrecognized knowledge graph response: expected nodes/edges or entities/relations"
+        )
+    entities = cast(list[dict[str, Any]], graph.get("nodes", graph.get("entities", [])))
+    relations = cast(list[dict[str, Any]], graph.get("edges", graph.get("relations", [])))
+    return entities, relations
 
 
 def _fetch_catalog_objects(client: Any, project_id: str) -> list[dict[str, Any]]:
-    """Best-effort science catalog fetch ([] on failure)."""
-    try:
-        catalog = client.data_catalog.list(project_id=project_id)
-        return catalog if isinstance(catalog, list) else []
-    except Exception as exc:
-        logger.warning("Failed to fetch science catalog: %s", exc)
-        return []
+    """Fetch the requested science catalog, propagating read failures."""
+    catalog = client.data_catalog.list(project_id=project_id)
+    return catalog if isinstance(catalog, list) else []
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -392,6 +580,45 @@ def _print_raw_outcome(result: dict[str, Any]) -> None:
     ]
     if parts:
         print(f"  Raw objects: {', '.join(parts)}")
+
+
+def _print_plane_decisions(result: dict[str, Any]) -> None:
+    """Print the server's per-plane collision decisions in response order."""
+    decisions = result.get("plane_decisions")
+    if isinstance(decisions, dict):
+        for plane, counts in decisions.items():
+            if not isinstance(counts, dict):
+                continue
+            values = ", ".join(
+                f"{key}={counts.get(key, 0)}" for key in ("rows", "new", "identical", "duplicates")
+            )
+            print(f"  Plane {plane}: {values}")
+    unbound = result.get("a2l_rows_unbound", 0)
+    if unbound:
+        print(f"  A2L rows unbound: {unbound}")
+
+
+def _full_bundle_detail(exc: Exception) -> str:
+    """The FastAPI detail from an API error's own, uncut response body."""
+    if not isinstance(exc, APIError):
+        return ""
+    try:
+        body = json.loads((exc.details or {}).get("response_body") or "")
+    except (TypeError, ValueError):
+        return ""
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) else ""
+
+
+def _print_import_failure(exc: Exception, operation: str, *, as_json: bool) -> None:
+    """Print a bundle refusal from its full response body when available."""
+    detail = _full_bundle_detail(exc)
+    if not detail or "\n" not in detail:
+        print(f"✗ {operation} failed: {exc}", file=sys.stderr)
+        return
+    if not as_json:
+        detail = "\n".join(line for line in detail.splitlines() if not line.startswith("diff:"))
+    print(f"✗ {operation} failed: {detail}", file=sys.stderr)
 
 
 def _verification_label(result: dict[str, Any]) -> str:
@@ -557,6 +784,12 @@ class KnowledgeCommand(CommandHandler):
             "bundle",
             help="Path to .kb bundle (file or directory)",
         )
+        p_validate.add_argument(
+            "--json",
+            action="store_true",
+            dest="as_json",
+            help="Output the validated manifest summary as JSON",
+        )
 
         # ---- search ---------------------------------------------------------
         # (was 'query' — renamed 2026-09-13: the WP-15 P2 fold owns the
@@ -634,6 +867,11 @@ class KnowledgeCommand(CommandHandler):
             action="store_true",
             help="Restore an unsigned/unverifiable bundle anyway (explicit opt-out)",
         )
+        p_restore.add_argument(
+            "--install-missing-mcp-refs",
+            action="store_true",
+            help="Install each missing MCP reference through Hatch after restoring",
+        )
         p_restore.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         # ---- graphs (registry, 0069) -----------------------------------------
@@ -666,6 +904,56 @@ class KnowledgeCommand(CommandHandler):
         p_graph.add_argument("graph_id", help="Graph id or exact name")
         p_graph.add_argument("--json", "-j", action="store_true", dest="as_json")
 
+        p_schema = sub.add_parser(
+            "graph-schema",
+            help="Read a knowledge graph's ontology and bounded schema metadata",
+        )
+        p_schema.add_argument("graph_id", metavar="GRAPH_ID", help="Knowledge graph ID")
+        p_schema.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_content = sub.add_parser(
+            "graph-content",
+            help="Read a bounded nodes-and-edges snapshot of one knowledge graph",
+        )
+        p_content.add_argument("graph_id", help="Graph id or exact name")
+        p_content.add_argument("--node-limit", type=int, default=200, help="Maximum nodes")
+        p_content.add_argument("--edge-limit", type=int, default=400, help="Maximum edges")
+        p_content.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_node = sub.add_parser(
+            "graph-node",
+            help="Read one exact graph node and its grouped edges",
+        )
+        p_node.add_argument("graph_id", help="Graph id or exact name")
+        p_node.add_argument("node_id", help="Exact node id")
+        p_node.add_argument(
+            "--rel",
+            dest="rels",
+            action="append",
+            default=None,
+            help="Relation filter (repeatable)",
+        )
+        p_node.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_neighbors = sub.add_parser(
+            "graph-neighbors",
+            help="List a bounded page of neighbors for one graph node",
+        )
+        p_neighbors.add_argument("graph_id", help="Graph id or exact name")
+        p_neighbors.add_argument("node_id", help="Node id whose neighbors to read")
+        p_neighbors.add_argument("--rel", "--relation", dest="rel", help="Filter by relation")
+        p_neighbors.add_argument(
+            "--direction",
+            choices=("incoming", "outgoing", "both"),
+            help="Filter by edge direction",
+        )
+        p_neighbors.add_argument(
+            "--node-type", dest="node_type", help="Filter by neighbor node type"
+        )
+        p_neighbors.add_argument("--offset", type=int, default=None, help="Page offset")
+        p_neighbors.add_argument("--limit", type=int, default=None, help="Page size")
+        p_neighbors.add_argument("--json", "-j", action="store_true", dest="as_json")
+
         p_claims = sub.add_parser(
             "graph-claims",
             help="List governed claims in a knowledge graph",
@@ -683,6 +971,87 @@ class KnowledgeCommand(CommandHandler):
         )
         p_claims.add_argument("--limit", type=int, help="Maximum claims to return")
         p_claims.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_find = sub.add_parser(
+            "graph-find",
+            help="Find typed graph nodes, one bounded page at a time",
+        )
+        p_find.add_argument("graph_id", help="Graph id or exact name")
+        p_find.add_argument(
+            "--class", "--class-name", dest="class_name", help="Typed ontology class"
+        )
+        p_find.add_argument("--node-type", help="Filter by node type")
+        p_find.add_argument("--q", "-q", help="Search node labels")
+        p_find.add_argument(
+            "--where",
+            help="Typed predicates as a JSON array of {attribute, name, value} objects",
+        )
+        p_find.add_argument(
+            "--related",
+            help='Related-node filter as JSON: {"node":"id","rel":"...","direction":"both"}',
+        )
+        p_find.add_argument("--cols", help="Comma-separated columns to return")
+        p_find.add_argument(
+            "--sort",
+            help="Typed sort column; use --sort=-column for descending order",
+        )
+        p_find.add_argument(
+            "--include-invalidated",
+            action="store_true",
+            default=None,
+            help="Include invalidated nodes (requires reviewer access)",
+        )
+        p_find.add_argument("--limit", type=int, help="Maximum nodes to return")
+        p_find.add_argument("--cursor", help="Opaque next_cursor from the previous page")
+        p_find.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_runs = sub.add_parser(
+            "graph-runs",
+            help="List runs with an exact run key",
+        )
+        p_runs.add_argument("graph_id", metavar="GRAPH", help="Knowledge graph ID")
+        p_runs.add_argument("run_key", metavar="RUN_KEY", help="Exact r4:runKey value")
+        p_runs.add_argument(
+            "--limit", type=int, default=20, help="Maximum runs to return (default: 20)"
+        )
+        p_runs.add_argument("--cursor", help="Opaque next_cursor from a previous page")
+        p_runs.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_path = sub.add_parser(
+            "graph-path",
+            help="Find bounded paths between two graph nodes",
+        )
+        p_path.add_argument("graph_id", metavar="GRAPH", help="Knowledge graph ID")
+        p_path.add_argument("a", metavar="A", help="Source node ID")
+        p_path.add_argument("b", metavar="B", help="Target node ID")
+        p_path.add_argument(
+            "--max-depth", type=int, default=4, help="Maximum path depth (default: 4)"
+        )
+        p_path.add_argument(
+            "--direction",
+            choices=("outgoing", "incoming", "both"),
+            default="both",
+            help="Edge traversal direction (default: both)",
+        )
+        p_path.add_argument(
+            "--rel",
+            "--rels",
+            dest="rels",
+            action="append",
+            help="Relation filter; repeat or use comma-separated values",
+        )
+        p_path.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_lineage = sub.add_parser(
+            "graph-lineage",
+            help="Read bounded lineage for a graph node",
+        )
+        p_lineage.add_argument("graph_id", metavar="GRAPH", help="Knowledge graph ID")
+        p_lineage.add_argument("node_id", metavar="NODE", help="Lineage root node ID")
+        p_lineage.add_argument(
+            "--max-depth", type=int, default=4, help="Maximum lineage depth (default: 4)"
+        )
+        p_lineage.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         p_gcreate = sub.add_parser(
             "graph-create",
@@ -884,6 +1253,7 @@ class KnowledgeCommand(CommandHandler):
 
         # ---- review (knowledge plan K1.5) -----------------------------------
         register_review(sub)
+        register_levels(sub)
         # ---- allowlist: web sites URL/repo ingest may fetch (2026-10-25) ----
         register_allowlist(sub)
         # ---- ontologies (ADR-116 D-5) -----------------------------------------
@@ -895,6 +1265,8 @@ class KnowledgeCommand(CommandHandler):
     def handle(self, args: argparse.Namespace) -> int:
         handlers = {
             "review": handle_review,
+            "merge": handle_merge,
+            "discard": handle_discard,
             "allowlist": handle_allowlist,
             "ontology": handle_ontology,
             "graph-bind": handle_graph_bind,
@@ -911,7 +1283,15 @@ class KnowledgeCommand(CommandHandler):
             "export-download": self._handle_export_download,
             "graphs": self._handle_graphs,
             "graph": self._handle_graph,
+            "graph-schema": self._handle_graph_schema,
+            "graph-content": self._handle_graph_content,
+            "graph-node": self._handle_graph_node,
+            "graph-neighbors": self._handle_graph_neighbors,
             "graph-claims": self._handle_graph_claims,
+            "graph-find": self._handle_graph_find,
+            "graph-runs": self._handle_graph_runs,
+            "graph-path": self._handle_graph_path,
+            "graph-lineage": self._handle_graph_lineage,
             "graph-create": self._handle_graph_create,
             "graph-archive": self._handle_graph_archive,
             "graph-access": self._handle_graph_access,
@@ -1166,6 +1546,52 @@ class KnowledgeCommand(CommandHandler):
             _print_json({k: v for k, v in graph.items() if v not in (None, "", {})})
         return 0
 
+    def _handle_graph_schema(self, args: argparse.Namespace) -> int:
+        """Read a graph's ontology and bounded schema metadata."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_schema(args.graph_id)
+        except Exception as exc:
+            print(f"✗ Failed to read graph schema: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph-schema failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return 0
+        _print_graph_schema(payload, args.graph_id)
+        return 0
+
+    def _handle_graph_neighbors(self, args: argparse.Namespace) -> int:
+        """List one bounded page of neighbors for a graph node."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_neighbors(
+                args.graph_id,
+                args.node_id,
+                rel=getattr(args, "rel", None),
+                direction=getattr(args, "direction", None),
+                node_type=getattr(args, "node_type", None),
+                offset=getattr(args, "offset", None),
+                limit=getattr(args, "limit", None),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to list neighbors: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph neighbors failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        rows = payload.get("neighbors", [])
+        if not rows:
+            print("No neighbors found.")
+        else:
+            for row in rows:
+                print(_graph_neighbor_row(row))
+        print(f"offset={payload.get('offset', 0)} limit={payload.get('limit', len(rows))}")
+        return 0
+
     def _handle_graph_claims(self, args: argparse.Namespace) -> int:
         """List governed claims for one knowledge graph."""
         from ..client import Client
@@ -1193,6 +1619,207 @@ class KnowledgeCommand(CommandHandler):
             return 0
         for claim in claims:
             print(_graph_claim_row(claim))
+        return 0
+
+    def _handle_graph_find(self, args: argparse.Namespace) -> int:
+        """Read one bounded typed node page without emulating the query locally."""
+        from ..client import Client
+
+        try:
+            where = json.loads(args.where) if getattr(args, "where", None) else None
+            related = json.loads(args.related) if getattr(args, "related", None) else None
+            payload = Client().knowledge.graph_find(
+                args.graph_id,
+                class_name=getattr(args, "class_name", None),
+                q=getattr(args, "q", None),
+                node_type=getattr(args, "node_type", None),
+                where=where,
+                related=related,
+                cols=(_csv_list(args.cols) if getattr(args, "cols", None) is not None else None),
+                sort=getattr(args, "sort", None),
+                include_invalidated=getattr(args, "include_invalidated", None),
+                limit=getattr(args, "limit", None),
+                cursor=getattr(args, "cursor", None),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to find nodes: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph find failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        rows = payload.get("rows") or []
+        if not rows:
+            print("No nodes found.")
+        for row in rows:
+            print(_graph_find_row(row))
+        print(
+            f"shown={payload.get('shown', len(rows))}  total={payload.get('total', len(rows))}  "
+            f"more={payload.get('more', False)}  next_cursor={payload.get('next_cursor')}"
+        )
+        return 0
+
+    def _handle_graph_runs(self, args: argparse.Namespace) -> int:
+        """Read one bounded page of runs with an exact run key."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_runs(
+                args.graph_id,
+                args.run_key,
+                limit=getattr(args, "limit", 20),
+                cursor=getattr(args, "cursor", None),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to read graph runs: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph runs failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        rows = payload.get("rows") or []
+        if not rows:
+            print(f"No runs found for run key {args.run_key}.")
+        for row in rows:
+            print(_graph_find_row(row))
+        print(
+            f"shown={payload.get('shown', len(rows))}  total={payload.get('total', len(rows))}  "
+            f"more={payload.get('more', False)}  next_cursor={payload.get('next_cursor')}"
+        )
+        return 0
+
+    def _handle_graph_path(self, args: argparse.Namespace) -> int:
+        """Read bounded paths between two nodes without local traversal."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_path(
+                args.graph_id,
+                args.a,
+                args.b,
+                rels=_graph_path_rels(getattr(args, "rels", None) or getattr(args, "rel", None)),
+                direction=getattr(args, "direction", "both"),
+                max_depth=getattr(args, "max_depth", 4),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to read graph path: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph path failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        paths = payload.get("paths", [])
+        if not paths:
+            reason = f" ({payload['code']})" if payload.get("code") else ""
+            print(f"No paths found from {args.a} to {args.b}{reason}.")
+        else:
+            for index, path in enumerate(paths, start=1):
+                print(f"Path {index}: {_graph_path_text(path)}")
+        max_depth = payload.get("max_depth", getattr(args, "max_depth", 4))
+        print(
+            f"shown={payload.get('shown', len(paths))} "
+            f"omitted={payload.get('omitted', 0)} "
+            f"max_depth={max_depth} "
+            f"depth_limit_reached={payload.get('depth_limit_reached', False)} "
+            f"truncated={payload.get('truncated', False)}"
+        )
+        return 0
+
+    def _handle_graph_content(self, args: argparse.Namespace) -> int:
+        """Read one bounded nodes-and-edges snapshot of a knowledge graph."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_content(
+                args.graph_id,
+                node_limit=getattr(args, "node_limit", 200),
+                edge_limit=getattr(args, "edge_limit", 400),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to read graph content: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph content failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        nodes = payload.get("nodes") or []
+        edges = payload.get("edges") or []
+        print(f"Nodes ({len(nodes)}):")
+        for row in nodes:
+            print(_graph_content_node_row(row))
+        print(f"Edges ({len(edges)}):")
+        for row in edges:
+            print(_graph_content_edge_row(row))
+        metadata = [
+            f"nodes={len(nodes)}",
+            f"edges={len(edges)}",
+            f"omitted={payload.get('omitted', 0)}",
+            f"truncated={payload.get('truncated', False)}",
+        ]
+        for key in ("nodes_omitted", "edges_omitted", "cap_bytes"):
+            if key in payload:
+                metadata.append(f"{key}={payload[key]}")
+        print(" ".join(metadata))
+        return 0
+
+    def _handle_graph_node(self, args: argparse.Namespace) -> int:
+        """Read one exact node and its server-grouped edges."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_node(
+                args.graph_id,
+                args.node_id,
+                rels=getattr(args, "rels", None),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to read graph node: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph-node failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        print(_graph_find_row(payload.get("node") or {}))
+        for relation, group in (payload.get("edges") or {}).items():
+            for direction in ("outgoing", "incoming"):
+                rows = group.get(direction) or []
+                total = group.get(f"{direction}_total", len(rows))
+                print(f"{relation} {direction} ({total}):")
+                for row in rows:
+                    print(f"  {_graph_find_row(row)}")
+        return 0
+
+    def _handle_graph_lineage(self, args: argparse.Namespace) -> int:
+        """Read bounded graph lineage through the SDK's depth parameter."""
+        from ..client import Client
+
+        try:
+            payload = Client().knowledge.graph_lineage(
+                args.graph_id,
+                args.node_id,
+                depth=getattr(args, "max_depth", 4),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to read graph lineage: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph lineage failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json(payload)
+            return 0
+        tree = payload.get("tree", [])
+        if not tree:
+            print(f"No lineage found for {args.node_id}.")
+        else:
+            for entry in tree:
+                print(_graph_lineage_text(entry))
+        max_depth = payload.get("max_depth", getattr(args, "max_depth", 4))
+        print(
+            f"shown={payload.get('shown', len(tree))} "
+            f"omitted={payload.get('omitted', 0)} "
+            f"max_depth={max_depth} "
+            f"depth_limit_reached={payload.get('depth_limit_reached', False)} "
+            f"truncated={payload.get('truncated', False)}"
+        )
         return 0
 
     def _handle_graph_create(self, args: argparse.Namespace) -> int:
@@ -1307,18 +1934,25 @@ class KnowledgeCommand(CommandHandler):
         from ..client import Client
 
         try:
-            payload = Client().knowledge.restore(
+            client = Client()
+            payload = client.knowledge.restore(
                 args.bundle_dir,
                 project_id=getattr(args, "project_id", None),
                 verify=not args.no_verify,
                 allow_unsigned=getattr(args, "allow_unsigned", False),
             )
         except Exception as exc:
-            print(f"✗ Restore failed: {exc}", file=sys.stderr)
+            _print_import_failure(exc, "Restore", as_json=args.as_json)
             logger.debug("knowledge restore failed", exc_info=True)
             return 1
 
         restore = payload.get("restore", payload)
+        _report_restore_mcp_ref_installs(
+            client,
+            restore,
+            enabled=getattr(args, "install_missing_mcp_refs", False),
+            as_json=args.as_json,
+        )
         if args.as_json:
             _print_json(payload)
             return 0
@@ -1342,6 +1976,7 @@ class KnowledgeCommand(CommandHandler):
                 print(f"  {name:<16}: {value}")
         if restore.get("degraded"):
             print(f"⚠ {restore.get('degraded_reason', 'degraded')}")
+        _print_plane_decisions(restore)
         return 0
 
     def _import_to_platform(self, args: argparse.Namespace, bundle_path: Path) -> int:
@@ -1354,7 +1989,7 @@ class KnowledgeCommand(CommandHandler):
                 options["accept_raw"] = False
             payload = Client().knowledge.import_bundle(str(bundle_path), **options)
         except Exception as exc:
-            print(f"✗ Import failed: {exc}", file=sys.stderr)
+            _print_import_failure(exc, "Import", as_json=getattr(args, "as_json", False))
             return 1
         if getattr(args, "as_json", False):
             _print_json(payload)
@@ -1367,6 +2002,7 @@ class KnowledgeCommand(CommandHandler):
                 print(f"  {key.replace('_', ' '):<16}: {result[key]}")
         _print_canonical_matches(result.get("canonical_matches") or [])
         _print_raw_outcome(result)
+        _print_plane_decisions(result)
         return 0
 
     def _handle_export_download(self, args: argparse.Namespace) -> int:
@@ -1735,7 +2371,41 @@ class KnowledgeCommand(CommandHandler):
             return 1
 
         try:
-            manifest = validate_bundle(bundle_path)
+            as_json = getattr(args, "as_json", False)
+            if as_json:
+                manifest, warnings = _validate_bundle_for_cli(bundle_path)
+            else:
+                manifest = validate_bundle(bundle_path)
+                warnings = []
+            if as_json and warnings:
+                _print_json(
+                    {
+                        "valid": False,
+                        "bundle": str(bundle_path),
+                        "warnings": warnings,
+                    }
+                )
+                return 1
+            if as_json:
+                _print_json(
+                    {
+                        "valid": True,
+                        "bundle": str(bundle_path),
+                        "format": manifest.format,
+                        "version": manifest.version,
+                        "project_id": manifest.project_id,
+                        "ownership": manifest.ownership,
+                        "embedding": manifest.embedding,
+                        "counts": {
+                            "documents": manifest.document_count,
+                            "chunks": manifest.chunk_count,
+                            "entities": manifest.entity_count,
+                            "relations": manifest.relation_count,
+                            "catalog_objects": manifest.catalog_object_count,
+                        },
+                    }
+                )
+                return 0
             print(f"✓ Bundle is valid: {bundle_path}")
             print(f"  Format: {manifest.format} v{manifest.version}")
             print(f"  Project: {manifest.project_id}")

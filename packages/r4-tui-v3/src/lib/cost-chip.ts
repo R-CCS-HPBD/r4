@@ -13,14 +13,14 @@ function fmtUsd(v: number): string {
   return v >= 1 ? v.toFixed(2) : v.toFixed(4);
 }
 
-/** "⚡ 12.3k (34% ctx) · $0.0931" | "⚡ 12.3k (34% ctx) · free" */
+/** "⚡ 12.3k (34% ctx) · $0.0931"; free or unpriced calls show tokens only. */
 export function formatCostChip(cost: CostState): string {
   const used = cost.context_used_tokens || cost.turn_tokens || 0;
   const limit = cost.context_limit_tokens || 0;
-  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  const costPart = cost.price_known
-    ? ` · $${fmtUsd(Math.max(0, cost.cost_usd_turn))}`
-    : " · free";
+  const pct = limit > 0 ? Math.round((used / limit) * 100) : 0;
+  const costPart = cost.price_known && cost.cost_usd_turn > 0
+    ? ` · $${fmtUsd(cost.cost_usd_turn)}`
+    : "";
   return `⚡ ${fmtTokens(used)} (${pct}% ctx)${costPart}`;
 }
 
@@ -53,6 +53,7 @@ export function chipToolSchemaTokens(record: ChipSelectionRecord | null | undefi
 /** Client-measured time-to-first-token suffix for the turn chip ("" when absent). */
 export function formatTtftSuffix(ttftMs: number | null | undefined): string {
   if (ttftMs == null || !Number.isFinite(ttftMs) || ttftMs < 0) return "";
-  const label = ttftMs < 1000 ? `${Math.round(ttftMs)}ms` : `${(ttftMs / 1000).toFixed(1)}s`;
-  return ` · ttft ${label}`;
+  // Seconds, in words: "ttft 155ms" was an abbreviation with no legend
+  // (UX review 2026-12-30, tui-classic-rubric-25).
+  return ` · first words after ${(ttftMs / 1000).toFixed(1)} s`;
 }

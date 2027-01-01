@@ -4,6 +4,7 @@ import React, { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import "../../r4-design/tokens.css";
+import "./theme-light.css";
 import "../../r4-console-ui/src/styles/console.css";
 import "./app.css";
 

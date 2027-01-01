@@ -37,18 +37,14 @@
   font-weight: 600;
 }
 
+/* The look of a button or a field is the app's (app.css: one look per
+   role); only the sizes are this page's. */
 .r4-workflow-workbench input,
 .r4-workflow-workbench select,
 .r4-workflow-workbench textarea,
 .r4-workflow-workbench button {
   max-width: 100%;
   min-height: 2.5rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 35%, transparent));
-  border-radius: 0.3rem;
-  color: inherit;
-  background: var(--r4-surface-raised, Canvas);
-  font: inherit;
 }
 
 .r4-workflow-workbench textarea,
@@ -87,10 +83,13 @@
 
 .r4-workflow-workbench .r4-workflow-inline-form {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 0.5rem;
 }
 
+/* The basis is a width: it applies only while the form is a row. In the
+   narrow column layout below it would become a height (a one-line field
+   288 px tall), so the column resets it. */
 .r4-workflow-workbench .r4-workflow-inline-form input {
   flex: 1 1 18rem;
   min-width: 0;
@@ -159,6 +158,13 @@
   overflow-wrap: anywhere;
 }
 
+/* An output's key and its 64-character checksum have no spaces: they wrap inside the row. */
+.r4-workflow-workbench .r4-workflow-downloads li,
+.r4-workflow-workbench .r4-workflow-declared-outputs h4,
+.r4-workflow-workbench .r4-workflow-declared-outputs p {
+  overflow-wrap: anywhere;
+}
+
 .r4-workflow-workbench .r4-workflow-error {
   border-color: var(--r4-error, #b42318);
 }
@@ -202,7 +208,20 @@
   border-bottom: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 20%, transparent));
   text-align: start;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  /* Words stay whole: a table wider than its box scrolls inside
+     .r4-workflow-table-scroll instead of breaking "review" in two. */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.r4-workflow-workbench caption {
+  padding-block: 0.3rem;
+  font-weight: 650;
+  text-align: start;
+}
+
+.r4-workflow-workbench table code {
+  white-space: nowrap;
 }
 
 .r4-workflow-workbench small {
@@ -218,6 +237,11 @@
 
   .r4-workflow-workbench .r4-workflow-inline-form {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .r4-workflow-workbench .r4-workflow-inline-form input {
+    flex: 0 0 auto;
   }
 
   .r4-workflow-workbench .r4-workflow-inline-form button,
@@ -229,4 +253,89 @@
   .r4-workflow-workbench fieldset {
     padding: 0.6rem;
   }
+}
+
+/* The workflows the user may run. */
+.r4-workflow-workbench .r4-workflow-picker-list {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 22rem;
+  margin: 0.4rem 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.r4-workflow-workbench .r4-workflow-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 24%, transparent));
+  border-radius: 0.3rem;
+}
+
+/* The chosen row is marked by a thicker edge and the word "Chosen", not by colour alone. */
+.r4-workflow-workbench .r4-workflow-picker-row[data-chosen="true"] {
+  border-inline-start: 0.3rem solid var(--r4-accent, Highlight);
+}
+
+.r4-workflow-workbench .r4-workflow-picker-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench .r4-workflow-picker-description {
+  display: block;
+  color: var(--r4-text-secondary, color-mix(in srgb, currentColor 70%, transparent));
+}
+
+.r4-workflow-workbench select.r4-workflow-picker-version {
+  width: auto;
+}
+
+/* One main action per step; the action that ends a run looks different
+   from it: `r4-workflow-primary` and `r4-workflow-danger` are the app's
+   primary and danger roles (app.css). */
+
+.r4-workflow-workbench .r4-workflow-gate-confirm {
+  margin-block: 0.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--r4-error, #b42318);
+  border-radius: 0.3rem;
+}
+
+.r4-workflow-workbench .r4-workflow-gate-sent,
+.r4-workflow-workbench .r4-workflow-run-started {
+  padding: 0.5rem 0.65rem;
+  border-inline-start: 0.25rem solid var(--r4-success, #1a7f37);
+}
+
+.r4-workflow-workbench details.r4-workflow-technical,
+.r4-workflow-workbench details.r4-workflow-error-details {
+  margin-block: 0.5rem;
+  color: var(--r4-text-secondary, color-mix(in srgb, currentColor 70%, transparent));
+  font-size: 0.9rem;
+}
+
+.r4-workflow-workbench .r4-workflow-technical > summary,
+.r4-workflow-workbench .r4-workflow-error-details > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.r4-workflow-workbench .r4-workflow-error-sentence,
+.r4-workflow-workbench .r4-workflow-error-next {
+  margin-block: 0.2rem;
+}
+
+/* Links (Media review, an opened output, Review outputs) use the shell's
+   link colour, not the browser's blue, which is unreadable on the dark page. */
+.r4-workflow-workbench a,
+.r4-workflow-workbench a:visited {
+  color: var(--r4-accent-secondary, LinkText);
+  text-underline-offset: 0.15em;
+  overflow-wrap: anywhere;
 }

@@ -1,7 +1,7 @@
 /** "Run workflow": the form and its parameters (task ux-s6a-05, src/shell2/pages/run-form.ts). */
 
 import { describe, expect, it } from "bun:test";
-import { coerceField, formFromDescribe, formParams } from "../../src/shell2/pages/run-form";
+import { INPUT_FILES_FIELD, INPUT_FILES_HELP, coerceField, formFromDescribe, formParams, withDefinition, withProject } from "../../src/shell2/pages/run-form";
 import type { RunField, RunForm } from "../../src/shell2/pages/types";
 
 
@@ -156,5 +156,68 @@ describe("formParams", () => {
 
   it("no workflow", () => {
     expect(formParams(form({ workflow: "" }))).toEqual({ ok: false, error: "no workflow", field: 0 });
+  });
+});
+
+describe("2026-12-24 (lane runs): the project, the definition's parameters, the input files", () => {
+  const SCHEMA = { workflow_name: "fx-pipeline", version: "1.2.0", parameter_schema: { type: "object", properties: { input: { type: "string" } }, required: ["input"] } };
+  const PACKAGE = {
+    workflow_name: "fx-pipeline",
+    version: "1.2.0",
+    parameter_schema: SCHEMA.parameter_schema,
+    steps: [{ name: "fetch", entrypoint: "steps/fetch.py" }],
+    files: [{ path: "steps/fetch.py", content: 'def run(config):\n    files = config["input_files"]\n    n = config.get("workers", 2)\n    key = config["api_region"]\n    dry = config.get("dry_run", False)\n' }],
+  };
+  const form = (): RunForm => formFromDescribe(SCHEMA, "fx-pipeline", "");
+  const fill = (base: RunForm, values: Record<string, string>): RunForm => ({ ...base, fields: base.fields.map((field) => (field.name in values ? { ...field, value: values[field.name] ?? "" } : field)) });
+
+  it("WJ-05: the session's project is sent as project_id; a form without one sends none", () => {
+    const filled = fill(form(), { input: "a.csv" });
+    expect(formParams(withProject(filled, "fx-project"))).toEqual({ ok: true, params: { workflow_name: "fx-pipeline", version: "1.2.0", parameters: { input: "a.csv" }, project_id: "fx-project" } });
+    expect(formParams(withProject(filled, ""))).toEqual({ ok: true, params: { workflow_name: "fx-pipeline", version: "1.2.0", parameters: { input: "a.csv" } } });
+    expect(withProject(filled, "")).toBe(filled);
+  });
+
+  it("WJ-07: what the package reads beyond its schema becomes fields, required first, typed by their default", () => {
+    const merged = withDefinition(form(), PACKAGE as never);
+    expect(merged.fields.map((field) => `${field.name}:${field.type}:${field.required}:${field.value}`)).toEqual([
+      "input:string:true:",
+      "api_region:string:true:",
+      "workers:number:false:2",
+      "dry_run:boolean:false:false",
+      `${INPUT_FILES_FIELD}:string:false:`,
+    ]);
+    expect(merged.fields[1]?.description).toBe("not in the schema: read by steps/fetch.py");
+    // The schema's own field is left as it was; merging again adds nothing.
+    expect(merged.fields[0]).toEqual(form().fields[0]!);
+    expect(withDefinition(merged, PACKAGE as never)).toBe(merged);
+    // No package, or one that reads nothing more: the form as it is.
+    const plain = form();
+    expect(withDefinition(plain, null)).toBe(plain);
+    expect(withDefinition(plain, { workflow_name: "fx-pipeline", steps: [] } as never)).toBe(plain);
+  });
+
+  it("WJ-07: a required inferred parameter is asked for; a default keeps its type on the wire", () => {
+    const merged = withDefinition(form(), PACKAGE as never);
+    const missing = formParams(fill(merged, { input: "a.csv" }));
+    expect(missing).toEqual({ ok: false, error: "api_region is required", field: 1 });
+    const sent = formParams(fill(merged, { input: "a.csv", api_region: "fx-east" }));
+    expect(sent).toEqual({ ok: true, params: { workflow_name: "fx-pipeline", version: "1.2.0", parameters: { input: "a.csv", api_region: "fx-east", workers: 2, dry_run: false } } });
+  });
+
+  it("WJ-06: the input files field is the run's input_files, split at commas and blanks, and never a parameter", () => {
+    const merged = withDefinition(form(), PACKAGE as never);
+    const files = merged.fields.find((field) => field.role === "inputFiles");
+    expect(files).toEqual({ name: INPUT_FILES_FIELD, type: "string", required: false, description: INPUT_FILES_HELP, value: "", role: "inputFiles" });
+    const sent = formParams(fill(merged, { input: "a.csv", api_region: "fx-east", [INPUT_FILES_FIELD]: " fx/a.mseed, fx/b.mseed  fx/c.mseed," }));
+    expect(sent).toMatchObject({ ok: true, params: { input_files: ["fx/a.mseed", "fx/b.mseed", "fx/c.mseed"] } });
+    if (!sent.ok) throw new Error("sent");
+    expect(Object.keys(sent.params.parameters)).not.toContain(INPUT_FILES_FIELD);
+    // Empty: no key (the bridge takes an absent list as none).
+    const none = formParams(fill(merged, { input: "a.csv", api_region: "fx-east" }));
+    if (!none.ok) throw new Error("none");
+    expect(none.params).not.toHaveProperty("input_files");
+    // A workflow that does not read input files has no such field.
+    expect(withDefinition(form(), { ...PACKAGE, files: [] } as never).fields.some((field) => field.role === "inputFiles")).toBe(false);
   });
 });

@@ -15,7 +15,7 @@ import { actions, activeTab, workspace } from "../stores";
 import { currentThemeName } from "../themes";
 import { modeBadge } from "./mode-badge";
 import { readStatuslineCommand } from "./statusline";
-import { truncate } from "./text";
+import { modelWithEffort, truncate } from "./text";
 
 export type PreferenceKey =
   | "bell"
@@ -45,6 +45,8 @@ export interface PreferenceSnapshot {
   ambient: boolean;
   theme: string;
   model: string | null;
+  /** The reasoning effort sent to the model; "" for none. */
+  effort: string;
   trustSource: string;
   interactionMode: string;
   projectId: string;
@@ -70,6 +72,7 @@ export function preferenceSnapshot(): PreferenceSnapshot {
     ambient: workspace.ambientCardsEnabled,
     theme: currentThemeName(),
     model: tab.currentModel ?? null,
+    effort: tab.reasoningEffort,
     trustSource: tab.trustSource,
     interactionMode: tab.interactionMode,
     projectId,
@@ -86,7 +89,7 @@ export function preferenceRows(snap: PreferenceSnapshot = preferenceSnapshot()):
     { key: "bell", label: "Completion bell", value: onOff(snap.bell), scope: "session", hint: "Enter toggles (same as /settings bell on|off)" },
     { key: "ambient", label: "Ambient event cards", value: onOff(snap.ambient), scope: "session", hint: "Enter toggles (same as /settings ambient_cards on|off)" },
     { key: "theme", label: "Theme", value: snap.theme, scope: "saved", hint: "Enter opens the /theme picker (live preview)" },
-    { key: "model", label: "Model", value: snap.model ?? "auto", scope: "session", hint: "Enter opens the /models picker; /models default <name> saves" },
+    { key: "model", label: "Model", value: modelWithEffort(snap.model ?? "auto", snap.effort, PREFERENCE_VALUE_MAX), scope: "session", hint: "Enter opens the /models picker; /models default <name> saves; /effort sets the reasoning effort" },
     { key: "mode", label: "Mode", value: mode, scope: "session", hint: "Shift+Tab or /mode switches; Enter shows /settings matrix (what each mode runs)" },
     { key: "rules", label: "Approval rules", value: snap.projectId, scope: "project", hint: "Enter lists /settings rules from the companion (rm <n> · clear)" },
     { key: "statusline", label: "Status line", value: snap.statusline || "off", scope: "saved", hint: "Enter shows /statusline; /statusline <cmd>|off sets it" },

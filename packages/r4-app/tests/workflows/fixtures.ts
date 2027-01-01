@@ -32,20 +32,48 @@ export interface ExpectedCall {
   code?: string;
 }
 
-/** Strict ordered transport double; every reply is a fixture, never an executor. */
+export const LIST_PATH = "/gw/workflows";
+
+export function workflowListBody(rows?: JsonRecord[]): JsonRecord {
+  const workflows = rows ?? [
+    { name: NAME, version: VERSION, versions: [VERSION], description: "Synthetic uploaded-step fixture", scope: "user", user_id: PRINCIPAL },
+  ];
+  return { status: "ok", count: workflows.length, workflows };
+}
+
+/** How the read of the workflow list is answered; it is not one of the ordered calls. */
+export type ListReply = Pick<ExpectedCall, "payload" | "rawBody" | "status" | "code">;
+
+/**
+ * Strict ordered transport double; every reply is a fixture, never an executor.
+ * The page reads the list of workflows once when it opens, beside whatever the
+ * test drives: that read is answered from `listReplies` (the last one repeats)
+ * and recorded in `listCalls`, so `calls` stays the exact ordered sequence of
+ * describe, plan, commit and run requests.
+ */
 export class FakeTransport implements WorkflowTransport {
   readonly calls: WorkflowTransportRequest[] = [];
+  readonly listCalls: WorkflowTransportRequest[] = [];
   private readonly expected: ExpectedCall[];
+  private readonly listReplies: ListReply[];
 
-  constructor(expected: ExpectedCall[] = []) {
+  constructor(expected: ExpectedCall[] = [], listReplies: ListReply[] = [{ payload: workflowListBody() }]) {
     this.expected = [...expected];
+    this.listReplies = [...listReplies];
   }
 
   async request(request: WorkflowTransportRequest): Promise<WorkflowTransportResponse> {
+    if (request.method === "GET" && request.path === LIST_PATH) return this.answerList(request);
     this.calls.push(request);
     const next = this.expected.shift();
     assertExpected(request, next);
     return fakeResponse(next!);
+  }
+
+  private answerList(request: WorkflowTransportRequest): WorkflowTransportResponse {
+    this.listCalls.push(request);
+    const reply = this.listReplies.length > 1 ? this.listReplies.shift()! : this.listReplies[0]!;
+    return fakeResponse(reply);
   }
 
   get remaining(): number {
@@ -65,7 +93,7 @@ function assertExpected(request: WorkflowTransportRequest, next: ExpectedCall | 
   if (next.body !== undefined) assert.deepEqual(request.body, next.body);
 }
 
-function fakeResponse(next: ExpectedCall): WorkflowTransportResponse {
+function fakeResponse(next: ListReply): WorkflowTransportResponse {
   return {
     status: next.status ?? 200,
     body: next.rawBody ?? JSON.stringify(next.payload ?? {}),

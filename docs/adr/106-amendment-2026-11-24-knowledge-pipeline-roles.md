@@ -44,6 +44,8 @@ Verified on 2026-11-24 against the UMRS pin `a4ca841a`.
 
 From decisions-2026-11-24 §5: **S-W5a** (W4, role resolution through the site map and `resolve_registry_endpoint`; named skips), **S-W5b** (W5, OCR stage on `svc-ocr`, after S-D63-2), **S-W5c** (W5, captions on `svc-vision`), **S-W5d** (W5, `svc-embed` candidate space and the resumable re-embed job; registered through KN-S5).
 
+*2026-12-25, S-W5b built (umrs #405, pin `e4a3de98`; not deployed).* The OCR stage is a `KNOWLEDGE_INGEST` job of its own, one per PDF, with the source kind `scanned_pdf`. Only the understand job may queue it; a client spec that names it is refused. A retry of the understand job finds the OCR job it queued before. The text is a separate artifact, `<name>.ocr.md`, with the model and the pages in `metadata.ocr`. Its rows are always proposed, and each chunk carries `pages`. OCR runs only for a PDF without text on any page. Limits: 50 pages and 300 s per document. What was not read is named in `skipped_stages`. There is no new switch: an empty `service_roles.knowledge_ocr` list turns the stage off, unless the server still sets the older `KNOWLEDGE_OCR_BASE_URL` or `KNOWLEDGE_OCR_MODEL`, which are read first. Without a map the stage takes a READY row of type `ocr`, else `vlm`.
+
 ## Open legs
 
 - The retrieval eval that decides any svc-embed or me5b default flip (eval receipts).

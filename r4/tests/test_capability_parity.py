@@ -74,7 +74,8 @@ class TestRailCoverage:
         # +5 (ADR-092 slice 3): teamplans.templates/run/result/cancel/runs.
         # +1 (2026-11-03): projects.register (bridge + CLI; no ACP, like delete).
         # +1 (D-18/B4): jobs.receipt (ACP + CLI).
-        assert len(capability_names()) == 51
+        # +1 (D-77/S6a): workflows.executions (ACP + existing bridge).
+        assert len(capability_names()) == 52
 
 
 class TestCliSpellings:

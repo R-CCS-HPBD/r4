@@ -167,9 +167,15 @@
   font-family: var(--r4-font-sans);
 }
 
+.r4-ask-kind {
+  color: var(--r4-text-secondary);
+  font-size: smaller;
+}
+
 .r4-ask-title {
   color: var(--r4-text-primary);
   font-weight: bold;
+  overflow-wrap: anywhere;
 }
 
 .r4-ask-preview {
@@ -198,6 +204,7 @@
 
 .r4-ask-option {
   width: 100%;
+  min-block-size: 2.25rem;
   padding: var(--r4-space-xs) var(--r4-space-sm);
   color: var(--r4-text-primary);
   background: var(--r4-surface-raised);
@@ -205,22 +212,125 @@
   border-radius: var(--r4-radius-sm);
   font-family: var(--r4-font-sans);
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
+/* The pointer of the marked option; an unmarked one keeps its room, so
+ * the labels line up. */
+.r4-ask-option::before {
+  content: "\25B8";
+  /* No spoken text: `aria-pressed` says which one is marked. */
+  content: "\25B8" / "";
+  margin-inline-end: var(--r4-space-sm);
+  visibility: hidden;
+}
+
+/* The marked option is the one Enter sends. It must not look like the
+ * others (web-next-rubric-09): this rule comes after `.r4-ask-option` and
+ * is more specific, so that rule's colours do not win. The mark is not
+ * colour alone: a pointer, a ring (drawn inside, so the focus ring keeps
+ * its own place) and bold text. */
+.r4-ask-option.r4-selected {
+  color: var(--r4-text-on-accent);
+  background: var(--r4-accent);
+  box-shadow: inset 0 0 0 2px var(--r4-text-primary);
+  font-weight: bold;
+}
+
+/* The focus ring stays the browser's own, outside the mark's ring. */
+.r4-ask-option:focus-visible,
+.r4-ask-action:focus-visible {
+  outline: 2px solid var(--r4-accent-secondary);
+  outline-offset: 2px;
+}
+
+.r4-ask-option.r4-selected::before {
+  visibility: visible;
+}
+
+.r4-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--r4-space-sm);
+  margin: var(--r4-space-xs);
+}
+
+.r4-ask-action {
+  min-block-size: 2.25rem;
+  padding: var(--r4-space-xs) var(--r4-space-md);
+  color: var(--r4-text-primary);
+  background: var(--r4-surface-raised);
+  border: 1px solid var(--r4-surface-border);
+  border-radius: var(--r4-radius-sm);
+  font-family: var(--r4-font-sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.r4-ask-send {
+  border-color: var(--r4-accent);
+  font-weight: bold;
+}
+
+/* Not available yet (the label says why); still focusable. */
+.r4-ask-action[aria-disabled="true"] {
+  color: var(--r4-text-muted);
+  border-color: var(--r4-surface-border);
+  border-style: dashed;
+  font-weight: normal;
+  cursor: not-allowed;
+}
+
 .r4-ask-note {
-  padding: var(--r4-space-sm);
+  display: grid;
+  gap: var(--r4-space-xs);
+  margin: var(--r4-space-xs);
+  color: var(--r4-text-primary);
+}
+
+.r4-ask-note-input {
+  min-block-size: 2.25rem;
+  padding: var(--r4-space-xs) var(--r4-space-sm);
   color: var(--r4-text-primary);
   background: var(--r4-surface-base);
+  border: 1px solid var(--r4-surface-border);
   border-radius: var(--r4-radius-sm);
-  font-family: var(--r4-font-mono);
-  white-space: pre-wrap;
+  font-family: var(--r4-font-sans);
+  font-size: inherit;
 }
 
 .r4-ask-confirm {
   margin: var(--r4-space-xs);
   color: var(--r4-warning);
   font-weight: bold;
+}
+
+.r4-ask-keys {
+  margin: var(--r4-space-xs);
+  color: var(--r4-text-secondary);
+  font-size: smaller;
+}
+
+.r4-ask-hint {
+  margin: var(--r4-space-xs);
+  color: var(--r4-warning);
+}
+
+/* Empty, the line takes no room but stays in the page: a live region that
+   appears together with its first text is often not announced. */
+.r4-ask-hint:empty {
+  margin: 0;
+  min-height: 0;
+}
+
+/* A finger needs a taller target than a pointer. */
+@media (pointer: coarse), (max-width: 48rem) {
+  .r4-ask-option,
+  .r4-ask-action,
+  .r4-ask-note-input {
+    min-block-size: 2.75rem;
+  }
 }
 
 .r4-composer {
@@ -242,10 +352,129 @@
   font-family: var(--r4-font-mono);
 }
 
-.r4-queued {
-  padding: var(--r4-space-xs) var(--r4-space-sm);
+/* As high as its text, up to eight lines, then it scrolls: a message of
+ * several lines (typed, pasted or an example put there) is seen whole.
+ * Where the browser cannot size a field by its content, the field keeps
+ * its own handle to drag it larger. */
+@supports (field-sizing: content) {
+  .r4-composer-input {
+    field-sizing: content;
+    max-block-size: 8lh;
+    overflow-y: auto;
+    resize: none;
+  }
+}
+
+/* The input and the control that sends it, side by side: sending never
+ * depends on a key the user has to know (web-next-persona-16). */
+.r4-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--r4-space-sm);
+}
+
+.r4-composer-row .r4-composer-input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.r4-composer-send {
+  flex: none;
+  padding: var(--r4-space-xs) var(--r4-space-md);
+  color: var(--r4-text-on-accent);
+  background: var(--r4-accent);
+  border: none;
+  border-radius: var(--r4-radius-sm);
+  font-family: var(--r4-font-sans);
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.r4-composer-send:disabled {
   color: var(--r4-text-muted);
+  background: var(--r4-surface-base);
+  cursor: default;
+}
+
+.r4-composer-hint,
+.r4-composer-status {
+  margin: 0;
+  color: var(--r4-text-muted);
+  font-size: 0.85em;
+}
+
+.r4-composer-status {
+  color: var(--r4-text-primary);
+}
+
+/* Empty, the status line takes no room but stays in the page: a live
+ * region must exist before its text arrives. */
+.r4-composer-status:empty {
+  margin: 0;
+}
+
+/* Messages waiting behind the running answer (web-next-rubric-22): a
+ * heading says so, and each can be taken back or withdrawn. */
+.r4-queued-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--r4-space-xs);
+}
+
+.r4-queued-title {
+  margin: 0;
+  color: var(--r4-text-secondary);
+  font-size: 0.85em;
+  font-weight: bold;
+}
+
+.r4-queued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--r4-space-xs);
+  margin: 0;
+  padding: 0 var(--r4-space-sm);
+  list-style: none;
+  color: var(--r4-text-muted);
+}
+
+.r4-queued li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--r4-space-sm);
+}
+
+.r4-queued-text {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   font-style: italic;
+}
+
+.r4-queued-action {
+  flex: none;
+  padding: 0 var(--r4-space-sm);
+  color: var(--r4-text-primary);
+  background: var(--r4-surface-base);
+  border: 1px solid var(--r4-text-muted);
+  border-radius: var(--r4-radius-sm);
+  font-family: var(--r4-font-sans);
+  cursor: pointer;
+}
+
+.r4-composer-send:focus-visible,
+.r4-composer-input:focus-visible,
+.r4-queued-action:focus-visible {
+  outline: 2px solid var(--r4-accent-secondary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .r4-composer-send,
+  .r4-queued-action {
+    min-block-size: 2.75rem;
+  }
 }
 
 .r4-sessions {
@@ -260,6 +489,8 @@
 
 .r4-session-group {
   display: grid;
+  /* A long title or question is cut inside the list, not grown past it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--r4-space-xs);
   margin: var(--r4-space-xs);
 }
@@ -299,23 +530,55 @@
   white-space: nowrap;
 }
 
+/* A row wider than the tree (a title that cannot be cut) scrolls sideways
+   inside the tree; it is never clipped by the panel. */
 .r4-tasks {
   display: flex;
   flex-direction: column;
   gap: var(--r4-space-xs);
+  overflow-x: auto;
   padding: var(--r4-space-sm);
   color: var(--r4-text-primary);
   background: var(--r4-surface-base);
   font-family: var(--r4-font-mono);
 }
 
+/* Same horizontal padding as .r4-task-row: a mount measures this line's
+   content box to know how many columns a row has. */
 .r4-tasks-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--r4-space-sm);
   padding: var(--r4-space-xs) var(--r4-space-sm);
   color: var(--r4-text-primary);
   background: var(--r4-surface-raised);
   border: none;
   border-radius: var(--r4-radius-sm);
   font-family: var(--r4-font-sans);
+}
+
+.r4-tasks-filter-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r4-tasks-filter-hint {
+  flex: none;
+  color: var(--r4-text-muted);
+}
+
+.r4-tasks-clear {
+  flex: none;
+  padding: 0 var(--r4-space-xs);
+  color: var(--r4-text-primary);
+  background: transparent;
+  border: none;
+  border-radius: var(--r4-radius-sm);
+  font: inherit;
+  cursor: pointer;
 }
 
 .r4-task-section {
@@ -326,6 +589,7 @@
 
 .r4-task-row {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   padding: var(--r4-space-xs) var(--r4-space-sm);
   color: var(--r4-text-primary);

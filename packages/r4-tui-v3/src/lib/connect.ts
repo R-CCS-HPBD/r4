@@ -10,7 +10,7 @@
  * the console never falls back to argv.
  */
 
-import { resolveR4Command } from "./resolve-python";
+import { resolveR4Command, SESSION_SITE_ENV } from "./resolve-python";
 import { parseTerminalSafe, terminalSafe } from "./terminal-safe";
 import { redactSecretFlags, scrubSecrets } from "./secret-redact";
 import { splitSlashWords, type PublicSourceOptions } from "./source-add-args";
@@ -44,6 +44,7 @@ function spawnR4(args: string[], stdin: string | undefined, signal: AbortSignal,
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
+    env: { ...process.env, ...SESSION_SITE_ENV },
     signal,
   });
 }

@@ -465,6 +465,23 @@ def test_ask_resolve_expired_and_bad_state() -> None:
     assert "answer" not in snap["asks"][0]
 
 
+def test_ask_resolve_keeps_that_the_user_dismissed_it() -> None:
+    """UX review 2026-12-30, web-next-rubric-12: a dismissed question stays
+    told apart from one that ran out, in a snapshot too."""
+    fold, ops = _started()
+    for ask_id in ("q1", "q2"):
+        ask = {"id": ask_id, "kind": "question", "prompt": "Which?", "options": []}
+        fold.apply(ops("ask.open", ask=ask))
+    fold.apply(ops("ask.resolve", askId="q1", state="expired", dismissed=True))
+    fold.apply(ops("ask.resolve", askId="q2", state="expired"))
+    snap = fold.snapshot(1)
+    assert snap is not None
+    _validate_snapshot(snap)
+    by_id = {ask["id"]: ask for ask in snap["asks"]}
+    assert by_id["q1"]["state"] == "expired" and by_id["q1"]["dismissed"] is True
+    assert "dismissed" not in by_id["q2"]
+
+
 def test_artifact_add_defaults_and_replace() -> None:
     fold, ops = _started()
     fold.apply(ops("artifact.add", artifact={"id": "f1"}))

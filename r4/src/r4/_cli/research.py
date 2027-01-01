@@ -4,7 +4,8 @@
 existing paper draft and typed Publication record.  By default it has no
 client or service dependency; ``--store`` explicitly opts into uploading the
 draft and typed record through the R4 client before writing the same local
-outputs.
+outputs.  ``--dry-run`` builds and validates the same export without writing
+or storing it.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 from tempfile import mkstemp
 from typing import Any
 
+from ..errors import R4Error
 from .base import CommandHandler
 from .registry import command
 
@@ -110,30 +112,107 @@ def _load_publication_claims(path: Path | None) -> list[dict[str, Any]] | None:
     return claims
 
 
+def _export_publication(
+    args: Namespace,
+    draft_path: Path,
+    json_path: Path,
+    draft: str,
+    publication: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, str] | None]:
+    """Store and write an export, or leave every side effect out for dry-run."""
+    record_receipt: dict[str, str] | None = None
+    if getattr(args, "dry_run", False):
+        return publication, record_receipt
+    if getattr(args, "store", False):
+        from ..client import Client
+        from ..research_loop.publish import store_publication_body, store_publication_record
+
+        client = Client()
+        publication = store_publication_body(client, publication, draft, owner_id=args.owner_id)
+        record_receipt = store_publication_record(client, publication, owner_id=args.owner_id)
+    _write_publication_outputs(draft_path, json_path, draft, publication)
+    return publication, record_receipt
+
+
+def _report_publication(
+    args: Namespace,
+    state: Any,
+    draft_path: Path,
+    json_path: Path,
+    publication: dict[str, Any],
+    record_receipt: dict[str, str] | None,
+) -> None:
+    """Report either a planned dry-run export or the completed local export."""
+    result = {
+        "loop_id": state.loop_id,
+        "draft_path": str(draft_path),
+        "publication_path": str(json_path),
+    }
+    if getattr(args, "dry_run", False):
+        result["dry_run"] = True
+    if getattr(args, "store", False):
+        result["artifact_id"] = publication["artifact_id"]
+        result["content_uri"] = publication["content_uri"]
+        if record_receipt is not None:
+            result["record_artifact_id"] = record_receipt["artifact_id"]
+            result["record_content_uri"] = record_receipt["content_uri"]
+    if getattr(args, "result_json", False):
+        print(json.dumps(result))
+        return
+    if getattr(args, "dry_run", False):
+        print(f"Dry run: planned research publication export for loop '{state.loop_id}'")
+        print(f"Would write draft to: {draft_path}")
+        print(f"Would write publication JSON to: {json_path}")
+        return
+    print(f"✓ Draft written to: {draft_path}")
+    print(f"✓ Publication JSON written to: {json_path}")
+
+
+def _publication_error(args: Namespace, message: str, exc: Exception | None = None) -> None:
+    """Report an expected export failure on the selected result channel."""
+    if (
+        exc is not None
+        and isinstance(exc, (AttributeError, R4Error))
+        and not getattr(args, "result_json", False)
+    ):
+        raise exc
+    if getattr(args, "result_json", False):
+        print(json.dumps({"status": "error", "loop_id": args.loop_id, "error": message}))
+    else:
+        print(f"Error: {message}", file=sys.stderr)
+
+
+def _publication_option_error(args: Namespace) -> int | None:
+    if getattr(args, "dry_run", False) and getattr(args, "store", False):
+        print("Error: --store cannot be used with --dry-run", file=sys.stderr)
+        return 2
+    if getattr(args, "store", False) and not getattr(args, "owner_id", None):
+        print("Error: --store requires --owner-id", file=sys.stderr)
+        return 2
+    return None
+
+
 def _publish(args: Namespace) -> int:
     """Load one saved loop and export its draft and Publication locally."""
     from ..research_loop.publish import (
         build_publication,
         generate_paper_draft,
-        store_publication_body,
-        store_publication_record,
     )
     from ..research_loop.state import ResearchLoopState
 
-    if getattr(args, "store", False) and not getattr(args, "owner_id", None):
-        print("Error: --store requires --owner-id", file=sys.stderr)
-        return 2
+    option_error = _publication_option_error(args)
+    if option_error is not None:
+        return option_error
 
     try:
         state = ResearchLoopState.load(args.loop_id)
     except FileNotFoundError:
-        print(
-            f"Error: research loop '{args.loop_id}' not found in the local config home.",
-            file=sys.stderr,
+        _publication_error(
+            args, f"research loop '{args.loop_id}' not found in the local config home."
         )
         return 1
-    except (OSError, TypeError, ValueError, KeyError) as exc:
-        print(f"Error: could not load research loop '{args.loop_id}': {exc}", file=sys.stderr)
+    except (OSError, TypeError, ValueError, KeyError, AttributeError) as exc:
+        _publication_error(args, f"could not load research loop '{args.loop_id}': {exc}", exc)
         return 1
 
     draft_path = Path(args.draft_path)
@@ -147,30 +226,15 @@ def _publish(args: Namespace) -> int:
             catalog_ids=args.catalog_ids,
             claims=claims,
         )
-        if getattr(args, "store", False):
-            from ..client import Client
-
-            client = Client()
-            publication = store_publication_body(client, publication, draft, owner_id=args.owner_id)
-            store_publication_record(client, publication, owner_id=args.owner_id)
-        _write_publication_outputs(draft_path, json_path, draft, publication)
-    except (OSError, TypeError, ValueError) as exc:
-        print(f"Error: could not write publication outputs: {exc}", file=sys.stderr)
+        _validate_publication_paths(draft_path, json_path)
+        publication, record_receipt = _export_publication(
+            args, draft_path, json_path, draft, publication
+        )
+    except (OSError, TypeError, ValueError, AttributeError, R4Error) as exc:
+        _publication_error(args, f"could not write publication outputs: {exc}", exc)
         return 1
 
-    result = {
-        "loop_id": state.loop_id,
-        "draft_path": str(draft_path),
-        "publication_path": str(json_path),
-    }
-    if getattr(args, "store", False):
-        result["artifact_id"] = publication["artifact_id"]
-        result["content_uri"] = publication["content_uri"]
-    if getattr(args, "result_json", False):
-        print(json.dumps(result))
-    else:
-        print(f"✓ Draft written to: {draft_path}")
-        print(f"✓ Publication JSON written to: {json_path}")
+    _report_publication(args, state, draft_path, json_path, publication, record_receipt)
     return 0
 
 
@@ -248,6 +312,11 @@ class ResearchCommand(CommandHandler):
                 "Store the Markdown and typed JSON through the R4 client "
                 "before exporting (requires --owner-id)"
             ),
+        )
+        publish.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Build and validate the export, report planned paths, and write nothing",
         )
         publish.add_argument(
             "--owner-id",

@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 3686caf520a217d4aaed827709a74584312f091708bd910e453e8807ac2939b2 -->
+<!-- r4-source-sha256: 12c07c6840a8d9849a639cb57b249c3339fed2dbece11eaa26c69fe8f8ff3c38 -->
 
 # 付録 B — 環境変数
 
@@ -38,10 +38,12 @@
 | `R4_COMPANION_LENGTH_TAIL_CHARS` | `12000` | 打ち切られた応答の推論のうち、継続を促すメッセージに持ち越す文字数。継続を開始する条件は `finish_reason=length` |
 | `R4_COMPANION_SUBAGENT_MAX_DEPTH` | `2` | ルートコンパニオンの配下における最大の子孫深度（ルート 0、その子 1、孫 2）。同期および非同期の生成はこの上限を共有する。ルートで一度だけ読み込まれ、子孫は自身の環境でこれを緩和できない（2026-11-29） |
 | `R4_COMPANION_SUBAGENT_MAX_TOTAL` | `32` | ルートコンパニオンの配下における固有の子孫の最大総数。同期、非同期、入れ子の生成を合計する。実際に開始された子は完了または失敗後も割り当てを保持し、フォローアップは新たな割り当てを消費しない。開始前の失敗では予約を解放する（2026-11-29） |
+| `R4_REVIEW_MODEL` | （未設定：セッション自身のモデル） | レビュー用サブエージェントのモデル。ビルドコントラクトのレビューと、タイプ `review` で開始されたヘルパーに使用する。エージェントが特定のヘルパーに指定したモデルが優先される。他のサブエージェントが使う小型の `fast` モデルがレビューを行うことはない（2026-12-25） |
 | `R4_TRANSCRIPT_PATH` | （未設定） | セッション（ツール呼び出し、結果、モデルラウンド、促し）の JSONL トランスクリプトをこのファイルに書き込む |
 | `R4_TRANSCRIPT_DIR` | （未設定） | 上記と同様だが、このディレクトリーにセッションごとに1つの `<session_id>.jsonl` を書き込む |
-| `R4_OIDC_ISSUER` | — | OIDC 発行者 URL |
+| `R4_OIDC_ISSUER` | — | OIDC 発行者 URL。Gateway がログインサービスを案内している場合は使われない（[第 3 章](03-authentication.md#one-login-for-every-site)） |
 | `R4_OIDC_CLIENT_ID` | — | OIDC クライアント ID |
+| `R4_OIDC_CALLBACK_PORT` | `18338` | ブラウザーでのログインの応答を r4 が待つ、このコンピューターのポート |
 
 ### R4 ローカルツールサンドボックス
 
@@ -101,7 +103,7 @@ on、`0`/`false`/`no`/`off` を off として読み、その他の値ではデ�
 
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
-| `R4_COMPANION_PROMPT_HYGIENE` | on | プロンプト修正（H19、H15）：スキルカタログは1回だけ列挙される（ターン中、`<project_state>` ブロックと `project_status` は "Companion Skills" を省く）。R4 プラットフォームに到達できない間はプラットフォームスキルの本文を含めず（"Skills not loaded" という1行に名前を示す）、`code` スキルは検証用にプロジェクト自身のビルドおよびテストコマンドを示し、`apply_patch` は受け付ける Codex エンベロープを示す。無人実行（`R4_AUTONOMOUS=1`）ではさらに、ワークスペース行が「ユーザーに尋ねる」ではなく「タスクが別のパスを指定しない限りこのルート内にとどまる」となり、セッションの Web アクセスが拒否する間は `web_fetch` / `web_search` が提供されない（`web_fetch` には許可リストまたは public アクセス、`web_search` には public が必要）。対話型セッションでは両方を維持するため、ツールの拒否には引き続き `/web` が示される。`0` は旧プロンプトとツール説明を復元する（`apply_patch` は引き続きエンベロープを受け付ける） |
+| `R4_COMPANION_PROMPT_HYGIENE` | on | プロンプト修正（H19、H15）：スキルカタログは1回だけ列挙される（ターン中、`<project_state>` ブロックと `project_status` は "Companion Skills" を省く）。UMRS プラットフォームに到達できない間はプラットフォームスキルの本文を含めず（"Skills not loaded" という1行に名前を示す）、`code` スキルは検証用にプロジェクト自身のビルドおよびテストコマンドを示し、`apply_patch` は受け付ける Codex エンベロープを示す。無人実行（`R4_AUTONOMOUS=1`）ではさらに、ワークスペース行が「ユーザーに尋ねる」ではなく「タスクが別のパスを指定しない限りこのルート内にとどまる」となり、セッションの Web アクセスが拒否する間は `web_fetch` / `web_search` が提供されない（`web_fetch` には許可リストまたは public アクセス、`web_search` には public が必要）。対話型セッションでは両方を維持するため、ツールの拒否には引き続き `/web` が示される。`0` は旧プロンプトとツール説明を復元する（`apply_patch` は引き続きエンベロープを受け付ける） |
 | `R4_AGENT_PROFILE` | （未設定） | `terminal`：軽量ベンチマークプロファイル（H2）。コンパニオンプロンプトではなく短いコアプロンプト、ツールは `shell_exec`、`python_exec`、`file_read`、`file_write`、`file_edit`、`apply_patch`、`list_dir`、`grep_search`、`glob_search`、`todo_write`、`tool_result_fetch` のみ、スキルは `code` と `polyglot_coding` のみで、スキルカタログ、研究スパイン、プロジェクト状態、ワークフローテンプレートはなし。シェル出力も 16,000 文字に制限し（先頭と末尾、H11）、24k トークンのツール履歴を保持し、3 ラウンド後には以前のツール呼び出し引数を 600 文字に切り詰める。大きな結果は非公開の `$TMPDIR/r4-outputs-<uid>` に退避する（0700、ファイルは 0600。2026-11-23 までは共有の `$TMPDIR/r4-outputs`）（H16）。その他の値：変更なし |
 | `R4_TOOL_PYTHON` | （未設定） | インタープリターの対象は `python_exec`、`compile_code`、`run_code`、`test_code`（H1）。未設定の場合、R4 がユーザーによってアクティブ化されていない独自の venv から実行されているとき（pipx、`uv tool`）は、ユーザーのアクティブな環境（`VIRTUAL_ENV`、次に `CONDA_PREFIX`）、ワークスペースの `.venv` / `venv`、次に R4 の venv 外の `python3`/`python` を `PATH` 上から探す順で、最初に使用可能なもの（実行可能で Python 3.8 以降）を選択する。それ以外は R4 のインタープリター。パスを指定するとそのインタープリターを使用する。`sys` は旧動作（R4 独自のインタープリター）を復元する |
 | `R4_SHELL_DETACH_ON_TIMEOUT` | on：`R4_AUTONOMOUS=1` の場合、それ以外は off | `1`：タイムアウトを超えても `shell_exec` コマンドは実行を継続する。結果には pid と出力先ファイル（非公開の `$TMPDIR/r4-shell-*` ディレクトリー）が示され、後で `tail` や `kill` に使用できる（H18）。25 秒の上限に達した `find` は引き続き強制終了する。デタッチされたコマンドは R4 の終了時に SIGTERM を受け取り（TUI ブリッジでは SIGTERM/SIGHUP でも）、そのとき、いずれも存続していなければディレクトリーは削除される。TUI はこのオプトインを尊重する。ACP クライアントのストリーミングシェルは決してデタッチしない。`0`：従来どおりタイムアウトでプロセスグループを強制終了する |
@@ -111,6 +113,7 @@ on、`0`/`false`/`no`/`off` を off として読み、その他の値ではデ�
 | `R4_COMPANION_NUDGES_AS_USER` | on：`R4_AUTONOMOUS=1` の場合、それ以外は off | ターンの途中で送られるハーネス注記（チェックポイント、ループの促し）は、システムプロンプトに統合されるのではなく、`[harness note]` で始まるユーザーメッセージとして会話内のその位置に残り、隣接するユーザーメッセージと結合されるため、2 つのユーザーメッセージが連続することはない（H8）。`0` は統合を復元する。`1` は対話型セッションでも有効にする |
 | `R4_COMPANION_TEMPERATURE` | `0.4` | エージェントラウンドのサンプリング温度（H14）、0–2。無効な値は無視される |
 | `R4_COMPANION_TOP_P` | （未設定：送信しない） | `top_p`：エージェントラウンドで送信（H14）、0–1。無効な値は無視される |
+| `R4_COMPANION_REASONING_EFFORT` | （未設定：送信しない） | エージェントラウンド、`r4 chat MESSAGE`、`r4 worker run` のデフォルトの推論エフォート。`--effort` とモデル自身のデフォルト（`r4 model effort set`）が優先される。レベルはモデル独自のもの（[CLI リファレンス](13-cli-reference.md#interactive-tui-no-subcommand)） |
 | `R4_ASK_USER_MODE` | `ask` | `auto`：`ask_user` は待機せず、「自動応答した」という注記を返す（モデルが最も妥当な選択肢を選び、その旨を述べる）。TUI ブリッジとリモートセッションでは、r4 設定の `ask_user_mode` がこの変数より優先される。応答する UI が接続されていない場合（ヘッドレス実行、ベンチマークドライバー）はこの変数だけが使用される（H12） |
 
 ### セッションメッセージング
@@ -154,6 +157,19 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 | `KNOWLEDGE_OCR_BASE_URL` | — | ビジョンモデルの OpenAI 互換ベース URL（例：`https://gw.example.com/gw/llm/v1`）。Gateway の `/gw/llm/v1` ルートを指定し、LiteLLM を直接指定してはならない |
 | `KNOWLEDGE_OCR_MODEL` | — | 提供モデル名は `r4 model list` に表示されるとおりのもの（画像入力を受け付ける必要がある） |
 | `KNOWLEDGE_OCR_API_KEY` | — | 転送される Bearer トークンは `Authorization: Bearer <key>` として指定する。通常は `R4_API_KEY` と同じキー |
+
+**プラットフォームがアップロードを取り込むときの OCR（2026-12-25）。** `KNOWLEDGE_OCR_ENABLED` は
+このステップを制御しない。プロジェクトで使えるタイプ `ocr` または `vlm` の準備完了エンドポイントがあれば
+実行される。モデルは運用者がサーバーの `site.yaml` で選ぶ。空のリストを指定すると、このステップは無効になる。
+
+```yaml
+extra:
+  service_roles:
+    knowledge_ocr: []        # or, for example, [svc-ocr]
+```
+
+サーバー自身の環境に `KNOWLEDGE_OCR_BASE_URL` または `KNOWLEDGE_OCR_MODEL` が設定されている場合は、
+そのモデルが使われ、リストは空であっても無視される。リストを使う前に、サーバーからこれらを削除すること。
 
 ## vLLM
 
@@ -344,7 +360,7 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 | `UMRS_REGISTRY_BACKEND` | — | レジストリストレージバックエンド |
 | `UMRS_REGISTRY_POSTGRES_DSN` | — | モデルレジストリの Postgres DSN |
 | `UMRS_ENDPOINT_REGISTRY_SHARED` | 未設定 | （2026-10-03）：`1/true/yes` の場合、エンドポイントレジストリは共有の `umrs_db`（ハブテーブル、マイグレーション 0117）に置かれ、サイトの `site.yaml` 名によってベニュースコープが付けられる。未設定の場合はクラスターごとの `UMRS_REGISTRY_POSTGRES_DSN` の分割を維持する（ロールバックパス）。**情報が失われるロールバック（2026-10-03）：** 各 `front_*` テーブルは U-1 の切り替え時点で凍結されるため、フラグを未設定にすると切り替え時点のスナップショットが読み込まれる。それ以降に登録されたエンドポイントは失われ、そのジョブは孤立したものとして回収され、削除されたものは古いホスト／ポート／ステータスで復活する。逆方向コピーツールはまだ存在しない |
-| `UMRS_REGISTRY_READ_ONLY` | 未設定（スタンドアローン RAG サービスでは `1`） | 2026-10-03：`1/true/yes` の場合、このプロセスは他のプロセスが所有するエンドポイントレジストリを読み取るだけとなる。DDL を実行せず、読み取り専用セッションを使用し、挿入、更新、削除を行わない（`mark_used` はメモリー内にとどまる）。`list_all` ごとにテーブルを再読み込みする。`python -m umrs.api.rag_service` はデフォルトでこれを設定する。**umrs-front の `.env` には決して設定しないこと：** `env_file` は4つすべてのサーバーに値を渡す。`start.sh` は `umrs-rag` にだけ渡し、これを見つけた `umrs-server` はエラーログを出して値を破棄する |
+| `UMRS_REGISTRY_READ_ONLY` | 未設定（スタンドアローンの UMRS ナレッジサービスでは `1`） | 2026-10-03：`1/true/yes` の場合、このプロセスは他のプロセスが所有するエンドポイントレジストリを読み取るだけとなる。DDL を実行せず、読み取り専用セッションを使用し、挿入、更新、削除を行わない（`mark_used` はメモリー内にとどまる）。`list_all` ごとにテーブルを再読み込みする。`python -m umrs.api.rag_service` はデフォルトでこれを設定する。**umrs-front の `.env` には決して設定しないこと：** `env_file` は4つすべてのサーバーに値を渡す。`start.sh` は `umrs-rag` にだけ渡し、これを見つけた `umrs-server` はエラーログを出して値を破棄する |
 | `UMRS_REGISTRY_VENUE` | site.yaml の `name` | 2026-10-03：読み取り専用リーダーが共有レジストリで参照するベニュー。umrs-front では `start.sh` が `rccs-front` という値を `umrs-rag` に設定する。`UMRS_RAG_REGISTRY_VENUE`（`.env` 内）はそのベニューを変更し、空の値は `rccs-front` にフォールバックする。そこでは全ベニューの読み取りは提供されない（ハブの設計上の決定）。その他の場所では、site.yaml がなく空の場合はすべてのベニューを意味し、警告がログに記録される。書き込み側はこれを無視する。サーバーは常に自身の site.yaml 名を使用する |
 | `UMRS_MODEL_STAGING_ROOT` | — | ステージングされたモデルのルートディレクトリー |
 
@@ -353,8 +369,8 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
 | `UMRS_RAG_DATABASE_URL` | — | RAG 専用 Postgres URL |
-| `UMRS_RAG_BIND_HOST` | — | RAG サービスバインドアドレス |
-| `UMRS_RAG_PORT` | — | RAG サービスポート |
+| `UMRS_RAG_BIND_HOST` | — | UMRS ナレッジサービスのバインドアドレス |
+| `UMRS_RAG_PORT` | — | UMRS ナレッジサービスのポート |
 | `UMRS_RAG_EMBEDDING_MODEL` | — | 明示的な埋め込みモデル。未設定の場合はステージ済みナレッジ埋め込みモデル、次にユーザー設定を使用し、MiniLM は最終フォールバックにのみ使用。次元数は読み込んだ埋め込みモデルから導出 |
 | `UMRS_RAG_CHUNK_MAX_TOKENS` | — | チャンクごとの最大トークン数 |
 | `UMRS_RAG_RERANKER_DEVICE` | — | リランカーのデバイス（`cpu` または `cuda`） |
@@ -375,7 +391,7 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
-| `UMRS_STEP_EXECUTOR` | — | ステップエグゼキューターバックエンド（`slurm`、`podman`、`compose`） |
+| `UMRS_STEP_EXECUTOR` | — | ステップエグゼキューターバックエンド: `inproc`（未設定時）、`subprocess`、`podman`、`podman-staged`、`pool`、`remote`、`router`、`slurm`、`slurm-remote`。これ以外の名前ではサーバーは起動しません |
 | `UMRS_STEP_EXECUTOR_TIMEOUT` | — | ステップごとのタイムアウト |
 | `UMRS_STEP_IMAGE` | — | ステップのデフォルトコンテナーイメージ |
 | `UMRS_STEP_GPU` | — | ステップの GPU 割り当て |

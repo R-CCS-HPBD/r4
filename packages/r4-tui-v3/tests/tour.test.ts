@@ -6,7 +6,7 @@ import { afterEach, describe, it, expect } from "bun:test";
 import { buildTourLines } from "../src/lib/tour";
 import { localSlashCommands, PROJECT_SUBCOMMANDS, ENDPOINT_SUBCOMMANDS } from "../src/commands/slash";
 import { setTourShell, tourShell } from "../src/lib/tour-shell";
-import { TOUR_CHAPTERS, TOUR_STEPS, tourChapterPosition, tourChapterStart, tourStepAt } from "../src/lib/tour-steps";
+import { TOUR_CHAPTERS, TOUR_STEPS, setTourTrack, tourChapterPosition, tourChapterStart, tourStepAt } from "../src/lib/tour-steps";
 
 function lines() {
   return buildTourLines({
@@ -78,7 +78,18 @@ describe("/tour function map", () => {
 /** The tour speaks for the shell it runs in (2026-12-04): shell2 has no
  * F12, Alt+W, Ctrl+Q, Tab pane focus or Work view. */
 describe("/tour in each shell", () => {
-  afterEach(() => setTourShell("classic"));
+  afterEach(() => {
+    setTourShell("classic");
+    setTourTrack(null);
+  });
+
+  // 2027-01-01 (UX review 2026-12-30, tui-next-rubric-24): the next shell's
+  // bare /tour walks the short first-run tour; these tests read the product
+  // tour, which `/tour <chapter>` selects.
+  const nextShellProductTour = (): void => {
+    setTourShell("next");
+    setTourTrack("full");
+  };
 
   const stepBody = (id: string): string => {
     const index = TOUR_STEPS.findIndex((step) => step.id === id);
@@ -101,7 +112,7 @@ describe("/tour in each shell", () => {
   });
 
   it("next: /help (or ?), no F12, no Alt+W; the graph by /workflow graph", () => {
-    setTourShell("next");
+    nextShellProductTour();
     expect(stepBody("help")).toContain("/help (or ?)");
     expect(stepBody("help")).not.toContain("F12");
     expect(stepBody("pipeline-graph")).not.toContain("Alt+W");
@@ -121,7 +132,7 @@ describe("/tour in each shell", () => {
   });
 
   it("next: the chapter position still counts from the shared step list", () => {
-    setTourShell("next");
+    nextShellProductTour();
     const index = TOUR_STEPS.findIndex((step) => step.id === "help");
     const position = tourChapterPosition(index);
     expect(position.stepInChapter).toBeGreaterThan(0);

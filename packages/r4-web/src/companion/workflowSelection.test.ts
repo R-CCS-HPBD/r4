@@ -60,7 +60,7 @@ describe("workflow selection parameters", () => {
       digest,
     )).toEqual({
       project: "seismic-review",
-      clips: { stems: ["intro"], selection_digest: digest },
+      clips: { refs, selection_digest: digest },
     });
   });
 
@@ -111,7 +111,7 @@ describe("workflow selection parameters", () => {
       .toEqual({ project: "seismic-review", videos: [] });
   });
 
-  test("maps declared stem selections and rejects duplicate stems", () => {
+  test("sends the refs of a stems workflow and rejects duplicate stems", () => {
     const parameters = { project: "seismic-review" };
     const selection: WorkflowSelectionDeclaration = {
       param: "videos",
@@ -131,7 +131,7 @@ describe("workflow selection parameters", () => {
 
     expect(result).toEqual({
       project: "seismic-review",
-      videos: ["intro", "intro.final"],
+      videos: selectedRefs,
     });
     expect(result.videos).not.toBe(selectedRefs);
     expect(() => applyWorkflowSelection(parameters, selection, [
@@ -158,7 +158,7 @@ describe("workflow selection parameters", () => {
     expect(parameters).toEqual({ project: "seismic-review" });
   });
 
-  test("rejects a selection above max_items", () => {
+  test("rejects a selection above max_items, which bounds one run of a chunked one", () => {
     const parameters = { project: "seismic-review" };
     const selection: WorkflowSelectionDeclaration = {
       param: "videos",
@@ -174,6 +174,9 @@ describe("workflow selection parameters", () => {
         "s3://project-media/camera-two/intro.mp4",
       ],
     )).toThrow("selection has 2 items; max_items is 1");
+    const chunked = { ...selection, mode: "chunked" };
+    const refs = ["s3://project-media/one.mp4", "s3://project-media/two.mp4"];
+    expect(applyWorkflowSelection(parameters, chunked, refs).videos).toEqual(refs);
     expect(parameters).toEqual({ project: "seismic-review" });
   });
 

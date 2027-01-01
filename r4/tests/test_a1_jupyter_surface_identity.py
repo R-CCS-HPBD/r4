@@ -32,5 +32,5 @@ def test_jupyter_surfaces_name_umrs_platform(
     magics.load_ipython_extension(Mock())
 
     output = capsys.readouterr().out
-    assert output.splitlines()[0] == "R4 notebook magics loaded for the UMRS platform."
+    assert output.splitlines()[0] == "R4 client magics loaded for the R4 + UMRS platform."
     assert "R4 Platform" not in output

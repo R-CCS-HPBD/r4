@@ -8,6 +8,8 @@ import { forkSession, openCitation, openFile, saveTurn, sendMessage } from '@/li
 import { post } from '@/lib/acp-bridge';
 import { useApp, useAppDispatch, type TranscriptEntry } from '@/state/store';
 import type { ViewCitation } from '@/types/protocol';
+import { RETRY_BUSY_TEXT, RETRY_HINT_TEXT, TAG_FAILED, failureParts, forcesScroll, retryStep } from '@/lib/ask-text';
+import { composerBox } from '@/lib/composer-box';
 
 interface MessageBubbleProps {
   entry: TranscriptEntry;
@@ -42,6 +44,8 @@ function EditButton({ entry, sessionId, turnId }: { entry: TranscriptEntry; sess
       type="button"
       className={`r4-msg-act${editing ? ' r4-msg-act-on' : ''}`}
       title={rewinds ? 'Edit and resend: sending replaces the conversation from here (/rewind cancel keeps it)' : 'Edit in the composer and send again'}
+      aria-label="Edit"
+      aria-pressed={editing}
       onClick={onClick}
     >
       {editing ? '✎ editing' : '✎'}
@@ -55,7 +59,7 @@ function MessageActions({ entry, sessionId, turnId }: { entry: TranscriptEntry; 
     <span className="r4-msg-actions">
       {isUser ? (
         <>
-          <button type="button" className="r4-msg-act" title="Send this message again" onClick={() => sendMessage(entry.text, sessionId)}>
+          <button type="button" className="r4-msg-act" title="Send this message again" aria-label="Retry" onClick={() => sendMessage(entry.text, sessionId)}>
             ↻
           </button>
           <EditButton entry={entry} sessionId={sessionId} turnId={turnId} />
@@ -66,7 +70,7 @@ function MessageActions({ entry, sessionId, turnId }: { entry: TranscriptEntry; 
       {turnId ? (
         <>
           {isUser ? (
-            <button type="button" className="r4-msg-act" title="Fork the session from this turn" onClick={() => forkSession(turnId)}>
+            <button type="button" className="r4-msg-act" title="Fork the session from this turn" aria-label="Fork from here" onClick={() => forkSession(turnId)}>
               ⑂
             </button>
           ) : null}
@@ -74,6 +78,7 @@ function MessageActions({ entry, sessionId, turnId }: { entry: TranscriptEntry; 
             type="button"
             className="r4-msg-act"
             title={isUser ? 'Keep this message in project knowledge' : 'Keep this answer in project knowledge'}
+            aria-label="Save to project knowledge"
             onClick={() => saveTurn(turnId, isUser ? 'prompt' : 'answer')}
           >
             ⬒
@@ -126,6 +131,18 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   );
 }
 
+interface EntryViewProps {
+  entry: TranscriptEntry;
+  sessionId?: string;
+}
+
+/** The mark on a reply that did not finish (not colour alone: a word). */
+const CUT_WORDS = { stopped: 'stopped', failed: 'cut off by an error' } as const;
+
+function CutMark({ how }: { how: TranscriptEntry['interrupted'] }) {
+  return how ? <span className="r4-msg-cut">{CUT_WORDS[how]}</span> : null;
+}
+
 /** A `!cmd` cell (VP-2b). */
 function ShellEntry({ entry }: { entry: TranscriptEntry }) {
   return <pre className={`r4-shell r4-anim-enter${entry.error ? ' r4-shell-error' : ''}`}>{entry.text}</pre>;
@@ -150,16 +167,65 @@ function ThinkingEntry({ entry }: { entry: TranscriptEntry }) {
   );
 }
 
-/** A system/event row. */
-function EventEntry({ entry }: { entry: TranscriptEntry }) {
+/** A failed turn (review 2026-12-30, D6): one sentence, the next step that
+ * exists here, and the raw detail behind a disclosure. */
+/** "Edit and send again": the message goes back into an empty message box,
+ * which takes the keyboard; a box that holds another draft is left as it is
+ * and the row says so (it used to do nothing, silently). */
+function RetryStep({ retryText, sessionId }: { retryText: string; sessionId: string }) {
+  const dispatch = useAppDispatch();
+  const [busy, setBusy] = useState(false);
+  const retry = () => {
+    const box = composerBox();
+    const step = retryStep(box?.value ?? '', retryText);
+    setBusy(step === 'busy');
+    if (step === 'restore') dispatch({ type: 'restoreDraft', sessionId, text: retryText, force: true });
+    else box?.focus();
+  };
   return (
-    <div className={`r4-event r4-anim-enter ${entry.error ? 'r4-event-error' : ''}`} style={{
+    <div className="r4-turn-failed-next">
+      <button type="button" className="r4-btn" onClick={retry}>
+        Edit and send again
+      </button>
+      <span className="r4-turn-failed-hint" role="status">{busy ? RETRY_BUSY_TEXT : RETRY_HINT_TEXT}</span>
+    </div>
+  );
+}
+
+function FailedTurnRow({ entry, sessionId }: EntryViewProps) {
+  const { headline, detail } = failureParts(entry.text);
+  const retryText = entry.retryText;
+  return (
+    <div className="r4-event r4-event-error r4-turn-failed r4-anim-enter" role="alert" data-own-row={entry.id} style={{ ...styles.event, ...styles.eventError }}>
+      <div className="r4-turn-failed-head">{headline}</div>
+      {retryText && sessionId ? <RetryStep retryText={retryText} sessionId={sessionId} /> : null}
+      {detail ? (
+        <details className="r4-turn-failed-detail">
+          <summary>Details</summary>
+          <pre>{detail}</pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+/** A system/event row. */
+function EventEntry({ entry, sessionId }: EntryViewProps) {
+  if (entry.tag === TAG_FAILED) return <FailedTurnRow entry={entry} sessionId={sessionId} />;
+  return (
+    <div className={`r4-event r4-anim-enter ${entry.error ? 'r4-event-error' : ''}`} data-own-row={forcesScroll(entry) ? entry.id : undefined} style={{
       ...styles.event,
       ...(entry.error ? styles.eventError : {}),
     }}>
       {entry.text}
     </div>
   );
+}
+
+/** Rows the transcript can bring into view carry their id: the user's own
+ * messages do (a waiting card shows the message it is about). */
+function ownRowId(entry: TranscriptEntry): number | undefined {
+  return entry.role === 'You' ? entry.id : undefined;
 }
 
 /** A user or assistant message. */
@@ -169,6 +235,9 @@ function ChatMessage({ entry, isStreaming = false, sessionId, turnId, citations 
   return (
     <div
       className={`r4-message r4-anim-enter ${isUser ? 'r4-message-user' : 'r4-message-assistant'}`}
+      // The user's own message is a row the transcript can bring into view
+      // (a waiting card shows the message it is about).
+      data-own-row={ownRowId(entry)}
       style={{
         ...styles.message,
         ...(isUser ? styles.messageUser : styles.messageAssistant),
@@ -176,6 +245,7 @@ function ChatMessage({ entry, isStreaming = false, sessionId, turnId, citations 
     >
       <div style={styles.role}>
         {isUser ? 'You' : 'R4 Agent'}
+        <CutMark how={entry.interrupted} />
         {!isStreaming && <MessageActions entry={entry} sessionId={sessionId} turnId={turnId} />}
       </div>
       {isUser ? (
@@ -190,7 +260,7 @@ function ChatMessage({ entry, isStreaming = false, sessionId, turnId, citations 
   );
 }
 
-type EntryView = typeof ShellEntry;
+type EntryView = (props: EntryViewProps) => React.ReactElement;
 type EntryKindName = TranscriptEntry['kind'];
 
 const ENTRY_VIEWS: Partial<Record<EntryKindName, EntryView>> = {
@@ -202,7 +272,7 @@ const ENTRY_VIEWS: Partial<Record<EntryKindName, EntryView>> = {
 
 const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
   const View = ENTRY_VIEWS[props.entry.kind];
-  return View ? <View entry={props.entry} /> : <ChatMessage {...props} />;
+  return View ? <View entry={props.entry} sessionId={props.sessionId} /> : <ChatMessage {...props} />;
 });
 
 export default MessageBubble;
@@ -250,7 +320,7 @@ function InlineCodeRef({ text, children, className, ...rest }: {
   );
 }
 
-function MarkdownContent({ text, isStreaming }: MarkdownContentProps) {
+export function MarkdownContent({ text, isStreaming }: MarkdownContentProps) {
   return (
     <div className={`r4-markdown ${isStreaming ? 'r4-streaming' : ''}`} style={styles.markdown}>
       <ReactMarkdown

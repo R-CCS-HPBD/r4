@@ -6,14 +6,14 @@
  * runs pipe tables through this structured view instead (chars stay monospace,
  * columns keep meaning).
  */
-import { For } from "solid-js";
+import { For, createMemo } from "solid-js";
 import { palette } from "../themes";
 import { fitCell, tableColumnWidths, type TableBlock as TableModel } from "../lib/markdown-tables";
 
 /** `width`: the column the grid must fit (MarkdownBlock's wrapWidth);
  * absent keeps the legacy per-cell cap only. */
 export function TableBlock(props: { table: TableModel; width?: number }) {
-  const widths = () => tableColumnWidths(props.table, 28, props.width);
+  const widths = createMemo(() => tableColumnWidths(props.table, 28, props.width));
 
   function row(cells: string[]): string {
     return `│ ${cells

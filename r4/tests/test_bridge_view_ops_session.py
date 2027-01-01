@@ -1,6 +1,9 @@
 """The session snapshot of the native view_op emitter (lane UX-V1, task
 v1-03). Reference: the snapshot half of
-packages/r4-console-core/src/project/session.ts.
+packages/r4-console-core/src/project/session.ts, and project/history.ts
+for the earlier messages (2026-12-25: ``history_turns`` moved to
+``view_ops_history``; what it gained is tested in
+``test_bridge_view_ops_parity_2026_12_25.py``).
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from typing import Any
 import pytest
 
 from r4.companion.ui import view_ops
+from r4.companion.ui import view_ops_history as history
 from r4.companion.ui import view_ops_session as session
 from r4.companion.ui.view_ops_state import (
     MAIN_KEY,
@@ -44,10 +48,10 @@ def _result(**session_fields: Any) -> dict[str, Any]:
 
 
 def test_no_messages_no_turns() -> None:
-    assert session.history_turns([], T) == []
-    assert session.history_turns(None, T) == []
-    assert session.history_turns("text", T) == []
-    assert session.history_turns({"role": "user"}, T) == []
+    assert history.history_turns([], T) == []
+    assert history.history_turns(None, T) == []
+    assert history.history_turns("text", T) == []
+    assert history.history_turns({"role": "user"}, T) == []
 
 
 def test_a_user_message_starts_a_turn_and_assistant_messages_are_its_blocks() -> None:
@@ -58,7 +62,7 @@ def test_a_user_message_starts_a_turn_and_assistant_messages_are_its_blocks() ->
         {"role": "user", "content": "second question"},
         {"role": "assistant", "content": "answer"},
     ]
-    turns = session.history_turns(messages, T)
+    turns = history.history_turns(messages, T)
     assert turns == [
         {
             "id": "tA",
@@ -106,24 +110,28 @@ def test_a_user_message_starts_a_turn_and_assistant_messages_are_its_blocks() ->
 
 
 def test_a_history_that_starts_with_the_assistant_gets_a_turn_with_no_user_line() -> None:
-    turns = session.history_turns([{"role": "assistant", "content": "hello"}], T)
+    turns = history.history_turns([{"role": "assistant", "content": "hello"}], T)
     assert len(turns) == 1
     assert turns[0]["id"] == "history-1" and turns[0]["user"] == ""
     assert turns[0]["blocks"][0]["id"] == "history-1:b1"
 
 
 def test_other_roles_empty_answers_and_non_objects_are_skipped() -> None:
+    """2026-12-25 (parity row G16): a ``system`` message is no longer one
+    of the skipped roles (it is a notice of its turn), and a blank answer
+    is skipped as an empty one is."""
     messages = [
         "noise",
-        {"role": "system", "content": "rules"},
+        {"role": "system", "content": ""},
         {"role": "user", "content": "q"},
         {"role": "tool", "content": "raw"},
         {"role": "assistant", "content": ""},
+        {"role": "assistant", "content": " \n\t"},
         {"role": "assistant", "content": None},
         {"role": "assistant", "content": ["list"]},
         None,
     ]
-    turns = session.history_turns(messages, T)
+    turns = history.history_turns(messages, T)
     assert [turn["id"] for turn in turns] == ["history-1"]
     assert turns[0]["blocks"] == []
 
@@ -134,11 +142,11 @@ def test_a_user_message_without_a_turn_id_gets_a_counted_id(metadata: object) ->
         {"role": "user", "content": "a", "metadata": {"turn_id": "t1"}},
         {"role": "user", "content": "b", "metadata": metadata},
     ]
-    assert [turn["id"] for turn in session.history_turns(messages, T)] == ["t1", "history-2"]
+    assert [turn["id"] for turn in history.history_turns(messages, T)] == ["t1", "history-2"]
 
 
 def test_user_content_that_is_not_a_string_is_an_empty_user_line() -> None:
-    assert session.history_turns([{"role": "user", "content": 5}], T)[0]["user"] == ""
+    assert history.history_turns([{"role": "user", "content": 5}], T)[0]["user"] == ""
 
 
 # -- reset_for ---------------------------------------------------------------
@@ -277,7 +285,7 @@ def test_the_messages_become_the_snapshot_turns() -> None:
     result = _result()
     result["messages"] = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
     session.session_reply(p, T, result)
-    assert p.out[0]["turns"] == session.history_turns(result["messages"], T)
+    assert p.out[0]["turns"] == history.history_turns(result["messages"], T)
     assert p.out[0]["turns"][0]["blocks"][0]["body"] == "a"
 
 

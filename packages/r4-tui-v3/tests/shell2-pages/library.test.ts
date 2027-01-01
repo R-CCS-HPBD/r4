@@ -20,7 +20,7 @@ describe("workflowItems", () => {
   it("one row per workflow, sorted by title, with version and sharing", () => {
     expect(workflowItems(WORKFLOWS)).toEqual([
       { id: "workflows:fit-residuals", group: "workflows", title: "fit-residuals", detail: "fit a line to the picks", right: "shared" },
-      { id: "workflows:video-ai@2.0.0", group: "workflows", title: "video-ai", detail: "detect and track · v2.0.0", right: "project" },
+      { id: "workflows:video-ai@2.0.0", group: "workflows", title: "video-ai", detail: "v2.0.0 · detect and track", right: "project" },
     ]);
   });
 
@@ -55,9 +55,10 @@ describe("skillItems", () => {
       ],
     };
     expect(skillItems(reply)).toEqual([
-      { id: "skills:code", group: "skills", title: "code", state: "done", detail: "run code", right: "builtin · 2 tools" },
-      { id: "skills:one", group: "skills", title: "one", state: "done", detail: "", right: "1 tool" },
-      { id: "skills:residual-report", group: "skills", title: "residual-report", state: "waiting", detail: "report", right: "project" },
+      // 2026-12-24 (audit L1): every skill row offers `.` (activate / deactivate).
+      { id: "skills:code", group: "skills", title: "code", state: "done", detail: "run code", right: "builtin · 2 tools", actions: ["toggle"] },
+      { id: "skills:one", group: "skills", title: "one", state: "done", detail: "", right: "1 tool", actions: ["toggle"] },
+      { id: "skills:residual-report", group: "skills", title: "residual-report", state: "waiting", detail: "report", right: "project", actions: ["toggle"] },
     ]);
   });
 
@@ -79,7 +80,8 @@ describe("mcpItems", () => {
     };
     expect(mcpItems(reply)).toEqual([
       { id: "mcp:registry/aaa", group: "mcp", title: "aaa", state: "waiting", detail: "", right: "starting" },
-      { id: "mcp:user-config/files", group: "mcp", title: "files", state: "done", detail: "local files", right: "connected" },
+      // 2026-12-24 (audit L3): only the user's own server can be switched.
+      { id: "mcp:user-config/files", group: "mcp", title: "files", state: "done", detail: "local files", right: "connected", actions: ["toggle"] },
       { id: "mcp:registry/files", group: "mcp", title: "files", state: "failed", detail: "restart it", right: "Error" },
       { id: "mcp:registry/web", group: "mcp", title: "web", state: "stopped", detail: "", right: "connected" },
     ]);
@@ -122,12 +124,11 @@ describe("knowledgeItems", () => {
 describe("libraryItems", () => {
   it("concatenates the groups in order; an undefined reply gives nothing", () => {
     const items = libraryItems({
-      workflows: { workflows: [{ name: "w" }] },
       skills: undefined,
       mcp: { servers: [{ name: "m", status: "ok", source: "s" }] },
       knowledge: { lessons: [{ id: "1", lesson: "l" }] },
     });
-    expect(items.map((one) => one.id)).toEqual(["workflows:w", "mcp:s/m", "knowledge:lesson:1"]);
+    expect(items.map((one) => one.id)).toEqual(["mcp:s/m", "knowledge:lesson:1"]);
     expect(libraryItems({})).toEqual([]);
   });
 });

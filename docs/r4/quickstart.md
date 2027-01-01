@@ -31,20 +31,21 @@ need these optional session capabilities.
 `r4 auth login` saves the Gateway URL, authenticates, and materialises a local
 profile in a single command.
 
-**API-key / JWT deployments** — **this is the typical path for dev/HPC deployments**:
+Where the gateway names a login service, log in once in the browser, for every site
+of your institution:
+
+```bash
+r4 auth login --gateway-url https://<gateway-host>/<site>
+```
+
+**API-key / JWT deployments**, with a token from your administrator:
 
 ```bash
 r4 auth login --gateway-url https://<gateway-host> --project <project-id> --api-key <YOUR_TOKEN>
 ```
 
-Preferred shared-deployment flow with OIDC:
-
-```bash
-export R4_OIDC_ISSUER="https://<your-okta-domain>/oauth2/default"
-export R4_OIDC_CLIENT_ID="<public-client-id>"
-
-r4 auth login --gateway-url https://<gateway-host> --project <project-id> --oidc
-```
+The [authentication chapter](../user-manual/03-authentication.md) describes these and
+the other ways: a security key, and OIDC without a login service.
 
 When the token is a JWT, `r4 auth login` automatically extracts and displays
 your username, project, and expiry (for UX only — the server re-validates on
@@ -226,7 +227,9 @@ which r4
 expired, or signed for the wrong Gateway. Use the account-specific check before
 debugging endpoints or models.
 
-Fix:
+Fix, when you logged in in the browser: `r4 auth status` names the command to run.
+
+Fix, when you use a token:
 1. Generate a fresh token on the UMRS server:
    ```bash
    umrs-server admin token generate-jwt --user <your-username> --project <project-id>
@@ -248,6 +251,8 @@ Fix:
 The login commands are `r4 login` (primary) or `r4 auth login` (alias).
 
 ### OIDC variables missing
+
+Only a login with `--oidc` at a gateway that names no login service needs them.
 
 ```bash
 echo "$R4_OIDC_ISSUER"

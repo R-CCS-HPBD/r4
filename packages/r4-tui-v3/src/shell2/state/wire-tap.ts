@@ -47,6 +47,8 @@ export interface BridgePort {
 const CHANNEL_KEYS: Readonly<Record<string, string>> = {
   event: "event",
   project_job_event: "project_job_event",
+  // 2026-12-24 (audit G11, WJ-14): a watched job or run that ended.
+  job_notification: "job_notification",
   team_event: "team_event",
   search_server_event: "search_server_event",
   worktree_event: "worktree_event",

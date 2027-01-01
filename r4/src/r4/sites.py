@@ -80,6 +80,8 @@ class SiteRow:
     # Absent or not a real boolean reads False: never assume consent.
     personal: bool = False
     consent: bool = False
+    # What the person has to do before this site gives a token (ADR-137).
+    next_step: Optional[str] = None
 
     @property
     def declared(self) -> bool:
@@ -91,6 +93,8 @@ class SiteRow:
         Eligible needs an active account row (plan §3.3): ``unknown`` (the
         site could not read its user store) is refused too, never assumed.
         """
+        if self.next_step:
+            return self.next_step
         if self.error:
             return f"{'error' if self.healthy else 'unreachable'}: {self.error}"
         if not self.declared:
@@ -102,7 +106,7 @@ class SiteRow:
     @property
     def selectable(self) -> bool:
         if self.home:
-            return not self.error
+            return not (self.error or self.next_step)
         return self.refusal() is None
 
     def to_dict(self) -> dict[str, Any]:
@@ -219,7 +223,13 @@ def probe_site(
     source: Any, base: Any, *, home: bool = False, timeout: float = PROBE_TIMEOUT_SEC
 ) -> SiteRow:
     """Probe one platform source: readiness, then ``sites/me``."""
+    from .login_service import account_step
+
     row = SiteRow(site=source.name, source=source.name, url=str(source.url or ""), home=home)
+    row.next_step = account_step(getattr(source, "account_state", None))
+    if row.next_step:
+        row.account = str(source.account_state)
+        return row
     try:
         client = _client_for(source, base)
         row.healthy = bool(client.readiness().get("ready"))
@@ -295,11 +305,15 @@ def clear_cache() -> None:
 
 
 def _cache_key(source: Any) -> tuple[str, str, str]:
-    """Name, URL and a digest of the credential: a fixed key re-probes."""
+    """Name, URL and a digest of the credential: a fixed key re-probes. A site
+    login counts by its user, because its token changes every hour."""
+    from .site_tokens import login_user
     from .source_context import credential_for
 
     try:
-        key = str(credential_for(source) or "")
+        user = login_user(getattr(source, "login_profile", None))
+        state = getattr(source, "account_state", None)
+        key = f"{user} {state}" if user else str(credential_for(source) or "")
     except Exception:  # noqa: BLE001 — no readable key is its own cache line
         key = ""
     digest = hashlib.sha256(key.encode()).hexdigest()[:16] if key else ""
@@ -399,6 +413,8 @@ def describe(row: SiteRow) -> str:
     name = f"{row.source} (home)" if row.home else row.source
     if row.error and not row.healthy:
         return f"- {name}: unreachable: {row.error}; not selectable"
+    if row.next_step:
+        return f"- {name}: account={row.account}; NOT SELECTABLE ({row.next_step})"
     state = "healthy" if row.healthy else "not ready"
     parts = [
         state,

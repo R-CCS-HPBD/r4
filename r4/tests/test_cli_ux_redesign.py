@@ -199,7 +199,7 @@ class TestAdminGroup:
 
         children = _build_admin_children()
         names = {c.name for c in children}
-        assert names == {"analytics", "trace"}
+        assert names == {"analytics", "trace", "security"}
 
 
 # ---------------------------------------------------------------------------

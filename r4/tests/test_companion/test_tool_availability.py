@@ -53,6 +53,15 @@ def _no_search_backend(monkeypatch):
     monkeypatch.delenv("R4_WEB_SEARCH_URL", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_wired_callbacks(monkeypatch):
+    """A session built by an earlier test leaves its callbacks in the process."""
+    from r4.agent import tools as agent_tools
+
+    monkeypatch.setattr(agent_tools, "_tool_search_fn", None)
+    monkeypatch.setattr(agent_tools, "_web_search_fn", None)
+
+
 def test_unwired_callbacks_are_unavailable() -> None:
     # tool_search needs a session to wire its catalog callback; web_search a
     # callback or a configured SearXNG instance (R4_WEB_SEARCH_URL).

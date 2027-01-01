@@ -20,7 +20,7 @@ import {
   rowText,
   welcomeLines,
 } from "../../src/render";
-import { Log, idleNew, idleNewBrand } from "./fixtures";
+import { Log, T0, idleNew, idleNewBrand } from "./fixtures";
 
 const BLOCK_TOP = "██████╗ ██╗  ██╗";
 const ASCII_ROW = "|  _ \\| || |";
@@ -137,4 +137,14 @@ describe("the /statusline footer segment", () => {
   test("a toast wins over the statusline", () => {
     expect(footer(80, { statusline: "hi", toast: "saved" })).not.toContain(" · hi");
   });
+});
+
+// 2026-12-25: a recent title was cut at 28 columns on every width.
+test("a recent session's title is whole where the row has room for it", () => {
+  const title = "compare the residuals of the two velocity models";
+  const recent = [{ title, state: "done" as const, detail: "3 turns", at: T0 - 60_000 }];
+  expect(welcome(120, { height: 40, recent })).toContain(title);
+  const narrow = welcome(60, { height: 40, recent });
+  expect(narrow).toContain("compare the residuals of the");
+  expect(narrow).toContain("3 turns");
 });

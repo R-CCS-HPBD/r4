@@ -43,6 +43,7 @@ def launch(
     fs_root: str | None = None,
     allow_all_tools: bool = False,
     mode: str | None = None,
+    effort: str | None = None,
     **kwargs,
 ) -> None:
     """Launch the companion interactive UI.
@@ -62,6 +63,7 @@ def launch(
             system=system,
             allow_all_tools=allow_all_tools,
             mode=mode,
+            effort=effort,
         )
         return
 
@@ -138,6 +140,7 @@ def _launch_headless(
     system: str | None,
     allow_all_tools: bool = False,
     mode: str | None = None,
+    effort: str | None = None,
 ) -> None:
     """Run a single headless Companion turn (``r4 -p`` golden path) and print
     its answer. The turn itself is :func:`run_headless_turn`, which
@@ -151,8 +154,20 @@ def _launch_headless(
         system=system,
         allow_all_tools=allow_all_tools,
         mode=mode,
+        before_send=None if effort is None else lambda session: _set_effort(session, effort),
     )
     print(answer)
+
+
+def _set_effort(session: Any, effort: str) -> None:
+    """``r4 -p --effort`` on the opened session, whose model is settled;
+    a refusal ends the run before the prompt is sent (ADR-129 D-3, D-5)."""
+    from ...model_effort import settle
+
+    agent = session.agent
+    agent.reasoning_effort, notice = settle(session.client, agent._effective_model() or "", effort)
+    if notice:
+        _stderr(f"effort: {notice}")
 
 
 def run_headless_turn(
@@ -190,15 +205,19 @@ def run_headless_turn(
     settled and before the prompt is sent: the worker enters its worktree and
     adds its deny rules there (ADR-120 D-1)."""
     from ..session_store import CompanionSessionStore
+    from ..tool_selection import CODING_TOOLS
     from .repl import open_cli_session
 
     session = open_cli_session(
         client, name="Headless", session_id=session_id, model=model, skill=skill, system=system
     )
     stored = _metadata_snapshot(session)
-    _apply_headless_mode(session, allow_all_tools=allow_all_tools, mode=mode)
+    applied = _apply_headless_mode(session, allow_all_tools=allow_all_tools, mode=mode)
     turn_only = _changed_keys(stored, _metadata_snapshot(session))
     _settle_headless_surroundings(session, client, sandbox)
+    if applied == "autopilot":  # --yolo or --mode autopilot
+        # Nobody can answer "I have no shell here" in an unattended run.
+        session.agent.needed_tools = CODING_TOOLS
     if before_send is not None:
         before_send(session)
     response = session.send(prompt)

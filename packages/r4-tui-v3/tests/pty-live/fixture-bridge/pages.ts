@@ -34,6 +34,30 @@ function workflowList(): Json {
   };
 }
 
+/** The registered package of `PAGES_WORKFLOW` (2026-12-25): one whole file,
+ * one the server cut, and a cut file list. */
+function workflowPackage(params: Json): Json {
+  if (String(params.workflow_name ?? "") !== PAGES_WORKFLOW) throw new Error("workflow.not_found");
+  return {
+    workflow_name: PAGES_WORKFLOW,
+    version: "1.2.0",
+    versions: ["1.2.0"],
+    user_id: "fixture",
+    scope: "project",
+    steps: [{ name: "fit" }],
+    files: [
+      { path: "steps/fit.py", bytes: 38, lines: 2, content: "import numpy\nprint('fixture fit done')\n", truncated: false },
+      { path: "steps/big.py", bytes: 81_920, lines: 2, content: "a = 1\nb = 2", truncated: true },
+    ],
+    files_truncated: true,
+  };
+}
+
+/** workflow.export: names a path, writes nothing. */
+function workflowExport(params: Json): Json {
+  return { ok: true, workflow_name: String(params.workflow_name ?? ""), path: "/fixture/fit-residuals_1.2.0.zip", files: 3, excluded: 1 };
+}
+
 function workflowDescribe(params: Json): Json {
   return {
     status: "ok",
@@ -127,6 +151,8 @@ export function pageHandlers(snapshot: () => unknown, hooks: PageScenarioHooks =
     get_event_log: eventLog,
     "workflow.list": workflowList,
     workflow_describe: workflowDescribe,
+    "workflow.package": workflowPackage,
+    "workflow.export": workflowExport,
     "workflow.run": workflowRun,
     list_mcp_servers: () => ({
       servers: [{ name: "docs-search", source: "local", enabled: true, status: "connected", description: "search the docs" }],

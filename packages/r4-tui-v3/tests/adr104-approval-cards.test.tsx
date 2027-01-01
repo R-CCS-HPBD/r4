@@ -21,7 +21,7 @@ import {
 import { agentActions, agentRuntime } from "../src/stores/agent-runtime";
 import { runClaim } from "../src/keymap/key-claims";
 import { TURN_TRANSIENT_FIELDS } from "../src/tabs/chat-tab-store";
-import { approvalOptionsOf, decisionForKey } from "../src/lib/approval-options";
+import { approvalKeyAction, approvalOptionsOf, decisionForKey } from "../src/lib/approval-options";
 import "../src/keymap/store-claims";
 
 type Answer = { id: unknown; decision: string; extra?: unknown };
@@ -76,7 +76,11 @@ describe("no auto-answer (defect 5)", () => {
 
   it("after `always` a repeat ask the companion still sends shows a card too", () => {
     handleApprovalRequest(ask(1));
-    expect(dispatchToolApprovalKey("a")).toBe(true);
+    // UX review 2026-12-30 (D1): `a` alone is not an answer (the card marks
+    // the row and Enter confirms it); the answer itself is `always`.
+    expect(dispatchToolApprovalKey("a")).toBe(false);
+    expect(bridge.answered).toEqual([]);
+    expect(respondToolApproval("always")).toBe(true);
     handleApprovalRequest(ask(2));
     expect(workspace.toolApproval?.id).toBe(2);
     expect(bridge.answered).toEqual([{ id: 1, decision: "always" }]);
@@ -171,9 +175,11 @@ describe("options (D-3)", () => {
     const setup = await testRender(() => <ToolApprovalOverlay />, { width: 160, height: 40 });
     await setup.renderOnce();
     const frame = setup.captureCharFrame();
-    expect(frame).toContain("y/Enter allow once");
-    expect(frame).not.toContain("a always this session");
-    expect(frame).not.toContain("p always this project");
+    expect(frame).toContain("[y] Allow once");
+    expect(frame).toContain("[n] Reject with feedback");
+    expect(frame).toContain("[r/Esc] Reject");
+    expect(frame).not.toContain("Always this session");
+    expect(frame).not.toContain("always this project");
     setup.renderer.destroy();
   });
 
@@ -184,8 +190,10 @@ describe("options (D-3)", () => {
     const setup = await testRender(() => <ToolApprovalOverlay />, { width: 200, height: 40 });
     await setup.renderOnce();
     const frame = setup.captureCharFrame();
-    expect(frame).toContain("a always this session");
-    expect(frame).toContain("[A]lways");
+    expect(frame).toContain("[a then Enter] Always this session");
+    // The narrowest answer is the marked one (D1).
+    expect(frame).toContain("> [y] Allow once");
+    expect(frame).not.toContain("> [a then Enter]");
     expect(frame).not.toContain("always this project");
     expect(frame).not.toContain("[P]roject");
     setup.renderer.destroy();
@@ -213,14 +221,25 @@ describe("options (D-3)", () => {
 
   it("keys map to the wire words", () => {
     const all = approvalOptionsOf({});
+    // UX review 2026-12-30 (D1): Enter and `a` are not single-key answers
+    // any more: Enter answers the marked row and `a` only marks "always".
     expect(["y", "return", "a", "p", "r", "escape", "n"].map((k) => decisionForKey(k, all))).toEqual([
       "once",
-      "once",
-      "always",
+      null,
+      null,
       null,
       "reject",
       "reject",
       null,
     ]);
+    const ctx = { selected: "once" as const, guarded: false, printable: true };
+    expect(approvalKeyAction("return", all, { ...ctx, printable: false })).toEqual({ kind: "answer", decision: "once" });
+    expect(approvalKeyAction("a", all, ctx)).toEqual({ kind: "select", row: "always" });
+    expect(approvalKeyAction("return", all, { ...ctx, selected: "always", printable: false })).toEqual({
+      kind: "answer",
+      decision: "always",
+    });
+    expect(approvalKeyAction("n", all, ctx)).toEqual({ kind: "feedback" });
+    expect(approvalKeyAction("p", all, ctx)).toEqual({ kind: "text" });
   });
 });

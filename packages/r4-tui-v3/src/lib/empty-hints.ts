@@ -1,10 +1,12 @@
 /** Short copy for live CLI mode when panels have no backend data yet. */
 
 export const WORKFLOW_EMPTY =
-  "No RC1 pipeline yet. /project import → init → plan → run (nodes appear as jobs run).";
+  "No pipeline yet. /project import → init → plan → run (nodes appear as jobs run).";
+
+export const LOOP_DEMO_NOTE = "Local demo: nothing here runs on the platform.";
 
 export const LOOP_EMPTY =
-  "This Workflow builder is a local compositional demo (not RC1). For live research: Mission Control [R]un demo or /project run <id> --simulate --approve";
+  "This builder assembles a sample workflow on this machine; nothing is submitted. Registered workflows: /workflow list, and the Work pane (/work).";
 
 export const STRATEGY_EMPTY =
   "Strategy needs a plan. Run /project plan <id> <goal> (add knowledge first with /rag upload <file>).";
@@ -44,4 +46,4 @@ export const PLAN_EMPTY =
   "No plan in poll — /project plan <id> <goal> then wait for job refresh.";
 
 export const LOOP_POLL_EMPTY =
-  "No RC1 loop snapshot in poll — start via Research [R]un demo or /project run.";
+  "No loop snapshot yet — start via Research [R]un demo or /project run.";

@@ -185,3 +185,44 @@ export function buildApprovalPreview(payload: PendingApprovalPayload): ApprovalP
   const route = PREVIEW_ROUTES.find(([pattern]) => pattern.test(tool));
   return route ? route[1](payload) : detailPreview(payload);
 }
+
+/** How much of a scrolled command has been on screen (UX review
+ * 2026-12-30, rubric-13): the rows in view now and the rows never shown. */
+export interface PreviewRead {
+  /** 1-based first and last row in view. */
+  first: number;
+  last: number;
+  total: number;
+  /** The furthest row ever shown (carried from call to call). */
+  seen: number;
+  /** Rows never on screen: total − seen. */
+  unread: number;
+}
+
+/** Fold one measurement of the scroll box into the read state. */
+export function previewRead(scrollTop: number, viewRows: number, total: number, seenBefore = 0): PreviewRead {
+  const top = Math.max(0, Math.min(Math.round(scrollTop), Math.max(0, total - 1)));
+  const last = Math.min(total, top + Math.max(1, Math.round(viewRows)));
+  const seen = Math.min(total, Math.max(seenBefore, last));
+  return { first: total === 0 ? 0 : top + 1, last, total, seen, unread: total - seen };
+}
+
+/** The marker row under a scrolled command: where the view is and what is
+ * still unread. It changes as the person scrolls. */
+export function previewMarker(read: PreviewRead): string {
+  const where = `rows ${read.first}\u2013${read.last} of ${read.total}`;
+  if (read.unread > 0) return `\u25bc ${where} \u00b7 ${read.unread} not shown yet: PgDn or wheel, read every row before approving`;
+  return `${where} \u00b7 every row has been shown (PgUp/PgDn or wheel to reread)`;
+}
+
+/** One line naming what a card asked about, for the transcript record:
+ * the first row ("$ make test", "path src/a.py"), and for a command how
+ * many more rows it had. */
+export function approvalSubject(payload: PendingApprovalPayload): string {
+  const rows = buildApprovalPreview(payload);
+  const first = rows[0];
+  if (!first) return "";
+  const more = first.label === "$" ? rows.length - 1 : 0;
+  const head = `${first.label} ${first.text}`.trim();
+  return more > 0 ? `${head} (+${more} more ${more === 1 ? "row" : "rows"})` : head;
+}

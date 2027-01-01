@@ -118,7 +118,10 @@ class HybridRuntime:
     def list_loops(self, project_id: Optional[str] = None) -> List[LoopState]:
         loops = list(self._local.list_loops(project_id))
         if self._umrs is not None:
-            loops.extend(self._umrs.list_loops(project_id))
+            remote_loops = self._umrs.list_loops(project_id)
+            if project_id:
+                remote_loops = [loop for loop in remote_loops if loop.project_id == project_id]
+            loops.extend(remote_loops)
         return loops
 
     def list_approvals(self, loop_id: Optional[str] = None) -> List[Dict[str, Any]]:

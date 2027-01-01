@@ -530,7 +530,7 @@ class PlanRun(EngineRun):
             "concurrency": self._concurrency(),
             "budget": self._budget,
             "journal": JOURNAL_LABEL,
-            "replayable": sum(1 for record in self._memo.values() if record.get("ok")),
+            "replayable": sum(1 for record in self._memo.values() if _replays(record)),
             "durable": self._journal.report(),
             "warnings": [f"{w.field}: {w.message}" for w in self._plan.warnings],
         }
@@ -1196,7 +1196,7 @@ class PlanRun(EngineRun):
         """Replay a journalled ok result, or refuse, or run one governed turn."""
         request = self._request(call)
         record = self._memo.get(request.call_key)
-        if self._cancel_reason is None and record and record.get("ok"):
+        if self._cancel_reason is None and record and _replays(record):
             return self._replay(call, request, record)
         reason = self._refusal()
         if reason is None:
@@ -1362,6 +1362,9 @@ class PlanRun(EngineRun):
         }
         if call.isolation != "none":
             keyed["isolation"] = call.isolation  # where its effects land (slice 5)
+        effort = profile.get("reasoning_effort")
+        if effort or self._plan.lead_effort:  # ADR-129; unset keeps the older keys
+            keyed["reasoning_effort"] = effort or self._plan.lead_effort
         key = canonical_hash(keyed)
         return AgentTurnRequest(
             call_key=key,
@@ -1374,6 +1377,7 @@ class PlanRun(EngineRun):
             max_tool_rounds=int(profile["max_tool_rounds"]),
             taint_in=call.taint[:MAX_TAINT_IN],
             metadata=self._metadata(call),
+            reasoning_effort=effort,
         )
 
     def _metadata(self, call: _Call) -> dict[str, Any]:
@@ -1852,23 +1856,46 @@ def _service_workflow_runner(
         permission_manager = getattr(agents, "_parent", None)
     if client is None:
         return None
-    return _client_workflow_runner(client, permission_manager)
+    acting = getattr(agents, "acting_as_agent", contextlib.nullcontext)
+    commit = getattr(agents, "commit_plan", _commit_plan)
+    return _client_workflow_runner(client, permission_manager, acting, commit)
 
 
-def _client_workflow_runner(client: Any, permission_manager: Any) -> WorkflowRunner:
-    """Adapt the existing workflows client; never construct a transport."""
+def _commit_plan(
+    send: Callable[..., Any], signed: dict[str, Any], digest: str, *, human: bool
+) -> Any:
+    """A commit with no approval to give: flagged ``auto`` without a person."""
+    return send(signed=signed, digest=digest, auto=not human)
+
+
+def _client_workflow_runner(
+    client: Any,
+    permission_manager: Any,
+    acting: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext,
+    commit: Callable[..., Any] = _commit_plan,
+) -> WorkflowRunner:
+    """Adapt the existing workflows client; never construct a transport. The
+    plan and its commit run inside ``acting``: the broker's mark of an
+    agent's run. ``commit`` is the broker's too (``r4.plan_approval.commit``):
+    it sends a person's yes to an agent's plan as their approval."""
 
     def run(
         name: str, *, parameters: dict[str, Any], input_files: list[Any], version: str | None
     ) -> dict[str, Any]:
-        plan = client.workflows.plan(
-            workflow_name=name, parameters=parameters, input_files=input_files, version=version
-        )
-        signed, digest = _signed_plan(plan)
-        human = _take_workflow_approval(permission_manager, digest)
-        committed: dict[str, Any] = client.workflows.commit(
-            workflow_name=name, signed=signed, digest=digest, auto=not human
-        )
+        # Planned and committed as the agent's (ADR-139 D-1: UMRS refuses a
+        # commit by another asker than the plan's); a person's yes to the
+        # card goes as their approval of this plan.
+        with acting():
+            plan = client.workflows.plan(
+                workflow_name=name, parameters=parameters, input_files=input_files, version=version
+            )
+            signed, digest = _signed_plan(plan)
+            human = _take_workflow_approval(permission_manager, digest)
+
+            def send(**body: Any) -> Any:
+                return client.workflows.commit(workflow_name=name, **body)
+
+            committed: dict[str, Any] = commit(send, signed, digest, human=human)
         return committed
 
     return run
@@ -2122,7 +2149,18 @@ def _record(
         # the query and each numbered passage's handle — so a result names
         # the passages it was grounded on, replayed or live.
         "retrieval": [dict(ref) for ref in (result.retrieval or ())[:MAX_RETRIEVAL_REFS]],
+        **_replay_mark(result),
     }
+
+
+def _replay_mark(result: AgentTurnResult) -> dict[str, Any]:
+    """Written only on a record that must not replay (ADR-129)."""
+    return {} if result.replay else {"replay": False}
+
+
+def _replays(record: dict[str, Any]) -> bool:
+    """An ok record stands for its call, unless the turn said it does not."""
+    return bool(record.get("ok")) and record.get("replay") is not False
 
 
 def _merge_counted(*groups: Iterable[Any], limit: int) -> tuple[Taint, int]:

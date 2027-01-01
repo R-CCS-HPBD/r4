@@ -278,3 +278,23 @@ describe("shell2 real owner inventory pagination", () => {
     expect(runtime.view().tasks.order).toEqual([]);
   });
 });
+
+describe("which lists were read whole (2026-12-25)", () => {
+  it("each answered list; not a refused one, nor a page whose rest did not come", async () => {
+    let cut = true;
+    const { runtime } = await makeRuntime({
+      "workflow.executions.list": () => workflowPage([run("ex-1", "job-1")], cut ? "again" : null),
+      "jobs.durable.list": () => jobPage([]),
+      "loops.list": () => {
+        if (cut) throw new Error("503");
+        return { loops: [] };
+      },
+    });
+    expect([...runtime.listed()]).toEqual([]);
+    await runtime.pollTasks();
+    expect([...runtime.listed()].sort()).toEqual(["jobs.durable.list", "team.runs", "teamup.list"]);
+    cut = false;
+    await runtime.pollTasks();
+    expect([...runtime.listed()].sort()).toEqual(["jobs.durable.list", "loops.list", "team.runs", "teamup.list", "workflow.executions.list"]);
+  });
+});

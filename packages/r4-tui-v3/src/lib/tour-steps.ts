@@ -59,7 +59,8 @@ export interface TourStep {
   title: string;
   /** Two to four short lines, plain words. */
   body: string[];
-  /** Slash line handed to the composer (Enter runs it there). */
+  /** Slash line handed to the composer (Enter runs it there). In the
+   * first-run tour it may be a question for the agent instead. */
   command?: string;
   /** When set, the user types the tail themselves (an id, a path…). */
   commandHint?: string;
@@ -567,8 +568,110 @@ export const TOUR_STEPS: TourStep[] = [
   ...DONE_STEPS,
 ];
 
+/**
+ * The first-run tour of the next shell (UX review 2026-12-30,
+ * tui-next-rubric-24): `New here? /tour` opened `step 1 of 43`, whose first
+ * sentences were about R4 and UMRS, not about anything to do. These few
+ * steps are what a researcher does first, in the words the screen uses
+ * (`composer/slash-order.ts` FIRST_ACTIONS); the first one is an action.
+ * The product tour above stays whole and is reached by chapter (`/tour
+ * project`, `/tour full`). Each body line is one whole sentence or two, so
+ * the box wraps it once at any width.
+ */
+export const FIRST_TOUR_TITLE = "First steps";
+
+export const FIRST_STEPS: TourStep[] = [
+  {
+    id: "first-ask",
+    chapter: "start",
+    title: "Ask R4 something",
+    body: [
+      "Type what you want to know and press Enter: R4 reads your files and answers here.",
+      "Enter now puts a first question in the message box; change it or send it as it is.",
+    ],
+    command: "What is in this folder, and what could I do with it?",
+  },
+  {
+    id: "first-approve",
+    chapter: "start",
+    title: "R4 asks before it changes anything",
+    body: [
+      "Reading runs without a question. Before a command runs or a file changes, a card asks you.",
+      "Answer with its number, or ↑↓ and Enter. /mode says who approves what; Shift+Tab changes it.",
+    ],
+    command: "/mode",
+  },
+  {
+    id: "first-run",
+    chapter: "start",
+    title: "Run a workflow",
+    body: [
+      "/run lists the workflows you may run. Pick one and fill in its form.",
+      "Nothing starts until you confirm the form.",
+    ],
+    command: "/run",
+  },
+  {
+    id: "first-tasks",
+    chapter: "start",
+    title: "See what is running",
+    body: [
+      "^T (or /tasks) lists what is running and what has run: agents, workflow runs, jobs.",
+      "Enter opens a row, Esc comes back to the chat.",
+    ],
+    command: "/tasks",
+  },
+  {
+    id: "first-more",
+    chapter: "start",
+    title: "Where to go from here",
+    body: [
+      "? lists the keys and every command. ^K lists your sessions. /status says who is signed in.",
+      "The full tour goes on by chapter: /tour project, /tour data, /tour run, /tour models, /tour hpc.",
+      "/tour map lists every chapter; /tour full starts the full tour at its first step.",
+    ],
+    command: "/help",
+  },
+];
+
+/** Which list the wizard walks: the product tour, or the first-run tour. */
+export type TourTrack = "full" | "first";
+
+let chosenTrack: TourTrack | null = null;
+
+/** Choose the list; null: the shell's own (next: first-run, classic: full). */
+export function setTourTrack(next: TourTrack | null): void {
+  chosenTrack = next;
+}
+
+export function tourTrack(): TourTrack {
+  return chosenTrack ?? (tourShell() === "next" ? "first" : "full");
+}
+
+function trackSteps(): TourStep[] {
+  return tourTrack() === "first" ? FIRST_STEPS : TOUR_STEPS;
+}
+
+/** The steps of the list the wizard walks now. */
 export function tourStepCount(): number {
-  return TOUR_STEPS.length;
+  return trackSteps().length;
+}
+
+/** A step's body as paragraphs to wrap once: a line that ends inside a
+ * sentence is joined with the next. The product tour's lines are broken
+ * near 76 columns; wrapped again at a narrower box they read `It builds /
+ * project knowledge and / guides research.` (tui-next-rubric-24). A line
+ * that ends a sentence (`.`, `:`, `?`, `!`, `)`) ends its paragraph, so a
+ * list of one-line items stays a list. */
+export function tourParagraphs(body: readonly string[]): string[] {
+  const out: string[] = [];
+  let open = false;
+  for (const line of body) {
+    if (open) out[out.length - 1] = `${out[out.length - 1]} ${line}`;
+    else out.push(line);
+    open = !/[.:?!)]$/.test(line.trim());
+  }
+  return out;
 }
 
 /** Lines that name a key only the classic shell has, as shell2 says them
@@ -586,17 +689,25 @@ function forShell(step: TourStep): TourStep {
 }
 
 function rawStepAt(index: number): TourStep {
-  const clamped = Math.max(0, Math.min(TOUR_STEPS.length - 1, index));
-  return TOUR_STEPS[clamped]!;
+  const steps = trackSteps();
+  const clamped = Math.max(0, Math.min(steps.length - 1, index));
+  return steps[clamped]!;
 }
 
 export function tourStepAt(index: number): TourStep {
   return forShell(rawStepAt(index));
 }
 
-/** Index of a chapter's first step, or -1 for an unknown chapter id. */
+/** Index of a chapter's first step in the product tour, or -1 for an
+ * unknown chapter id. */
 export function tourChapterStart(chapterId: string): number {
   return TOUR_STEPS.findIndex((step) => step.chapter === chapterId);
+}
+
+/** The first-run tour is one unnumbered chapter (`number` 0). */
+function firstTourPosition(index: number): { number: number; title: string; stepInChapter: number; stepsInChapter: number } {
+  const at = Math.max(0, Math.min(FIRST_STEPS.length - 1, index));
+  return { number: 0, title: FIRST_TOUR_TITLE, stepInChapter: at + 1, stepsInChapter: FIRST_STEPS.length };
 }
 
 /** Where a step sits: its chapter's number and title, and its place inside it. */
@@ -606,6 +717,7 @@ export function tourChapterPosition(index: number): {
   stepInChapter: number;
   stepsInChapter: number;
 } {
+  if (tourTrack() === "first") return firstTourPosition(index);
   const step = rawStepAt(index);
   const at = TOUR_CHAPTERS.findIndex((chapter) => chapter.id === step.chapter);
   const first = tourChapterStart(step.chapter);
@@ -627,6 +739,7 @@ export function tourChapterLines(): string[] {
 
 /** Progress bar, one cell per chapter: behind ■, current ▶, ahead □. */
 export function tourProgressBar(index: number): string {
+  if (tourTrack() === "first") return "";
   const current = tourChapterPosition(index).number - 1;
   return TOUR_CHAPTERS.map((_, i) => (i < current ? "■" : i === current ? "▶" : "□")).join("");
 }

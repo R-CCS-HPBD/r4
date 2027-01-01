@@ -14,6 +14,7 @@ const PLACEHOLDER_RE = /^Session \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 export function tabTitle(name: string, mark: TabMark): string {
   const clean = name.trim() && !PLACEHOLDER_RE.test(name.trim()) ? name.trim() : "R4 chat";
-  const cut = clean.length > TAB_TITLE_MAX ? `${clean.slice(0, TAB_TITLE_MAX - 1)}…` : clean;
+  const characters = Array.from(clean);
+  const cut = characters.length > TAB_TITLE_MAX ? `${characters.slice(0, TAB_TITLE_MAX - 1).join("")}…` : clean;
   return mark ? `${mark} ${cut}` : cut;
 }

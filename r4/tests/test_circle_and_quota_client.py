@@ -113,3 +113,78 @@ class TestCircleCLI:
         src = inspect.getsource(mod.cmd_circle)
         for verb in handles:
             assert f'"{verb}"' in src
+
+
+class TestQuotaCLI:
+    _POLES = {
+        "user_id": "alice",
+        "cpu_process": {"current": 1, "limit": 4},
+        "disk_bytes": {"current": 10, "limit": 100},
+    }
+
+    def _print(self, answer, capsys):
+        from argparse import Namespace
+
+        from r4._cli.quota import QuotaCommand
+
+        client = MagicMock()
+        client.return_value.quota_units.return_value = answer
+        with patch("r4._cli._helpers._preflight_check"), patch("r4.client.Client", client):
+            assert QuotaCommand().handle(Namespace(as_json=False)) == 0
+        return capsys.readouterr().out
+
+    def test_the_bytes_open_uploads_hold_are_shown(self, capsys):
+        out = self._print({**self._POLES, "disk_reserved_bytes": 30}, capsys)
+        assert "disk bytes:     10/100" in out
+        assert "disk reserved:  30 (open uploads" in out
+
+    def test_an_older_server_sends_no_reservation(self, capsys):
+        assert "reserved" not in self._print(self._POLES, capsys)
+
+    def test_zero_limits_are_not_uncapped(self, capsys):
+        out = self._print(
+            {
+                **self._POLES,
+                "cpu_process": {"current": 0, "limit": 0},
+                "disk_bytes": {"current": 0, "limit": 0},
+            },
+            capsys,
+        )
+        assert "cpu processes:  0/0" in out
+        assert "disk bytes:     0/0" in out
+        assert "(uncapped)" not in out
+
+        uncapped = self._print(
+            {**self._POLES, "cpu_process": {"current": 0, "limit": None}}, capsys
+        )
+        assert "cpu processes:  0 (uncapped)" in uncapped
+        assert "disk bytes:     10/100" in uncapped
+
+    def test_token_and_estimated_usd_budget_poles_are_shown(self, capsys):
+        out = self._print(
+            {
+                **self._POLES,
+                "sessions": {"current": 2, "limit": 4},
+                "tokens_today": {"current": 1200, "limit": None},
+                "estimated_usd_today": {"current": 1.25, "limit": 2.5},
+                "project_tokens_today": None,
+                "project_estimated_usd_today": {"current": 0.75, "limit": None},
+            },
+            capsys,
+        )
+
+        assert "sessions: 2/4" in out
+        assert "user tokens today: 1200 (uncapped)" in out
+        assert "user estimated USD today: 1.25/2.5" in out
+        assert "project tokens today: unavailable" in out
+        assert "project estimated USD today: 0.75 (uncapped)" in out
+
+        legacy = self._print(self._POLES, capsys)
+        for label in (
+            "sessions:",
+            "user tokens today:",
+            "user estimated USD today:",
+            "project tokens today:",
+            "project estimated USD today:",
+        ):
+            assert label not in legacy

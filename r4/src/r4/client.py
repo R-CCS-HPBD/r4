@@ -34,7 +34,6 @@ from .model_routing import (
     gateway_llm_endpoint,
     has_public_endpoint,
     parse_model_ref,
-    public_endpoint,
     resolve_model_route,
 )
 from .project_classes import DEFAULT_DATA_CLASS, normalize_data_class
@@ -483,9 +482,11 @@ def _config_with(base: Config, **overrides: Optional[str]) -> Config:
     ``base`` itself is never modified (onboarding plan S1). Returns ``base``
     unchanged when there is nothing to override.
     """
-    changes = {name: value for name, value in overrides.items() if value}
+    changes: dict[str, Any] = {name: value for name, value in overrides.items() if value}
     if not changes:
         return base
+    if "api_key" in changes:  # the caller's key: not the login's token, nor a stored one
+        changes.update(login_profile="", held_key=None)
     if dataclasses.is_dataclass(base):
         return dataclasses.replace(base, **changes)
     clone = copy.copy(base)
@@ -506,6 +507,31 @@ def _provision_failure_detail(e: R4Error) -> str:
     if isinstance(detail, dict) and detail.get("message"):
         return str(detail["message"])
     return str(detail)
+
+
+def _validate_evidence_collection(payload: Any, operation: str) -> dict[str, Any]:
+    """Require an evidence collection and object rows from a successful read."""
+    expected = "a top-level object with an 'evidence' list of object rows"
+    prefix = f"Malformed {operation} response: expected {expected}"
+    if not isinstance(payload, dict):
+        raise R4Error(f"{prefix}; got {type(payload).__name__}")
+    rows = payload.get("evidence")
+    if not isinstance(rows, list):
+        raise R4Error(f"{prefix}; 'evidence' must be a list of objects")
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise R4Error(f"{prefix}; 'evidence'[{index}] must be an object")
+    return payload
+
+
+def _validate_evidence_item(payload: Any, operation: str) -> dict[str, Any]:
+    """Require one evidence object from a successful single-item read."""
+    if not isinstance(payload, dict):
+        raise R4Error(
+            f"Malformed {operation} response: expected one top-level evidence object; "
+            f"got {type(payload).__name__}"
+        )
+    return payload
 
 
 class Client:
@@ -661,6 +687,17 @@ class Client:
         return self._route_honours_effort(
             self._resolve_gated_route(str(model or self._config.model))
         )
+
+    def drops_reasoning_effort(self, model: str) -> bool:
+        """Whether the source ``model`` names is known to drop an effort. For
+        display: no gate, probe or lease, so a route only those would find
+        counts as one that sends it."""
+        ref = parse_model_ref(model)
+        named = ref.source or (self._config.model_routes or {}).get(ref.model)
+        if not named and not has_public_endpoint(self._config):
+            return False
+        route = resolve_model_route(self._config, model)
+        return not self._route_honours_effort(route) and not self._lease_relay_project(route)
 
     def _route_honours_effort(self, route: Any) -> bool:
         """:meth:`honours_reasoning_effort` for a resolved route."""
@@ -1125,6 +1162,7 @@ class Client:
         agent: Optional[str] = None,
         _turn_cancel: Any | None = None,
         response_format: Optional[dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Union[ChatResponse, Iterator[str]]:
         """
         Simple chat interface.
@@ -1141,6 +1179,7 @@ class Client:
             temperature: Sampling temperature.
             max_tokens: Maximum tokens to generate.
             system: System prompt.
+            reasoning_effort: Sent as given; unset sends no key (ADR-129).
 
         Returns:
             ChatResponse or iterator of chunks if streaming.
@@ -1166,6 +1205,7 @@ class Client:
             agent=agent,
             _turn_cancel=_turn_cancel,
             response_format=response_format,
+            reasoning_effort=reasoning_effort,
         )
 
     def chat_stream(
@@ -1209,6 +1249,7 @@ class Client:
         agent: Optional[str] = None,
         _turn_cancel: Any | None = None,
         response_format: Optional[dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Union[ChatResponse, Iterator[str]]:
         """
         Create a chat completion.
@@ -1223,6 +1264,7 @@ class Client:
             max_tokens: Maximum tokens to generate.
             tools: Function calling tools.
             tool_choice: Tool choice strategy.
+            reasoning_effort: Sent as given; unset sends no key (ADR-129).
 
         Returns:
             ChatResponse or iterator of chunks if streaming.
@@ -1245,6 +1287,8 @@ class Client:
                 payload["tool_choice"] = tool_choice
         if response_format:
             payload["response_format"] = response_format
+        if reasoning_effort:
+            payload[_EFFORT_FIELD] = reasoning_effort
 
         extra_headers = _build_routing_headers(task=task, agent=agent)
 
@@ -1326,7 +1370,7 @@ class Client:
             return None
         return HTTPCore(config_for_source(src, self._config))
 
-    def _http_for_route(self, route):
+    def _http_for_route(self, route: Any) -> Any:
         if isinstance(route, LeaseRelayRoute):
             return self.platform_http  # the relay, never a provider adapter
         routed = self._route_source_http(route)
@@ -1957,6 +2001,36 @@ class Client:
             return self.list_public_models()
         return self.list_gateway_models()
 
+    def _public_models_get(self, route: Any, *, timeout: float) -> tuple[str, dict[str, Any]]:
+        """Read public models through the route's lease relay when available."""
+        if isinstance(route, LeaseRelayRoute):
+            url = f"{route.base_url}/v1/models"
+            data = self._http_for_route(route).get(
+                url,
+                headers=self._headers_for_route(route),
+                timeout=timeout,
+                provider_request=True,
+            )
+            return url, data
+        project = self._lease_relay_project(route) if route.kind == "public" else None
+        if project:
+            relay = self._infer_leases.relay_route(route, project)
+            url = f"{relay.base_url}/v1/models"
+            data = self._http_for_route(relay).get(
+                url,
+                headers=self._headers_for_route(relay),
+                timeout=timeout,
+                provider_request=True,
+            )
+            return url, data
+        return f"{route.base_url}/v1/models", {"data": []}
+
+    def _public_models_available(self, route: Any) -> bool:
+        """Whether this route has a configured public metadata source."""
+        if has_public_endpoint(self._config):
+            return True
+        return route.kind == "public" and bool(self._lease_relay_project(route))
+
     def model_entries(self, *, timeout: float = 10) -> List[dict[str, Any]]:
         """Raw ``/v1/models`` entries of the active route.
 
@@ -1966,19 +2040,14 @@ class Client:
         ``_MODEL_ENTRIES_TTL_SEC`` (the agent asks before every turn).
         """
         route = resolve_model_route(self._config, self._config.model)
-        key = (route.kind, self._config.model)
+        key = (route.kind, self._config.model, route.source_name, route.base_url)
         cached = getattr(self, "_model_entries_cache", None)
         if cached and cached[0] == key and time.monotonic() - cached[1] < _MODEL_ENTRIES_TTL_SEC:
             return cached[2]
         if route.kind == "public":
-            if not has_public_endpoint(self._config):
+            if not self._public_models_available(route):
                 return []
-            data = self.http.get(
-                f"{public_endpoint(self._config)}/v1/models",
-                headers=self._endpoint_auth_headers(),
-                timeout=timeout,
-                provider_request=True,
-            )
+            _url, data = self._public_models_get(route, timeout=timeout)
         else:
             data = self.platform_http.get(
                 f"{gateway_llm_endpoint(self._config)}/v1/models", timeout=timeout
@@ -1988,17 +2057,43 @@ class Client:
         self._model_entries_cache = (key, time.monotonic(), result)
         return result
 
+    def model_entry(self, model: str, *, timeout: float = 10) -> Optional[dict[str, Any]]:
+        """``model``'s ``/v1/models`` entry on the route its chat calls take
+        (``model@source`` included); None when it is not listed. ``R4Error``
+        when the list does not answer."""
+        route = self._resolve_gated_route(model)
+        if isinstance(route, LeaseRelayRoute):
+            _url, data = self._public_models_get(route, timeout=timeout)
+        else:
+            data = self._http_for_route(route).get(
+                f"{route.base_url}/v1/models",
+                headers=self._headers_for_route(route),
+                timeout=timeout,
+                provider_request=route.kind == "public",
+            )
+        names = (model, parse_model_ref(model).model)
+        listed = [entry for entry in data.get("data") or [] if isinstance(entry, dict)]
+        return next((entry for entry in listed if entry.get("id") in names), None)
+
+    def platform_model_entry(self, model: str, *, timeout: float = 10) -> Optional[dict[str, Any]]:
+        """``model``'s entry in the platform's own model list, whatever route its
+        chat calls take (a ``model@site`` has none here); None when it is not
+        listed. ``R4Error`` when the list does not answer."""
+        if not self._config.gateway_url:
+            raise R4Error("no platform Gateway is configured")
+        url = f"{gateway_llm_endpoint(self._config)}/v1/models"
+        data = self.platform_http.get(url, timeout=timeout)
+        name = parse_model_ref(model).model
+        listed = [entry for entry in data.get("data") or [] if isinstance(entry, dict)]
+        named = (e for key in ("id", "catalog_model") for e in listed if e.get(key) == name)
+        return next(named, None)
+
     def list_public_models(self, *, timeout: float = 30) -> List[str]:
-        """List models from the configured public endpoint."""
-        if not has_public_endpoint(self._config):
+        """List models through the governed public-model route."""
+        route = resolve_model_route(self._config, self._config.model)
+        if not self._public_models_available(route):
             return []
-        url = f"{public_endpoint(self._config)}/v1/models"
-        data = self.http.get(
-            url,
-            headers=self._endpoint_auth_headers(),
-            timeout=timeout,
-            provider_request=True,
-        )
+        url, data = self._public_models_get(route, timeout=timeout)
         return _model_ids(url, data)
 
     def list_gateway_models(self, *, timeout: float = 30) -> List[str]:
@@ -2019,6 +2114,7 @@ class Client:
         session_id: Optional[str] = None,
         agentic: bool = False,
         workflow_name: Optional[str] = None,
+        catalog: Optional[str] = None,
         max_tracks: int = 1,
         timeout: Optional[float] = None,
         plan: Optional[Mapping[str, Any]] = None,
@@ -2050,6 +2146,8 @@ class Client:
             payload["agentic"] = True
         if workflow_name:
             payload["workflow_name"] = workflow_name
+        if catalog:
+            payload["catalog"] = catalog
         if max_tracks > 1:
             payload["max_tracks"] = max_tracks  # ADR-066 amendment 2 (D-34)
         if plan:
@@ -2155,6 +2253,14 @@ class Client:
                 "data_class": normalize_data_class(data_class, default=""),
             },
         )
+
+    def change_project_provider(self, project_id: str, action: str, host: str) -> dict[str, Any]:
+        """Allow or remove one provider host on the server-owned project list."""
+        result = self.patch(
+            f"{self._api_prefix}/projects/{project_id}",
+            json={"action": action, "host": host},
+        )
+        return result if isinstance(result, dict) else {}
 
     # -- external storage binding (ADR-077) ---------------------------------
     # The locators carry credentials; they are sent once to UMRS (which seals
@@ -2425,6 +2531,23 @@ class Client:
             payload["redaction_rules"] = redaction_rules
         return self.http.post(self._scat_url(), json_body=payload, timeout=timeout or 10)
 
+    def restore_scientific_catalog(
+        self,
+        catalog_id: str,
+        *,
+        version: str,
+        change_note: str = "",
+        timeout: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Restore a catalog version as a new immutable version."""
+        from urllib.parse import quote
+
+        return self.http.post(
+            self._scat_url("/" + quote(catalog_id, safe="") + "/restore"),
+            json_body={"version": version, "change_note": change_note},
+            timeout=timeout or 10,
+        )
+
     def list_scientific_catalogs(
         self, *, project_id: Optional[str] = None, timeout: Optional[float] = None
     ) -> dict[str, Any]:
@@ -2436,7 +2559,10 @@ class Client:
         self, catalog_id: str, *, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """Fetch one catalog row (404 for unknown ids)."""
-        return self.http.get(self._scat_url(f"/{catalog_id}"), timeout=timeout or 10)
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
+        return self.http.get(self._scat_url(f"/{encoded_id}"), timeout=timeout or 10)
 
     def patch_scientific_catalog(
         self, catalog_id: str, *, patch: dict, timeout: Optional[float] = None
@@ -2453,15 +2579,21 @@ class Client:
                 patch[field] = _validate_catalog_string_collection(value, field)
         if patch.get("redaction_rules") is not None:
             _validate_catalog_redaction_rules(patch["redaction_rules"])
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
         return self.http.patch(
-            self._scat_url(f"/{catalog_id}"), json_body=patch, timeout=timeout or 10
+            self._scat_url(f"/{encoded_id}"), json_body=patch, timeout=timeout or 10
         )
 
     def retire_scientific_catalog(
         self, catalog_id: str, *, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """Tombstone a catalog version (retire — never a DELETE)."""
-        return self.http.delete(self._scat_url(f"/{catalog_id}"), timeout=timeout or 10)
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
+        return self.http.delete(self._scat_url(f"/{encoded_id}"), timeout=timeout or 10)
 
     def list_catalog_versions(
         self,
@@ -2487,8 +2619,11 @@ class Client:
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """Append one pin (job/result/finding/paper ref) to a catalog version."""
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
         return self.http.post(
-            self._scat_url(f"/{catalog_id}/pins"),
+            self._scat_url(f"/{encoded_id}/pins"),
             json_body={"kind": kind, "ref": ref, "note": note},
             timeout=timeout or 10,
         )
@@ -2538,13 +2673,19 @@ class Client:
         ``[]`` restores the default (owning project only); ``system`` is
         admin-only. Governs READS — lifecycle writes stay project-scoped.
         """
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
         return self.http.put(
-            self._scat_url(f"/{catalog_id}/access"), json_body={"access": list(access)}
+            self._scat_url(f"/{encoded_id}/access"), json_body={"access": list(access)}
         )
 
     def get_catalog_access(self, catalog_id: str) -> dict[str, Any]:
         """Fetch a Scientific Catalog row's current access list (ADR-080)."""
-        return self.http.get(self._scat_url(f"/{catalog_id}/access"))
+        from urllib.parse import quote
+
+        encoded_id = quote(catalog_id, safe="")
+        return self.http.get(self._scat_url(f"/{encoded_id}/access"))
 
     def set_workflow_access(self, workflow_name: str, access: List[str]) -> dict[str, Any]:
         """Replace who may run/describe a workflow beyond its owner (ADR-080).
@@ -2593,16 +2734,66 @@ class Client:
 
     # ── Evidence plane (D-45; /gw/evidence* → /umrs/evidence*) ───────────────
 
+    def create_evidence(
+        self,
+        project_id: str,
+        claim_id: str,
+        *,
+        source_type: str = "manual",
+        source_id: str = "",
+        content: str = "",
+        content_uri: str = "",
+        relevance_score: float = 0.0,
+        citation: str = "",
+        timeout: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Register an observation against a claim through UMRS."""
+        payload = {
+            "project_id": project_id,
+            "claim_id": claim_id,
+            "source_type": source_type,
+            "source_id": source_id,
+            "content": content,
+            "content_uri": content_uri,
+            "relevance_score": relevance_score,
+            "citation": citation,
+        }
+        return self.http.post(self._evidence_url(), json_body=payload, timeout=timeout or 10)
+
     def get_evidence_claim(
         self, claim_id: str, *, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """One claim row with its evidence map (first client caller of the
         claims route — D-45)."""
         url = f"{self._config.gateway_url}{self._api_prefix}/evidence/claims/{claim_id}"
-        return self.http.get(url, timeout=timeout or 10)
+        payload = self.http.get(url, timeout=timeout or 10)
+        return _validate_evidence_collection(payload, "get_evidence_claim")
 
     def _evidence_url(self, suffix: str = "") -> str:
         return f"{self._config.gateway_url}{self._api_prefix}/evidence{suffix}"
+
+    def search_evidence(
+        self,
+        query: str,
+        *,
+        project_id: Optional[str] = None,
+        limit: int = 20,
+        timeout: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Search evidence by content or citation, preserving server ranking."""
+        params: dict[str, Any] = {"query": query, "limit": limit}
+        if project_id:
+            params["project_id"] = project_id
+        payload = self.http.get(self._evidence_url("/search"), params=params, timeout=timeout or 10)
+        return _validate_evidence_collection(payload, "search_evidence")
+
+    def get_evidence(self, evidence_id: str, *, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Fetch one evidence record by id."""
+        from urllib.parse import quote
+
+        encoded_id = quote(evidence_id, safe="")
+        payload = self.http.get(self._evidence_url(f"/{encoded_id}"), timeout=timeout or 10)
+        return _validate_evidence_item(payload, "get_evidence")
 
     def list_evidence(
         self,
@@ -2624,14 +2815,18 @@ class Client:
             params["source_type"] = source_type
         if claim_id:
             params["claim_id"] = claim_id
-        return self.http.get(self._evidence_url(), params=params, timeout=timeout or 10)
+        payload = self.http.get(self._evidence_url(), params=params, timeout=timeout or 10)
+        return _validate_evidence_collection(payload, "list_evidence")
 
     def update_evidence_status(
         self, evidence_id: str, status: str, *, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """Retract/supersede one evidence row (append-only status write — V-07)."""
+        from urllib.parse import quote
+
+        encoded_id = quote(evidence_id, safe="")
         return self.http.put(
-            self._evidence_url(f"/{evidence_id}/status"),
+            self._evidence_url(f"/{encoded_id}/status"),
             json_body={"status": status},
             timeout=timeout or 10,
         )
@@ -2657,6 +2852,13 @@ class Client:
             params["status"] = status
         return self.http.get(self._scimem_url("/entries"), params=params, timeout=timeout or 10)
 
+    def get_memory_entry(self, entry_id: str, *, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Fetch one scientific-memory entry by id."""
+        from urllib.parse import quote
+
+        encoded_id = quote(entry_id, safe="")
+        return self.http.get(self._scimem_url(f"/entries/{encoded_id}"), timeout=timeout or 10)
+
     def search_memory(
         self, query: str, *, project_id: Optional[str] = None, timeout: Optional[float] = None
     ) -> dict[str, Any]:
@@ -2670,8 +2872,11 @@ class Client:
         self, entry_id: str, status: str, *, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """Retract/reactivate one scientific-memory entry."""
+        from urllib.parse import quote
+
+        encoded_id = quote(entry_id, safe="")
         return self.http.put(
-            self._scimem_url(f"/entries/{entry_id}/status"),
+            self._scimem_url(f"/entries/{encoded_id}/status"),
             json_body={"status": status},
             timeout=timeout or 10,
         )
@@ -2693,6 +2898,56 @@ class Client:
             timeout=timeout or 10,
         )
 
+    # ── the site's measured capability record (ADR-141 D-3, D-4) ───────────
+
+    def site_capability_record(self, *, timeout: Optional[float] = None) -> dict[str, Any]:
+        """This site's execution flags and its measured capability record, as
+        served: ``{site, status, flags, record}``. 404 = an older server.
+        Everything in it is the cluster's text: read it through
+        :func:`r4.site_record.parse`."""
+        return self.http.get(
+            f"{self._config.gateway_url}{self._api_prefix}/sites/me/capabilities",
+            timeout=timeout or 10,
+        )
+
+    def site_checkup(self, *, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Measure this site now (a site admin's own act; never an agent's).
+
+        Refuses before any request when an agent acts here; the request is
+        also marked (:func:`r4.actor.run_actor_headers`), so the server
+        refuses one that got this far."""
+        self._site_person_only("checkup")
+        return self.http.post(
+            f"{self._config.gateway_url}{self._api_prefix}/sites/me/checkup",
+            json_body={},
+            timeout=timeout or 200,
+        )
+
+    def site_capability_drift(self, *, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Where this site's declared profile and its measured record disagree
+        (ADR-141 slice 6), as served; a site admin's own read, never an
+        agent's. 404 = an older server. Everything in it is the site's text:
+        read it through :func:`r4.site_drift.parse`.
+
+        Refuses before any request when an agent acts here; the request is
+        also marked (:func:`r4.actor.run_actor_headers`), so the server
+        refuses one that got this far."""
+        self._site_person_only("drift")
+        return self.http.get(
+            f"{self._config.gateway_url}{self._api_prefix}/sites/me/capabilities/drift",
+            timeout=timeout or 10,
+        )
+
+    @staticmethod
+    def _site_person_only(action: str) -> None:
+        from .actor import is_agent
+
+        if is_agent():
+            raise R4Error(
+                f"site {action} is a person's act: a site admin runs "
+                f'"r4 hpc {action}" in their own terminal. The assistant cannot start it.'
+            )
+
     # ── my HPC account at this site (ADR-112 B1.5a wire contract) ──────────
     # Paths are spelled out per method so the route-liveness check reads them.
     # Every method that changes the account is the person's act (D-8): it
@@ -2701,7 +2956,7 @@ class Client:
 
     @staticmethod
     def _hpc_person_only(action: str) -> None:
-        from .knowledge import COMPANION_SHELL_ENV, companion_shell
+        from .actor import COMPANION_SHELL_ENV, companion_shell
 
         if companion_shell():
             raise R4Error(
@@ -2916,6 +3171,118 @@ class Client:
             json_body=body,
             timeout=timeout or 120,
         )
+
+    # ── a signed native build (ADR-141 slice 4, gate v6) ────────────────────
+    # plan → proposal → commit. The first two start nothing and store
+    # nothing; the commit carries the build message the person signed.
+
+    def workflow_build_plan(
+        self, workflow_name: str, body: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """Plan a build of a registered workflow version's source tree:
+        ``{project_id, version?, build, resources}``. The site refuses here
+        what it cannot run; the answer carries ``signed`` and ``digest``."""
+        from urllib.parse import quote
+
+        name = quote(workflow_name, safe="")
+        return self.http.post(
+            f"{self._config.gateway_url}{self._api_prefix}/workflows/{name}/build/plan",
+            json_body=body,
+            timeout=timeout or 120,
+        )
+
+    def workflow_build_proposal(
+        self, workflow_name: str, body: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """The build message to sign for a plan (``{signed, digest}``, after
+        a live hello of my gate): ``{build_b64, build_id, registered_by,
+        registered_at, …}``. r4 checks every field before it signs."""
+        from urllib.parse import quote
+
+        name = quote(workflow_name, safe="")
+        return self.http.post(
+            f"{self._config.gateway_url}{self._api_prefix}/workflows/{name}/build/proposal",
+            json_body=body,
+            timeout=timeout or 330,
+        )
+
+    def workflow_build_commit(
+        self, workflow_name: str, body: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """Start the build the person signed (``{signed, digest, build,
+        signature}``). The person's act: refused before any request where an
+        agent acts (the assistant's shell or an agent's turn), whatever
+        called it; the request is marked there too, and the site refuses it."""
+        from urllib.parse import quote
+
+        self._build_person_only()
+        name = quote(workflow_name, safe="")
+        return self.http.post(
+            f"{self._config.gateway_url}{self._api_prefix}/workflows/{name}/build/commit",
+            json_body=body,
+            timeout=timeout or 120,
+        )
+
+    @staticmethod
+    def _build_person_only(verb: str = "build") -> None:
+        from .actor import is_agent
+
+        if is_agent():
+            raise R4Error(
+                f"hpc {verb} is the person's act: you sign each build. Run "
+                f'"r4 hpc {verb}" in your own terminal. The assistant cannot start it.'
+            )
+
+    # ── a toolchain sweep (ADR-141 D-6, slice 5) ────────────────────────────
+    # 2 to 16 builds planned as one. Each member is an ordinary build: its
+    # message comes from ``workflow_build_proposal`` and is signed by itself.
+
+    def _sweep_url(self, workflow_name: str, leaf: str) -> str:
+        from urllib.parse import quote
+
+        name = quote(workflow_name, safe="")
+        return f"{self._config.gateway_url}{self._api_prefix}/workflows/{name}/build/{leaf}"
+
+    def workflow_build_sweep_plan(
+        self, workflow_name: str, body: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """Plan a sweep: a build plan request and ``variants`` (2 to 16 of
+        ``{label, modules?, compilers?, flags?, defines?}``). Nothing is
+        written; one variant the site cannot run refuses them all."""
+        return self.http.post(
+            self._sweep_url(workflow_name, "sweep/plan"), json_body=body, timeout=timeout or 120
+        )
+
+    def workflow_build_sweep_commit(
+        self, workflow_name: str, body: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """Start every build of a sweep the person signed (``{sweep_signed,
+        sweep_digest, members: [{signed, digest, build, signature}]}``). The
+        person's act: refused before any request where an agent acts, as the
+        build commit is; the request is marked there too."""
+        self._build_person_only("sweep")
+        return self.http.post(
+            self._sweep_url(workflow_name, "sweep/commit"), json_body=body, timeout=timeout or 330
+        )
+
+    def workflow_build_sweeps(
+        self, workflow_name: str, *, limit: int = 50, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """My sweeps of a workflow, newest first, without rows."""
+        return self.http.get(
+            self._sweep_url(workflow_name, "sweeps"),
+            params={"limit": limit},
+            timeout=timeout or 30,
+        )
+
+    def workflow_build_sweep(
+        self, workflow_name: str, sweep_id: str, *, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
+        """One sweep and its table of results, as the site reads them now."""
+        from urllib.parse import quote
+
+        leaf = f"sweeps/{quote(sweep_id, safe='')}"
+        return self.http.get(self._sweep_url(workflow_name, leaf), timeout=timeout or 60)
 
     def create_grant(
         self,

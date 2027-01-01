@@ -647,6 +647,36 @@ def test_a_goal_binds_to_the_templates_free_text_parameter(wire) -> None:
     assert unknown["ok"] is False
 
 
+def test_plan_run_rpc_forwards_start_time_scope_grants(wire, monkeypatch) -> None:
+    asked: list = []
+    manager = _asking_manager(PermissionMode.AUTO_SAFE, True, asked)
+    tools, manager, _root, _seen = wire(MemoryAgentBroker(_script()), manager)
+    host = _Host(tools, manager)
+    seen: dict[str, Any] = {}
+    captured = threading.Event()
+
+    def _capture(self, spec, **kwargs):
+        seen["spec"] = spec
+        seen["kwargs"] = kwargs
+        captured.set()
+        raise RuntimeError("stop before launch")
+
+    monkeypatch.setattr(team_service.TeamService, "submit", _capture)
+    answer = host.team_plan_run(
+        {
+            "plan": _plan(),
+            "args": {"topic": "x"},
+            "scope_grants": ["ingest", "workflow:demo"],
+        }
+    )
+
+    assert answer["run_id"]
+    assert captured.wait(5)
+    assert asked[0][2]["scope_grants"] == ["ingest", "workflow:demo"]
+    assert seen["spec"].context["scope_grants"] == ("ingest", "workflow:demo")
+    assert seen["kwargs"] == {"run_id": answer["run_id"], "durable": None}
+
+
 def _running_plan(wire, manager):
     broker = _GatedBroker(_script())
     tools, manager, root, _seen = wire(broker, manager)

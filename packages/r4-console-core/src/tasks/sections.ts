@@ -6,8 +6,9 @@
  *   has the node that owns the Ask and where that comes from (its parent,
  *   else its session). An Ask no node owns (an approval of the session's own
  *   turn, a second question on the same Task, an Ask that names a Task the
- *   session does not have) is a row too: the section holds exactly the Asks
- *   the header counts.
+ *   session does not have) is a row too: the section holds exactly what
+ *   the header counts. A workflow run parked at a manual gate is a row as
+ *   well (2026-12-25): it is no Ask, its verbs answer it.
  * - **Running**: each root with something live in it, and below it its nodes
  *   that have not ended. A node listed under Needs you is repeated here only
  *   when it has rows below it, so the nesting stays readable.
@@ -17,13 +18,17 @@
  * - A step or an iteration never leaves its parent's list: a workflow's steps
  *   and a loop's iterations read as a sequence, ended ones included.
  *
+ * A Task is listed once: `sessionTrees` drops the copies other sessions keep
+ * of a server-owned run (2026-12-25).
+ *
  * No section is capped; a client virtualises the rows.
  */
 
 import { blockById, openAsks, sessionViews } from "../view/selectors";
 import type { SessionView, ViewState } from "../view/state";
 import type { Ask } from "../view/types";
-import { PLAN_KIND, SEQUENCE_KINDS, type TaskNode, type TreeOptions, askOwners, flattenNodes, taskTree } from "./tree";
+import { PLAN_KIND, SEQUENCE_KINDS, type SessionTree, type TaskNode, type TreeOptions, askOwners, flattenNodes, needsUser, sessionTrees } from "./tree";
+import { runAtGate } from "./verbs";
 
 export type SectionId = "needs" | "running" | "done";
 
@@ -60,13 +65,26 @@ export interface AskRowRef extends RowRefBase {
   title: string;
 }
 
-export type TaskRowRef = TreeRowRef | AskRowRef;
+/** A row under Needs you without an Ask: a run parked at a manual gate. Its
+ * `node` has the verbs that answer it (`approve`, `reject`). */
+export interface GateRowRef extends RowRefBase {
+  section: "needs";
+  ask?: undefined;
+  node: TaskNode;
+  title: string;
+  /** Since when it waits; absent when no row says. */
+  since?: number;
+}
+
+export type NeedsRowRef = AskRowRef | GateRowRef;
+
+export type TaskRowRef = TreeRowRef | NeedsRowRef;
 
 export interface TaskSections {
-  needs: AskRowRef[];
+  needs: NeedsRowRef[];
   running: TreeRowRef[];
   done: TreeRowRef[];
-  /** What a section header shows: Asks waiting, roots with live work, and
+  /** What a section header shows: Asks and gates waiting, roots with live work, and
    * ended subtrees (not the rows inside them). */
   counts: Record<SectionId, number>;
 }
@@ -109,7 +127,7 @@ function pushWhole(walk: Walk, node: TaskNode, section: "running" | "done", orig
 
 /** A live subtree under Running, its ended children moved to Done. */
 function pushRunning(walk: Walk, node: TaskNode, origin: string): void {
-  if (node.asks.length === 0 || node.children.length > 0) walk.out.running.push(row(walk, node, "running", node.depth, origin));
+  if (!needsUser(node) || node.children.length > 0) walk.out.running.push(row(walk, node, "running", node.depth, origin));
   for (const child of node.children) place(walk, child, node);
 }
 
@@ -155,6 +173,19 @@ function needsRows(walk: Walk, all: readonly TaskNode[], shown: readonly TaskNod
     .filter((ref) => askKept(walk, ref, keptIds));
 }
 
+/** When the step a run is parked at reached its gate; else unknown. */
+function gateSince(node: TaskNode): number | undefined {
+  return node.children.find((child) => child.task.kind === "step" && child.task.state === "waiting")?.task.startedAt;
+}
+
+/** One row per run parked at a manual gate. */
+function gateRows(walk: Walk, all: readonly TaskNode[], shown: readonly TaskNode[]): GateRowRef[] {
+  const titles = parentTitles(all);
+  return flattenNodes(shown)
+    .filter((node) => runAtGate(node.task))
+    .map((node) => ({ section: "needs", node, title: node.task.title, sid: walk.sid, depth: 0, origin: titles.get(node.task.id) ?? walk.label, since: gateSince(node) }));
+}
+
 /** Task id → the title of its parent node. */
 function parentTitles(nodes: readonly TaskNode[], into = new Map<string, string>()): Map<string, string> {
   for (const node of nodes) {
@@ -164,12 +195,12 @@ function parentTitles(nodes: readonly TaskNode[], into = new Map<string, string>
   return into;
 }
 
-function addSession(out: TaskSections, view: SessionView, options: SectionOptions): void {
+function addSession(out: TaskSections, { view, all, own }: SessionTree, options: SectionOptions): void {
   const needle = (options.filter ?? "").trim().toLowerCase();
-  const all = taskTree(view, options);
-  const nodes = kept(all, needle);
+  const nodes = kept(own, needle);
   const walk: Walk = { out, view, sid: view.session.id, label: sessionLabel(view, options.focusSid), needle };
-  out.needs.push(...needsRows(walk, all, nodes));
+  // An Ask is the session's own: its owner may be a Task listed elsewhere.
+  out.needs.push(...needsRows(walk, all, kept(all, needle)), ...gateRows(walk, all, nodes));
   for (const root of nodes) {
     if (!ended(root) && root.task.kind !== PLAN_KIND) out.counts.running += 1;
     place(walk, root, undefined);
@@ -199,20 +230,21 @@ function kept(nodes: TaskNode[], needle: string): TaskNode[] {
 
 // ── Sections ────────────────────────────────────────────────────────────────
 
-function focusFirst(views: SessionView[], focusSid: string | undefined): SessionView[] {
-  const focus = views.filter((view) => view.session.id === focusSid);
-  return [...focus, ...views.filter((view) => view.session.id !== focusSid)];
+/** Since when a row under Needs you waits; a gate that does not say is last. */
+export function needsSince(ref: NeedsRowRef): number | undefined {
+  return ref.ask ? ref.ask.openedAt : ref.since;
 }
 
-function askAge(a: AskRowRef, b: AskRowRef): number {
-  return a.ask.openedAt - b.ask.openedAt;
+function byAge(a: NeedsRowRef, b: NeedsRowRef): number {
+  const [left, right] = [needsSince(a) ?? Number.MAX_VALUE, needsSince(b) ?? Number.MAX_VALUE];
+  return left - right;
 }
 
 /** The Tasks list of every session, the focused session first. */
 export function taskSections(state: ViewState, options: SectionOptions): TaskSections {
   const out: TaskSections = { needs: [], running: [], done: [], counts: { needs: 0, running: 0, done: 0 } };
-  for (const view of focusFirst(sessionViews(state), options.focusSid)) addSession(out, view, options);
-  out.needs.sort(askAge);
+  for (const tree of sessionTrees(sessionViews(state), options, options.focusSid)) addSession(out, tree, options);
+  out.needs.sort(byAge);
   out.counts.needs = out.needs.length;
   return out;
 }

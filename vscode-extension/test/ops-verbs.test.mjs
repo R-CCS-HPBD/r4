@@ -73,7 +73,7 @@ test("/traces: get, a job's traces, the companion's verbs go to /trace, usage", 
   const listed = await run("/traces list J1", { dispatch_slash_command: () => ({ handled: true, output: [{ kind: "info", text: "trace rows" }] }) });
   assert.deepEqual(listed.calls[0], ["dispatch_slash_command", { command: "/trace list J1" }]);
   assert.equal(listed.line.text, "trace rows");
-  assert.deepEqual((await run("/traces", {})).line, { kind: "error", text: "usage: /traces [get <trace-id>|<job-id>]" });
+  assert.deepEqual((await run("/traces", {})).line, { kind: "error", text: "usage: /traces [get <trace-id>|execution <execution-id>|<job-id>]" });
 });
 
 test("/provenance: a job, its lineage, a bad mode, a failure in the console's form", async () => {

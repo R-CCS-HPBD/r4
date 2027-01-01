@@ -13,7 +13,7 @@
 export type WebPolicy = "public" | "allowlist" | "none";
 
 export interface VenueRuntime {
-  /** Server row state: provisioning | running | paused | failed | stopped | "" (unknown). */
+  /** Server row state: provisioning | running | paused | failed | stopped | host_lost | "" (unknown). */
   state: string;
   /** Worker-reported phase: idle | running | awaiting_approval | awaiting_user | error | exited | "". */
   phase: string;
@@ -29,6 +29,9 @@ export interface VenueRuntime {
   webPolicy: string;
   reason: string;
 }
+
+/** Final server row states: no further turn or status polling is useful. */
+export const ENDED_VENUE_STATES: ReadonlySet<string> = new Set(["stopped", "failed", "host_lost"]);
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : value == null ? "" : String(value);
@@ -80,11 +83,11 @@ export function startTransition(rt: VenueRuntime | null): StartTransition {
   if (rt.state === "running") {
     return { kind: "running", text: "remote session running on the server" };
   }
-  if (rt.state === "failed") {
-    return { kind: "failed", text: "remote session failed to start: " + (rt.reason || "unknown") };
-  }
   if (rt.state === "stopped") {
     return { kind: "stopped", text: "remote session stopped before it started" };
+  }
+  if (ENDED_VENUE_STATES.has(rt.state)) {
+    return { kind: "failed", text: "remote session failed to start: " + (rt.reason || "unknown") };
   }
   return { kind: "pending", text: "remote session provisioning on the server…" };
 }
@@ -339,9 +342,6 @@ export function evaluateRemoteSync(
   };
   return done ? step : endedRuntimeStep(step, sync.venue_state);
 }
-
-/** Runtime row states after which no worker heartbeat can follow. */
-const ENDED_VENUE_STATES: ReadonlySet<string> = new Set(["stopped", "failed"]);
 
 /**
  * The runtime was stopped, expired or failed mid-turn (TUI audit r2 #59):

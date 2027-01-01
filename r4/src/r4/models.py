@@ -7,6 +7,9 @@ Provides client methods for interacting with the UMRS Model Registry API:
 - Stage model download
 - Register existing model
 - Publish model (promote scope)
+- Record model certification evidence
+- Read model certification history
+- Invalidate model certification evidence
 
 See DEVELOPMENT_OBJECTIVES.md Section 4.7 for design details.
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Mapping, Optional, cast
 
 import httpx
 
@@ -592,18 +595,9 @@ class ModelClient:
 
     def _build_headers(self) -> Dict[str, str]:
         """Build request headers."""
-        from .auth import get_auth_manager
+        from ._http import auth_headers
 
-        headers = {"Content-Type": "application/json"}
-        if self._config.api_key:
-            headers["Authorization"] = f"Bearer {self._config.api_key}"
-        elif not getattr(self._config, "bound_source", None):
-            # The profile's login only for the profile's own deployment: a
-            # config bound to another source never borrows it (onboarding
-            # plan S1, r4.source_context).
-            auth_header = get_auth_manager(self._config.profile).get_auth_header()
-            if auth_header:
-                headers.update(auth_header)
+        headers = {"Content-Type": "application/json", **auth_headers(self._config)}
         if self._config.project_id:
             headers["X-Project-ID"] = self._config.project_id
         if self._config.umrs_username:
@@ -747,11 +741,7 @@ class ModelClient:
         if status:
             params["status"] = status.value
 
-        models = self._router.execute(
-            "model_list",
-            http_fn=lambda: self._list_models_via_http(params),
-            zmq_fn=lambda: self._list_models_via_zmq(params),
-        )
+        models = self._list_models_via_http(params)
         return self._matching_models(models, scope, model_type, status)
 
     @staticmethod
@@ -776,6 +766,21 @@ class ModelClient:
             and (status is None or m.status == status)
         ]
 
+    @staticmethod
+    def _normalize_model_info(data: Dict[str, Any]) -> Dict[str, Any]:
+        """Normalize compact registry rows to match the ModelInfo schema."""
+        normalized = dict(data)
+        if "model_id" not in normalized:
+            normalized["model_id"] = normalized.get("name", "")
+        if "storage_path" not in normalized:
+            normalized["storage_path"] = normalized.get("storage_ref", "")
+        normalized.setdefault("status", "available")
+        if "created_at" not in normalized and "registered_at" in normalized:
+            normalized["created_at"] = normalized["registered_at"]
+        if "updated_at" not in normalized and "registered_at" in normalized:
+            normalized["updated_at"] = normalized["registered_at"]
+        return normalized
+
     def _list_models_via_http(self, params: Dict[str, Any]) -> List[ModelInfo]:
         try:
             data = self._http.get(self._base_url, params=params, timeout=30)
@@ -783,35 +788,8 @@ class ModelClient:
             raise
         except Exception as e:
             raise R4Error(f"Failed to list models: {e}")
-        return [ModelInfo.from_dict(item) for item in data.get("models", [])]
-
-    @staticmethod
-    def _normalize_zmq_model_info(data: Dict[str, Any]) -> Dict[str, Any]:
-        """Normalize compact UMRS ZMQ model records to the ModelInfo schema."""
-        normalized = dict(data)
-        normalized.setdefault("model_id", data.get("name", ""))
-        normalized.setdefault("storage_path", data.get("storage_ref", ""))
-        normalized.setdefault("status", "available")
-
-        registered_at = data.get("registered_at")
-        if registered_at:
-            normalized.setdefault("created_at", registered_at)
-            normalized.setdefault("updated_at", registered_at)
-
-        return normalized
-
-    def _list_models_via_zmq(self, filters: Dict[str, Any]) -> List[ModelInfo]:
-        """List models via ZMQ transport."""
-        if not self._ensure_transport_connected():
-            raise R4ConnectionError("UMRS transport not available")
-
-        data = self._transport.request_model_list(self._get_username(), filters)
-        if data.get("status") == "error":
-            raise R4Error(data.get("message", "Model list failed via ZMQ"))
-
         return [
-            ModelInfo.from_dict(self._normalize_zmq_model_info(model))
-            for model in data.get("models", [])
+            ModelInfo.from_dict(self._normalize_model_info(item)) for item in data.get("models", [])
         ]
 
     def get_model(self, model_id: str) -> ModelInfo:
@@ -850,15 +828,21 @@ class ModelClient:
             ModelInfo if found, None otherwise
         """
         # Page through every result: the first page alone (50) missed models
-        # registered after the registry grew past it (2026-11-02).
+        # registered after the registry grew past it (2026-11-02). A short
+        # filtered page is not terminal because filtering can leave later
+        # pages to inspect; an empty page is always terminal.
         offset = 0
         while True:
             page = self.list_models(
                 scope=scope, project_id=project_id, limit=_NAME_LOOKUP_PAGE, offset=offset
             )
             match = next((model for model in page if model.name == name), None)
-            if match is not None or len(page) < _NAME_LOOKUP_PAGE:
+            if match is not None:
                 return match
+            if not page:
+                return None
+            if scope is None and project_id is None and len(page) < _NAME_LOOKUP_PAGE:
+                return None
             offset += _NAME_LOOKUP_PAGE
 
     def stage_model(self, request: StageRequest) -> str:
@@ -945,6 +929,76 @@ class ModelClient:
             raise
         except Exception as e:
             raise R4Error(f"Failed to publish model: {e}")
+
+    def record_certification(
+        self,
+        model_id: str,
+        evidence: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        """Record externally produced smoke-test evidence for a model.
+
+        This only writes the supplied evidence through the model registry; it
+        does not run a smoke test or decide whether the model is certified.
+        """
+        try:
+            data = self._http.post(
+                f"{self._base_url}/{model_id}/certifications",
+                json_body=dict(evidence),
+                timeout=30,
+            )
+            return cast(Dict[str, Any], data)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to record model certification: {e}")
+
+    def list_certifications(
+        self, model_id: str, *, limit: int = 100, offset: int = 0
+    ) -> List[Dict[str, Any]]:
+        """Return certification history without altering the recorded evidence."""
+        try:
+            data = self._http.get(
+                f"{self._base_url}/{model_id}/certifications",
+                params={"limit": limit, "offset": offset},
+                timeout=30,
+            )
+            return cast(List[Dict[str, Any]], data)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to list model certifications: {e}")
+
+    def get_certification(self, model_id: str, cert_id: str) -> Dict[str, Any]:
+        """Return one complete certification evidence record."""
+        try:
+            data = self._http.get(
+                f"{self._base_url}/{model_id}/certifications/{cert_id}",
+                timeout=30,
+            )
+            return cast(Dict[str, Any], data)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to get model certification: {e}")
+
+    def invalidate_certification(
+        self,
+        model_id: str,
+        cert_id: str,
+        reason: str,
+    ) -> Dict[str, Any]:
+        """Invalidate one certification record with an administrative reason."""
+        try:
+            data = self._http.post(
+                f"{self._base_url}/{model_id}/certifications/{cert_id}/invalidate",
+                json_body={"reason": reason},
+                timeout=30,
+            )
+            return cast(Dict[str, Any], data)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to invalidate model certification: {e}")
 
     def delete_model(self, model_id: str, *, delete_files: bool = False) -> None:
         """
@@ -1186,10 +1240,16 @@ class ModelClient:
         self, url: str, what: str, *, method: str, **kwargs: Any
     ) -> Dict[str, Any]:
         """One endpoints-API call: policy denial (A-609), errors, JSON body."""
+        from ._http import renewed_headers
+
         timeout = kwargs.pop("timeout", 30)
         try:
             with httpx.Client(timeout=timeout, verify=self._config.verify_ssl) as client:
-                response = client.request(method, url, headers=self._build_headers(), **kwargs)
+                headers = self._build_headers()
+                response = client.request(method, url, headers=headers, **kwargs)
+                again = renewed_headers(self._config, response, headers)
+                if again:
+                    response = client.request(method, url, headers=again, **kwargs)
         except httpx.RequestError as e:
             raise R4Error(f"Failed to {what}: {e}")
         _raise_policy_denied(response)

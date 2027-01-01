@@ -15,7 +15,7 @@ export function showTransientNotice(message: string): void {
 }
 
 /**
- * Point the chat model picker at an R4 Platform model.
+ * Point the chat model picker at a UMRS Platform model.
  * Does not prefill the chat input (no @r4 participant routing).
  */
 export async function syncCopilotModelPicker(modelName: string): Promise<boolean> {

@@ -1,4 +1,4 @@
-# R4 Platform Quickstart
+# UMRS Platform Quickstart
 
 > **日本語版**: [QUICKSTART_JA.md](./QUICKSTART_JA.md)
 
@@ -457,10 +457,12 @@ r4 project list  # test
 Error: 401 Unauthorized. Run 'r4 auth login'.
 ```
 
-**Fix**: Authenticate with your platform credentials:
+**Fix**: Log in, with the gateway address or with a token from your administrator
+([Authentication](user-manual/03-authentication.md)):
 
 ```bash
-r4 auth login --api-key <your-jwt-token>
+r4 auth login --gateway-url https://<gateway-host>/<site>
+printf '%s' "$TOKEN" | r4 auth login --api-key-stdin
 ```
 
 ### Project Not Found

@@ -79,6 +79,10 @@
       ],
       "description": "The active source after resolution"
     },
+    "effort": {
+      "type": ["string", "null"],
+      "description": "The reasoning effort the turn's requests carried at its end; null when none was sent or the server refused the field during the turn (task.json has what it started with). Optional (2026-12-24)."
+    },
     "session_id": {
       "type": [
         "string",
@@ -169,7 +173,7 @@
     },
     "measure_error": {
       "type": "string",
-      "description": "Empty when git measured the change. Otherwise why it could not (the worktree is gone, or holds something `git add` refuses): modified_files is then the `git status` fallback, diff_stat and patch.diff are empty, the issue measure_failed is raised and run exits 1. Optional: a report written before 2026-11-26 has none."
+      "description": "Empty when git measured the change. Otherwise why it could not (the worktree is gone, holds something `git add` refuses, or a helper the agent started was still running): modified_files is then the `git status` fallback, diff_stat and patch.diff are empty, the issue measure_failed is raised and run exits 1. Optional: a report written before 2026-11-26 has none."
     },
     "refs_changed": {
       "type": "array",

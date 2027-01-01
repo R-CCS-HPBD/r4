@@ -181,7 +181,7 @@ def _quiet_too_long(f: Facts, quiet: float) -> bool:
 
 
 def _silent(f: Facts) -> Symptom | None:
-    if f.state != "active" or not f.journal_at or f.pause:
+    if f.state != "active" or not f.journal_at or f.pause or f.drain_since:
         return None
     quiet = f.now - max(f.journal_at, f.active_since)
     if not _quiet_too_long(f, quiet):

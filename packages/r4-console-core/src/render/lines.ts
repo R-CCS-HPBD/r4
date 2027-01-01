@@ -10,18 +10,23 @@
  */
 
 import type { SessionView } from "../view/state";
-import { turnsOf } from "../view/selectors";
+import { asciiRow } from "./ascii";
 import { composerRows, headerRow, liveLine, pageFooterRow, welcomeLines } from "./chrome";
 import { type RenderCtx, type ThreadUi, makeCtx } from "./context";
 import { CARD_MIN_ROWS, dockAsk, dockRows, showsCard } from "./dock";
+import { isIdleThread } from "./note";
 import { type Row, rowText } from "./spans";
-import { placed, threadTurnRows } from "./turn";
+import { BLANK, placed, threadTurnRows } from "./turn";
 
 /** The Thread of the session, or of the Task named by `ui.taskId`. A
- * session with no turn shows the welcome. */
+ * session nobody has talked in shows the welcome; its notes stand under it
+ * (2026-12-25: a team that started in the background took the welcome and
+ * its Recent list away). */
 export function threadRows(ctx: RenderCtx): Row[] {
-  const idle = ctx.ui.taskId === undefined && turnsOf(ctx.view).length === 0;
-  return idle ? placed(welcomeLines(ctx), ctx) : threadTurnRows(ctx);
+  const turns = threadTurnRows(ctx);
+  if (!isIdleThread(ctx)) return turns;
+  const notes = turns.length === 0 ? [] : [BLANK, ...turns];
+  return [...placed(welcomeLines(ctx, notes.length), ctx), ...notes];
 }
 
 /** The Thread in `room` rows: its tail when it is longer, blank rows after
@@ -63,7 +68,8 @@ export function renderLines(view: SessionView, width: number, ui: ThreadUi = {})
   const card = ask && showsCard(ask, ctx) ? ask : undefined;
   const room = ui.height === undefined ? undefined : ui.height - fixed - dock.length;
   const rows = [headerRow(ctx), ...fitThread(threadRows(ctx), room, ctx.ui.focus), ...live, ...dock, ...composer, pageFooterRow(ctx, card)];
-  return fitScreen(rows, ui.height);
+  const shown = fitScreen(rows, ui.height);
+  return ui.ascii ? shown.map(asciiRow) : shown;
 }
 
 /** The screen as plain text, one line per row: what a golden file holds. */

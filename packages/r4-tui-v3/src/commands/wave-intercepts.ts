@@ -49,6 +49,10 @@ const VERB_INTERCEPTS = new VerbInterceptTable([
   ["health authz", () => handleHealthAuthz()],
   // K1.6 (2026-10-24): `/save [n]` keeps a chat turn in project knowledge.
   ["save *", async (args) => (await import("./save-command")).handleSaveCommand(args)],
+  // ADR-129: `/effort [LEVEL|default|unset]`, the session's reasoning effort.
+  ["effort *", async (args) => (await import("./effort-command")).handleEffortCommand(args)],
+  // ADR-141 D-5: `/hpc [capabilities …|sites|checkup]`, the site's measured record.
+  ["hpc *", async (args) => (await import("./hpc-command")).handleHpcCommand(args)],
   // SH-V1 (decisions 2026-11-24 SH-D7): venue pause is job-level (ADR-065).
   ["venue pause", async (args) => (await import("./venue-controls")).handleVenueControl("pause", args)],
   ["venue resume", async (args) => (await import("./venue-controls")).handleVenueControl("resume", args)],
@@ -115,7 +119,7 @@ async function handleTermIntercept(verb: string | undefined, tokens: string[]): 
     return { kind: "error", message: `unknown /term verb "${verb}" — bare, new, kill, or share [lines]` };
   }
   actions.openPane("term");
-  actions.sendSystemNotice("terminal pane — click to focus · click chat to release");
+  actions.sendSystemNotice("Terminal pane: F8 moves the keys into the shell and back to chat (a click does too)");
   return { kind: "handled" };
 }
 

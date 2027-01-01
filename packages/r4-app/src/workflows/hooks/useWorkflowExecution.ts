@@ -19,12 +19,12 @@ interface DownloadOutcome {
 }
 
 function downloadsFor(results: WorkflowResults, declared: Parameters<typeof projectResults>[1], plan: WorkflowPlan | null): DownloadOutcome {
-  if (!declared) return { downloads: [], error: null, note: "No declared outputs were returned; no download links are exposed." };
+  if (!declared) return { downloads: [], error: null, note: "This run returned no list of output files, so no file can be opened here." };
   if (!plan) {
     return {
       downloads: [],
       error: null,
-      note: "No download links without the matching caller-owned plan and selected -output pair.",
+      note: "These files can be checked and downloaded here only during the page visit that started the run.",
     };
   }
   try {
@@ -34,7 +34,7 @@ function downloadsFor(results: WorkflowResults, declared: Parameters<typeof proj
       note: null,
     };
   } catch (error) {
-    return { downloads: [], error, note: "The pure download policy refused this output set; no links are exposed." };
+    return { downloads: [], error, note: "Not every output file is in the run's own output folder, so no file can be opened here." };
   }
 }
 
@@ -53,6 +53,7 @@ export function useWorkflowExecution(client: WorkflowApiClient, executionId: str
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
   const [deciding, setDeciding] = useState(false);
+  const [sentDecision, setSentDecision] = useState<{ step: string; approved: boolean } | null>(null);
   const [artifactsBusy, setArtifactsBusy] = useState(false);
   const [pollRevision, setPollRevision] = useState(0);
 
@@ -133,6 +134,7 @@ export function useWorkflowExecution(client: WorkflowApiClient, executionId: str
       const raw = await client.decideGate(executionId, step, { approved, comment });
       if (!mounted.current) return;
       setExecution(projectExecution(raw));
+      setSentDecision({ step, approved });
       if (approved) setPollRevision((revision) => revision + 1);
     } catch (reason) {
       if (mounted.current) setError(reason);
@@ -141,5 +143,5 @@ export function useWorkflowExecution(client: WorkflowApiClient, executionId: str
     }
   }
 
-  return { execution, results, error, downloadNote, polling, deciding, artifactsBusy, decide };
+  return { execution, results, error, downloadNote, polling, deciding, sentDecision, artifactsBusy, decide };
 }

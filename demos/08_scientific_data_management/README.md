@@ -38,9 +38,6 @@ R4_DEMO_CATALOG_DRY_RUN=1 bash run_demo.sh --auto
 # Legacy mode: CSV + PNG only
 R4_DEMO_CATALOG_MODE=legacy bash run_demo.sh --auto
 
-# Strict catalog gate: fail fast on upload/search/read only
-R4_DEMO_STRICT=1 bash run_demo.sh --auto
-
 # Unit tests (no gateway)
 pytest demos/08_scientific_data_management/
 ```
@@ -53,7 +50,7 @@ pytest demos/08_scientific_data_management/
 
 ## Expected Output
 
-1. Upload logs show 20 files under `uploads/demo-08-blank-*` (15 papers + notebooks + code + data + README).
+1. Upload logs show 20 files under `uploads/demo-08-blank-*` (15 papers + notebooks + code + data + README). The files stay in the project. `R4_DEMO_CATALOG_PREFIX=NAME` puts them under `uploads/NAME/`, where the next run with that name replaces them; the nightly suite uses `demo-08-nightly`.
 2. Catalog search reports all modalities: `document`, `notebook`, `code`, `structured`, `text`.
 3. Raw read preview on CSV includes `batch_id,yield_pct,co2_uptake_mmol_g` and batch-3 / 85% yield.
 4. `r4 search` answer references batch-3 yield with catalog citations.
@@ -64,7 +61,7 @@ pytest demos/08_scientific_data_management/
 |---------|--------|
 | Catalog timeout | `r4 job list`; UMRS `DATA_INGESTION` backend running; increase `R4_DEMO_CATALOG_TIMEOUT_SEC` (default 300) |
 | Empty search hits | Project context: `r4 config show` → Project matches upload |
-| Missing modalities | Re-run with fresh `R4_DEMO_CATALOG_PREFIX` to avoid stale hits |
+| Missing modalities | `r4 job list`: did the ingest of each file complete? |
 | `r4 search` fails | Endpoint up (`r4 endpoint list`); model available |
 
 ## Deploy note

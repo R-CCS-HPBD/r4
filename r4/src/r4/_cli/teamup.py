@@ -302,7 +302,7 @@ def _crew_plan_code(args: Any, client: Any, spec: Any) -> int:
     from .team_plan import _dry_run, _service, _stream_to_exit
 
     if not args.start:
-        return _dry_run(_service(client), spec)
+        return _dry_run(_service(client), spec, client)
     service = _service(client, web_access=_web_getter(args, client))
     return _stream_to_exit(lambda: service.submit(spec))
 

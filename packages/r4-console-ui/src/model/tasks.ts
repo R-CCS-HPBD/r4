@@ -1,6 +1,6 @@
 /**
  * The Task tree as list items (plan section 2.6: one tree, Needs you /
- * Running / Done, type to filter, digits answer the selected Ask). Every
+ * Running / Done, type to filter, a digit opens the selected Ask's card). Every
  * row's text is the core's `taskRow`; the sections and their order are the
  * core's `taskSections`. Pure. Task w1-06.
  */
@@ -25,13 +25,13 @@ type RowItem = Extract<TaskListItem, { kind: "row" }>;
 function rowItem(ref: TaskRowRef, index: number, text: string, options: TaskItemsOptions): RowItem {
   const needs = ref.section === "needs";
   const taskId = ref.node?.task.id;
-  const key = needs ? `ask:${ref.sid}:${ref.ask.id}` : `task:${ref.sid}:${ref.node.task.id}`;
+  const ask = needs ? ref.ask : undefined;
   return {
     kind: "row",
-    key,
+    key: ask ? `ask:${ref.sid}:${ask.id}` : `${needs ? "gate" : "task"}:${ref.sid}:${taskId}`,
     sid: ref.sid,
     ...(taskId === undefined ? {} : { taskId }),
-    ...(needs ? { askId: ref.ask.id } : {}),
+    ...(ask ? { askId: ask.id } : {}),
     depth: ref.depth,
     text,
     focused: index === options.cursor,
@@ -74,7 +74,8 @@ function sectionItems(
  * A `section` item: `key` `section:<id>`, `text` its line.
  * A `row` item (refs in `sectionRows(sections)` order; its index there is
  * the row index):
- * - `key`: `ask:<sid>:<ask.id>` under needs, else `task:<sid>:<task.id>`.
+ * - `key`: `ask:<sid>:<ask.id>` under needs (`gate:<sid>:<task.id>` for a
+ *   run parked at a manual gate, which has no `askId`), else `task:<sid>:<task.id>`.
  * - `sid`: `ref.sid`. `depth`: `ref.depth`.
  * - `taskId`: the node's task id (no key for a needs row without a node).
  * - `askId`: `ref.ask.id` under needs (no key otherwise).
@@ -123,10 +124,12 @@ function rightEffect(row: RowItem | undefined): TaskKeyResult["effect"] {
   return { kind: "enter", sid: row.sid, taskId: row.taskId };
 }
 
-/** A digit answers the Ask at the cursor; anywhere else it is filter text. */
+/** A digit on a Needs you row opens the Ask's card, where its options
+ * can be read: the list never answers an Ask whose options it does not
+ * show. Anywhere else a digit is filter text. */
 function digitEffect(row: RowItem | undefined, key: string): TaskKeyResult["effect"] {
   if (row?.askId === undefined || !/^[1-9]$/.test(key)) return undefined;
-  return { kind: "answer", sid: row.sid, askId: row.askId, index: Number(key) - 1 };
+  return { kind: "ask", sid: row.sid, askId: row.askId };
 }
 
 /** Backspace drops the last code point; a change puts the cursor on row 0. */
@@ -135,13 +138,30 @@ function backspaced(state: TaskListState, cursor: number): TaskListState {
   return { cursor: filter === state.filter ? cursor : 0, filter };
 }
 
+/** Escape first clears a filter (cursor on row 0); only with no filter
+ * does it leave the list, as ArrowLeft always does. A filter typed by
+ * accident is so undone by the key a user reaches for. */
+function leaveKey(state: TaskListState, press: KeyPress): TaskKeyResult | undefined {
+  if (press.key === "ArrowLeft") return { state, used: true, effect: { kind: "close" } };
+  if (press.key !== "Escape") return undefined;
+  if (state.filter !== "") return { state: clearedFilter(), used: true };
+  return { state, used: true, effect: { kind: "close" } };
+}
+
+/** The list with no filter and the cursor on its first row: what Escape
+ * and the tree's clear button give. */
+export function clearedFilter(): TaskListState {
+  return { cursor: 0, filter: "" };
+}
+
 /** The named keys, before the filter text of a one-character key. */
 function namedKey(state: TaskListState, row: RowItem | undefined, press: KeyPress, last: number): TaskKeyResult | undefined {
   const move = Object.hasOwn(MOVES, press.key) ? MOVES[press.key] : undefined;
   if (move) return { state: { ...state, cursor: move(state.cursor, last) }, used: true };
   if (press.key === "Enter") return { state, used: true, effect: enterEffect(row) };
   if (press.key === "ArrowRight") return { state, used: true, effect: rightEffect(row) };
-  if (press.key === "ArrowLeft" || press.key === "Escape") return { state, used: true, effect: { kind: "close" } };
+  const leave = leaveKey(state, press);
+  if (leave) return leave;
   if (press.key === "Backspace") return { state: backspaced(state, state.cursor), used: true };
   const answer = digitEffect(row, press.key);
   if (answer) return { state, used: true, effect: answer };
@@ -163,9 +183,11 @@ function namedKey(state: TaskListState, row: RowItem | undefined, press: KeyPres
  *   `{ kind: "enter", sid, taskId }`. No row at the cursor: nothing.
  * - `ArrowRight` on a row with a `taskId` and no `askId`: effect `enter`
  *   as above. Otherwise nothing.
- * - `ArrowLeft`, `Escape`: effect `{ kind: "close" }`.
+ * - `Escape` with a filter: the filter is cleared, cursor 0, no effect.
+ * - `ArrowLeft`, and `Escape` with no filter: effect `{ kind: "close" }`.
  * - `1` … `9` while the row at the cursor has an `askId`: effect
- *   `{ kind: "answer", sid, askId, index: n - 1 }`.
+ *   `{ kind: "ask", sid, askId }`, as Enter (the card answers, not the
+ *   list).
  * - `Backspace`: the filter loses its last code point; cursor 0 when the
  *   filter changed.
  * - Any other key of one character (`[...key].length === 1`, digits on a

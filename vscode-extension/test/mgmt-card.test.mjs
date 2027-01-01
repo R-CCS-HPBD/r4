@@ -73,13 +73,14 @@ test('unknown kind rejects', () => {
   assert.throws(() => buildMgmtCardParams('bogus'), /unknown management kind/);
 });
 
-test('on r4 acp every card asks a method acp.py registers', () => {
+test('on r4 acp every supported card asks a method acp.py registers', () => {
   const acp = readFileSync(new URL('../../r4/src/r4/acp.py', import.meta.url), 'utf8');
   for (const kind of MGMT_KINDS) {
-    if (kind === 'knowledge-detail') continue; // the bridge only
+    if (!MGMT_CARD_QUERY_MAP[kind]?.acp) continue; // the bridge only
     assert.ok(acp.includes(`"${acpCardMethod(kind)}": _`), `${kind} → ${acpCardMethod(kind)}`);
   }
   assert.throws(() => acpCardMethod('knowledge-detail'), /r4\.agent\.backend/);
+  assert.throws(() => acpCardMethod('wf-export'), /r4\.agent\.backend/);
 });
 
 test('ACP replies become what the cards draw', () => {

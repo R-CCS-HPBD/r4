@@ -20,21 +20,35 @@ import {
   type ThreadUi,
   liveLine,
   makeCtx,
+  SEP,
+  pad,
+  HELP_KEY,
+  pageFooterRow,
   renderLines,
+  rowText,
+  span,
   threadRows,
 } from "../../../../r4-console-core/src/render/index";
+import { type ChromeFacts, type ChromeUi, toastOverflow } from "../../../../r4-console-core/src/render/chrome";
 import { attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type ViewState, turnsOf } from "../../../../r4-console-core/src/view/index";
-import { type DockFace, dockCap, dockFaceRows, dockFooterKeys, placeDock } from "../dock";
+import { type DockFace, dockFaceRows, dockFooterKeys, dockRoom, placeDock } from "../dock";
 import { KEY, helpKey } from "../keys-vocab";
 import { type ObjectControllerState, type ObjectSelection, initialObjectState, updateObjectSelection } from "../objects";
 import { type StatuslineContext, refreshStatusline } from "../../lib/statusline";
-import { activeAccount } from "./account";
+import { activeAccount, activeCredential } from "./account";
 import { SHELL_VERSION } from "../brand";
 import { activeGlyphOptions } from "../settings/active";
-import { type NavState, toastAt } from "./nav";
+import { localExpand } from "../thread/local-rows";
+import { type NavState, noticeExceptions, toastAt } from "./nav";
+import { AUTOPILOT_MARK, autopilotMark } from "./mode-notice";
+import { AGENT_STOPPED, AGENT_STOPPED_KEYED, AGENT_STOPPED_NARROW, OFFLINE } from "./status-words";
+import { withWelcomeStatus } from "./welcome";
 
 export interface ScreenInput {
+  /** The view as it is drawn: the app hands in `withLocalRows(view)`
+   * (`thread/local-rows.ts`), the session's view with the rows only this
+   * shell knows (what the user answered, the result of a `!command`). */
   view: SessionView;
   /** The reducer frame behind `view`, including sessions retained after a
    * switch. The header sums its attention; without it the header reads
@@ -79,6 +93,10 @@ export interface ScreenInput {
   statusline?: string;
   /** The Side region has the keys (lane L4 may fill it; unused here). */
   sideFocused?: boolean;
+  /** What the fixed rows show beside the view (`SessionRuntime.chrome`,
+   * 2026-12-24): the context's tokens, who granted autopilot, a running
+   * `!command`. */
+  chrome?: ChromeFacts;
 }
 
 // ── /statusline ─────────────────────────────────────────────────────────────
@@ -120,10 +138,18 @@ export function resetStatusline(): void {
   statusText = "";
 }
 
-/** The footer exception of a console started with no bridge
- * (`state/runtime.ts`: `offline: no bridge`). */
+/** The footer exception of a console started with no backend
+ * (`state/runtime.ts`: `offline`). */
 function isOffline(input: ScreenInput): boolean {
-  return input.exceptions.some((text) => text.startsWith("offline"));
+  return input.exceptions.some((text) => text.startsWith(OFFLINE));
+}
+
+/** The first screen with the row that says how the console is connected
+ * (`welcome.ts`). Only a Thread nobody has talked in shows the welcome. */
+function welcomeThread(input: ScreenInput, thread: Row[]): Row[] {
+  if (turnsOf(input.view).some((turn) => !turn.id.startsWith("note-"))) return thread;
+  const ctx = makeCtx(input.view, width(input), threadUi(input));
+  return withWelcomeStatus(thread, ctx, { offline: isOffline(input), credential: activeCredential(), account: activeAccount(), project: input.view.session.project });
 }
 
 /** The R4 logo and version on the idle welcome (`brand.ts` of the core),
@@ -172,19 +198,56 @@ function emptyScreen(): Screen {
   return { header: [], thread: [], live: [], dock: [], composer: [], footer: [] };
 }
 
-/** After a failed turn the core names `. retry · edit · details`. Lane
- * UX-S4 has the verb menu of a Task (`menu/`, `turnVerbs` for a turn), but
- * `.` on the composer types a dot and the Thread has no focus of its own
- * yet, so the footer still names the key that exists. */
-function footerKeys(view: SessionView): { keys?: readonly string[] } {
-  return turnsOf(view).at(-1)?.status === "failed" ? { keys: [KEY.details] } : {};
+/** After a failed turn the core names `. retry · edit · details`, the
+ * verbs of the turn. The composer has the keys then, and `.` there types
+ * a dot, so the footer names the way to those verbs: Tab on the empty
+ * composer (or Ctrl+Up with a draft) puts the focus on the Thread's last
+ * object, the failed turn, where `.` lists retry, edit and details
+ * (`menu/model.ts` `turnVerbs`). Enter on the empty composer is the short
+ * way: it sends the failed turn again (lane chat's `enterEmpty` in
+ * `app.tsx`, keys audit row 5). 2026-12-24, chat audit section C item 3:
+ * the footer named `^O details` alone and a comment here said the Thread
+ * had no focus of its own, which stopped being true with `objects/`. */
+function footerKeys(input: ScreenInput): { keys?: readonly string[] } {
+  // The agent process ended: Enter restarts it, and retries nothing
+  // (2026-12-30, rubric-13: the footer said `enter retry` then). The key
+  // is named with the exception (`threadWord`).
+  if (input.exceptions.includes(AGENT_STOPPED)) return { keys: [KEY.details] };
+  return turnsOf(input.view).at(-1)?.status === "failed" ? { keys: [KEY.retryLast, KEY.tabThread, KEY.details] } : {};
+}
+
+/** The keys of the dock's face in the widest wording the footer row of
+ * `ui` shows whole (`keysFit`); in the ASCII set Enter stays a word. */
+function dockKeys(input: ScreenInput, ui: ChromeUi): string[] | undefined {
+  return input.dock ? dockFooterKeys(input.dock, keysFit(input, ui), activeGlyphOptions().ascii === true) : undefined;
 }
 
 /** The footer keys of what has the keys: the Tasks list or its menu
  * (`keys`), else the dock's card, else the view's. */
-function focusKeys(input: ScreenInput): { keys?: readonly string[] } {
-  const keys = input.keys ?? (input.dock ? dockFooterKeys(input.dock) : undefined);
-  return keys ? { keys } : footerKeys(input.view);
+function focusKeys(input: ScreenInput, ui: ChromeUi): { keys?: readonly string[] } {
+  const keys = input.keys ?? dockKeys(input, ui);
+  return keys ? { keys } : footerKeys(input);
+}
+
+/** Does the footer row of `ui` name every one of its keys? The core
+ * decides what a narrow row drops (`pageFooterRow`), so it is asked. */
+function namesKeys(input: ScreenInput, ui: ChromeUi): boolean {
+  const row = rowText(pageFooterRow(makeCtx(input.view, width(input), ui)));
+  return (ui.keys ?? []).every((key) => row.includes(key));
+}
+
+/** `namesKeys` for a set of keys, with no toast: the wording must not
+ * change while a hint shows. UX review 2026-12-30: at 50 columns a card's
+ * footer kept the model and lost `1-3 or ↑↓ enter`. */
+function keysFit(input: ScreenInput, ui: ChromeUi): (keys: readonly string[]) => boolean {
+  const { toast: _toast, ...quiet } = ui;
+  return (keys) => namesKeys(input, { ...quiet, keys: [...keys] });
+}
+
+/** An open card has the keys and the footer names them (not the Tasks
+ * list's or a menu's `keys`). */
+function cardHasKeys(input: ScreenInput): boolean {
+  return input.keys === undefined && input.dock?.mode === "card";
 }
 
 /** The rows `renderLines` lays out. It reserves one row for an empty
@@ -208,12 +271,165 @@ function helpUi(input: ScreenInput): { help?: string } {
   return elsewhere ? { help: helpKey("typing") } : {};
 }
 
-/** The UI state `renderLines` takes, from the shell's own state. */
-export function threadUi(input: ScreenInput): ThreadUi {
-  const toast = toastAt(input.nav, input.now);
-  const counts = input.state === undefined ? sessionAttention(input.view) : attention(input.state);
-  const objects = input.objects === undefined ? undefined : scopedObjects(input);
+/** A toast that fits the footer row but pushes a card's keys off it gets
+ * a row of its own (review of slice 1, 2026-12-30: at 80 columns `the card
+ * just appeared: …` left the screen naming no key that answers; at 60 the
+ * toast wrapped above and the keys stayed, so the wide layout was the
+ * worse one). None for a toast that leaves the keys where they are. */
+function cardToastRows(input: ScreenInput, ui: ChromeUi): Row[] {
+  if (!cardHasKeys(input) || namesKeys(input, ui)) return [];
+  const toast = (ui.toast ?? "").replace(/\s+/gu, " ").trim();
+  return [{ region: "footer", spans: [pad(1), span(toast)] }];
+}
+
+/** The rows of a toast the footer row cannot hold whole (core
+ * `toastOverflow`, 2026-12-24) or cannot hold beside a card's keys; none
+ * on a screen too short to spare them. */
+function toastRows(input: ScreenInput, ui: ChromeUi): Row[] {
+  if (!ui.toast) return [];
+  const over = toastOverflow(makeCtx(input.view, width(input), ui));
+  const rows = over.length > 0 ? over : cardToastRows(input, ui);
+  return sparesRows(input, ui.height ?? 0, rows.length) ? rows : [];
+}
+
+/** Below this many rows of frame a long toast is cut, not wrapped. */
+const TOAST_WRAP_MIN_HEIGHT = 10;
+/** The fewest rows of frame left beside a wrapped toast while the composer
+ * (its command list, a tall draft) has the rest of the screen. */
+const TOAST_WRAP_MIN_FRAME = 6;
+
+/** Whether `rows` rows of toast can be drawn above the footer. The frame is
+ * the screen less the composer's extra rows: when it is short only because
+ * the composer is tall, the toast is still wrapped (2026-12-31: at 40x16,
+ * under the six-row command list, `no command /hlep · did you mean /help?`
+ * was cut before the suggestion). */
+function sparesRows(input: ScreenInput, frame: number, rows: number): boolean {
+  if (frame - rows >= TOAST_WRAP_MIN_HEIGHT) return true;
+  return frame - rows >= TOAST_WRAP_MIN_FRAME && input.height - rows >= TOAST_WRAP_MIN_HEIGHT;
+}
+
+/** Below this many rows of frame the card's keys get no row of their own
+ * (a header, the smallest card, the composer and the footer need them). */
+const KEYS_ROW_MIN_HEIGHT = 8;
+
+/** The last resort of decision D1 ("every key that answers a card is named
+ * at every size"): when the footer row has no room for even the fewest
+ * words (36 columns in chat mode, 40 with the longer `autopilot`, more
+ * with a footer exception), the keys are drawn above it: on one row, or a
+ * row for each key when one row cannot hold them. None while the footer
+ * names them, and none unless a card has the keys. */
+function cardKeysRows(input: ScreenInput, ui: ChromeUi, taken: number): Row[] {
+  const keys = ui.keys ?? [];
+  const { toast: _toast, ...quiet } = ui;
+  if (!cardHasKeys(input) || keys.length === 0 || namesKeys(input, quiet)) return [];
+  const one = keys.join(SEP);
+  const texts = one.length + 2 <= width(input) ? [one] : keys;
+  if ((ui.height ?? 0) - taken - texts.length < KEYS_ROW_MIN_HEIGHT) return [];
+  return texts.map((text): Row => ({ region: "footer", spans: [pad(1), span(text, "dim")] }));
+}
+
+/** The rows drawn above the footer row, which the frame gives up: a toast
+ * that does not fit the row, then a card's keys that do not either. */
+function aboveFooter(input: ScreenInput, ui: ChromeUi): { toast: Row[]; keys: Row[] } {
+  const toast = toastRows(input, ui);
+  return { toast, keys: cardKeysRows(input, ui, toast.length) };
+}
+
+/** The UI state `renderLines` takes, from the shell's own state. A toast
+ * too long for the footer row is not in it: `composeScreen` draws it as
+ * rows above the footer, which the frame gives up (`height`); so it does
+ * the keys of a card the footer row cannot name. */
+export function threadUi(input: ScreenInput): ChromeUi {
+  const ui = baseUi(input);
+  const above = aboveFooter(input, ui);
+  const rows = above.toast.length + above.keys.length;
+  if (rows === 0) return ui;
+  const { toast: _toast, ...rest } = ui;
+  return { ...(above.toast.length > 0 ? rest : ui), height: (ui.height ?? MIN_HEIGHT) - rows };
+}
+
+/** The fields of the UI state that are there only when the shell has them. */
+function optionalUi(input: ScreenInput): Partial<ChromeUi> {
+  const given = <K extends keyof ChromeUi>(key: K, value: ChromeUi[K] | undefined): Partial<ChromeUi> => (value === undefined ? {} : { [key]: value });
   return {
+    ...given("chrome", input.chrome),
+    ...given("tzOffsetMin", input.tzOffsetMin),
+    ...given("taskId", input.taskId),
+    ...given("answering", input.answering),
+    ...given("liveTokens", input.liveTokens),
+    ...given("recent", input.recent),
+  };
+}
+
+/** The toast on screen now, else the mode warning that stays. */
+function toastUi(input: ScreenInput, toast: string): Partial<ChromeUi> {
+  const shown = toast || input.nav.notice;
+  return shown === "" ? {} : { toast: shown };
+}
+
+/** The rows that are drawn open: the user's own choices (`objects`) over
+ * the local rows that start open (the output of a `!command`,
+ * `thread/local-rows.ts`). */
+function expandUi(input: ScreenInput, objects: ObjectControllerState | undefined): Pick<ChromeUi, "expand"> {
+  const local = localExpand(input.view, input.taskId);
+  if (objects === undefined) return Object.keys(local).length === 0 ? {} : { expand: local };
+  return { expand: { ...local, ...objects.expand } };
+}
+
+/** The session's exceptions. While a card has the keys the autopilot mark
+ * is left out: the card is the one thing that asks, and at 40 columns the
+ * mark took the row from the keys that answer it (2026-12-30). */
+function sessionExceptions(input: ScreenInput): readonly string[] {
+  if (cardHasKeys(input)) return input.exceptions.filter((one) => one !== AUTOPILOT_MARK);
+  return input.exceptions.map((one) => threadWord(input, one));
+}
+
+/** One exception as the Thread's footer words it: a narrow row gets the
+ * short autopilot mark, so `? help` keeps its place; a stopped agent is
+ * said with the key that restarts it while the composer has the keys. */
+function threadWord(input: ScreenInput, one: string): string {
+  if (one === AUTOPILOT_MARK) return autopilotMark(width(input));
+  return one === AGENT_STOPPED && input.keys === undefined ? AGENT_STOPPED_KEYED : one;
+}
+
+/** How a stopped agent is worded on the Thread's footer, widest first:
+ * the word, and whether the notice counter stands beside it. The narrow
+ * ones leave the counter out: the notice not looked at yet is, as a rule, the
+ * one that said the agent stopped, which the word says already. */
+const STOPPED_WORDINGS: ReadonlyArray<{ word: string; notices: boolean }> = [
+  { word: AGENT_STOPPED_KEYED, notices: true },
+  { word: AGENT_STOPPED_NARROW[0] as string, notices: true },
+  { word: AGENT_STOPPED_NARROW[0] as string, notices: false },
+  ...AGENT_STOPPED_NARROW.slice(1).map((word) => ({ word, notices: false })),
+];
+
+/** The footer's exceptions with the stopped agent worded as `wording`. */
+function stoppedExceptions(ui: ChromeUi, wording: (typeof STOPPED_WORDINGS)[number]): string[] {
+  const kept = (ui.exceptions ?? []).filter((one) => wording.notices || !/ notices?$/u.test(one));
+  return kept.map((one) => (one === AGENT_STOPPED_KEYED ? wording.word : one));
+}
+
+/** While the agent is stopped and the composer has the keys: the widest
+ * wording whose footer row still ends with the help key (the core decides
+ * what a narrow row drops, so it is asked; with no toast, so the wording
+ * does not change while a hint shows). Review of 2026-12-31: the 35
+ * characters of the long wording pushed `? help` off 60 and 40 columns. */
+function stoppedUi(input: ScreenInput, ui: ChromeUi): ChromeUi {
+  if (!(ui.exceptions ?? []).includes(AGENT_STOPPED_KEYED)) return ui;
+  // The help key named by the client: the core then drops the model
+  // before the keys (`footerOrder`), which is the order wanted here.
+  const named: ChromeUi = { ...ui, help: ui.help ?? HELP_KEY };
+  const { toast: _toast, ...quiet } = named;
+  const variants = STOPPED_WORDINGS.map((wording) => stoppedExceptions(ui, wording));
+  const keepsHelp = (exceptions: string[]): boolean => rowText(pageFooterRow(makeCtx(input.view, width(input), { ...quiet, exceptions }))).includes(named.help as string);
+  return { ...named, exceptions: variants.find(keepsHelp) ?? (variants.at(-1) as string[]) };
+}
+
+function baseUi(input: ScreenInput): ChromeUi {
+  const toast = toastAt(input.nav, input.now);
+  const counts = input.state === undefined ? sessionAttention(input.view) : attention(input.state, input.view.session.id);
+  const objects = input.objects === undefined ? undefined : scopedObjects(input);
+  const ui: ChromeUi = {
     // Lane UX-S7: the ASCII set and the static running mark, when set.
     ...activeGlyphOptions(),
     now: input.now,
@@ -221,20 +437,19 @@ export function threadUi(input: ScreenInput): ThreadUi {
     height: coreHeight(input),
     spinnerFrame: input.spinnerFrame,
     detail: input.nav.detail,
-    ...(objects === undefined ? {} : { focus: objects.focusId, expand: objects.expand }),
+    ...(objects === undefined ? {} : { focus: objects.focusId }),
+    ...expandUi(input, objects),
     input: "",
     queued: input.queued,
-    exceptions: input.exceptions,
-    ...focusKeys(input),
+    // Warnings and errors not looked at yet follow the session's own
+    // exceptions (audit G12); the core orders and fits them.
+    exceptions: [...sessionExceptions(input), ...noticeExceptions(input.nav, toast !== "")],
     ...helpUi(input),
-    ...(input.tzOffsetMin === undefined ? {} : { tzOffsetMin: input.tzOffsetMin }),
-    ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
-    ...(input.answering === undefined ? {} : { answering: input.answering }),
-    ...(input.liveTokens === undefined ? {} : { liveTokens: input.liveTokens }),
-    ...(toast === "" && input.nav.notice === "" ? {} : { toast: toast || input.nav.notice }),
-    ...(input.recent === undefined ? {} : { recent: input.recent }),
+    ...optionalUi(input),
+    ...toastUi(input, toast),
     ...brandUi(input),
   };
+  return stoppedUi(input, { ...ui, ...focusKeys(input, ui) });
 }
 
 function width(input: ScreenInput): number {
@@ -262,14 +477,69 @@ function scrolled(input: ScreenInput, room: number, all: Row[]): Row[] {
 }
 
 /** The dock of lane UX-S3 in place of the core's own: as many rows as the
- * dock cap allows, and the Thread cut to what is left of the same frame. */
+ * dock cap allows (`dockRoom`: a card that asks about more than half the
+ * screen shows takes rows from the Thread), and the Thread cut to what is
+ * left of the same frame. */
 function withDock(input: ScreenInput, face: DockFace, screen: Screen, thread: Row[]): void {
   const ui = threadUi(input);
   const fixed = screen.header.length + screen.live.length + screen.composer.length + screen.footer.length;
-  const rows = dockFaceRows(face, makeCtx(input.view, width(input), ui), dockCap(ui.height ?? MIN_HEIGHT, fixed));
+  const ctx = makeCtx(input.view, width(input), ui);
+  const rows = dockFaceRows(face, ctx, dockRoom(face, ctx, ui.height ?? MIN_HEIGHT, fixed));
   const placed = placeDock({ thread: screen.thread, dock: screen.dock }, thread, rows, ui.focus);
   screen.thread = placed.thread;
   screen.dock = placed.dock;
+}
+
+/** The footer of an idle Thread scrolled `below` rows up: `12 new ↓` and
+ * the keys that scroll, unless something else has the keys and names its
+ * own. Not `end follow`: End goes to the tail only while the draft is
+ * empty (with a draft it moves the cursor), and this row cannot tell. */
+function scrolledFooter(input: ScreenInput, below: number): Row {
+  const ui = threadUi(input);
+  const keys = input.keys ?? dockKeys(input, ui) ?? [KEY.pageScroll];
+  return pageFooterRow(makeCtx(input.view, width(input), { ...ui, keys, newBelow: below }));
+}
+
+/** The Thread region further back, and how many rows are below it: on the
+ * live line while a turn runs; with no turn there is no live line to say
+ * it (audit G26, 2026-12-24), so the footer does, with the key back down. */
+function scrollUp(input: ScreenInput, screen: Screen, all: Row[]): void {
+  const below = Math.min(Math.max(0, input.nav.scroll), Math.max(0, all.length - screen.thread.length));
+  if (below > 0 && screen.live.length > 0) {
+    screen.live = liveLine(makeCtx(input.view, width(input), { ...threadUi(input), newBelow: below }));
+  }
+  if (below > 0 && screen.live.length === 0) screen.footer = [scrolledFooter(input, below)];
+  const window = scrolled(input, screen.thread.length, all);
+  if (window.length === screen.thread.length) screen.thread = window;
+}
+
+/** The core's words for the key that stops a running turn. */
+const ESC_STOP = /esc esc (?=stop)/u;
+/** `^C`, the key of `KEY.stopTurn`. */
+const STOP_KEY = KEY.stopTurn.slice(0, KEY.stopTurn.indexOf(" "));
+
+/** One live row with `esc esc stop` written `^C stop`. The blanks before a
+ * right-hand part (`5 new ↓`) grow by what the text lost, so that part
+ * stays at the right edge. */
+function ctrlCStops(row: Row): Row {
+  const at = row.spans.findIndex((part) => ESC_STOP.test(part.text));
+  const found = row.spans[at];
+  if (found === undefined) return row;
+  const text = found.text.replace(ESC_STOP, `${STOP_KEY} `);
+  const lost = found.text.length - text.length;
+  const spans = row.spans.map((part, index) => {
+    if (index === at) return { ...part, text };
+    return index === at + 1 && part.text.trim() === "" ? { ...part, text: part.text + " ".repeat(lost) } : part;
+  });
+  return { ...row, spans };
+}
+
+/** While a card has the keys, Esc is the card's (it asks `reject?`) and
+ * Esc Esc stops nothing, so the live line must not name it (UX review
+ * 2026-12-30, finding rubric-21: one meaning for Esc per screen). Ctrl+C
+ * still reaches the composer from under a card and stops the turn. */
+function liveUnderCard(input: ScreenInput, live: Row[]): Row[] {
+  return input.dock?.mode === "card" ? live.map(ctrlCStops) : live;
 }
 
 export function composeScreen(input: ScreenInput): Screen {
@@ -278,15 +548,13 @@ export function composeScreen(input: ScreenInput): Screen {
   const allThread = (): Row[] => (whole ??= wholeThread(input));
   for (const row of renderLines(input.view, width(input), threadUi(input))) screen[row.region].push(row);
   if (input.dock) withDock(input, input.dock, screen, allThread());
-  if (input.nav.scroll > 0) {
-    const all = allThread();
-    const below = Math.min(Math.max(0, input.nav.scroll), Math.max(0, all.length - screen.thread.length));
-    if (below > 0 && screen.live.length > 0) {
-      screen.live = liveLine(makeCtx(input.view, width(input), { ...threadUi(input), newBelow: below }));
-    }
-    const window = scrolled(input, screen.thread.length, all);
-    if (window.length === screen.thread.length) screen.thread = window;
-  }
+  if (input.nav.scroll > 0) scrollUp(input, screen, allThread());
+  screen.live = liveUnderCard(input, screen.live);
+  // A toast too long for the footer row: whole, above it; then a card's
+  // keys when the footer row cannot name them.
+  const above = aboveFooter(input, baseUi(input));
+  screen.footer = [...above.toast, ...above.keys, ...screen.footer];
+  screen.thread = welcomeThread(input, screen.thread);
   if (input.objects) {
     // The full semantic rows, not just their visible tail: an expanded body
     // may scroll its focused head offscreen without losing the selection.

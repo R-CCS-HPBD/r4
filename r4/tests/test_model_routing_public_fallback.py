@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Optional
 
 import pytest
@@ -19,6 +20,8 @@ import pytest
 from r4 import model_routing
 from r4.errors import R4Error
 from r4.model_routing import resolve_model_route
+from r4.project import ProjectConfig
+from r4.source import Source, get_source_store
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -103,6 +106,44 @@ def test_bare_model_rejects_ambiguous_public_sources(_env, monkeypatch, tmp_path
 
 
 class TestResolveModelRoutePublicFallback:
+    def test_adding_public_source_invalidates_negative_discovery_cache(self, _env, monkeypatch):
+        counter = {"calls": 0}
+        served = {"rikyu": []}
+        _patch_probe(monkeypatch, served, counter)
+        assert resolve_model_route(_FakeConfig(), "new-model").kind == "platform"
+        assert counter["calls"] == 1
+
+        get_source_store().add(
+            Source(name="new-public", kind="public", url="https://new-public.example")
+        )
+        served["new-public"] = ["new-model"]
+        route = resolve_model_route(_FakeConfig(), "new-model")
+
+        assert (route.kind, route.source_name) == ("public", "new-public")
+        assert counter["calls"] == 3
+
+    def test_removing_public_source_invalidates_positive_discovery_cache(self, _env, monkeypatch):
+        counter = {"calls": 0}
+        _patch_probe(monkeypatch, {"rikyu": ["qwen"], "other": []}, counter)
+        store = get_source_store()
+        store.add(Source(name="other", kind="public", url="https://other.example"))
+        assert resolve_model_route(_FakeConfig(), "qwen").source_name == "rikyu"
+        assert counter["calls"] == 2
+
+        assert store.remove("rikyu")
+        assert model_routing.discover_public_source("qwen") is None
+        assert counter["calls"] == 3
+
+    def test_active_source_change_invalidates_discovery_cache(self, _env, monkeypatch):
+        counter = {"calls": 0}
+        _patch_probe(monkeypatch, {"rikyu": ["qwen"]}, counter)
+        assert resolve_model_route(_FakeConfig(), "qwen").source_name == "rikyu"
+        assert counter["calls"] == 1
+
+        get_source_store().set_active("rikyu")
+        assert resolve_model_route(_FakeConfig(), "qwen").source_name == "rikyu"
+        assert counter["calls"] == 2
+
     def test_discover_model_source_refuses_ambiguous_public_matches(
         self, _env, monkeypatch, tmp_path
     ):
@@ -120,7 +161,6 @@ class TestResolveModelRoutePublicFallback:
             monkeypatch,
             {"rikyu": ["kimi-k3"], "public-b": ["kimi-k3"]},
         )
-
         with pytest.raises(R4Error) as exc_info:
             model_routing.discover_model_source("kimi-k3")
 
@@ -192,3 +232,125 @@ class TestPublicFallback:
         resolve_model_route(_FakeConfig(), "unknown-model")
         resolve_model_route(_FakeConfig(), "unknown-model")
         assert counter["calls"] == 1  # second resolve served by the miss cache
+
+    def test_public_fallback_cache_is_scoped_to_source_registry(self, _env, monkeypatch, tmp_path):
+        counter = {"calls": 0}
+        served = {"rikyu": ["kimi-k3"], "public-b": ["kimi-k3"]}
+        _patch_probe(monkeypatch, served, counter)
+        sources_file = tmp_path / "sources.json"
+
+        assert (
+            model_routing.discover_public_source("kimi-k3"),
+            model_routing.discover_public_source("kimi-k3"),
+            counter["calls"],
+        ) == ("rikyu", "rikyu", 1)
+
+        data = json.loads(sources_file.read_text())
+        data["sources"] = [
+            {"name": "platform", "kind": "platform", "url": "http://platform.invalid"},
+            {"name": "public-b", "kind": "public", "url": "https://public-b.example"},
+        ]
+        data["active"] = "public-b"
+        sources_file.write_text(json.dumps(data))
+
+        assert (model_routing.discover_public_source("kimi-k3"), counter["calls"]) == (
+            "public-b",
+            2,
+        )
+
+        data["active"] = "platform"
+        sources_file.write_text(json.dumps(data))
+        assert (model_routing.discover_public_source("kimi-k3"), counter["calls"]) == (
+            "public-b",
+            3,
+        )
+
+        assert (model_routing.discover_public_source("kimi-k3"), counter["calls"]) == (
+            "public-b",
+            3,
+        )
+
+
+class _RelayWire:
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append(("GET", url, kwargs))
+        if url.endswith("/user-sources/sealed"):
+            return [{"name": "rikyu"}]
+        if url.endswith("/data-class"):
+            return {"data_class": "non_sensitive"}
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": "relay-model"}]}
+        raise AssertionError(f"unexpected GET {url}")
+
+    def post(self, url, **kwargs):
+        self.calls.append(("POST", url, kwargs))
+        if url.endswith("/infer/leases"):
+            return {
+                "lease_id": "ws-1",
+                "token": "lease-token",
+                "relay_path": "/gw/infer/ws-1",
+                "expires_in": 900,
+            }
+        raise AssertionError(f"unexpected POST {url}")
+
+    def delete(self, url, **kwargs):
+        self.calls.append(("DELETE", url, kwargs))
+        return {}
+
+
+def _advertise_relay_sources(tmp_path):
+    sources_file = tmp_path / "sources.json"
+    data = json.loads(sources_file.read_text())
+    data["sources"][0].update(public_via_proxy=True, project="p1")
+    data["sources"][1]["provider"] = "openai"
+    sources_file.write_text(json.dumps(data))
+
+
+def _patch_relay_probe(monkeypatch):
+    wire = _RelayWire()
+    configs = []
+    monkeypatch.setattr("r4.client.HTTPCore", lambda config: configs.append(config) or wire)
+    project = ProjectConfig(project_id="p1", gateway_url="http://rccs:8000")
+    projects = SimpleNamespace(
+        get_current=lambda: project.project_id,
+        get=lambda project_id: project if project_id == project.project_id else None,
+    )
+    monkeypatch.setattr("r4.project.get_project_manager", lambda: projects)
+    return wire, configs
+
+
+def test_probe_source_models_uses_lease_relay_for_advertised_public_source(
+    _env, monkeypatch, tmp_path
+):
+    """An advertised public source is listed through its platform lease relay."""
+    _advertise_relay_sources(tmp_path)
+    wire, configs = _patch_relay_probe(monkeypatch)
+
+    models, error = model_routing.probe_source_models(get_source_store().get("rikyu"))
+
+    relay_gets = [
+        call for call in wire.calls if call[0] == "GET" and call[1].endswith("/v1/models")
+    ]
+    config = configs[0]
+    assert (
+        (models, error),
+        [(call[0], call[1], call[2]["headers"]) for call in relay_gets],
+        "sk-x" in repr(wire.calls),
+        any(call[1].startswith("https://api.rikyu.example") for call in wire.calls),
+        (config.endpoint_url, config.endpoint_provider, config.gateway_url, config.project_id),
+    ) == (
+        (["relay-model"], None),
+        [
+            (
+                "GET",
+                "http://rccs:8000/gw/infer/ws-1/v1/models",
+                {"Authorization": "Bearer lease-token"},
+            )
+        ],
+        False,
+        False,
+        ("https://api.rikyu.example", "openai", "http://rccs:8000", "p1"),
+    )

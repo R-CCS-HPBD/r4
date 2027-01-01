@@ -220,6 +220,9 @@ def subagent_log(p: Projection, at: int, result: Rec, handlers: Mapping[str, Eve
     task_id = text(session.get("agent_id")) or p.task_of_child.get(child, "")
     if not child or not task_id:
         return
+    # 2026-12-25 (TS 2026-12-24, audit AGENT-4): a child no ``agent_spawn``
+    # announced on this wire is known by its first page. No op.
+    p.task_of_child.setdefault(child, task_id)
     _ensure_task(p, at, task_id, session, later_page=child in p.children)
     log = _child_log(p, child, task_id, session)
     for row in records(result.get("events")):

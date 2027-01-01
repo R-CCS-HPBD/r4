@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 4a866b6e61060cefb632ef584d8ea7d04a7eb79afda26fe916c8a93fe6407451 -->
+<!-- r4-source-sha256: abce446386d0f32539fc7f5e03791ffbc031b7d46de3731cd7a88b9da115d707 -->
 
 # 設計：セキュリティ
 
@@ -20,13 +20,13 @@
 |---|---|---|
 | 転送 | ZeroMQ/CurveZMQ/ZAP データプレーンと HTTPS/JWT コントロールプレーン。どちらも UMRS とその NGINX + auth-sidecar エッジで終端（ADR-059） | すべてのクライアント・サーバー間メッセージの機密性と完全性 |
 | 認証 | ユーザー／セッションごとの鍵を使用する ZAP と、UMRS のエッジでの JWT 検証 | 登録済みのユーザーとホストだけが接続でき、すべてのメッセージを発信者に帰属させられる |
-| 実行分離 | mini-RiVault：ジョブ、セッション、モデルサーバーごとの、ファイアウォールで保護された Podman サンドボックス | ジョブからはマウントされたデータと許可されたエンドポイントだけが見え、横方向への移動はできない |
+| 実行分離 | サンドボックス化されたジョブとセッション。mini-RiVault はモデルサンドボックス | ジョブからはマウントされたデータと許可されたエンドポイントだけが見え、横方向への移動はできない |
 | ストレージアクセス | S3 と Postgres には UMRS と UMRS が起動したサンドボックスからのみ、プロジェクトをスコープとして到達可能 | データがクライアントやクラスター全体に直接公開されることはない |
 | モデルの地域性 | 機関内に自己デプロイされた LLM / Vision / VLM | 推論のために研究データがサイト外へ出ることはない |
 | ツールアクセス | ハードウェア用 MCP サーバーは信頼されたホスト上で実行され、UMRS を通じて到達する | エージェントはゲートウェイを迂回して測定器にアクセスできない |
 | 共有 | カタログのエクスポートは、メタデータを伴う明示的なバンドル | 来歴とライセンスを付与した上で、意図的に知識を共有する |
 
-意図するところは、1 つのゲートウェイ（UMRS サーバーとその NGINX + auth-sidecar エッジ）、1 つのサンドボックスタイプ（mini-RiVault）、認証された 1 対の転送（ZeroMQ / Curve / ZAP データと HTTPS / JWT コントロール）、2 つのストア（S3、Postgres + pgvector）です。
+意図するところは、1 つのゲートウェイ（UMRS サーバーとその NGINX + auth-sidecar エッジ）、ワークフロージョブ、エージェントセッション、モデルサービングのそれぞれに対する明示的なサンドボックスタイプ、認証された 1 対の転送（ZeroMQ / Curve / ZAP データと HTTPS / JWT コントロール）、2 つのストア（S3、Postgres + pgvector）です。ワークフロージョブとエージェントセッションにはそれぞれ専用のサンドボックスがあり、mini-RiVault はモデルサンドボックスのみを指します。モデル実行は mini-RiVault に属し、MCP サーバーは信頼区分ごとの専用サンドボックス内で動作します。
 
 ---
 
@@ -72,6 +72,8 @@ flowchart TB
 | エッジ → UMRS、および UMRS → mini-RiVault は、内部ネットワーク上の平文 HTTP | `gateway/nginx/conf.d/server.conf`（`proxy_pass http://umrs`）、`umrs/src/umrs/api/llm.py` | D-05 |
 | ZeroMQ は直接 TCP のデータプレーン。`UMRS_ZMQ_AUTH_TYPE` が `curve` または `session` の場合は CURVE で暗号化され、鍵マテリアルがなければサーバーソケットはバインドを拒否。HTTPS/JWT はコントロールプレーンで、どちらも UMRS とそのエッジで終端 | `umrs/src/umrs/core/MessageQueue.py`、`core/zmq_security.py`、`gateway/sidecar/main.py` | ADR-059 により D-01/D-50 は実装済み |
 | ブリッジ（コンソール ↔ companion）はローカルの JSONL であり、ネットワークは使用しない | `packages/r4-tui-v3/src/bridge/jsonl-client.ts` | — |
+
+mini-RiVault はモデルサンドボックスの名称です。この命名によって、ジョブやエージェントセッションに求められる分離が緩和されることはありません。
 
 `umrs-front` では、サイトごとの ZeroMQ コントロールポートとデータポートは、RCCS が
 50090 + 50091–50098、AI4S が 50100 + 50101–50108、BDRT が 50110 + 50111–50118、

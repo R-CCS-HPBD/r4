@@ -605,7 +605,7 @@ regardless of which backend is wired in.
 
 | Env var | Default | Purpose |
 | ------- | ------- | ------- |
-| `UMRS_STEP_EXECUTOR`         | `inproc`     | `inproc` or `subprocess`. Unknown values fall back to inproc with a warning. |
+| `UMRS_STEP_EXECUTOR`         | `inproc`     | `inproc` or `subprocess`. Other names: see `_BUILDERS` in `umrs/src/umrs/server/step_executor.py`. An unknown name stops the server at start (2026-12-24; before, it fell back to inproc). |
 | `UMRS_STEP_EXECUTOR_TIMEOUT` | unset (none) | Subprocess timeout in seconds. Hung workers raise a `worker`-phase error. |
 | `UMRS_STEP_WORKER_LOG`       | `WARNING`    | Log level for the worker process (stderr only). |
 

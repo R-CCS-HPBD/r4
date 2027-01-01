@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: a4a657c3ec035b6beb37de667c48eef5786e4c1a2c93b65d5f8560c00855df91 -->
+<!-- r4-source-sha256: afda735cd712d132ee7b399925a274afb8fe2089cfb1b31f3ce17629334b99af -->
 
 # 9. ワークフローとジョブ
 
@@ -284,6 +284,196 @@ r4 workflow trigger protein-analysis \
   --input-file s3://mylab/inputs/data.csv
 ```
 
+### 1 つのコマンドで：データを入れ、結果を受け取る（2026-12-15）
+
+以前は、最初の実行に 4 つのコマンド（`r4 bucket create`、`r4 files upload`、
+`r4 workflow trigger`、`r4 files download`）が必要でした。`--data` を付けると、トリガー自体が
+準備を行います。準備の内容は、ワークフロー自身の `workflow.json` の宣言から決まります。
+すなわち、各ステップの `stage_inputs`（実行が読み取るバケットのプレフィックスとパラメーター）と、
+各ステップの `model` / `requires`（ステップが呼び出すエンドポイント）です。
+
+```bash
+# a registered workflow: create the bucket, upload, run, wait, fetch the outputs
+r4 workflow trigger image-pipeline@2.1.0 --project mylab \
+  --data images/=./slices --data models/=./weights.pth \
+  --download ./results
+
+# a local bundle: the same, with the upload of the workflow in front
+r4 workflow run ./my-workflow --project mylab --data ./inputs --download ./results
+
+# see what would happen; nothing is created, uploaded or run
+r4 workflow trigger image-pipeline@2.1.0 --project mylab \
+  --data images/=./slices --plan-setup
+```
+
+準備処理は、次の順に行われます。
+
+1. **バケット。** `bucket` パラメーターを指定した場合（`-p bucket=…` またはパラメーターファイル）は、
+   それを使用します。指定しない場合は、`<you>.<project>.<alias>` と、対になる `-output` のバケットを
+   作成し、パラメーターを設定します。エイリアスは `--bucket-alias` の値で、なければワークフロー名です。
+   すでに存在するバケットの作成は存在を確認するだけなので、2 回目の実行では同じバケットが再利用されます。
+2. **アップロード。** 各 `--data [DEST=]PATH` は、ローカルのファイルまたはフォルダーです。`DEST` は、
+   ワークフローがステージングするプレフィックス（`images/`）またはパラメーター
+   （`input_files`）です。パラメーターの場合、ファイルは `<parameter>/` の下に置かれ、
+   パラメーターにはそれらのキーが設定されます。ワークフローが宣言する宛先がちょうど 1 つの場合は、
+   `DEST=` を省略できます。同じサイズでバケットにすでにあるファイルは、再送されません。
+3. **確認。** ワークフローがステージングするプレフィックスが空のままの場合、何かがキューに入る前に
+   実行は拒否され、不足している `--data` がメッセージに示されます。
+4. **モデル。** ステップが呼び出すモデルを一覧表示します。提供中でないエンドポイントは、実行が
+   トリガーされたときに UMRS が起動し、ステップはそれを待ちます
+   （[実行のサービング状態](#serving-status-of-a-run)を参照）。`r4` は何も起動しません。
+5. **トリガー。** これらのフラグがない場合と同じです。
+
+`--setup` は、何もアップロードせずに手順 1、3、4 を行います（すでにバケットにあるデータで実行する前の
+確認）。`--download DIR` は `--wait` と同様に実行の完了を待ち、その後、出力バケットの
+`runs/<id>/` を `DIR` にミラーリングします。
+
+**後でダウンロードする。** `--download` は省略できます。省略した場合、コマンドは実行がキューに入ると
+すぐに実行 ID を返します。出力は、必要なときにいつでも取得できます。
+
+```bash
+r4 workflow status  wf-XXXXXXXXXXXX                       # finished?
+r4 workflow manifest EXEC_ID [--json] [--site SITE]       # native-file result manifest
+r4 workflow outputs EXEC_ID [--json] [--site SITE]        # server-built outputs manifest
+r4 workflow results wf-XXXXXXXXXXXX --download ./results  # outputs of that run
+```
+
+`manifest` と `outputs` では、`--site SITE` を指定すると、登録済みサイトのゲートウェイと認証情報を
+使ってマニフェストを読み取ります。明示的な `manifest --download DIR` にも、選択された同じクライアントが
+使われます。`--site` を指定しない場合、サイトはすべての `r4 workflow` コマンドと同じ方法で選択されます
+（[§13、どのサイトに送るか](13-cli-reference.md#workflows-r4-workflow)）。これらのコマンドは、デフォルトでは
+マニフェストのメタデータを表示するだけです。ダウンロードオプションを指定しない限り、結果のバイト列が
+ローカルに保存されることはありません。
+
+`r4 workflow manifest EXEC_ID [--json]` は、サーバーが構築したネイティブファイルの結果マニフェストを
+読み取ります。各出力について記録された `bucket` と `key` を、利用可能なメタデータとともに表示します。
+ファイルをコピーすることも、すべてのファイルが 1 つの実行プレフィックスを共有すると仮定することも
+ありません。`r4 workflow outputs EXEC_ID [--json]` は、サーバーが構築した別の出力マニフェストを
+読み取ります。これには、ソースごとの出力と再生候補が含まれます。どちらのコマンドも既存の実行レコードを
+調べるもので、新しい結果ストアを作成することも、新しいサーバー機能を必要とすることもありません。
+
+`--download` を指定しない場合、`manifest` のテキスト表示は、マニフェストに記録されていれば、
+出力のメタデータも示します。
+
+- `media type:` は、出力のメディア（MIME）タイプです。
+- `size:` は、出力のバイト単位のサイズです。コマンドはまず `size_bytes` を読み取ります。
+  `size` を使用するのは、`size_bytes` がない場合です。
+- チェックサムは、`sha256:` のようなアルゴリズムのラベルを付けて表示されます。ラベルは
+  `checksum.algorithm` から、値は `checksum.value` から取得されます。
+- `verification state:` は、出力について記録された検証状態です。
+
+このメタデータ表示では、出力ファイルはダウンロードされません。ファイル自体を取得するには、
+`--download DIR` を `r4 workflow manifest` に付けるか、`r4 workflow results ... --download DIR` を
+使用します。
+
+後で出力をダウンロードするには、既存のネイティブファイルの経路
+`r4 workflow results EXEC_ID [--json] [--download DIR]` を使用します。例えば、
+`r4 workflow results wf-XXXXXXXXXXXX --download ./results` です。このコマンドはネイティブの
+結果マニフェストを読み取り、記載された各出力を、それぞれ記録されたバケットとキーから `DIR` に
+ダウンロードします。そのディレクトリの下では、キーのパスが維持されます。
+`--download` を指定しない場合、`results` はステップごとの出力キーと追加情報を表示します。つまり、
+`manifest` と `outputs` は確認用のコマンドであり、ネイティブの出力を取得するのは既存の
+`results --download` コマンドです。
+
+`results --download` は、出力の場所を実行自体のレコードから取得します。そのため必要なのは実行 ID だけで、
+準備処理が作成したバケットを指定する必要はありません。
+
+制限事項：
+
+- 確認の対象は、`stage_inputs` で宣言されたものだけです。バケットを自分で一覧表示するステップや、
+  UMRS の外部で提供されるモデルは検出されません。
+- スキップの規則は、サイズが同じであることだけです。変更されたファイルでもサイズが同じなら
+  再送されません。バケットから削除するか、別のキーを使用してください。
+- `--download` が取得するのは、ステップが書き込んだものです。モデルサービスが入力キーの横に書き込む
+  オブジェクトは、`runs/<id>/` の外にあります。
+- ワークフローが取り込みトリガーで監視しているバケットにアップロードすると、そのワークフローも
+  開始されます。
+- `--site`（自分の HPC アカウントでの実行）を指定した場合、準備処理は行われますが、
+  `--download` は機能しません。
+
+### 多数のファイルに対するワークフローの実行
+
+ワークフローは、数百から数千のファイルの選択を受け取れます。ワークフローの作成者が
+`workflow.json` で次のように宣言します。
+
+```json
+"selection": {"param": "videos", "form": "refs", "accept": [".mp4"], "mode": "chunked"}
+```
+
+`"mode": "chunked"` の場合、サーバーは選択をチャンクに分割し、1 つの親実行の下で
+チャンクごとに 1 つの実行を開始します。利用者は親を開始し、親を監視します。
+
+```bash
+# upload a folder and give the upload a name
+r4 intake push ./videos --bucket alice.mylab.videos --batch june-videos
+
+# plan: nothing runs; the last line says how many runs it makes
+r4 workflow plan video-features --input-batch june-videos -o plan.json
+# plan written: plan.json
+# chunks       : 3 runs for 450 objects (200, 200, 50)
+
+r4 workflow commit video-features --plan plan.json
+r4 workflow status <execution-id>
+```
+
+- **分割の方法。** 1 つの実行が受け取るファイル数（既定は 200）とバイト数はサイトが
+  決めます。ワークフローは `chunk_items`、`max_items`、`max_total_bytes` で、より小さい
+  上限を設定できます。実際の実行数が分かるのはプランだけです。1 つの選択は最大 10,000
+  ファイル、最大 500 実行です。
+- **同時に動く数。** 1 人の利用者のチャンクが同時に動く数はサイトが制限します。
+  残りは `submitted` のまま待ちます。
+- **監視。** 親に対する `status`、`watch`、`results` は、各チャンクの番号、ファイル数、
+  状態、実行 ID を一覧表示します。チャンクの実行 ID を同じコマンドに渡すと、その
+  ステップと出力を確認できます。`--json` には `chunks` が加わります。一覧が端末の
+  高さを超える場合、`watch` は失敗、キャンセル、実行中のチャンクを先に表示し、残りの
+  数を示します。
+- **終了コード。** 親に対する `status`、`watch`、`results` と `trigger --wait` は、親が
+  失敗またはキャンセルされた場合に 1 を返します。親はすべてのチャンクが終わると終了し、
+  1 つでも失敗したチャンクがあれば失敗になります。
+- **失敗した後。** `status` は、失敗またはキャンセルされたチャンクだけを再実行する
+  コマンド `r4 job reproduce <parent-job-id>` を表示します。
+- **キャンセル。** 親に対する `r4 workflow cancel <execution-id>` は、まだ終わっていない
+  すべてのチャンクをキャンセルします。
+- **ダウンロード。** 親に対する `r4 workflow results <execution-id> --download DIR` は、
+  すべてのチャンクの出力を取得します。`trigger --download DIR` は、チャンクごとに
+  `DIR/chunk-0`、`DIR/chunk-1` のような別々のフォルダーに保存します。
+
+ファイルは `--select s3://BUCKET/KEY`（繰り返し可）または `--select-from FILE` でも
+指定できます。Web アプリでは、Media ページの **Run** ペインに分割の予定が表示され、
+開始後は親と各実行へのリンクが表示されます。**Refresh runs** で状態を読み直します。
+
+**まだ検査されていないファイル（2026-12-25）。** 実行が受け取るのは、プラットフォーム自身がチェックサムを
+計算したファイルだけです。古いファイルにはチェックサムがないことがあり、新しいアップロードの検査はまだ
+実行中のことがあります。そのようなファイルを選択すると、`trigger` と `commit` は実行を開始しません。
+プラットフォームは検査をキューに入れ、検査ジョブの名前とともに `selection.input_verifying` を返します。
+`r4 workflow trigger` と `r4 workflow run` はその旨を表示して最大 10 分待ち、検査が終わると実行を開始します。
+Ctrl-C で待機を中止できます。その場合、実行は開始されておらず、検査は続きます。`commit` の場合は、検査の終了を
+待ってからプランを作り直し、新しいプランをコミットしてください。
+
+- `plan` は何もキューに入れず、`selection.input_unverified` を返します。同じ選択を `r4 workflow trigger` で
+  1 回送信してください。検査がキューに入り、未検査のファイルがある間は実行は開始されません。
+- 1 回のリクエストで検査するのは最大 100 ファイルです。残りは、選択をもう一度送信すると検査されます。
+- 検査に 3 回失敗したファイルは以後拒否され、メッセージに理由が示されます。ファイルをもう一度アップロード
+  してください。
+
+**結果の記録先（2026-12-25）。** 実行の結果は、プロジェクト自身のナレッジグラフに追加されます。
+別のグラフを使うには、その ID または名前を指定します。
+
+```bash
+r4 workflow trigger protein-analysis --graph screening-2026
+r4 workflow plan protein-analysis --graph screening-2026 -o plan.json
+```
+
+指定できるのは、同じプロジェクトのアクティブなグラフか個人グラフで、現在も実行の終了時も自分が書き込める
+ものです。そうでない場合、コマンドはその旨を表示し、何も開始しません。プランはグラフを保持するため、
+`commit` にオプションは不要です。古いサーバーはこのオプションを認識しません。その場合、`plan` と `trigger` は
+その旨を表示し、何も開始しません。Python からは `client.workflows.trigger(..., graph_id=...)`
+を使います。
+
+チャンクに分割する選択は、利用者自身の HPC アカウントでは実行できません。1 つの署名が
+対象とするのは 1 つの実行だけだからです。チャンク分割や入力バッチに対応していない
+サーバーは、プランを拒否し、その理由を示します。
+
 ### ステップポリシー：再試行と期限
 
 すべてのステップでオプションの実行ポリシーを使用でき、両方のエグゼキューター
@@ -503,11 +693,43 @@ serving (2 endpoints · 1/2 ready)
 
 ジョブは、UMRS の永続ジョブシステムによって追跡される個々の作業単位です。ワークフローはジョブを作成しますが、ジョブは単独でも存在できます。
 
+### データ準備完了の通知と永続ジョブを対応付ける
+
+オブジェクトをバケットにアップロードした後、UMRS の既存の **HTTPS** ハンドオフを通じて、
+それらの準備が完了したことを宣言します。オブジェクトごとに `--key`、`--size`、`--sha256` を
+組にして繰り返し指定します。例えば、次の例では、5 バイトのオブジェクト 1 つとその SHA-256
+ダイジェストを宣言します。
+
+```console
+$ r4 bucket ready my-user.my-project.inputs \
+    --key inputs/hello.txt \
+    --size 5 \
+    --sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+request_id: req-data-ready-123
+job_id: job-data-ready-456
+```
+
+変化しない `request_id` は、この投入を後のジョブ表示と対応付けます。
+`job_id` は、関連付けられた永続ジョブを識別します。両方の ID を保管してください。リクエスト
+ID は永続ジョブ ID の代わりにはなりません。`--json` を `r4 bucket ready` に付けると、
+人が読むための要約ではなく、完全な応答が表示されます。
+
+同じリクエスト ID と永続ジョブの状態を調べるには、次のコマンドを使用します。
+
+```bash
+r4 job list --json
+r4 job describe JOB_ID
+```
+
+JSON のジョブ一覧の各オブジェクトには、`request_id` と `job_id` が含まれます。
+`JOB_ID` は、返されたジョブ ID に置き換えてください。`r4 job describe` は `Request ID` を
+`Status` とともに表示するため、元の投入と永続ジョブの現在の状態を結び付けられます。
+
 ### ジョブの種類
 
 | 種類 | 説明 |
 |------|-------------|
-| `endpoint_provision` | mini-RiVault インスタンスのプロビジョニング |
+| `endpoint_provision` | mini-RiVault モデルサンドボックス内でのモデルエンドポイントのプロビジョニング |
 | `index_build` | RAG 埋め込みの構築 |
 | `embedding_batch` | **登録名のみ：** 永続ディスパッチバックエンドが存在しないため、API からの投入は拒否されます |
 | `pipeline_run` | **登録名のみ：** 永続ディスパッチバックエンドが存在しないため、API からの投入は拒否されます |
@@ -538,6 +760,52 @@ r4 job retry <job-id>
 強制キャンセルする独立した機能はありません。`r4 job cancel --force` は CLI
 互換性のために解析されますが、無視されます。通常の `r4 job cancel
 <job-id>` コマンドを使用してください。
+
+### 実行前にジョブスクリプトをプランする
+
+プランは、何かを開始する前に、ジョブスクリプトが何を使用するかを示します。UMRS が
+プランに署名し、コミットできるのは署名済みのプランだけです。プロジェクトは、すべての
+スクリプトジョブにプランを必須とすることができます。その場合、プランなしの投入は
+`jobs.plan_required` で拒否されます。
+
+```bash
+# Show the plan and save it. Nothing runs.
+r4 job plan /work/run.sh \
+  --sbatch-args="--partition=gpu --gpus=1 --time=02:00:00" \
+  --max-attempts 2 --output plan.json
+
+# Start the job of the saved plan
+r4 job commit --plan plan.json
+```
+
+パスは、サイト上でのスクリプトの絶対パスです。`r4` はファイルをコピーしません。プランは、
+サイト、引数で指定したパーティションとアカウント、GPU 数、実行時間、全試行を合計した
+GPU 時間を示します。15 分以内にコミットしてください。同じプランを再度コミットすると、
+同じジョブが返されるため、応答が失われた場合は再度コミットしてください。
+
+`r4 job commit` は、ジョブを開始する前に署名済みのプランを表示し、確認を求めます。
+端末以外で実行する場合は `--yes` を指定してください。
+
+- **プランの対象はパスと引数であり、ファイルの内容ではありません。** 各試行は、投入時点の
+  ファイルの内容を実行します。
+- **UMRS は `#SBATCH` 行を読みません。** 引数で `--time`、`--partition`、および GPU 要求を
+  1 つ（不要な場合は `--gpus=0`）指定してください。指定しないと `estimate_complete` が
+  false になり、`r4` は、ジョブが `max_gpu_hours` を超えて使用する可能性があると警告します。
+- `cpus: not determined` は、ジョブが使用する CPU 数が引数からは決まらないことを意味します。
+
+チャットでは、アシスタントが `job_plan` ツールと `job_commit` ツールで同じことを行います。
+`job_plan` は、プランモードでも確認なしで実行されます。`job_commit` は署名済みのプランを
+表示し、承認を求めます。autopilot では誰にも確認しないため、UMRS は自動コミットに関する
+プロジェクトの上限内でのみジョブを開始します。アシスタント自身が `r4 job commit` を
+実行することはできません。
+
+| 拒否 | 対処 |
+|---------|------------|
+| `jobs.plan_expired`、`jobs.plan_stale` | 再度プランします。プランが古いか、ジョブが使用する内容が変わっています |
+| `jobs.plan_invalid` | 再度プランし、プランファイルを編集しないでください |
+| `jobs.plan_mismatch` | プランを作成したユーザーとプロジェクトでコミットします |
+| `jobs.auto_commit_refused` | チャットモードまたは `r4 job commit` で、自分でプランを承認します |
+| `jobs.plan_unsupported` | サーバーが `r4` より古いバージョンです。UMRS の更新を運用者に依頼してください |
 
 ### ジョブの状態
 
@@ -598,6 +866,19 @@ r4 recipe list
 r4 recipe validate ./my-recipe.yaml
 ```
 
+### 1 つのレシピの表示
+
+```bash
+r4 recipe show ./my-recipe.yaml
+r4 recipe show ./my-recipe.yaml --json
+```
+
+`show` は、1 つの完全なローカルレシピを調べます。レシピの実行、コンパニオンセッションの作成、
+UMRS への接続は行いません。テキスト表示には、モデル、ツール、実行上限、型付きパラメーター
+（必須かどうか、デフォルト値、説明）、および指示とプロンプトの全文が含まれます。`--json` は、
+同じ定義をソースパスも含む 1 つの JSON オブジェクトとして出力します。検出されたすべてのレシピの
+要約には、`r4 recipe list` を使用してください。
+
 ### レシピの実行
 
 ```bash
@@ -616,6 +897,11 @@ r4 recipe run ./my-recipe.yaml --param data_path=/projects/data.csv --param epoc
 `recipe_run`、`maintenance` という名前があっても、それらの作業種類を
 ディスパッチできるようにはなりません。将来のスケジュール実行レーンができた場合でも、
 実行の所有権は明示的な設計判断に委ねられます。R4 は第 2 のスケジューラーではありません。
+
+cron の照合は、標準的な暦日の規則に従います。曜日の `0` は日曜日、`1` は月曜日です。
+日と曜日の両方が制限されている場合（どちらも `*` ではない場合）、いずれかのフィールドが一致すれば、
+その日付は一致します。日と曜日のどちらかが `*` の場合は、もう一方のフィールドが一致する必要があります
+（標準的な AND の動作）。月、時、分も常に一致する必要があります。
 
 ### ローカルスケジュールレコードの一覧表示
 

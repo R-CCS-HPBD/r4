@@ -17,6 +17,7 @@ from r4.web_local.fold import SnapshotFold
 from r4.web_local.link import BridgeLink
 from r4.web_local.ring import OpRing
 from r4.web_local.seam import (
+    ARCHIVE_TIMEOUT_S,
     CREATE_TIMEOUT_S,
     RING_CAPACITY,
     BridgeChannel,
@@ -53,6 +54,7 @@ class HubSession:
         self.link: BridgeLink | None = None
         self._clock = clock
         self._sid = ""
+        self._archived_at = ""
         # One bridge run's ops: a client's id of an earlier run never resumes.
         self._epoch = secrets.token_hex(6)
         self.updated_at = clock()
@@ -112,6 +114,7 @@ class HubSession:
     def row(self) -> Rec:
         with self._fold_lock:
             session = self.fold.session() or {}
+            archived_at = self._archived_at
         run = str(session.get("state") or "idle")
         state = "stopped" if self.closed else _STATE_OF_RUN.get(run, "ongoing")
         return {
@@ -120,7 +123,7 @@ class HubSession:
             "updated_at": _iso(self.updated_at),
             "venue": "local",
             "state": state,
-            "archived_at": "",
+            "archived_at": archived_at,
             "revision": 0,
         }
 
@@ -138,6 +141,16 @@ class HubSession:
 
     def cancel(self) -> bool:
         return self._require_link().cancel()
+
+    def archive(self, timeout: float = ARCHIVE_TIMEOUT_S) -> Rec:
+        result = self._require_link().archive(self._sid, timeout=timeout)
+        if result.get("archived") is not True:
+            raise HubError(502, "archive_failed", "bridge did not archive the session")
+        with self._fold_lock:
+            archived_at = self._clock()
+            self._archived_at = _iso(archived_at)
+            self.updated_at = archived_at
+        return result
 
 
 class LocalHub:

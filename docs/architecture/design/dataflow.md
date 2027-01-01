@@ -96,6 +96,9 @@ sequenceDiagram
     G-->>U: Response
 ```
 
+RAG indexing and retrieval belong to the UMRS knowledge service, not the
+mini-RiVault model sandbox.
+
 The public `/gw/rag/query` route is unchanged. The UMRS knowledge service
 (`api/rag_service.py`) retrieves relevant chunks; only response generation is
 delegated to the mini-RiVault model sandbox.

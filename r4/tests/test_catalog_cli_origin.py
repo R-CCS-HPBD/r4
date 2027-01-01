@@ -56,12 +56,15 @@ def test_show_prints_the_origin_of_an_imported_catalog(capsys) -> None:
     out = _show(_IMPORTED, capsys)
     assert out.strip() == (
         f"scat-local  proj-b/mof v0.2.0  status=active  origin=scat-src from {_FP}"
+        "\nProvenance pins:\n  No provenance pins."
     )
 
 
 def test_show_line_unchanged_for_a_local_catalog(capsys) -> None:
     row = {**_IMPORTED, "origin_catalog_id": "", "origin_fingerprint": ""}
-    assert _show(row, capsys).strip() == "scat-local  proj-b/mof v0.2.0  status=active"
+    assert _show(row, capsys).strip() == (
+        "scat-local  proj-b/mof v0.2.0  status=active\nProvenance pins:\n  No provenance pins."
+    )
 
 
 def test_show_json_passes_origin_fields_through(capsys) -> None:

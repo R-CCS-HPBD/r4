@@ -159,10 +159,16 @@ def _cmd_catalog(args: Namespace) -> int:
     try:
         data = _catalog_request(args, client)
     except R4Error as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        if verb == "search" and args.as_json:
+            print(json.dumps({"error": str(exc)}))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:  # noqa: BLE001
-        print(f"Error: catalog request failed: {exc}", file=sys.stderr)
+        if verb == "search" and args.as_json:
+            print(json.dumps({"error": str(exc)}))
+        else:
+            print(f"Error: catalog request failed: {exc}", file=sys.stderr)
         return 1
     return _catalog_emit(args, verb, data)
 

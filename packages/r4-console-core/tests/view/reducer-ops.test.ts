@@ -186,6 +186,14 @@ describe("task, ask and artifact ops", () => {
     expect(ask?.answer).toBeUndefined();
   });
 
+  test("ask.resolve records that the user dismissed the Ask; the state stays expired", () => {
+    const question = { id: "a1", kind: "question", prompt: "Which model?", options: [], allowNote: false };
+    const state = started((mk) => [mk("ask.open", { ask: question }), mk("ask.resolve", { askId: "a1", state: "expired", dismissed: true })]);
+    expect(askById(view(state), "a1")).toMatchObject({ state: "expired", dismissed: true });
+    const ranOut = started((mk) => [mk("ask.open", { ask: question }), mk("ask.resolve", { askId: "a1", state: "expired", dismissed: "yes" })]);
+    expect(askById(view(ranOut), "a1")?.dismissed).toBeUndefined();
+  });
+
   test("artifact.add registers an Artifact once per id", () => {
     const artifact = { id: "f1", kind: "figure", title: "residuals.png", ref: "fit_out/residuals.png", producedBy: { turnId: "t1" } };
     const state = started((mk) => [mk("artifact.add", { artifact }), mk("artifact.add", { artifact: { ...artifact, title: "renamed.png" } })]);

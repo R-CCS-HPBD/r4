@@ -89,6 +89,9 @@ class _Session:
     def cancel(self) -> bool:
         return True
 
+    def archive(self) -> dict[str, Any]:
+        return {"session_id": "s1", "archived": True}
+
 
 class _Hub:
     def get(self, sid: str) -> _Session | None:
@@ -181,6 +184,12 @@ def _hosted_routes() -> set[tuple[str, str]]:
 
 needs_umrs = pytest.mark.skipif(not HOSTED_API.is_dir(), reason="umrs submodule not checked out")
 
+# 2026-12-24 (task 3977): the legacy UMRS trust router already exposed
+# archive before this local-only web contract row was added. The task keeps
+# hosted=planned deliberately; retain this one documented exception while
+# still failing on every other planned route that appears upstream.
+_LEGACY_HOSTED_IMPLEMENTATIONS = {("POST", "/sessions/{}/archive")}
+
 
 @needs_umrs
 def test_every_hosted_route_of_the_table_exists_upstream() -> None:
@@ -191,7 +200,10 @@ def test_every_hosted_route_of_the_table_exists_upstream() -> None:
 @needs_umrs
 def test_planned_routes_are_still_missing_upstream() -> None:
     served = _table("hosted", ("planned",)) & _hosted_routes()
-    assert not served, f"UMRS serves these now; mark them served: {sorted(served)}"
+    assert served == _LEGACY_HOSTED_IMPLEMENTATIONS, (
+        "planned routes must be absent upstream except the documented legacy archive "
+        f"implementation; found {sorted(served)}"
+    )
 
 
 @needs_umrs

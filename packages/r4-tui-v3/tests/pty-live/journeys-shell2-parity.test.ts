@@ -134,13 +134,21 @@ d("shell2 parity: the integrator's journeys (fixture bridge)", () => {
   );
 
   it(
-    "R4: at 80x24 a key typed on the Log page closes it and lands in the composer",
+    // 2026-12-25 (parity wave, compute IC-29): the Log page has a filter, so a
+    // typed key narrows it (it closed the page and landed in the composer).
+    "R4: at 80x24 a key typed on the Log page filters it; Esc clears, Esc again closes",
     () =>
       journey("log80-type", 80, 24, {}, async (tui) => {
         await send(tui, "/log");
         await expectScreen(tui, "› Log");
         tui.send("abc");
-        await expectScreen(tui, "› abc");
+        const filtered = await expectScreen(tui, "› abc");
+        expect(filtered).toContain("› Log");
+        expect(filtered).toContain("esc clear");
+        tui.send(KEYS.esc);
+        await gone(tui, "› abc");
+        expect(tui.screen.dump()).toContain("› Log");
+        tui.send(KEYS.esc);
         await gone(tui, "› Log");
       }),
     JOURNEY_MS,
@@ -241,12 +249,13 @@ d("shell2 parity: the integrator's journeys (fixture bridge)", () => {
     () =>
       journey("notices", 120, 40, {}, async (tui) => {
         await send(tui, "/hlep");
-        await expectScreen(tui, "Unknown slash command");
-        tui.send(KEYS.esc);
+        // 2026-12-30: a mistyped name is not run; the draft stays (Ctrl+U clears it).
+        await expectScreen(tui, "no command /hlep");
+        tui.send("\x15");
         await settle(tui);
         await send(tui, "/log");
         await expectScreen(tui, "Console notices");
-        await expectScreen(tui, "Unknown slash command");
+        await expectScreen(tui, "no command /hlep");
       }),
     JOURNEY_MS,
   );

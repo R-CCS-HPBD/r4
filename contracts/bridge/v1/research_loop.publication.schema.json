@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/research_loop.publication.schema.json",
+  "title": "research_loop.publication",
+  "description": "Result union for research_loop.publication (see branches).",
+  "x-bridge-protocol": 1,
+  "anyOf": [
+    {
+      "$ref": "#/$defs/ResearchLoopPublicationResult"
+    },
+    {
+      "$ref": "#/$defs/ResearchLoopError"
+    }
+  ],
+  "$defs": {
+    "ResearchLoopError": {
+      "type": "object",
+      "description": "research_loop.publication error preserved from the research-loop tool.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "research_loop_error"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "details"
+      ],
+      "additionalProperties": true
+    },
+    "ResearchLoopPublicationResult": {
+      "type": "object",
+      "description": "research_loop.publication: the Publication stored on one iteration.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "research_loop_publication"
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "loop_id": {
+          "type": "string"
+        },
+        "iteration": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "publication": {
+          "type": "object"
+        },
+        "body_md": {
+          "type": "string"
+        },
+        "content_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "project_id",
+        "loop_id",
+        "iteration",
+        "title",
+        "publication",
+        "body_md",
+        "content_uri"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

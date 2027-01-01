@@ -64,6 +64,9 @@ describe("parseEntry", () => {
       turns: 5,
       pinned: false,
       archived: false,
+      // 2026-12-24 (IC-19): the sync word and the day it was made are read.
+      sync: "local-only",
+      createdAt: Date.UTC(2026, 10, 20, 10),
     });
   });
 

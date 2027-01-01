@@ -85,12 +85,24 @@ describe("Esc Esc stops the running turn", () => {
     expect(h.log.at(-1)).toBe("escape");
   });
 
-  test("Esc Esc on an idle prompt stops nothing and clears nothing", () => {
+  // 2026-12-24 (audit G34): Esc on a typed draft clears it, as the classic
+  // composer did; before, the draft stayed and Esc did nothing at all.
+  test("Esc on an idle prompt with a draft stops nothing: it clears the draft, and Up brings it back", () => {
     const h = createComposerHarness();
     h.type("draft");
     h.press("escape", "escape");
-    expect(h.log).toEqual(["escape", "escape"]);
+    expect(h.log).toEqual(["escape", "toast:draft cleared · ↑ brings it back", "escape"]);
+    expect(h.text()).toBe("");
+    h.press("up");
     expect(h.text()).toBe("draft");
+  });
+
+  test("Esc that closed something of the host's leaves the draft", () => {
+    const h = createComposerHarness({ events: { onEscape: () => true } });
+    h.type("draft");
+    h.press("escape");
+    expect(h.text()).toBe("draft");
+    expect(h.toasts).toEqual([]);
   });
 
   test("C5: Esc Esc on an idle, EMPTY composer is the classic rewind: `/rewind` through the slash port", () => {
@@ -111,6 +123,16 @@ describe("Esc Esc stops the running turn", () => {
     const between = createComposerHarness();
     between.press("escape", "tab", "escape");
     expect((between.slash as unknown as { dispatched: string[] }).dispatched).toEqual([]);
+  });
+
+  test("a key another layer used between two Esc (the Esc that closed a page) breaks the pair", () => {
+    const h = createComposerHarness();
+    h.press("escape");
+    h.advance(100);
+    h.model.keyElsewhere();
+    h.advance(100);
+    h.press("escape");
+    expect((h.slash as unknown as { dispatched: string[] }).dispatched).toEqual([]);
   });
 
   test("R3: an Esc that closed a page is not the first of a rewind; the next pair is", () => {
@@ -258,7 +280,8 @@ describe("Ctrl+C", () => {
   test("K1: during a turn, Ctrl+C on an empty composer stops the turn and never arms quit", () => {
     const h = createComposerHarness({ state: { busy: true } });
     h.press("ctrl+c");
-    expect(h.log).toEqual(["stop", `toast:${STOPPING_HINT}`]);
+    // The hint first: a stop that ends at once says its own last line.
+    expect(h.log).toEqual([`toast:${STOPPING_HINT}`, "stop"]);
     expect(h.toasts).not.toContain(QUIT_HINT);
     // A second press right after (the turn has ended): only the first half of a quit.
     h.press("ctrl+c");

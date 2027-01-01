@@ -28,8 +28,11 @@ ENTER_DESCRIPTION = (
 EXIT_DESCRIPTION = (
     "Leave the session's worktree and return to the original checkout. "
     "action 'keep' (default) keeps it for the user to review or merge "
-    "(git merge r4/<name>); 'remove' removes it only when it has no changes, "
-    "unless discard is true (only when the user asked to throw the work away)."
+    "(r4 worktree merge <name>, which only the user runs); "
+    "'remove' removes it only when it has no changes, "
+    "unless discard is true (only when the user asked to throw the work away). "
+    "Knowledge proposed in it stays until the user decides: pass on the command "
+    "the answer names."
 )
 
 

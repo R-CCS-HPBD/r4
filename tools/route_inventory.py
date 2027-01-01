@@ -54,6 +54,8 @@ _VERIFIED_DEPENDENCIES: frozenset[str] = frozenset(
         # without it a `{file_id}` -> `{file_id:path}` rename lost its
         # hand-set note and the sweep filed two authed routes, #592).
         "umrs.api.files.get_project_id",
+        # Strict mode answers 401 without a signed caller (2026-12-24, #3301).
+        "umrs.api.models.get_access_context",
     }
 )
 

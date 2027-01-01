@@ -44,36 +44,29 @@ Usage::
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
+from urllib.parse import quote
 
-from .errors import R4Error
+from .actor import AGENT_ACTOR, companion_shell, is_agent
+from .actor import COMPANION_SHELL_ENV as COMPANION_SHELL_ENV  # importers use this name
+from .errors import APIError, R4Error
 
 if TYPE_CHECKING:
     from .client import Client
 
 logger = logging.getLogger(__name__)
 
-AGENT_ACTOR = "agent"
-
 #: Source formats and scopes ``POST /umrs/knowledge/ontologies`` accepts
 #: (ADR-116 D-4/D-5).
 ONTOLOGY_FORMATS = ("linkml", "json")
 ONTOLOGY_SCOPES = ("project", "global")
-
-#: Set (to ``1``) in the environment of every Companion tool subprocess. An
-#: ``r4`` CLI started there is the agent's hands, not the person's: its
-#: knowledge calls go out marked ``x-r4-actor: agent``, and the review
-#: decisions it would send as the person's act go out marked too, so UMRS
-#: refuses them (review of K1 part A, 2026-10-24: ``r4 knowledge review
-#: establish`` through ``shell_exec`` read as a human). Client-honest (K-12).
-COMPANION_SHELL_ENV = "R4_COMPANION_SESSION"
 
 #: The KnowledgeClients (by id) inside an agent mutation in THIS context
 #: (thread / task). Per context, so two threads sharing one client — a team
@@ -85,9 +78,11 @@ _AGENT_SCOPED: ContextVar[FrozenSet[int]] = ContextVar(
 )
 
 
-def companion_shell() -> bool:
-    """True inside a Companion tool subprocess (:data:`COMPANION_SHELL_ENV`)."""
-    return os.environ.get(COMPANION_SHELL_ENV, "").strip() not in ("", "0")
+def _object_response(payload: Any, description: str) -> Dict[str, Any]:
+    """Return a JSON object response unchanged, rejecting other shapes."""
+    if not isinstance(payload, dict):
+        raise ValueError(f"malformed {description} response: payload must be an object")
+    return payload
 
 
 def _object_list(payload: Any, collection: str) -> List[Dict[str, Any]]:
@@ -197,6 +192,8 @@ class ArtifactDeleteResult:
     (kept, unlinked). ``objects`` has one outcome per object-store object:
     ``deleted``, ``kept_shared``, ``kept``, ``failed`` or ``not_attempted``.
     ``document_id`` is set when the delete came through the rag facade.
+    ``deleted`` is false when other people still hold the artifact: only the
+    caller's own contribution was removed (ADR-118 D-4).
     """
 
     artifact_id: str
@@ -223,6 +220,13 @@ class ArtifactDeleteResult:
     def failed_objects(self) -> List[Dict[str, Any]]:
         """Objects whose delete failed (the rows are deleted regardless)."""
         return [o for o in self.objects if o.get("outcome") == "failed"]
+
+
+def _loop_of(page: Dict[str, Any]) -> str:
+    """The loop that wrote a node, from its link to the loop, or ""."""
+    groups = (page.get("edges") or {}).values()
+    ids = (str(link.get("id") or "") for group in groups for link in group.get("outgoing") or [])
+    return next((i.removeprefix("loop:") for i in ids if i.startswith("loop:")), "")
 
 
 class KnowledgeClient:
@@ -447,9 +451,136 @@ class KnowledgeClient:
             self._knowledge_url(f"graphs/{graph_id}/content"),
             params={"node_limit": node_limit, "edge_limit": edge_limit},
         )
-        if not isinstance(payload, dict):
-            raise ValueError("malformed graph content response: payload must be an object")
-        return payload
+        return _object_response(payload, "graph content")
+
+    def graph_path(
+        self,
+        graph_id: str,
+        source: str,
+        target: str,
+        *,
+        rels: Optional[str] = None,
+        direction: str = "both",
+        max_depth: int = 4,
+    ) -> Dict[str, Any]:
+        """Read bounded shortest paths through the UMRS path query."""
+        params: Dict[str, Any] = {
+            "a": source,
+            "b": target,
+            "direction": direction,
+            "max_depth": max_depth,
+        }
+        if rels is not None:
+            params["rels"] = rels
+        payload = self.graph_info(f"{graph_id}/path", params=params)
+        return _object_response(payload, "graph path")
+
+    def graph_find(
+        self,
+        graph_id: str,
+        *,
+        class_name: Optional[str] = None,
+        q: Optional[str] = None,
+        node_type: Optional[str] = None,
+        where: Optional[List[Dict[str, Any]]] = None,
+        related: Optional[Dict[str, Any]] = None,
+        cols: Optional[List[str]] = None,
+        sort: Optional[str] = None,
+        include_invalidated: Optional[bool] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Read one bounded, server-filtered page of graph nodes."""
+        body: Dict[str, Any] = {}
+        for key, value in (
+            ("class_name", class_name),
+            ("q", q),
+            ("node_type", node_type),
+            ("where", where),
+            ("related", related),
+            ("cols", cols),
+            ("sort", sort),
+            ("include_invalidated", include_invalidated),
+            ("limit", limit),
+            ("cursor", cursor),
+        ):
+            if value is not None:
+                body[key] = value
+        payload = self._client.post(self._knowledge_url(f"graphs/{graph_id}/find"), json=body)
+        return _object_response(payload, "graph find")
+
+    def graph_runs(
+        self,
+        graph_id: str,
+        run_key: str,
+        *,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Read one bounded page of runs with exactly this run key (ADR-085).
+
+        The server owns graph access, exact matching, row bounding and cursor
+        validation. Its page envelope is returned unchanged.
+        """
+        params: Dict[str, Any] = {"run_key": run_key, "limit": limit}
+        if cursor is not None:
+            params["cursor"] = cursor
+        payload = self.graph_info(f"{graph_id}/runs", params=params)
+        return _object_response(payload, "graph runs")
+
+    def graph_neighbors(
+        self,
+        graph_id: str,
+        node_id: str,
+        *,
+        rel: Optional[str] = None,
+        direction: Optional[str] = None,
+        node_type: Optional[str] = None,
+        collapse: Optional[str] = None,
+        offset: Optional[int] = None,
+        limit: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Read one bounded page of a node's neighbors through the gateway."""
+        params: Dict[str, Any] = {"node_id": node_id}
+        for key, value in (
+            ("rel", rel),
+            ("direction", direction),
+            ("node_type", node_type),
+            ("collapse", collapse),
+            ("offset", offset),
+            ("limit", limit),
+        ):
+            if value is not None:
+                params[key] = value
+        payload = self.graph_info(f"{graph_id}/neighbors", params=params)
+        return _object_response(payload, "graph neighbors")
+
+    def graph_node(
+        self,
+        graph_id: str,
+        node_id: str,
+        *,
+        rels: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Read one node and its grouped edges through the bounded server route."""
+        path = f"{graph_id}/nodes/{quote(node_id, safe='')}"
+        if rels:
+            payload = self.graph_info(path, params={"rels": ",".join(rels)})
+        else:
+            payload = self.graph_info(path)
+        return _object_response(payload, "graph node")
+
+    def graph_lineage(
+        self,
+        graph_id: str,
+        node_id: str,
+        *,
+        depth: int = 4,
+    ) -> Dict[str, Any]:
+        """Read the server's bounded PROV tree for one graph node."""
+        path = f"{graph_id}/nodes/{quote(node_id, safe='')}/lineage"
+        payload = self.graph_info(path, params={"max_depth": depth})
+        return _object_response(payload, "graph lineage")
 
     def graph_claims(
         self,
@@ -563,8 +694,6 @@ class KnowledgeClient:
         return headers or None
 
     def _ontology_url(self, ontology_id: str, version: str, suffix: str = "") -> str:
-        from urllib.parse import quote
-
         path = f"ontologies/{quote(ontology_id, safe='')}/{quote(version, safe='')}"
         return self._knowledge_url(path + suffix)
 
@@ -709,15 +838,60 @@ class KnowledgeClient:
 
         Each row carries ``kind`` (node|edge), ``id``, ``summary``,
         ``origin`` and ``run_id`` (ADR-084 D-2 "establish run"); ``run_id``
-        narrows the listing to one run, past the newest-``limit`` window.
+        narrows the listing to one run, past the newest-``limit`` window. A
+        person sees the rows of every work level; ``scope_path`` names it.
         """
         params: Dict[str, Any] = {"limit": limit}
         if run_id:
             params["run_id"] = run_id
-        return self._client.get(
+        payload = self._client.get(
             self._knowledge_url(f"graphs/{graph_id}/proposed"),
             params=params,
         )
+        if not isinstance(payload, dict):
+            raise ValueError("malformed proposed response: payload must be an object")
+        _object_list(payload, "nodes")
+        _object_list(payload, "edges")
+        return payload
+
+    def review_node(self, graph_id: str, node_id: str, *, project_id: str = "") -> Dict[str, Any]:
+        """One proposed node of any work level, opened by the person who
+        reviews it: the node, its links and evidence, and ``passage`` (the
+        text) when it is a piece of a document. ``statement`` is what a
+        finding states. An older server leaves it out: then ``proposal`` is
+        the inbox row, whose ``summary`` has its start. Never an agent's call.
+        """
+        if is_agent() or self.actor == AGENT_ACTOR:
+            raise R4Error("Only a person opens a proposal of another work level for review")
+        node = quote(node_id, safe="")
+        page = self._client.get(
+            self._knowledge_url(f"graphs/{graph_id}/nodes/{node}"), params={"review": 1}
+        )
+        passage = self._review_passage(node, project_id)
+        tier = (page.get("node") or {}).get("tier")
+        listed = passage is None and tier == "proposed" and not page.get("statement")
+        row = self._proposed_row(graph_id, node_id, _loop_of(page)) if listed else None
+        return {**page, "passage": passage, "proposal": row}
+
+    def _proposed_row(self, graph_id: str, node_id: str, run_id: str) -> Optional[Dict[str, Any]]:
+        """The node's inbox row, among its loop's rows or the newest ones."""
+        rows = self.graph_proposed(graph_id, limit=1000, run_id=run_id).get("nodes") or []
+        return next((row for row in rows if row.get("id") == node_id), None)
+
+    def _review_passage(self, node: str, project_id: str) -> Optional[Dict[str, Any]]:
+        """The text behind a node, or None for a node that is no passage."""
+        params: Dict[str, Any] = {"review": 1}
+        if project_id:
+            params["project_id"] = project_id
+        try:
+            passage: Dict[str, Any] = self._client.get(
+                f"{self._client._api_prefix}/rag/passages/{node}", params=params
+            )
+        except APIError as exc:
+            if exc.status_code != 404:
+                raise
+            return None
+        return passage
 
     def establish(
         self,
@@ -910,8 +1084,6 @@ class KnowledgeClient:
         project holds no artifact of that id, also when it was already
         deleted. One request, no retry.
         """
-        from urllib.parse import quote
-
         params = {"project_id": project_id} if project_id else None
         data = self._client.delete(
             self._knowledge_url(f"artifacts/{quote(artifact_id, safe='')}"),
@@ -1139,11 +1311,9 @@ class KnowledgeClient:
         )
 
     def get_graph(self, project_id: str) -> Dict[str, Any]:
-        """Get the knowledge graph for a project."""
-        return self._client.get(
-            self._knowledge_url("graph"),
-            params={"project_id": project_id},
-        )
+        """Get bounded content from the project's registered default graph."""
+        graph_id = "g-" + hashlib.sha256(f"project:{project_id}".encode()).hexdigest()[:16]
+        return self.graph_content(graph_id, node_limit=1000, edge_limit=2000)
 
     # ── Phase 6: Knowledge Verification ─────────────────────────────────
 
@@ -1537,8 +1707,9 @@ class KnowledgeClient:
     ) -> Dict[str, Any]:
         """Trigger project knowledge bundle creation.
 
-        Falls back to client-side aggregation if the server returns 404
-        (older server without /export endpoint).
+        Falls back to client-side aggregation for ordinary metadata exports if
+        the server returns 404 (older server without /export endpoint). Requests
+        for raw objects or full chunk text always propagate upstream errors.
 
         Args:
             project_id: Project identifier.
@@ -1552,8 +1723,6 @@ class KnowledgeClient:
             Export result with bundle_id, status, download_url (when ready),
             partial flag, and partial_reason on fallback.
         """
-        from .errors import APIError
-
         try:
             body: Dict[str, Any] = {"project_id": project_id}
             if include_raw:  # ADR-032 raw-materials amendment (owner/admin)
@@ -1566,11 +1735,13 @@ class KnowledgeClient:
             return self._client.post(self._knowledge_url("export"), json=body)
         except APIError as exc:
             # Only an older server WITHOUT the export endpoint (404) falls
-            # back to client-side aggregation; any other server error is the
-            # caller's to see, never masked as a "ready" partial export.
-            if exc.status_code != 404:
-                raise
-            return self._export_fallback(project_id, exc)
+            # back for a metadata-only export. Raw objects and full chunk text
+            # cannot be reconstructed client-side, so those requests fail closed.
+            # Any other server error is the caller's to see, never masked as a
+            # "ready" partial export.
+            if exc.status_code == 404 and not (include_raw or chunk_text):
+                return self._export_fallback(project_id, exc)
+            raise
 
     def _export_fallback(
         self,

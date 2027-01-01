@@ -8,12 +8,14 @@ import { displayWidth } from "../lib/markdown-wrap";
 import { askById, openAsks } from "../view/selectors";
 import { tableGet } from "../view/state";
 import type { Ask } from "../view/types";
+import { arrowKeys } from "./ascii";
 import { type RenderCtx, INDENT, lead } from "./context";
-import { MARK } from "./glyphs";
+import { diffLineStyle, isDiffShaped, numberDiff } from "./diff";
+import { MARK, SEP } from "./glyphs";
 import { wrapSpans, wrapUnder } from "./inline";
 import { softWrap } from "./markdown";
 import { safeData } from "./safe";
-import { type Row, type Span, justify, pad, span, spansWidth, truncateSpans } from "./spans";
+import { type Row, type Span, type Style, jointed, justify, pad, quoted, span, spansWidth, truncateSpans } from "./spans";
 
 /** The card is at most 100 columns wide. */
 export const CARD_MAX_WIDTH = 100;
@@ -53,20 +55,55 @@ function bordered(spans: Span[], inner: number): Row {
   return { region: "dock", spans: [span(` ${MARK.bar} `, "border"), ...spans, fill, span(` ${MARK.bar}`, "border")] };
 }
 
-function titleRow(title: string, cardWidth: number): Row {
-  const text = truncateSpans([span(title, "bold")], cardWidth - 6);
+function titleRow(title: Span[], cardWidth: number): Row {
+  const text = truncateSpans(title, cardWidth - 6);
   const rule = "─".repeat(Math.max(1, cardWidth - 4 - spansWidth(text)));
   return { region: "dock", spans: [span(" ┌ ", "border"), ...text, span(` ${rule}┐`, "border")] };
 }
 
-/** The preview is never cut sideways: a long line continues after `↪`. */
-function previewLines(ask: Ask, inner: number): Span[][] {
-  if (!ask.preview) return [];
-  return ask.preview.split("\n").flatMap((source) =>
-    softWrap(source, inner, inner - 2).map((chunk, index) =>
-      index === 0 ? [span(chunk, "code")] : [span(`${MARK.softWrap} `, "dim"), span(chunk, "code")],
-    ),
+/** One preview line, wrapped: a long line continues after `↪`. */
+function previewRow(source: string, style: Style, inner: number, gutter: Span[]): Span[][] {
+  const room = Math.max(4, inner - spansWidth(gutter));
+  const blank = gutter.length > 0 ? [pad(spansWidth(gutter))] : [];
+  return softWrap(source, room, room - 2).map((chunk, index) =>
+    index === 0 ? [...gutter, span(chunk, style)] : [...blank, span(`${MARK.softWrap} `, "dim"), span(chunk, style)],
   );
+}
+
+/** A diff the user is asked to approve, in diff colours and with the line
+ * numbers of the file (parity row G05, 2026-12-24; it was one grey block,
+ * and the classic card colours and numbers it). */
+function diffPreview(lines: readonly string[], inner: number): Span[][] {
+  const numbered = numberDiff(lines);
+  const digits = Math.max(...numbered.map((row) => row.no.length), 1);
+  return numbered.flatMap((row) => {
+    const gutter = [span(`${row.no.padStart(digits)} `, "dim")];
+    return previewRow(row.source, diffLineStyle(row.source) ?? "code", inner, gutter);
+  });
+}
+
+/** The card's title holds the whole prompt, on its one line. */
+function titleHolds(ask: Ask, ctx: RenderCtx, inner: number): boolean {
+  return !ask.prompt.includes("\n") && displayWidth(`${origin(ask, ctx)}${ask.prompt}`) <= inner - 2;
+}
+
+/** The preview is never cut sideways. 2026-12-25: an approval without
+ * arguments has its description as the preview (`project/asks.ts`): it is
+ * not said twice when the title holds it; and a prompt the title cuts is
+ * whole in the body when there is no preview (a long question). */
+function previewLines(ask: Ask, ctx: RenderCtx, inner: number): Span[][] {
+  const whole = titleHolds(ask, ctx, inner);
+  if (!ask.preview) return whole ? [] : ask.prompt.split("\n").flatMap((source) => wrapSpans([span(source)], inner));
+  if (whole && ask.preview === ask.prompt) return [];
+  const lines = ask.preview.split("\n");
+  if (isDiffShaped(ask.preview)) return diffPreview(lines, inner);
+  return lines.flatMap((source) => previewRow(source, "code", inner, []));
+}
+
+/** The reason of an Ask (who asks, why this answer is for one call only:
+ * `project/asks.ts`), wrapped. */
+function reasonLines(ask: Ask, inner: number): Span[][] {
+  return ask.reason ? wrapSpans(jointed(ask.reason, "dim").map((part) => (part.text === SEP ? part : quoted(part.text, "dim"))), inner) : [];
 }
 
 /** Where a page of preview and reason starts, and how far it can move. */
@@ -157,7 +194,9 @@ const NOTE_HINT = "tab adds a note";
 function optionRows(option: AskOptionRow, inner: number): Span[][] {
   const style = option.selected ? "bold" : undefined;
   const mark = span(`${option.selected ? MARK.selected : " "} ${option.key} `, style);
-  return wrapUnder([span(option.label, style)], inner, mark).map((row) => row.spans);
+  const rows = wrapUnder([span(option.label, style)], inner, mark).map((row) => row.spans);
+  // The pointer in a span of its own: the ASCII set replaces it alone.
+  return option.selected ? rows.map((row, index) => (index === 0 ? [span(`${MARK.selected} `, style), span(`${option.key} `, style), ...row.slice(1)] : row)) : rows;
 }
 
 /** `▸ 1 Yes, once`; a long label wraps under itself, it is never cut. More
@@ -190,15 +229,15 @@ export const CARD_MIN_ROWS = CARD_FRAME + 1;
 /** The body of the card in `room` rows: preview and reason share one bounded
  * scrolling window, while the numbered options stay below it. */
 function cardBody(ask: Ask, ctx: RenderCtx, inner: number, room: number, offset: number): EvidenceWindow {
-  const preview = previewLines(ask, inner);
-  const reason = ask.reason ? wrapSpans([span(ask.reason, "dim")], inner) : [];
+  const preview = previewLines(ask, ctx, inner);
+  const reason = reasonLines(ask, inner);
   if (ask.options.length === 0) return inputBody(preview, reason, room);
   const held = Math.min(1, preview.length) + Math.min(1, reason.length);
   const options = optionLines(ask, ctx, inner, Math.max(1, room - held));
   const evidenceRoom = Math.max(0, room - options.length);
   const pagedInner = evidenceRoom === 1 ? Math.max(1, inner - DISCLOSURE_ROOM) : inner;
-  const pagedPreview = evidenceRoom === 1 ? previewLines(ask, pagedInner) : preview;
-  const pagedReason = evidenceRoom === 1 && ask.reason ? wrapSpans([span(ask.reason, "dim")], pagedInner) : reason;
+  const pagedPreview = evidenceRoom === 1 ? previewLines(ask, ctx, pagedInner) : preview;
+  const pagedReason = evidenceRoom === 1 ? reasonLines(ask, pagedInner) : reason;
   const evidence = scrolled([...pagedPreview, ...pagedReason], evidenceRoom, offset, inner);
   return { ...evidence, rows: [...evidence.rows, ...options] };
 }
@@ -223,7 +262,7 @@ export function askCard(source: Ask, ctx: RenderCtx, maxRows = Number.POSITIVE_I
   const inner = cardWidth - 4;
   const body = cardMeasurements(ask, ctx, maxRows, offset);
   return [
-    titleRow(`${origin(ask, ctx)}${ask.prompt}`, cardWidth),
+    titleRow([...jointed(origin(ask, ctx), "bold"), span(ask.prompt, "bold")], cardWidth),
     ...body.rows.map((spans) => bordered(spans, inner)),
     { region: "dock", spans: [span(` └${"─".repeat(cardWidth - 2)}┘`, "border")] },
   ];
@@ -236,10 +275,10 @@ const KIND_WORD: Record<string, string> = { approval: "approval", question: "que
 /** `? approval waiting — ^G to answer`: an Ask that takes no focus. */
 function askRow(ask: Ask, ctx: RenderCtx, more: number): Row {
   const from = origin(ask, ctx);
-  const what = from ? `${from}${ask.prompt}` : `${KIND_WORD[ask.kind] ?? "ask"} waiting`;
+  const what = from ? [...jointed(from), span(ask.prompt)] : [span(`${KIND_WORD[ask.kind] ?? "ask"} waiting`)];
   const hint = more > 0 ? ` — ^G to answer (+${more} more)` : " — ^G to answer";
   const room = ctx.width - 3 - displayWidth(hint);
-  const spans = [pad(1), lead(ctx, "needsYou"), ...truncateSpans([span(what)], room), span(hint, "dim")];
+  const spans = [pad(1), lead(ctx, "needsYou"), ...truncateSpans(what, room), span(hint, "dim")];
   return { region: "dock", spans };
 }
 
@@ -277,7 +316,7 @@ function askRows(ctx: RenderCtx, maxRows: number): Row[] {
 
 function queuedRow(text: string, hint: string, ctx: RenderCtx): Row {
   const first = text.split("\n")[0] as string;
-  const left = [span(`   ${MARK.user} ${first}`, "dim")];
+  const left = [span(`   ${MARK.user} `, "dim"), quoted(first, "dim")];
   return { region: "dock", spans: justify(left, [span(`(${hint})`, "dim")], INDENT + ctx.avail) };
 }
 
@@ -291,7 +330,7 @@ export function queuedRows(ctx: RenderCtx, max = QUEUED_MAX): Row[] {
   return shown.map((text, index) => {
     const last = index === shown.length - 1;
     const count = index === 0 && hidden > 0 ? `+${hidden} more queued` : "queued";
-    return queuedRow(text, last ? `${count} · ↑ to edit` : count, ctx);
+    return queuedRow(text, last ? `${count} · ${arrowKeys("↑", ctx.ui.ascii)} to edit` : count, ctx);
   });
 }
 

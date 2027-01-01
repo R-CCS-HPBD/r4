@@ -9,7 +9,7 @@
  * never vanish from the visible chat.
  */
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { CompanionChatBackend } from "../src/adapters/companion-chat";
+import { CompanionChatBackend, TurnEventSink } from "../src/adapters/companion-chat";
 import type { ChatStreamChunk } from "../src/adapters/types";
 import { setDemoMode, setDemoVisuals } from "../src/lib/console-mode";
 
@@ -68,6 +68,19 @@ async function collectChunks(backend: CompanionChatBackend): Promise<ChatStreamC
 function joinedText(chunks: ChatStreamChunk[]): string {
   return chunks.map((c) => c.delta ?? "").join("");
 }
+
+test("the sink coalesces adjacent deltas without losing text or round boundaries", () => {
+  const sink = new TurnEventSink(Date.now());
+  for (const text of ["a", "b", "c"]) sink.onEvent({ type: "response_chunk", message: text });
+  expect(sink.queue).toHaveLength(1);
+  expect(joinedText(sink.queue)).toBe("abc");
+  expect(sink.queue[0]?.ttftMs).toBeGreaterThanOrEqual(0);
+
+  sink.onEvent({ type: "response_start", message: "" });
+  sink.onEvent({ type: "response_chunk", message: "next" });
+  expect(sink.queue.map((chunk) => chunk.roundBreak ? "|" : chunk.delta)).toEqual(["abc", "|", "next"]);
+  expect(joinedText(sink.queue)).toBe("abcnext");
+});
 
 test("rounds emit a roundBreak between text rounds; no text is lost", async () => {
   const backend = new CompanionChatBackend(

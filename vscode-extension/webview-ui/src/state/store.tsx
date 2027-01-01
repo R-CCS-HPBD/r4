@@ -9,6 +9,7 @@
  * exactly one subscriber.
  */
 
+import { lastRowId } from '@/lib/mgmt-card-order';
 import {
   createContext,
   useContext,
@@ -21,6 +22,17 @@ import { stripThinking } from '@/lib/text';
 import { requestReady } from '@/lib/actions';
 import { createStreamDeltaDispatcher } from './delta-batcher';
 import { initialAsks, reduceAsks, type AsksSlice } from './asks';
+import {
+  STOPPED_EMPTY_TEXT,
+  STOPPED_TEXT,
+  TAG_ASK_RECORD,
+  TAG_FAILED,
+  TAG_PLAN_CHOICE,
+  TAG_STOPPED,
+  approvalRecord,
+  planRecord,
+  questionRecord,
+} from '@/lib/ask-text';
 import { initialExtras, reduceExtras, type ExtrasSlice } from './extras';
 import type {
   AgentSessionMessage,
@@ -45,7 +57,9 @@ import type {
   ProjectEntry,
   ResearchLoop,
   SessionSummary,
+  SessionLogEvent,
   SkillEntry,
+  SystemOverview,
   ToolSelectionPayload,
   WorkflowDescribe,
   WorkflowEntry,
@@ -74,6 +88,10 @@ export interface TranscriptEntry {
   tag?: string;
   /** User messages (bridge backend): the ADR-057 turn the message opened. */
   turnId?: string;
+  /** An assistant reply that did not finish: a Stop or a failure cut it. */
+  interrupted?: 'stopped' | 'failed';
+  /** A failed turn's row: the message that was sent, for "edit and send again". */
+  retryText?: string;
 }
 
 /** Top-level view tab: chat framing vs the Studio graph surface vs System. */
@@ -132,7 +150,7 @@ export interface StudioSlice {
   catalogError: string | null;
 }
 
-/** System tab snapshot (skills, MCP servers, slash-command catalog). */
+/** System tab snapshot (backend overview, skills, MCP servers, slash-command catalog). */
 export interface SystemSlice {
   skills: SkillEntry[];
   sessionBound: boolean;
@@ -140,7 +158,9 @@ export interface SystemSlice {
   commands: CommandEntry[];
   mcpServers: MCPServerInfo[];
   mcpTools: MCPToolInfo[];
-  /** Per-slice load errors (skills | commands | mcpServers | mcpTools). */
+  logs: SessionLogEvent[];
+  overview?: SystemOverview;
+  /** Per-slice load errors (skills | commands | mcpServers | mcpTools | logs | overview). */
   errors: Record<string, string>;
   loadedOnce: boolean;
 }
@@ -199,7 +219,15 @@ export interface AppState {
   toolActivityThisTurn: Record<string, boolean>;
   connected: boolean;
   status: string;
+  /** Starts that ended in "not running" since the agent was last ready: the
+   * status line says so, so a Restart that fails at once still changes what
+   * is on screen (2027-01-01). */
+  failedStarts: number;
   lastError?: string;
+  /** The session whose transcript already shows `lastError` in full. */
+  lastErrorSession?: string;
+  /** That error was a turn's failure (the footer words it so only then). */
+  lastErrorTurn?: boolean;
   transcripts: Record<string, TranscriptEntry[]>;
   /** Sessions with an assistant reply currently streaming in. */
   streaming: Record<string, boolean>;
@@ -261,7 +289,9 @@ export interface ToolCallCard {
   fullResult?: string;
   id: string;
   name: string;
-  status: 'pending' | 'completed' | 'error' | 'cancelled';
+  status: 'pending' | 'completed' | 'error' | 'cancelled' | 'declined';
+  /** An `ask_user` call whose question the user declined (it ends "Declined", not "Done"). */
+  declined?: boolean;
   arguments?: Record<string, unknown>;
   /** Sanitized one-line args summary (canonical T1 emission). */
   argsSummary?: string;
@@ -280,6 +310,7 @@ const initialState: AppState = {
   sourceStaleWarned: false,
   connected: false,
   status: 'connecting',
+  failedStarts: 0,
   transcripts: {},
   streaming: {},
   toolCalls: {},
@@ -329,6 +360,8 @@ const initialState: AppState = {
     commands: [],
     mcpServers: [],
     mcpTools: [],
+    logs: [],
+    overview: undefined,
     errors: {},
     loadedOnce: false,
   },
@@ -405,6 +438,8 @@ function describeEvent(event: Record<string, unknown>): string {
 export type UiEvent =
   | { type: 'ui/tab'; tab: ViewTab }
   | { type: 'ui/mode'; sessionId: string; mode: SessionMode }
+  /** A plan answer closes only that session's local card; the wire answer is separate. */
+  | { type: 'ui/planAnswer'; sessionId: string }
   | { type: 'ui/studioPanel'; panel: StudioPanel }
   | { type: 'ui/focusExecution'; executionId?: string; stepName?: string }
   | { type: 'ui/selectWorkflow'; workflowName?: string }
@@ -416,7 +451,11 @@ export type UiEvent =
   /** Remove a shell-stream chip from the panel (terminal streams only get
    *  a dismiss affordance; removal is client-local — the server stream is
    *  already dead by then). */
-  | { type: 'ui/dismissShellStream'; streamId: string };
+  | { type: 'ui/dismissShellStream'; streamId: string }
+  /** A pane's Retry: its error goes while it is asked again. */
+  | { type: 'ui/paneRetry'; pane: 'studio' | 'system' | 'knowledge' }
+  | { type: 'ui/projectAsk'; origin: 'bar' | 'studio' }
+  | { type: 'ui/projectFailureSeen' };
 
 // ── Reducer groups ─────────────────────────────────────────────────────────
 //
@@ -551,6 +590,8 @@ function fullSystemSlice(
     commands: event.commands ?? system.commands,
     mcpServers: event.mcpServers ?? [],
     mcpTools: event.mcpTools ?? [],
+    logs: event.logs ?? system.logs,
+    overview: event.overview,
     errors: event.errors ?? {},
     loadedOnce: true,
   };
@@ -687,11 +728,28 @@ function studioSelectionTracked(state: AppState, executions: ExecutionSnapshot[]
   return executions.some((execution) => execution.execution_id === selectedId);
 }
 
+const FAILED_STARTS_AFTER: Record<string, (state: AppState) => number> = {
+  ready: () => 0,
+  disconnected: (state) => state.failedStarts + (state.status === 'connecting' ? 1 : 0),
+};
+
+/** The agent's state changed. A start being tried ("connecting", from the
+ * host or from a Restart control of this view) drops the footer's copy of
+ * the cause that went before: it belonged to the process that is gone, and
+ * it said "Press Restart agent" beside "starting…" (review 2026-12-30,
+ * verified 2027-01-01). The start ends in ready, or in "not running" with
+ * the cause the host sends next and one more failed start counted. */
+function withAgentStatus(state: AppState, status: string): AppState {
+  if (status === state.status) return state;
+  const failedStarts = (FAILED_STARTS_AFTER[status] ?? ((s: AppState) => s.failedStarts))(state);
+  const next = { ...state, status, failedStarts };
+  if (status !== 'connecting') return next;
+  return { ...next, lastError: undefined, lastErrorSession: undefined, lastErrorTurn: undefined };
+}
+
 /** Session list lifecycle (connect, list, select, state). */
 function reduceSessionGroup(state: AppState, event: InboundEvent | UiEvent): AppState {
-  if (event.type === 'status') {
-    return { ...state, status: event.status };
-  }
+  if (event.type === 'status') return withAgentStatus(state, event.status);
   if (event.type === 'sessions') {
     const runningSet = new Set(event.running);
     const runStates: Record<string, RunState> = { ...state.runStates };
@@ -715,6 +773,47 @@ function reduceSessionGroup(state: AppState, event: InboundEvent | UiEvent): App
   return state;
 }
 
+/** Marks the heading and the closing line this view writes around a kept
+ * conversation, so a second restart does not keep the first one's. */
+const CARRY_NOTE = 'carryNote';
+
+function withInterruptedMark(entries: TranscriptEntry[]): TranscriptEntry[] {
+  // The reply that was still being written (an error row may follow it).
+  const at = entries.map((entry) => entry.role).lastIndexOf('R4 Agent');
+  if (at < 0) return entries;
+  const cut = { ...entries[at], text: `${entries[at].text}\n\n(interrupted: R4 restarted before this reply was finished)` };
+  return [...entries.slice(0, at), cut, ...entries.slice(at + 1)];
+}
+
+/** What the lost session showed, kept readable in the session that took its
+ * place (review 2026-12-30, D3): no turn ids (its rows cannot be edited,
+ * forked or saved any more), a reply cut short says so. The notes of an
+ * earlier replacement are dropped: one heading and one closing line. */
+function carriedEntries(state: AppState, from: string): { rows: TranscriptEntry[]; nested: boolean } {
+  const all = state.transcripts[from] ?? [];
+  const kept = all.filter((entry) => entry.tag !== CARRY_NOTE);
+  const rows = kept.map(({ turnId: _turnId, ...entry }) => ({ ...entry, live: false }));
+  return { rows: state.streaming[from] ? withInterruptedMark(rows) : rows, nested: kept.length !== all.length };
+}
+
+function replacedEntries(state: AppState, replaced: { from: string; lostPrompt?: string }): TranscriptEntry[] {
+  const { rows, nested } = carriedEntries(state, replaced.from);
+  const lost = replaced.lostPrompt ? ' Your last message was not answered: it is back in the composer.' : '';
+  const closing = mkEntry({
+    kind: 'event',
+    tag: CARRY_NOTE,
+    text: `R4 restarted and could not reopen session ${replaced.from.slice(0, 8)}. This is a new session: the agent does not remember ${rows.length ? 'the conversation above' : 'the earlier conversation'}.${lost}`,
+  });
+  if (rows.length === 0) return [closing];
+  const heading = nested ? 'Earlier conversations (before R4 restarted), kept to read' : `Earlier conversation (session ${replaced.from.slice(0, 8)}), kept to read`;
+  return [mkEntry({ kind: 'event', tag: CARRY_NOTE, text: heading }), ...rows, closing];
+}
+
+function selectedEntries(state: AppState, event: Extract<InboundEvent, { type: 'sessionSelected' }>): TranscriptEntry[] {
+  if (event.replaced) return replacedEntries(state, event.replaced);
+  return event.fresh ? [] : toEntries(event.messages);
+}
+
 /** Session selection + per-session run-state events. */
 function reduceSessionSelectionGroup(state: AppState, event: InboundEvent | UiEvent): AppState {
   if (event.type === 'sessionSelected') {
@@ -729,7 +828,7 @@ function reduceSessionSelectionGroup(state: AppState, event: InboundEvent | UiEv
         : [event.session, ...state.sessions],
       transcripts: {
         ...state.transcripts,
-        [id]: event.fresh ? [] : toEntries(event.messages),
+        [id]: selectedEntries(state, event),
       },
       streaming: omitKey(state.streaming, id),
     };
@@ -1062,7 +1161,7 @@ function completedToolCard(
   const editId = event.name === 'workspace.applyEdit' ? preview?.edit_id : undefined;
   return {
     ...card,
-    status: event.status,
+    status: card.declined ? 'declined' : event.status,
     resultPreview: event.resultPreview,
     durationMs: event.durationMs,
     ...(event.resultTruncated ? { truncated: true } : {}),
@@ -1345,6 +1444,7 @@ function reduceMgmtCardGroup(state: AppState, event: InboundEvent | UiEvent): Ap
       payload: undefined,
       status: 'pending',
       at: event.at,
+      after: lastRowId(state.transcripts[event.sessionId]),
     };
     const existing = state.cards[event.sessionId] ?? [];
     return {
@@ -1369,23 +1469,36 @@ function reduceMgmtCardGroup(state: AppState, event: InboundEvent | UiEvent): Ap
   return { ...state, cards: { ...state.cards, [event.sessionId]: next } };
 }
 
+/** One line, once: the ACP child's source tree drifted after process start. */
+function applySourceStale(state: AppState, text: string): AppState {
+  if (state.sourceStaleWarned) return state;
+  const id = state.currentId;
+  const warned = { ...state, sourceStaleWarned: true };
+  // No session on screen yet — still surface it, in the status slot.
+  if (!id) return { ...warned, lastError: text };
+  return withEntries(warned, id, (entries) => [...entries, mkEntry({ kind: 'event', text: `\u26a0\ufe0f \u26a1 ${text}` })]);
+}
+
+function compactResultText(event: Extract<InboundEvent, { type: 'compactResult' }>): string {
+  if (event.error) return `compact failed: ${event.error}`;
+  return event.changed
+    ? `compacted history: ${event.from} → ${event.to} messages (kept ${event.keepRecent} recent)`
+    : `nothing to compact (${event.to} messages)`;
+}
+
+function applySessionDeleted(state: AppState, sessionId: string): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.filter((s) => s.id !== sessionId),
+    currentId: state.currentId === sessionId ? undefined : state.currentId,
+    transcripts: omitKey(state.transcripts, sessionId),
+    streaming: omitKey(state.streaming, sessionId),
+    runStates: omitKey(state.runStates, sessionId),
+  };
+}
+
 function reduceLifecycleGroup(state: AppState, event: InboundEvent | UiEvent): AppState {
-  if (event.type === 'sourceStale') {
-    // One line, once: the ACP child's source tree drifted after process start.
-    if (state.sourceStaleWarned) return state;
-    const id = state.currentId;
-    const warned = { ...state, sourceStaleWarned: true };
-    if (!id) {
-      // No session on screen yet — still surface it, in the status slot.
-      return { ...warned, lastError: event.text };
-    }
-    return {
-      ...withEntries({ ...state, sourceStaleWarned: true }, id, (entries) => [
-        ...entries,
-        mkEntry({ kind: 'event', text: `\u26a0\ufe0f \u26a1 ${event.text}` }),
-      ]),
-    };
-  }
+  if (event.type === 'sourceStale') return applySourceStale(state, event.text);
   if (event.type === 'modelChanged') {
     return {
       ...state,
@@ -1394,23 +1507,7 @@ function reduceLifecycleGroup(state: AppState, event: InboundEvent | UiEvent): A
       ),
     };
   }
-  if (event.type === 'sessionDeleted') {
-    return {
-      ...state,
-      sessions: state.sessions.filter((s) => s.id !== event.sessionId),
-      currentId: state.currentId === event.sessionId ? undefined : state.currentId,
-      transcripts: omitKey(state.transcripts, event.sessionId),
-      streaming: omitKey(state.streaming, event.sessionId),
-      runStates: omitKey(state.runStates, event.sessionId),
-    };
-  }
-  if (event.type === 'cancelled') {
-    return {
-      ...state,
-      streaming: omitKey(state.streaming, event.sessionId),
-      runStates: { ...state.runStates, [event.sessionId]: 'idle' },
-    };
-  }
+  if (event.type === 'sessionDeleted') return applySessionDeleted(state, event.sessionId);
   if (event.type === 'historyState') {
     return { ...state, history: event.history };
   }
@@ -1428,24 +1525,112 @@ function reduceLifecycleGroup(state: AppState, event: InboundEvent | UiEvent): A
       entries.slice(0, Math.max(0, event.index)),
     );
   }
-  if (event.type === 'compactResult') {
-    const text = event.error
-      ? `compact failed: ${event.error}`
-      : event.changed
-        ? `compacted history: ${event.from} → ${event.to} messages (kept ${event.keepRecent} recent)`
-        : `nothing to compact (${event.to} messages)`;
-    return withEntries(state, event.sessionId, (entries) => [
-      ...entries,
-      mkEntry({ kind: 'event', text }),
-    ]);
-  }
-  if (event.type !== 'error') return state;
-  const withMessage = { ...state, lastError: event.message };
-  if (!event.sessionId) return withMessage;
-  return withEntries(withMessage, event.sessionId, (entries) => [
+  if (event.type !== 'compactResult') return state;
+  const text = compactResultText(event);
+  return withEntries(state, event.sessionId, (entries) => [
     ...entries,
-    mkEntry({ kind: 'event', text: event.message, error: true }),
+    mkEntry({ kind: 'event', text }),
   ]);
+}
+
+// ── Turn ends that are not answers: a Stop, a failure (review 2026-12-30, D6) ──
+
+/** The reply being written when the turn was cut, marked as unfinished. */
+function withCutReply(entries: TranscriptEntry[], open: boolean, how: 'stopped' | 'failed'): TranscriptEntry[] {
+  if (!open) return entries;
+  return [...entries.slice(0, -1), { ...entries[entries.length - 1], interrupted: how }];
+}
+
+/** A Stop leaves a row saying so; the cut reply carries a "stopped" mark. */
+function stoppedEntries(entries: TranscriptEntry[], wasStreaming: boolean): TranscriptEntry[] {
+  if (entries[entries.length - 1]?.tag === TAG_STOPPED) return entries;
+  const open = wasStreaming && isStreamingAssistant(entries);
+  const text = open ? STOPPED_TEXT : STOPPED_EMPTY_TEXT;
+  return [...withCutReply(entries, open, 'stopped'), mkEntry({ kind: 'event', tag: TAG_STOPPED, text })];
+}
+
+function applyCancelled(state: AppState, sessionId: string): AppState {
+  const wasStreaming = Boolean(state.streaming[sessionId]);
+  const wasRunning = wasStreaming || state.runStates[sessionId] === 'running';
+  const idle = {
+    ...state,
+    streaming: omitKey(state.streaming, sessionId),
+    runStates: { ...state.runStates, [sessionId]: 'idle' as RunState },
+  };
+  // A cancel with no turn running (a list request aborted) stops nothing to speak of.
+  return wasRunning ? withEntries(idle, sessionId, (entries) => stoppedEntries(entries, wasStreaming)) : idle;
+}
+
+/** The message the failed turn was sent with (the last one the user wrote). */
+function lastUserText(entries: TranscriptEntry[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i].kind === 'msg' && entries[i].role === 'You') return entries[i].text;
+  }
+  return undefined;
+}
+
+/** A failed turn: its row carries the reason in full and the message to send
+ * again; the reply it cut is marked and no longer "streaming". */
+function failedTurnEntries(entries: TranscriptEntry[], message: string, wasStreaming: boolean, retry: boolean): TranscriptEntry[] {
+  const open = wasStreaming && isStreamingAssistant(entries);
+  const retryText = retry ? lastUserText(entries) : undefined;
+  const row = mkEntry({ kind: 'event', text: message, error: true, tag: TAG_FAILED, ...(retryText ? { retryText } : {}) });
+  return [...withCutReply(entries, open, 'failed'), row];
+}
+
+function applySessionError(state: AppState, event: Extract<InboundEvent, { type: 'error' }>, sessionId: string): AppState {
+  const noted = { ...state, lastError: event.message, lastErrorSession: sessionId, lastErrorTurn: Boolean(event.turn) };
+  if (!event.turn) {
+    return withEntries(noted, sessionId, (entries) => [...entries, mkEntry({ kind: 'event', text: event.message, error: true })]);
+  }
+  const wasStreaming = Boolean(state.streaming[sessionId]);
+  const settled = { ...noted, streaming: omitKey(noted.streaming, sessionId) };
+  return withEntries(settled, sessionId, (entries) => failedTurnEntries(entries, event.message, wasStreaming, event.retry !== false));
+}
+
+function reduceTurnEndGroup(state: AppState, event: InboundEvent | UiEvent): AppState {
+  if (event.type === 'cancelled') return applyCancelled(state, event.sessionId);
+  if (event.type !== 'error') return state;
+  if (event.sessionId) return applySessionError(state, event, event.sessionId);
+  return { ...state, lastError: event.message, lastErrorSession: undefined, lastErrorTurn: undefined };
+}
+
+// ── What the user answered on a card, kept in the transcript (D1) ──
+
+function findAsk<T extends { id: string | number }>(map: Record<string, T[]>, sessionId: string, id: string | number): T | undefined {
+  return (map[sessionId] ?? []).find((ask) => ask.id === id);
+}
+
+/** The line a closing card leaves; null when it closed without the user's answer. */
+function askRecordText(state: AppState, event: InboundEvent | UiEvent): string | null {
+  if (event.type === 'approvalResolved') {
+    const ask = findAsk(state.asks.approvals, event.sessionId, event.id);
+    return ask ? approvalRecord(ask, event.decision) : null;
+  }
+  if (event.type === 'askUserResolved') {
+    const ask = findAsk(state.asks.questions, event.sessionId, event.id);
+    return ask ? questionRecord(ask.question, event.outcome, event.answer) : null;
+  }
+  if (event.type !== 'planResolved') return null;
+  return event.sessionId in state.asks.planConfirm ? planRecord(event.action) : null;
+}
+
+/** A declined question's `ask_user` call ends "Declined", not "Done". */
+function withDeclinedQuestion(state: AppState, sessionId: string): AppState {
+  const calls = state.toolCalls[sessionId];
+  if (!calls?.some((card) => card.name === 'ask_user' && card.status === 'pending')) return state;
+  const marked = calls.map((card) => (card.name === 'ask_user' && card.status === 'pending' ? { ...card, declined: true } : card));
+  return { ...state, toolCalls: { ...state.toolCalls, [sessionId]: marked } };
+}
+
+function reduceAskRecordGroup(state: AppState, event: InboundEvent | UiEvent): AppState {
+  const text = askRecordText(state, event);
+  if (text === null) return state;
+  const { sessionId } = event as { sessionId: string };
+  const tag = event.type === 'planResolved' ? TAG_PLAN_CHOICE : TAG_ASK_RECORD;
+  const recorded = withEntries(state, sessionId, (entries) => [...entries, mkEntry({ kind: 'event', tag, text })]);
+  const declined = event.type === 'askUserResolved' && event.outcome === 'declined';
+  return declined ? withDeclinedQuestion(recorded, sessionId) : recorded;
 }
 
 /** ADR-037 tool-selection roll-up: honest one-liner from the record alone
@@ -1492,7 +1677,8 @@ export function assistantCompletionEntries(
     return [...closed.slice(0, -1), { ...last!, text: text || last!.text }];
   }
   if (text) return [...closed, mkEntry({ kind: 'msg', role: 'R4 Agent', text })];
-  if (hadToolActivity) {
+  // "Keep planning" runs no model: the row recording that choice is the turn's trace.
+  if (hadToolActivity || last?.tag === TAG_PLAN_CHOICE) {
     // Tool-only turn (H.5): cards are the visible evidence — emitting
     // 'no content' here was a false positive.
     return closed;
@@ -1618,6 +1804,8 @@ const REDUCER_GROUPS: ReadonlyArray<
   reducePlanEventGroup,
   reduceDiffEventGroup,
   reduceCitationEventGroup,
+  reduceAskRecordGroup,
+  reduceTurnEndGroup,
   reduceLifecycleGroup,
 ];
 
@@ -1632,8 +1820,58 @@ function reduceGroups(state: AppState, event: InboundEvent | UiEvent): AppState 
 /** The groups claim an event first-come; the inline cards (ADR-103 VP-2)
  * also react to events a group already claimed (a new message closes the
  * plan question), so they fold after the chain, on every event. */
+/** A new message or a finished reply means the last failure is over: the
+ * footer stops showing it (the transcript keeps it). */
+const ERROR_ENDS = new Set(['userMessage', 'assistantComplete']);
+
+function withoutStaleError(state: AppState, event: InboundEvent | UiEvent): AppState {
+  if (!state.lastError || !ERROR_ENDS.has(event.type)) return state;
+  return { ...state, lastError: undefined, lastErrorSession: undefined, lastErrorTurn: undefined };
+}
+
+/** The user moved on from a project that was not created (typed again,
+ * closed the form, asked again): the footer's copy of that failure goes
+ * with the line beside the picker, so it does not sit over the platform's
+ * state until the next message (review 2026-12-30). */
+const PROJECT_MOVED_ON = new Set(['ui/projectFailureSeen', 'ui/projectAsk']);
+
+function withoutSeenProjectError(state: AppState, event: InboundEvent | UiEvent): AppState {
+  const said = state.extras.projectFailure?.message;
+  if (!said || state.lastError !== said || !PROJECT_MOVED_ON.has(event.type)) return state;
+  return { ...state, lastError: undefined, lastErrorSession: undefined, lastErrorTurn: undefined };
+}
+
+/** Another program answers the chat now (r4.agent.backend changed, then
+ * Restart): the chats, the transcript and the session panels of the one
+ * before are not shown under the new program's name. It reads its own
+ * chats when it starts; the text in the message box is the user's and
+ * stays (review 2026-12-30, D4). */
+function withBackendChange(state: AppState, event: InboundEvent | UiEvent): AppState {
+  if (event.type !== 'backendInfo' || !state.extras.backend || state.extras.backend === event.backend) return state;
+  return {
+    ...state,
+    sessions: [],
+    currentId: undefined,
+    runStates: {},
+    transcripts: {},
+    streaming: {},
+    shellStreams: {},
+    toolActivityThisTurn: {},
+    toolCalls: {},
+    cards: {},
+    usage: {},
+    budgets: {},
+    costs: {},
+    thinking: {},
+    modes: {},
+    edits: {},
+    asks: initialAsks,
+  };
+}
+
 function reducer(state: AppState, event: InboundEvent | UiEvent): AppState {
-  const next = reduceGroups(state, event);
+  const moved = withBackendChange(withoutSeenProjectError(state, event), event);
+  const next = withoutStaleError(reduceGroups(moved, event), event);
   const asks = reduceAsks(next.asks, event);
   const extras = reduceExtras(next.extras, event);
   if (asks === next.asks && extras === next.extras) return next;
@@ -1697,4 +1935,10 @@ export function applyEventForTest(state: AppState, event: InboundEvent | UiEvent
 /** Exported for the webview test bundle — fresh state seed. */
 export function initialStateForTest(): AppState {
   return initialState;
+}
+
+/** Exported for the webview test bundle (webview-render.mjs): render a
+ *  component over a given state, with no bridge and no effects. */
+export function StateProviderForTest({ state, children }: { state: AppState; children: ReactNode }) {
+  return <AppContext.Provider value={{ state, dispatch: () => undefined }}>{children}</AppContext.Provider>;
 }

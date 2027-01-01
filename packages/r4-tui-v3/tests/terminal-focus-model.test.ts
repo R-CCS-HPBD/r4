@@ -1,5 +1,5 @@
 /**
- * Terminal pane: click-only focus model + key interception semantics
+ * Terminal pane: focus model (F8 or a click, never Tab) + key interception semantics
  * (no live PTY — session methods are spied).
  */
 
@@ -110,7 +110,7 @@ describe("terminal key interception", () => {
     write.mockRestore();
   });
 
-  test("no key releases terminal focus (click-only contract)", () => {
+  test("no shell chord releases terminal focus (F8 or a click does)", () => {
     focusTerminal();
     termSession.state = "running";
     const write = spyOn(termSession, "write").mockImplementation(() => {});
@@ -133,8 +133,10 @@ describe("terminal key interception", () => {
       fakeKey({ name: "f12" }),
       fakeKey({ name: "h", ctrl: true, shift: true }),
       // Mouse-reporting toggle must stay reachable: without it a mouse-less
-      // user could never leave terminal focus under the click-only model.
+      // user could not click their way out of terminal focus.
       fakeKey({ name: "m", ctrl: true, meta: true }),
+      // The pane-focus chord: the keys go back to the message box.
+      fakeKey({ name: "f8" }),
     ]) {
       handleTerminalKey(key);
       expect(key.stopped).toBe(false);

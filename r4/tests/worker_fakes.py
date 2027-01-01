@@ -26,10 +26,17 @@ Script = Callable[["FakeSession", str], str]
 class FakeAgent:
     def __init__(self) -> None:
         self.model = "stub-model"
+        self.reasoning_effort: str | None = None
         self._listeners: list[Callable[[Any], None]] = []
 
     def on_event(self, callback: Callable[[Any], None]) -> None:
         self._listeners.append(callback)
+
+    def sent_reasoning_effort(self) -> str | None:
+        return self.reasoning_effort or None
+
+    def settle_default_effort(self, value: str) -> None:
+        self.reasoning_effort = value
 
     def emit(self, kind: str, message: str = "", **data: Any) -> None:
         event = SimpleNamespace(

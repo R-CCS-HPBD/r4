@@ -53,6 +53,33 @@ class TestPrecedence:
         assert sel.graph_ids == ["g-b"]
         assert sel.picks[0].source == "only"
 
+    def test_unmatched_only_does_not_discover_or_default(self):
+        sel = resolve_graph_selection(
+            query_text="FWI experiments 2026",
+            only=["missing"],
+            available=AVAILABLE,
+            default_graph=A,
+        )
+        assert sel.graph_ids == []
+        assert sel.rejected == ["missing"]
+        assert sel.only_constraint is True
+
+    def test_aliases_select_each_graph_once(self):
+        aliases = ["g-a", "project-a", "g-a", "project-a"]
+        for constraint in ("include", "only"):
+            sel = resolve_graph_selection(
+                **{constraint: aliases},
+                available=AVAILABLE,
+            )
+            assert sel.graph_ids == ["g-a"]
+            assert len(sel.picks) == 1
+
+        sel = resolve_graph_selection(
+            include=["g-a", "project-a", "g-b", "experiment-history"],
+            available=AVAILABLE,
+        )
+        assert sel.graph_ids == ["g-a", "g-b"]
+
     def test_exclusion_beats_inclusion(self):
         sel = resolve_graph_selection(
             include=["experiment-history", "project-a"],

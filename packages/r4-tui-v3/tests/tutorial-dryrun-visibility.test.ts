@@ -64,7 +64,7 @@ afterEach(() => {
 describe("skills roll-up shows the names", () => {
   test("the roll-up lists the active skill names, not a count", () => {
     const line = toolSelectionRollupLine(payload() as unknown as ToolSelectionRecord);
-    expect(line).toBe("⚙ 30 of 125 tools offered (policy_filter) · skills: code, residual-report");
+    expect(line).toBe("⚙ 30 of 125 tools available this turn (limited by policy) · skills: code, residual-report");
     expect(line).not.toMatch(/\d skills?$/);
   });
 
@@ -192,7 +192,7 @@ describe("canonical envelope from the companion (re-verification 2026-11-23)", (
     expect(workspace.toolSelection?.callable_tools).toBe(27);
     expect(noticeTexts()).toContain('✦ skill on: residual-report (keyword "residual")');
     const record = workspace.toolSelection as ToolSelectionRecord;
-    expect(toolSelectionRollupLine(record)).toContain("27 of 125 tools offered (family)");
+    expect(toolSelectionRollupLine(record)).toContain("27 of 125 tools available this turn");
   });
 
   test("absent wire counts arrive as null and stay absent", () => {

@@ -22,12 +22,14 @@ import { ChatTabStrip } from "../components/chat-tab-strip";
 import { SplashOverlay } from "../components/splash";
 import { useTerminalDims } from "../lib/terminal-dims";
 import { createEffect, createSignal } from "solid-js";
+import { useRenderer } from "@opentui/solid";
 import {
   paneLayout,
   paneFraction,
   resolvePaneCols,
 } from "../lib/pane-layout";
 import { paneBounds } from "../lib/pane-measure";
+import { sheetBackRow } from "../lib/pane-title";
 import {
   chatColumnWidth,
   paneColumnWidth,
@@ -39,6 +41,7 @@ import { palette } from "../themes";
 
 export function Shell() {
   const dims = useTerminalDims();
+  const renderer = useRenderer();
   const layout = () => paneLayout(dims().width);
   const paneOpen = () => workspace.paneView !== null;
   /** Effective pane width: drag override → clamped cols; else layout fraction. */
@@ -76,15 +79,15 @@ export function Shell() {
   });
   const sheet = () => paneOpen() && layout() === "sheet";
   // Sheet layout (narrow terminals): the pane is FULL-SCREEN, so chat is
-  // invisible — entering sheet hands the keys to the pane once (the honest
-  // full-screen semantic the pre-2026-10-06 focus model had everywhere).
-  // Only fires on the docked→sheet TRANSITION: a Tab out inside sheet mode
-  // is already refused by the keymap toggle guard.
-  let wasSheet = false;
+  // invisible and the pane holds the keys for as long as it is the sheet.
+  // Not only on the docked→sheet edge: a pane opened at 80 columns starts
+  // unfocused (actions.openPane), and the keys then went to a composer no
+  // one could see (UX review 2026-12-30, tui-classic-rubric-11). Esc closes
+  // the sheet; the keymap refuses a Tab out of it.
+  // (A destroyed renderer's shell stays out of it: the store outlives it,
+  // and a test's earlier 80-column app would focus every later pane.)
   createEffect(() => {
-    const now = sheet();
-    if (now && !wasSheet && !workspace.paneFocus) setWorkspace("paneFocus", true);
-    wasSheet = now;
+    if (sheet() && !workspace.paneFocus && !renderer.isDestroyed) setWorkspace("paneFocus", true);
   });
 
   /** Mouse plumbing: border drags resize the pane; a click in the chat
@@ -168,7 +171,13 @@ export function Shell() {
           flexDirection="column"
         >
           <box flexGrow={1} flexDirection="column" overflow="hidden">
-            <DetailPane width="100%" />
+            <DetailPane width="100%" sheet />
+          </box>
+          {/* The way back is on the screen: nothing else of the chat is. */}
+          <box height={1} flexShrink={0} width="100%" overflow="hidden" paddingLeft={1}>
+            <text wrapMode="none" fg={palette.accent2}>
+              {sheetBackRow(workspace.paneView ?? "", dims().width - 2)}
+            </text>
           </box>
           <StatusBar />
         </box>

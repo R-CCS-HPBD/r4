@@ -53,7 +53,7 @@ describe("applyFormKey: moving", () => {
 
 describe("applyFormKey: editing", () => {
   it("typed text goes to the selected field and clears the error", () => {
-    const start = form({ selected: 1, error: "degree must be a whole number" });
+    const start = form({ selected: 1, error: "degree must be a whole number", touched: ["degree"] });
     const result = press(start, ["2", "space", "x"]);
     expect(result.form.fields[1]?.value).toBe("12 x");
     expect(result.form.error).toBe("");
@@ -83,7 +83,7 @@ describe("applyFormKey: editing", () => {
   });
 
   it("a value stops at FORM_TEXT_MAX code points", () => {
-    const full = form({ fields: [field("a", { value: "x".repeat(FORM_TEXT_MAX) })] });
+    const full = form({ fields: [field("a", { value: "x".repeat(FORM_TEXT_MAX) })], touched: ["a"] });
     expect(applyFormKey(full, "y").form).toBe(full);
   });
 
@@ -98,9 +98,9 @@ describe("applyFormKey: editing", () => {
 });
 
 describe("applyFormKey: effects", () => {
-  it("enter submits and escape closes; the form is unchanged", () => {
+  it("enter asks for the review and escape closes; the form is unchanged", () => {
     const start = form();
-    expect(applyFormKey(start, "enter")).toEqual({ form: start, effect: { kind: "submit" } });
+    expect(applyFormKey(start, "enter")).toEqual({ form: start, effect: { kind: "review" } });
     expect(applyFormKey(start, "enter").form).toBe(start);
     expect(applyFormKey(start, "escape")).toEqual({ form: start, effect: { kind: "close" } });
   });
@@ -109,7 +109,7 @@ describe("applyFormKey: effects", () => {
     const empty = form({ fields: [] });
     expect(applyFormKey(empty, "a").form).toBe(empty);
     expect(applyFormKey(empty, "down").form).toBe(empty);
-    expect(applyFormKey(empty, "enter").effect).toEqual({ kind: "submit" });
+    expect(applyFormKey(empty, "enter").effect).toEqual({ kind: "review" });
   });
 });
 

@@ -37,23 +37,6 @@ class ProjectConfig:
         """
         return str(self.metadata.get("security_level", "standard")).lower()
 
-    @property
-    def allowed_sources(self) -> List[str]:
-        """Registered model-source names this project explicitly allows."""
-        value = self.metadata.get("allowed_sources", [])
-        if not isinstance(value, list):
-            return []
-        return [name for name in value if isinstance(name, str) and name]
-
-    def allow_source(self, name: str) -> bool:
-        """Add ``name`` once to the project allowlist; return whether it changed."""
-        allowed = self.allowed_sources
-        if name in allowed:
-            return False
-        allowed.append(name)
-        self.metadata["allowed_sources"] = allowed
-        return True
-
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {

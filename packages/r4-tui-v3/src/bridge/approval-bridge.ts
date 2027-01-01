@@ -13,6 +13,7 @@ import { actions, workspace, activeTab, type ToolApprovalCard, type ToolApproval
 import { agentActions, agentRuntime } from "../stores/agent-runtime";
 import { eventTargetTab, runtimeOrNull } from "../tabs/registry";
 import { cardOptions, decisionForKey, type ApprovalOption } from "../lib/approval-options";
+import { approvalSubject } from "../lib/approval-preview";
 
 export type ToolApprovalRequest = {
   id: string | number;
@@ -217,7 +218,13 @@ function answerCard(card: ToolApprovalCard, decision: ApprovalOption): void {
   if (notice) actions.sendSystemNotice(notice(card.tool));
   // M6: gate-approved/rejected inline event card (ambient, opt-out setting).
   if (workspace.ambientCardsEnabled) {
-    actions.sendMgmtCard("request-op", { tool: card.tool, decision, at: new Date().toISOString() });
+    actions.sendMgmtCard("request-op", {
+      tool: card.tool,
+      decision,
+      // What was on the card: the record keeps the command (rubric-29).
+      subject: approvalSubject({ tool: card.tool, description: card.description }),
+      at: new Date().toISOString(),
+    });
   }
 }
 
@@ -231,8 +238,9 @@ export function respondToolApproval(decision: ApprovalOption): boolean {
   return true;
 }
 
-/** Route y / a / r / Enter / Esc to the card on screen (n opens the
- * feedback stage in the card itself). False: not an answer key here. */
+/** Route the single-key answers y / r / Esc to the card on screen. `a`,
+ * Enter and n are the card's own (components/approval-card-keys: a marked
+ * row, the feedback stage). False: not an answer key here. */
 export function dispatchToolApprovalKey(name: string): boolean {
   const card = activeTab().toolApproval;
   if (!card) return false;

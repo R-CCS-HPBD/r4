@@ -4,7 +4,7 @@ import json
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -121,6 +121,67 @@ def test_validate_accepts_local_prompt_recipe_without_executing(tmp_path, monkey
     )
     assert captured.err == ""
     local_runner.assert_not_called()
+
+
+@pytest.mark.parametrize("field", ["prompt", "instructions"])
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_validate_rejects_undeclared_placeholders_in_prompt_and_instructions(
+    tmp_path, capsys, field, as_json
+):
+    path = tmp_path / f"undeclared-{field}.recipe.yaml"
+    fields = {"prompt": "Say hello", "instructions": "Follow the instructions."}
+    fields[field] = "Use {{ undeclared_key }} here."
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Undeclared placeholder"\n'
+        + "".join(f"{name}: {json.dumps(value)}\n" for name, value in fields.items()),
+        encoding="utf-8",
+    )
+
+    result = recipe_cli.RecipeCommand()._validate(Namespace(file=str(path), as_json=as_json))
+
+    captured = capsys.readouterr()
+    assert result == 1
+    _assert_undeclared_placeholder_output(captured, path, field, as_json)
+
+
+def _assert_undeclared_placeholder_output(captured, path, field, as_json):
+    expected_error = f"undeclared recipe {field} placeholder(s): undeclared_key"
+    if as_json:
+        assert json.loads(captured.out) == {
+            "valid": False,
+            "file": str(path),
+            "error": expected_error,
+            "warnings": [],
+        }
+        assert captured.err == ""
+    else:
+        assert captured.out == ""
+        assert captured.err == f"Error: {expected_error}\n"
+
+
+@pytest.mark.parametrize("field", ["prompt", "instructions"])
+def test_validate_accepts_declared_placeholders_without_values(tmp_path, capsys, field):
+    path = tmp_path / f"declared-{field}.recipe.yaml"
+    fields = {"prompt": "Say hello", "instructions": "Follow the instructions."}
+    fields[field] = "Write for {{ audience }} using {{audience}}."
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Declared placeholder"\n'
+        + "".join(f"{name}: {json.dumps(value)}\n" for name, value in fields.items())
+        + "parameters:\n"
+        "  - key: audience\n"
+        "    input_type: string\n"
+        "    requirement: required\n",
+        encoding="utf-8",
+    )
+
+    result = recipe_cli.RecipeCommand()._validate(Namespace(file=str(path), as_json=True))
+
+    captured = capsys.readouterr()
+    assert result == 0
+    assert json.loads(captured.out) == {"valid": True, "file": str(path)}
+    assert captured.err == ""
 
 
 def test_validate_rejects_incompatible_min_r4_version(tmp_path, monkeypatch, capsys):
@@ -333,6 +394,24 @@ def test_run_returns_local_recipe_runner_result(tmp_path, monkeypatch, capsys):
     assert captured.err == ""
 
 
+def test_the_tools_a_recipe_names_are_all_sent(monkeypatch):
+    companion = Mock()
+    companion.send.return_value = "done"
+    tools = [{"name": "shell_exec"}, {"name": "file_edit"}, {"name": "web_fetch"}]
+    monkeypatch.setattr("r4.config.get_config", Mock(return_value=SimpleNamespace(model="m")))
+    monkeypatch.setattr("r4.client.Client", Mock())
+    monkeypatch.setattr("r4.companion.ResearchCompanion", Mock(return_value=companion))
+    monkeypatch.setattr("r4.companion.tools.get_builtin_tools", Mock(return_value=tools))
+    monkeypatch.setattr("r4._cli.sandbox_prompt.cli_agent_sandbox_and_web", Mock())
+    recipe = SimpleNamespace(
+        title="Fix", model=None, tools=["shell_exec", "file_edit"], instructions=""
+    )
+
+    assert recipe_cli._run_local_recipe(recipe, "Make the build pass") == 0
+
+    assert companion.needed_tools == {"shell_exec", "file_edit"}
+
+
 def test_run_json_emits_structured_result(tmp_path, monkeypatch, capsys):
     from argparse import ArgumentParser
 
@@ -359,13 +438,103 @@ def test_run_json_emits_structured_result(tmp_path, monkeypatch, capsys):
     result = command.handle(args)
 
     captured = capsys.readouterr()
-    expected = {"status": "ok", "title": "Local recipe", "result": "Companion result"}
+    expected = {
+        "status": "completed",
+        "title": "Local recipe",
+        "model": "rivault-gpt-oss-static",
+        "result": "Companion result",
+    }
     assert result == 0
     assert captured.out == json.dumps(expected) + "\n"
     assert json.loads(captured.out) == expected
     assert "─" not in captured.out
     assert captured.err == ""
     companion.send.assert_called_once_with("Say hello", tools=[])
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+def test_recipe_run_explicit_empty_tools_disables_all_tools(tmp_path, monkeypatch, capsys, as_json):
+    path = tmp_path / "tool-less.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\ntitle: "Tool-less"\nprompt: "Say hello"\ntools: []\n',
+        encoding="utf-8",
+    )
+    companion = Mock()
+    companion.send.return_value = "Companion result"
+    companion_class = Mock(return_value=companion)
+    monkeypatch.setattr("r4.config.get_config", Mock(return_value=SimpleNamespace(model=None)))
+    monkeypatch.setattr("r4.client.Client", Mock())
+    monkeypatch.setattr("r4.companion.ResearchCompanion", companion_class)
+    monkeypatch.setattr(
+        "r4.companion.tools.get_builtin_tools",
+        Mock(return_value=[{"name": "file_read"}, {"name": "shell_exec"}]),
+    )
+    monkeypatch.setattr("r4._cli.sandbox_prompt.cli_agent_sandbox_and_web", Mock(return_value=None))
+
+    parser = ArgumentParser()
+    command = recipe_cli.RecipeCommand()
+    command.register(parser.add_subparsers())
+    command_args = ["recipe", "run", str(path)]
+    if as_json:
+        command_args.append("--json")
+    result = command.handle(parser.parse_args(command_args))
+
+    assert result == 0
+    companion.send.assert_called_once_with("Say hello", tools=[])
+    assert companion.needed_tools == frozenset()
+    permission_manager = companion_class.call_args.kwargs["permission_manager"]
+    assert permission_manager.session_approved_names == frozenset()
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if as_json:
+        assert json.loads(captured.out)["status"] == "completed"
+    else:
+        assert "Companion result" in captured.out
+
+
+def test_recipe_tool_selection_distinguishes_omitted_empty_and_named_tools():
+    all_tools = [{"name": "file_read"}, {"name": "shell_exec"}]
+    omitted = RecipeDefinition(version="1.0.0", title="Omitted")
+    explicit_empty = RecipeDefinition(version="1.0.0", title="Empty", tools=[], tools_declared=True)
+    named = RecipeDefinition(
+        version="1.0.0", title="Named", tools=["file_read"], tools_declared=True
+    )
+
+    assert recipe_cli._select_recipe_tools(omitted, all_tools, None) == all_tools
+    assert recipe_cli._select_recipe_tools(explicit_empty, all_tools, None) == []
+    assert recipe_cli._select_recipe_tools(named, all_tools, None) == [all_tools[0]]
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+def test_recipe_preview_explicit_empty_tools_stays_structured(
+    tmp_path, monkeypatch, capsys, as_json
+):
+    path = tmp_path / "tool-less-preview.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\ntitle: "Tool-less preview"\nprompt: "Say hello"\ntools: []\n',
+        encoding="utf-8",
+    )
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+    parser = ArgumentParser()
+    command = recipe_cli.RecipeCommand()
+    command.register(parser.add_subparsers())
+    command_args = ["recipe", "run", str(path), "--preview"]
+    if as_json:
+        command_args.append("--json")
+
+    result = command.handle(parser.parse_args(command_args))
+
+    assert result == 0
+    local_runner.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if as_json:
+        payload = json.loads(captured.out)
+        assert payload["status"] == "preview"
+        assert payload["tools"] == []
+    else:
+        assert "  Tools: \n" in captured.out
 
 
 def test_recipe_preview_renders_declared_parameters(tmp_path, monkeypatch, capsys):
@@ -431,10 +600,108 @@ def test_recipe_preview_json_emits_resolved_metadata(tmp_path, monkeypatch, caps
         "status": "preview",
         "title": "Typed preview",
         "model": "preview-model",
+        "max_iterations": 20,
+        "yolo_mode": False,
+        "instructions": "",
+        "tools": [],
         "prompt": "Run 3 jobs at 1.5 with enabled=True.",
     }
     assert result == 0
     assert json.loads(captured.out) == expected
+    assert captured.err == ""
+    local_runner.assert_not_called()
+
+
+def test_preview_json_includes_resolved_instructions_and_declared_tools(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "resolved-preview.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Resolved preview"\n'
+        'model: "preview-model"\n'
+        'instructions: "Write for {{ audience }} using {{ count }} examples."\n'
+        "parameters:\n"
+        "  - key: count\n"
+        "    input_type: integer\n"
+        "    requirement: required\n"
+        "  - key: audience\n"
+        "    input_type: string\n"
+        "    requirement: required\n"
+        "tools:\n"
+        "  - file_read\n"
+        "  - shell_exec\n"
+        'prompt: "Prepare {{ count }} summaries for {{ audience }}."\n',
+        encoding="utf-8",
+    )
+    args = _run_args(path)
+    args.param = ["count=2", "audience=reviewers"]
+    args.preview = True
+    args.as_json = True
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+
+    result = recipe_cli.RecipeCommand()._run(args)
+
+    captured = capsys.readouterr()
+    assert result == 0
+    assert json.loads(captured.out) == {
+        "status": "preview",
+        "title": "Resolved preview",
+        "model": "preview-model",
+        "max_iterations": 20,
+        "yolo_mode": False,
+        "instructions": "Write for reviewers using 2 examples.",
+        "tools": ["file_read", "shell_exec"],
+        "prompt": "Prepare 2 summaries for reviewers.",
+    }
+    assert captured.err == ""
+    local_runner.assert_not_called()
+
+
+def test_preview_text_includes_resolved_instructions_and_declared_tools(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "resolved-preview.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Resolved preview"\n'
+        'model: "preview-model"\n'
+        'instructions: "Write for {{ audience }} using {{ count }} examples."\n'
+        "parameters:\n"
+        "  - key: count\n"
+        "    input_type: integer\n"
+        "    requirement: required\n"
+        "  - key: audience\n"
+        "    input_type: string\n"
+        "    requirement: required\n"
+        "tools:\n"
+        "  - file_read\n"
+        "  - shell_exec\n"
+        'prompt: "Prepare {{ count }} summaries for {{ audience }}."\n',
+        encoding="utf-8",
+    )
+    args = _run_args(path)
+    args.param = ["count=2", "audience=reviewers"]
+    args.preview = True
+    args.as_json = False
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+
+    result = recipe_cli.RecipeCommand()._run(args)
+
+    captured = capsys.readouterr()
+    assert result == 0
+    assert captured.out == (
+        "Preview local recipe: Resolved preview\n"
+        "  Model: preview-model\n"
+        "  Max iterations: 20\n"
+        "  YOLO mode: false\n"
+        "  Instructions: Write for reviewers using 2 examples.\n"
+        "  Tools: file_read, shell_exec\n"
+        "Resolved prompt:\n"
+        "Prepare 2 summaries for reviewers.\n"
+    )
     assert captured.err == ""
     local_runner.assert_not_called()
 
@@ -558,6 +825,110 @@ def test_run_rejects_unresolved_prompt_placeholders_before_local_execution(
     local_runner.assert_not_called()
     assert captured.out == ""
     assert captured.err == f"Error: unresolved recipe prompt placeholder(s): {key}\n"
+
+
+def test_local_recipe_run_rejects_unresolved_instruction_parameters(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "unresolved-instructions.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Unresolved instructions"\n'
+        'instructions: "Write for {{ audiance }}."\n'
+        "parameters:\n"
+        "  - key: audience\n"
+        "    input_type: string\n"
+        "    requirement: optional\n"
+        "    default: reviewers\n"
+        'prompt: "Say hello"\n',
+        encoding="utf-8",
+    )
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+
+    result = recipe_cli.RecipeCommand()._run(_run_args(path))
+
+    captured = capsys.readouterr()
+    assert result == 1
+    local_runner.assert_not_called()
+    assert captured.out == ""
+    assert captured.err == "Error: unresolved recipe instructions placeholder(s): audiance\n"
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_preview_renders_omitted_optional_instruction_parameter_empty(
+    tmp_path, monkeypatch, capsys, as_json
+):
+    path = tmp_path / "missing-instruction-default.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Missing instruction default"\n'
+        'instructions: "Before{{ audience }}After"\n'
+        "parameters:\n"
+        "  - key: audience\n"
+        "    requirement: optional\n"
+        'prompt: "Say hello"\n',
+        encoding="utf-8",
+    )
+    args = _run_args(path)
+    args.preview = True
+    args.as_json = as_json
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+
+    result = recipe_cli.RecipeCommand()._run(args)
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "None" not in captured.out
+    if as_json:
+        assert json.loads(captured.out)["instructions"] == "BeforeAfter"
+    else:
+        assert "  Instructions: BeforeAfter\n" in captured.out
+
+    args.preview = False
+    assert (result, recipe_cli.RecipeCommand()._run(args)) == (0, 0)
+
+    local_runner.assert_called_once()
+    recipe, resolved_prompt, run_args = local_runner.call_args.args
+    assert (recipe.instructions, resolved_prompt, run_args) == ("BeforeAfter", "Say hello", args)
+
+
+@pytest.mark.parametrize(
+    ("parameter", "values", "expected"),
+    [
+        (RecipeParameter("value", default="default"), {}, "default"),
+        (RecipeParameter("value", input_type="boolean"), {"value": False}, "False"),
+        (RecipeParameter("value", input_type="integer"), {"value": 0}, "0"),
+        (RecipeParameter("value", input_type="float"), {"value": 0.0}, "0.0"),
+        (RecipeParameter("value"), {"value": ""}, ""),
+    ],
+    ids=["default", "false", "zero", "zero-float", "empty-string"],
+)
+def test_instruction_parameters_render_like_prompt_parameters(parameter, values, expected):
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Instruction parameter parity",
+        parameters=[parameter],
+        instructions="Value: {{ value }}",
+        prompt="Value: {{ value }}",
+    )
+
+    resolved_instructions = recipe_cli._resolve_recipe_instructions(recipe, values)
+
+    assert resolved_instructions == recipe.resolve_prompt(values) == f"Value: {expected}"
+
+
+def test_instruction_parameters_support_prompt_placeholder_keys():
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Instruction parameter key parity",
+        parameters=[RecipeParameter("target-name")],
+        instructions="Use {{ target-name }}",
+        prompt="Use {{ target-name }}",
+    )
+
+    assert recipe_cli._resolve_recipe_instructions(recipe, {"target-name": "papers"}) == (
+        recipe.resolve_prompt({"target-name": "papers"})
+    )
 
 
 def test_local_runner_rejects_unresolved_prompt_before_companion(monkeypatch, capsys):
@@ -726,10 +1097,61 @@ def test_local_runner_preserves_fully_resolved_execution(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert result == 0
     client_class.assert_called_once_with(config=config)
-    companion_class.assert_called_once_with(client, max_tool_rounds=20)
+    companion_class.assert_called_once_with(client, max_tool_rounds=20, permission_manager=ANY)
     companion.send.assert_called_once_with("Hello world", tools=[])
     assert "done" in captured.out
     assert captured.err == ""
+
+
+def _local_recipe_permission_managers(monkeypatch) -> list:
+    import r4._cli.sandbox_prompt as sandbox_prompt
+    import r4.client as client_module
+    import r4.companion as companion_pkg
+    import r4.companion.tools as tools_module
+    import r4.config as config_module
+
+    managers = []
+
+    def make_companion(_client, **kwargs):
+        managers.append(kwargs["permission_manager"])
+        companion = Mock()
+        companion.send.return_value = "done"
+        return companion
+
+    monkeypatch.setattr(config_module, "get_config", lambda: SimpleNamespace(model=None))
+    monkeypatch.setattr(client_module, "Client", Mock(return_value=Mock()))
+    monkeypatch.setattr(companion_pkg, "ResearchCompanion", make_companion)
+    monkeypatch.setattr(tools_module, "get_builtin_tools", lambda **_kwargs: [])
+    monkeypatch.setattr(
+        sandbox_prompt, "cli_agent_sandbox_and_web", lambda *_args, **_kwargs: Mock()
+    )
+
+    for yolo_mode in (True, False):
+        recipe = RecipeDefinition(
+            version="1.0.0",
+            title="Permissioned",
+            prompt="Say hello",
+            yolo_mode=yolo_mode,
+        )
+        assert recipe_cli._run_local_recipe(recipe, "Say hello", Namespace()) == 0
+    return managers
+
+
+def test_local_recipe_wires_declared_permission_mode(monkeypatch):
+    from r4.companion.permissions import PermissionManager, PermissionMode
+
+    trusted, interactive = _local_recipe_permission_managers(monkeypatch)
+    assert isinstance(trusted, PermissionManager)
+    assert trusted.mode is PermissionMode.TRUST
+    protected = trusted.decide("research_loop_decide", {})
+    assert (protected.behavior, protected.source) == ("ask", "never_auto")
+
+    assert isinstance(interactive, PermissionManager)
+    assert interactive.mode is PermissionMode.ASK_ALWAYS
+    answers = iter(("yes", "no"))
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    assert interactive.check("file_read", {}) is True
+    assert interactive.check("file_read", {}) is False
 
 
 def test_local_recipe_run_passes_recipe_instructions_as_system_context(
@@ -769,6 +1191,34 @@ def test_local_recipe_run_passes_recipe_instructions_as_system_context(
     assert captured.err == ""
 
 
+def test_local_recipe_run_resolves_instruction_parameters(tmp_path, monkeypatch):
+    path = tmp_path / "parameterized-instructions.recipe.yaml"
+    path.write_text(
+        'version: "1.0.0"\n'
+        'title: "Parameterized instructions"\n'
+        'instructions: "For {{audience}}, preserve citations; write for {{ audience }}."\n'
+        "parameters:\n"
+        "  - key: audience\n"
+        "    input_type: string\n"
+        "    requirement: required\n"
+        'prompt: "Greet {{ audience }}."\n',
+        encoding="utf-8",
+    )
+    args = _run_args(path)
+    args.param = ["audience=reviewers"]
+    local_runner = Mock(return_value=0)
+    monkeypatch.setattr(recipe_cli, "_run_local_recipe", local_runner)
+
+    result = recipe_cli.RecipeCommand()._run(args)
+
+    assert result == 0
+    local_runner.assert_called_once()
+    recipe, resolved_prompt, run_args = local_runner.call_args.args
+    assert recipe.instructions == "For reviewers, preserve citations; write for reviewers."
+    assert resolved_prompt == "Greet reviewers."
+    assert run_args is args
+
+
 def test_local_runner_uses_recipe_max_iterations_as_tool_round_limit(monkeypatch):
     import r4._cli.sandbox_prompt as sandbox_prompt
     import r4.client as client_module
@@ -796,7 +1246,7 @@ def test_local_runner_uses_recipe_max_iterations_as_tool_round_limit(monkeypatch
     result = recipe_cli._run_local_recipe(recipe, "Say hello", Namespace())
 
     assert result == 0
-    companion_class.assert_called_once_with(client, max_tool_rounds=7)
+    companion_class.assert_called_once_with(client, max_tool_rounds=7, permission_manager=ANY)
 
 
 def test_local_recipe_run_uses_the_recipe_model(monkeypatch):
@@ -828,7 +1278,9 @@ def test_local_recipe_run_uses_the_recipe_model(monkeypatch):
     result = recipe_cli._run_local_recipe(recipe, "Say hello", Namespace())
 
     assert result == 0
-    companion_class.assert_called_once_with(client, max_tool_rounds=7, model="recipe-model")
+    companion_class.assert_called_once_with(
+        client, max_tool_rounds=7, model="recipe-model", permission_manager=ANY
+    )
 
 
 def test_run_coerces_typed_params_before_validation_and_prompt_resolution(tmp_path, monkeypatch):
@@ -1102,6 +1554,7 @@ def test_list_json_emits_deterministic_local_recipe_records(tmp_path, monkeypatc
     _write_recipe(zulu, "Zulu", "Last by title")
     _write_recipe(alpha, "Alpha", "First by title")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(recipe_cli, "builtin_recipe_dir", lambda: tmp_path / "no-builtins")
     expected = [
         {
             "title": "Alpha",
@@ -1130,6 +1583,7 @@ def test_list_json_emits_deterministic_local_recipe_records(tmp_path, monkeypatc
 
 def test_list_reports_empty_local_result_in_text_and_json(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(recipe_cli, "builtin_recipe_dir", lambda: tmp_path / "no-builtins")
     command = recipe_cli.RecipeCommand()
 
     assert command._list(Namespace(as_json=False, path=None)) == 0

@@ -85,21 +85,52 @@
  *
  * For an id that starts with `models:` and has more after it: the rest.
  * Every other id: `null`.
+ *
+ * ## 2026-12-24 (next-shell parity wave; audit rows IC-01 to IC-08, C-3)
+ *
+ * What changed against the rules above:
+ * - **Models.** A row's `right` also says `shared` (a grant). A model that
+ *   can be chosen offers `.` "set as profile default"; a registry model no
+ *   endpoint serves (`startable`) is not enterable and offers `.` "start an
+ *   endpoint" (it was chosen like a running one). On the Models page
+ *   (`modelPageItems`) the rows are grouped per source, the title is the
+ *   name without its `@source`, and the sources whose probe failed are
+ *   rows of the group `problems` (Enter: the whole error).
+ * - **Endpoints** are `./endpoint.ts`: the served model as the title, the
+ *   id and `host:port (backend)` as the detail, status, tier and expiry at
+ *   the right; Enter opens the detail page; a last row starts an endpoint.
+ * - **This machine** is `./machine.ts`: percentages, units, temperature,
+ *   the scheduler's time, partition and nodes, and a state from the classic
+ *   thresholds. `resourceItems` is `machineItems`.
+ * - `computeSummary(items)`: `2 endpoints`, `5 jobs`, `7 models` for the
+ *   prompt row.
  */
 
-import { SEP, type StateKey } from "../../../../r4-console-core/src/render/index";
-import { mergeModels } from "../../lib/models-merge";
+import { SEP, type StateKey, plural } from "../../../../r4-console-core/src/render/index";
+import { plainStatus } from "../../../../r4-console-core/src/tasks/index";
+import { type ProbeProblem, mergeModels } from "../../lib/models-merge";
 import { oneLine } from "../sessions/entry";
+import { START_ENDPOINT_ID, endpointItems, startEndpointItem } from "./endpoint";
+import { machineItems } from "./machine";
 import type { PickerGroup, PickerItem } from "./types";
 
+export { endpointItems } from "./endpoint";
+
+/** The sources whose model probe failed (`list_models.problems`). */
+export const PROBLEMS_GROUP: PickerGroup = { key: "problems", title: "Sources that failed their probe" };
+
 export const COMPUTE_GROUPS: readonly PickerGroup[] = [
+  PROBLEMS_GROUP,
   { key: "models", title: "Models" },
   { key: "endpoints", title: "Endpoints" },
   { key: "jobs", title: "Jobs" },
   { key: "bg", title: "Background jobs (this session)" },
   { key: "resources", title: "This machine" },
 ];
-export const MODEL_GROUPS: readonly PickerGroup[] = [{ key: "models", title: "Models" }];
+/** The Models page lists a group per source, in the order of the rows. */
+export const MODEL_GROUPS: readonly PickerGroup[] = [PROBLEMS_GROUP];
+/** The group of a model that names no source. */
+export const OTHER_SOURCE = "other";
 export const COMPUTE_EMPTY = "nothing to show yet";
 export const MODELS_EMPTY = "no models offered";
 
@@ -113,6 +144,9 @@ export interface ComputeReplies {
   /** `list_up_models`: merged into the models (`mergeModels`, O4). */
   up?: unknown;
   endpoints?: unknown;
+  /** `get_state`: its `active_endpoints` fill in an endpoint's tier, owner,
+   * url and times (`./endpoint.ts`). */
+  state?: unknown;
   /** `jobs.durable.list`: the UMRS jobs (group `jobs`). */
   durable?: unknown;
   /** `list_jobs`: this session's background jobs (group `bg`). */
@@ -150,10 +184,6 @@ function text(value: unknown): string {
   return typeof value === "string" ? oneLine(value) : "";
 }
 
-function finite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
 function joinParts(parts: readonly string[]): string {
   return parts.filter((part) => part !== "").join(SEP);
 }
@@ -178,52 +208,64 @@ function modelLabel(entry: RecordValue, name: string): string {
   return label !== "" && label !== name ? label : "";
 }
 
-function modelItem(entry: unknown, current: string): PickerItem | null {
+/** The source a model is grouped under: its `source`, else the part after
+ * `@` of its name, else `OTHER_SOURCE`. */
+function sourceOf(entry: RecordValue, name: string): string {
+  return text(entry.source) || name.split("@").slice(1).join("@").trim() || OTHER_SOURCE;
+}
+
+/** What `.` offers on a model: a model no endpoint serves can be started;
+ * any other can be saved as the profile's default (IC-05). */
+function modelActions(entry: RecordValue): Pick<PickerItem, "actions" | "enterable"> {
+  return entry.startable === true ? { actions: ["start"], enterable: false } : { actions: ["default"] };
+}
+
+function modelRight(entry: RecordValue, isCurrent: boolean): string {
+  return joinParts([isCurrent ? "current" : "", entry.is_profile_default === true ? "default" : "", entry.shared === true ? "shared" : "", text(entry.status)]);
+}
+
+function modelItem(entry: unknown, current: string, bySource = false): PickerItem | null {
   if (!isObject(entry)) return null;
   const name = text(entry.name);
   if (name === "") return null;
-  const status = text(entry.status);
   const isCurrent = name === current;
   return {
     id: `models:${name}`,
-    group: "models",
-    title: name,
-    state: isCurrent ? "done" : statusState(status),
-    detail: joinParts([modelLabel(entry, name), text(entry.source)]),
-    right: joinParts([isCurrent ? "current" : "", entry.is_profile_default === true ? "default" : "", status]),
+    group: bySource ? sourceOf(entry, name) : "models",
+    title: bySource ? name.split("@")[0] || name : name,
+    state: isCurrent ? "done" : statusState(text(entry.status)),
+    detail: joinParts([modelLabel(entry, name), bySource ? "" : text(entry.source)]),
+    right: modelRight(entry, isCurrent),
+    ...modelActions(entry),
   };
 }
 
-export function modelItems(reply: unknown): PickerItem[] {
+export function modelItems(reply: unknown, bySource = false): PickerItem[] {
   const current = text(field(reply, "current"));
   const items: PickerItem[] = [];
   const seen = new Set<string>();
-  for (const entry of listOf(reply, "models")) addItem(items, seen, modelItem(entry, current));
+  for (const entry of listOf(reply, "models")) addItem(items, seen, modelItem(entry, current, bySource));
   return items;
 }
 
-function endpointItem(entry: unknown): PickerItem | null {
-  if (!isObject(entry)) return null;
-  const id = text(entry.id);
-  if (id === "") return null;
-  const label = text(entry.label);
-  return {
-    id: `endpoints:${id}`,
-    group: "endpoints",
-    title: label === "" ? id : label,
-    state: statusState(text(entry.status)),
-    detail: label === "" ? "" : id,
-    right: text(entry.status),
-    enterable: false,
-    actions: ["stop"],
-  };
+/** One row per source whose probe failed (IC-04): the source, the error. */
+export function problemItems(problems: readonly ProbeProblem[]): PickerItem[] {
+  return problems.map((problem, index) => ({
+    id: `problems:${index}:${oneLine(problem.source)}`,
+    group: PROBLEMS_GROUP.key,
+    title: oneLine(problem.source) || "a source",
+    state: "failed" as const,
+    detail: oneLine(problem.error) || "its probe failed",
+    right: "",
+  }));
 }
 
-export function endpointItems(reply: unknown): PickerItem[] {
-  const items: PickerItem[] = [];
-  const seen = new Set<string>();
-  for (const entry of listOf(reply, "endpoints")) addItem(items, seen, endpointItem(entry));
-  return items;
+/** The source and the error of a problem row (`problems:<n>:<source>`), from
+ * the items on screen; null for any other id. */
+export function problemOf(id: string, items: readonly PickerItem[]): { source: string; error: string } | null {
+  if (!id.startsWith(`${PROBLEMS_GROUP.key}:`)) return null;
+  const item = items.find((one) => one.id === id);
+  return item === undefined ? null : { source: item.title, error: item.detail };
 }
 
 function jobItem(entry: unknown): PickerItem | null {
@@ -237,9 +279,27 @@ function jobItem(entry: unknown): PickerItem | null {
     title: description === "" ? id : description,
     state: statusState(text(entry.status)),
     detail: description === "" ? "" : id,
-    right: text(entry.status),
-    enterable: false,
+    right: plainStatus(text(entry.status)),
+    // 2026-12-30 (UX review persona-12): the row answered neither Enter nor
+    // `.`; `get_job` reads a session's job by id as it reads a UMRS one.
+    actions: sessionJobActions(text(entry.status)),
   };
+}
+
+/** `.` on a job the agent started in this session: its page, the end of
+ * its output (`get_job_log`) and, while it runs, stop (`stop_job`). */
+export function sessionJobActions(status: string): string[] {
+  return statusState(status) === "running" ? ["open", "log", "stop"] : ["open", "log"];
+}
+
+/** The job id of a session job row (`bg:<id>`), else null. */
+export function sessionJobOf(id: string): string | null {
+  return id.startsWith("bg:") && id.length > "bg:".length ? id.slice("bg:".length) : null;
+}
+
+/** The job a Compute row opens: a UMRS job's or a session job's id. */
+export function jobOfRow(id: string): string | null {
+  return durableJobOf(id) ?? sessionJobOf(id);
 }
 
 export function jobItems(reply: unknown): PickerItem[] {
@@ -260,7 +320,7 @@ function durableItem(entry: unknown): PickerItem | null {
     title: id,
     state: statusState(status),
     detail: joinParts([text(entry.job_type), text(entry.venue)]),
-    right: status,
+    right: plainStatus(status),
     actions: durableJobActions(status),
   };
 }
@@ -285,61 +345,20 @@ export function endpointOf(id: string): string | null {
   return id.startsWith("endpoints:") && id.length > "endpoints:".length ? id.slice("endpoints:".length) : null;
 }
 
-function cpuItem(value: unknown): PickerItem | null {
-  if (!isObject(value)) return null;
-  const percent = value.percent;
-  if (!finite(percent)) return null;
-  const parts = [`${percent}%`];
-  const count = value.count;
-  if (finite(count)) parts.push(`${count} cores`);
-  return { id: "resources:cpu", group: "resources", title: "CPU", detail: joinParts(parts), right: "" };
+/** The machine rows (`./machine.ts`); the name the first page gave them. */
+export const resourceItems = machineItems;
+
+/** Why the model list is empty, for the page's empty row (IC-04): the
+ * first probe problem, else "". */
+export function modelsEmptyReason(models: unknown, up: unknown): string {
+  return oneLine(mergeModels({ models, up }).empty);
 }
 
-function memoryItem(value: unknown): PickerItem | null {
-  if (!isObject(value)) return null;
-  const used = value.used;
-  const total = value.total;
-  if (!finite(used) || !finite(total)) return null;
-  return { id: "resources:memory", group: "resources", title: "Memory", detail: `${used} / ${total} GB`, right: "" };
-}
-
-function gpuItem(value: unknown): PickerItem | null {
-  if (!isObject(value)) return null;
-  const index = value.index;
-  if (!finite(index)) return null;
-  const parts: string[] = [];
-  const utilization = value.utilization;
-  if (finite(utilization)) parts.push(`${utilization}%`);
-  const used = value.memory_used;
-  const total = value.memory_total;
-  if (finite(used) && finite(total)) parts.push(`${used} / ${total} MiB`);
-  return { id: `resources:gpu${index}`, group: "resources", title: `GPU ${index}`, detail: joinParts(parts), right: "" };
-}
-
-function schedulerItem(value: unknown): PickerItem | null {
-  if (!isObject(value)) return null;
-  const id = text(value.job_id);
-  if (id === "") return null;
-  const name = text(value.name);
-  return {
-    id: `resources:slurm:${id}`,
-    group: "resources",
-    title: name === "" ? id : name,
-    detail: `job ${id}`,
-    right: text(value.status),
-  };
-}
-
-export function resourceItems(reply: unknown): PickerItem[] {
-  const resources = field(reply, "resources");
-  const items: PickerItem[] = [];
-  const seen = new Set<string>();
-  addItem(items, seen, cpuItem(field(resources, "cpu")));
-  addItem(items, seen, memoryItem(field(resources, "memory")));
-  for (const gpu of listOf(resources, "gpu")) addItem(items, seen, gpuItem(gpu));
-  for (const job of listOf(resources, "slurm_jobs")) addItem(items, seen, schedulerItem(job));
-  // A machine row only informs: Enter is not named for it (2026-12-04, PG1).
-  return items.map((item) => ({ ...item, enterable: false }));
+/** The Models page: the probe problems, then the models grouped per source
+ * (IC-04, IC-08, slash A14). */
+export function modelPageItems(models: unknown, up: unknown): PickerItem[] {
+  const merged = mergeModels({ models, up });
+  return [...problemItems(merged.problems), ...modelItems(merged, true)];
 }
 
 /** The model rows of `list_models` merged with `list_up_models` (O4). */
@@ -347,14 +366,31 @@ export function mergedModelItems(models: unknown, up: unknown): PickerItem[] {
   return modelItems(mergeModels({ models, up }));
 }
 
-export function computeItems(replies: ComputeReplies): PickerItem[] {
+/** `now` (epoch ms) is what an endpoint's expiry is counted from. */
+export function computeItems(replies: ComputeReplies, now = 0): PickerItem[] {
+  const merged = mergeModels({ models: replies.models, up: replies.up });
   return [
-    ...mergedModelItems(replies.models, replies.up),
-    ...endpointItems(replies.endpoints),
+    ...problemItems(merged.problems),
+    ...modelItems(merged),
+    ...endpointItems(replies.endpoints, now, replies.state),
+    startEndpointItem(),
     ...durableJobItems(replies.durable),
     ...jobItems(replies.jobs),
-    ...resourceItems(replies.resources),
+    ...machineItems(replies.resources),
   ];
+}
+
+/** `2 endpoints`, `5 jobs`, `7 models`: the counts of the page whatever
+ * its scroll (IC-07), the scarce thing first; a count of 0 is left out,
+ * and so is the row that starts an endpoint. */
+export function computeSummary(items: readonly PickerItem[]): string[] {
+  const count = (group: string): number => items.filter((item) => item.group === group && item.extra !== true).length;
+  const parts = [
+    [count("endpoints"), "endpoint", "endpoints"],
+    [count("jobs") + count("bg"), "job", "jobs"],
+    [count("models"), "model", "models"],
+  ] as const;
+  return parts.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
 }
 
 export function modelOf(id: string): string | null {

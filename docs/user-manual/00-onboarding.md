@@ -63,6 +63,14 @@ umrs-server admin user add <username> \
 > **Tip:** Run with `--issue-token` to create the account and generate a login
 > token in a single command (see A3 below for the one-liner).
 
+If your sites have a [login service](03-authentication.md#one-login-for-every-site),
+link the account to the person's login at the institution, at every site where the
+person has one, instead of making a token (A3). Send the person the gateway address:
+
+```bash
+umrs-server admin user set-oidc-subject <username> <oidc-subject>
+```
+
 ### A3. Generate a login token
 
 Run the minting command where the server runs — on the server host inside the
@@ -182,7 +190,13 @@ r4 --version
 
 ### B2. Authenticate
 
-Use the token provided by the admin (replace `TOKEN` with it):
+If the admin sent you a gateway address and no token, log in once for every site:
+
+```bash
+r4 login --gateway-url "https://HOST/SITE"
+```
+
+If you have a token, use it (replace `TOKEN` with it):
 
 ```bash
 r4 login --api-key TOKEN
@@ -204,21 +218,8 @@ ssh -fN \
 r4 login --gateway-url http://127.0.0.1:<gateway-port> --api-key TOKEN
 ```
 
-**OIDC / Okta example** (shared deployments; the current RIKEN issuer is
-`https://riken.okta.com`):
-
-```bash
-r4 login \
-  --gateway-url http://<gateway-host>:<port> \
-  --project <project-id> \
-  --oidc \
-  --oidc-issuer https://riken.okta.com \
-  --oidc-client-id <client-id>
-```
-
-For an Okta **custom authorization server**, use that server's issuer instead,
-for example `https://riken.okta.com/oauth2/default`. Do not use
-`/oauth2/v1` as the issuer URL.
+[Chapter 3](03-authentication.md) describes every way to log in, OIDC included,
+and which one your gateway takes.
 
 ### B3. (Optional) Import a legacy experience/config template
 
@@ -257,7 +258,8 @@ The `gateway`, `auth_sidecar`, and `umrs` lines verify the edge chain and
 that platform-side UMRS is reachable through your credentials.
 
 If `r4 model list` returns `Authentication failed`, the token may be expired or
-the gateway URL is wrong. Ask the admin to regenerate the token.
+the gateway URL is wrong. Ask the admin to regenerate the token. After one login
+for every site, `r4 auth status` says what to do.
 
 ---
 
@@ -304,10 +306,10 @@ umrs-server admin user disable <username>
 umrs-server admin user enable <username>
 ```
 
-### OIDC login (Okta) — bind an existing user to an IdP subject
+### Browser login — bind an existing user to an IdP subject
 
 ```bash
-# Find the OIDC subject from the identity provider (e.g. Okta user ID "00u1a2b3")
+# Take the OIDC subject from the identity provider's user administration
 umrs-server admin user set-oidc-subject <username> <oidc-subject>
 ```
 
@@ -320,7 +322,7 @@ umrs-server admin user set-oidc-subject <username> <oidc-subject>
 | `Authentication failed` on `r4 model list` | Expired or wrong token | Regenerate with `umrs-server admin token generate-jwt` |
 | `Connection refused` on `r4 health` | SSH tunnel not open | Open tunnel: `ssh -fN -L <gateway-port>:127.0.0.1:<gateway-port> <gateway-host>` |
 | `Cannot provision endpoint` | Missing Slurm account | Admin runs `umrs-server admin user set-slurm-account` |
-| `OIDC login fails` | Subject not bound | Admin runs `umrs-server admin user set-oidc-subject` |
+| The login in the browser fails: no site knows it, or the account is not linked | Subject not bound | Admin runs `umrs-server admin user set-oidc-subject` |
 | `r4 login` succeeds but no models | Models not staged | Run `r4 model list --scope system`; ask admin to stage models |
 
 ---
@@ -328,6 +330,6 @@ umrs-server admin user set-oidc-subject <username> <oidc-subject>
 ## Next Steps
 
 - [Chapter 2 — Quick Start](02-quickstart.md) — First chat, RAG, and endpoint workflow
-- [Chapter 3 — Authentication](03-authentication.md) — Profile management, multiple deployments
+- [Chapter 3 — Authentication](03-authentication.md) — One login for every site, tokens, security keys, profiles
 - [Chapter 6 — Endpoints](06-endpoints.md) — Provision and manage model endpoints
 - [Chapter 20 — User & Access Management](20-user-management.md) — Full admin reference

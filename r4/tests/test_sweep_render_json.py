@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from argparse import ArgumentParser
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from r4._cli.sweep import SweepCommand
+from r4.sweep_templates import sample_grid
 
 
 def _render(command, parser, out_dir: Path, *, as_json: bool = False) -> None:
@@ -150,3 +152,81 @@ def test_sweep_render_reports_invalid_bundle_destination(tmp_path, capsys, as_js
     assert "jobs destination must not be a symbolic link" in captured.err
     assert "Traceback" not in captured.err
     assert list(outside.iterdir()) == []
+
+
+def test_sweep_render_manifest_records_sampling_provenance(tmp_path):
+    parser = ArgumentParser()
+    command = SweepCommand()
+    command.register(parser.add_subparsers())
+    grid = {
+        "model": ["m0", "m1", "m2", "m3"],
+        "suite": ["s0", "s1", "s2"],
+    }
+    args = parser.parse_args(
+        [
+            "sweep",
+            "render",
+            "llm-bench",
+            "--param",
+            "model=m0,m1,m2,m3",
+            "--param",
+            "suite=s0,s1,s2",
+            "--sample",
+            "4",
+            "--seed",
+            "23",
+            "--max-jobs",
+            "8",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+
+    assert command.handle(args) == 0
+
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    render = manifest["render"]
+    assert render == {
+        "mode": "sample",
+        "seed": 23,
+        "sample": 4,
+        "max_jobs": 8,
+        "grid": grid,
+    }
+    sampled = sample_grid(
+        render["grid"],
+        render["sample"],
+        seed=render["seed"],
+        max_jobs=render["max_jobs"],
+    )
+    assert [{key: job["params"][key] for key in grid} for job in manifest["jobs"]] == sampled
+
+
+def test_sweep_render_manifest_records_combinations_from_stdin(tmp_path, monkeypatch):
+    parser = ArgumentParser()
+    command = SweepCommand()
+    command.register(parser.add_subparsers())
+    combos = [{"model": "m1"}, {"model": "m2", "suite": "s1"}]
+    monkeypatch.setattr("r4._cli.sweep.sys.stdin", io.StringIO(json.dumps(combos)))
+    args = parser.parse_args(
+        [
+            "sweep",
+            "render",
+            "llm-bench",
+            "--combos",
+            "-",
+            "--max-jobs",
+            "8",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+
+    assert command.handle(args) == 0
+
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["render"] == {
+        "mode": "combos",
+        "max_jobs": 8,
+        "combos": combos,
+    }

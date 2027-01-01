@@ -40,11 +40,19 @@ bun run src/cli.tsx --help
 
 ## Controls
 
-- `Ctrl+.` (or type `/` in chat) opens the slash-command bar. Type a command, use `Tab` to insert it
-  (`Ctrl+/` is often swallowed by WSL/Windows terminals).
-  into chat, or press `Enter` to run it.
-- `Ctrl+P` opens the command palette for navigation and backend actions.
-- `/help` lists slash commands; `/clear` clears chat; `/quit` exits.
+- `Ctrl+.` (or type `/` in chat) opens the command list for a slash command
+  (`Ctrl+/` is often swallowed by WSL/Windows terminals). `Enter` runs the command
+  exactly as typed. A name that is not a command runs nothing: the footer says so and
+  offers the near names; `Tab` takes the nearest name (or the highlighted command's),
+  `↑`/`↓` pick a listed row, and `Esc` hands the typed text back to the composer.
+- `Ctrl+P` opens the same list as a search over commands, panes and backend actions.
+  `Enter` runs the row marked `▸`; the footer always says what `Enter` will do. While
+  `Enter` would run the typed line (or nothing), no row is marked.
+- A command that needs more input (`/project`, `/job`) returns to the composer with a
+  line listing its sub-commands or usage.
+- `/help` (or F12) opens help: the keys of the screen it was opened on, all
+  keys, every command; typing searches it. `/clear` clears chat; `/quit` exits.
+- **Concurrent sessions (classic shell):** `Ctrl+N` or `/tab new` opens an independent session and bridge. Switch with `Alt+←`/`Alt+→` or `/tab prev|next|<n>`; the background session keeps running. `/sessions new` replaces only the current tab's session. The experimental `--shell next` has one runtime and cannot switch away during a running turn.
 
 ### Transcript copy (mouse-free)
 
@@ -104,6 +112,27 @@ bun run start -- --shell next
 The argument wins over `R4_TUI_SHELL`. A name that is not a shell is refused
 with exit code 2.
 
+### Accessibility switches
+
+`--plain`, `--no-color`, `--ascii`, `--reduced-motion` and `--no-mouse` (and
+`R4_TUI_PLAIN=1`, `NO_COLOR`, `R4_TUI_ASCII=1`, `R4_TUI_REDUCED_MOTION=1`,
+`R4_TUI_MOUSE=off`) are read by both shells
+([src/shell2/settings/README.md](src/shell2/settings/README.md) has the table).
+What the classic shell does with them (since 2026-12-31; before, it ignored
+all but `--plain`):
+
+- `--plain`: plain mode, the same for both shells.
+- `--reduced-motion` (and the older `R4_TUI_STILL=1`): the spinner is one
+  static mark, and the title logo, the mascot, the tab title and the message
+  box's placeholder do not move (`src/lib/motion.ts`).
+- `--no-mouse`: the mouse is left to the terminal.
+- `--ascii`: the spinner, the state marks, the prompt mark and the panel bars
+  are ASCII (`src/lib/a11y-flags.ts`). Some lists and cards still draw line and
+  symbol characters; the console says so in its first notice and in `--help`,
+  and names `--shell next --ascii` and `--plain` as the fully ASCII ways.
+- `--no-color` / `NO_COLOR`: the classic shell keeps its colours and takes the
+  ASCII marks.
+
 ## Features
 
 - **Streaming chat** with per-message model attribution, offline-fallback
@@ -111,8 +140,15 @@ with exit code 2.
   arms; `R4_ESC_INTERRUPT_TAPS=1|2|3` sets the taps), and `↑`/`↓` command history.
 - **Live infrastructure view** — endpoints, models, jobs, and a real load
   sparkline derived from in-flight jobs and busy endpoints.
-- **Backend actions** from the command palette — provision/stop endpoints and
-  cancel/retry jobs, with success/error notifications.
+- **Backend actions** from the command palette and the Infrastructure pane —
+  provision/stop endpoints and cancel/retry jobs. Stop, cancel and retry ask
+  first (`y` confirms, any other key keeps things as they are) and the pane
+  says how the call ended; Enter on a job opens its details. The question is
+  answered only where it is shown: from the palette or a mouse control the
+  pane opens and takes the keys, and it lapses ("was not stopped") when the
+  keys go back to the composer. A sentence is not an answer: characters at
+  typing speed go to the message draft and the question says so; pause,
+  then answer. The team overlay's `c` asks the same way.
 - **Resilient polling** — 8s poll with exponential backoff (capped) and
   reconnect/offline notifications.
 - **Keys stay with r4** (2026-10-15, onboarding plan S4/G8) — `/source add …

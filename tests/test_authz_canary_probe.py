@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from tools.authz_canary_probe import (
     ENV_IDENTITY,
@@ -193,17 +196,34 @@ def test_probe_result_format_stable() -> None:
     assert "[pass]" in r.format() and "401" in r.format()
 
 
-def _run_upload_authz_canary(
+MEDIA_KEY = "videos/run 1&2.mp4"
+# The body of nginx's own 503 (@error5xx in gateway/nginx/conf.d/server.conf).
+MEMBERSHIP_MODE = "503:media.membership_mode_required"
+
+
+def _run_authz_canary(
     tmp_path: Path,
     *,
     owner_manifest_status: str = "200",
     other_lookup_status: str = "403",
+    media: tuple[str, str, str] | None = None,
+    media_fixture: str = f"canary-media\n{MEDIA_KEY}\n",
+    absent: str = "",
 ) -> subprocess.CompletedProcess[str]:
+    """Run the script with a fake curl. ``media`` is what the playable route
+    answers the owner, the other user and an anonymous caller, each as
+    ``status`` or ``status:code``; None leaves its fixture out. ``absent``
+    names one file to take away."""
     token_dir = tmp_path / "tokens"
     token_dir.mkdir()
     (token_dir / "canary.token").write_text("owner-test-token\n")
     (token_dir / "canary.upload-other.token").write_text("other-test-token\n")
     (token_dir / "canary.upload-manifest").write_text("ul-canary\ncanary-bucket\nroot\n")
+    if media is not None:
+        (token_dir / "canary.media-fixture").write_text(media_fixture)
+    if absent:
+        (token_dir / absent).unlink()
+    owner_media, other_media, anonymous_media = media or ("404", "404", "404")
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_curl = fake_bin / "curl"
@@ -212,6 +232,15 @@ def _run_upload_authz_canary(
 printf '%s\n' "$*" >> "$CURL_LOG"
 case "$*" in
   *"/health/backend"*) printf '200' ;;
+  *"/gw/media/playable"*)
+    case "$*" in
+      *"Bearer owner-test-token"*) answer="$MEDIA_OWNER" ;;
+      *"Bearer other-test-token"*) answer="$MEDIA_OTHER" ;;
+      *"Accept: application/json"*) answer="$MEDIA_ANONYMOUS" ;;
+      *) answer=302 ;;
+    esac
+    printf 'HTTP/1.1 %s\r\n\r\n{"code": "%s"}\n%s' \\
+      "${answer%%:*}" "${answer#*:}" "${answer%%:*}" ;;
   *"/gw/uploads/manifests/ul-canary"*)
     case "$*" in
       *"Bearer owner-test-token"*) printf '@OWNER_MANIFEST@' ;;
@@ -256,6 +285,9 @@ esac
         "CANARY_LOG": str(tmp_path / "canary.jsonl"),
         "CURL_LOG": str(tmp_path / "curl.log"),
         "TIMEOUT_S": "2",
+        "MEDIA_OWNER": owner_media,
+        "MEDIA_OTHER": other_media,
+        "MEDIA_ANONYMOUS": anonymous_media,
     }
     try:
         return subprocess.run(
@@ -273,7 +305,7 @@ esac
 
 
 def test_upload_canary_checks_owner_allow_and_other_user_deny(tmp_path: Path) -> None:
-    result = _run_upload_authz_canary(tmp_path)
+    result = _run_authz_canary(tmp_path)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert '"canary":"upload-authz-ok"' in result.stdout
@@ -284,7 +316,7 @@ def test_upload_canary_checks_owner_allow_and_other_user_deny(tmp_path: Path) ->
 
 
 def test_upload_canary_fails_when_another_user_can_lookup(tmp_path: Path) -> None:
-    result = _run_upload_authz_canary(tmp_path, other_lookup_status="200")
+    result = _run_authz_canary(tmp_path, other_lookup_status="200")
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert '"canary":"upload-authz-failed"' in result.stdout
@@ -292,8 +324,94 @@ def test_upload_canary_fails_when_another_user_can_lookup(tmp_path: Path) -> Non
 
 
 def test_upload_canary_fails_when_owner_cannot_read_manifest(tmp_path: Path) -> None:
-    result = _run_upload_authz_canary(tmp_path, owner_manifest_status="404")
+    result = _run_authz_canary(tmp_path, owner_manifest_status="404")
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert '"canary":"upload-authz-failed"' in result.stdout
     assert "CANARY GATE FAILED: canary" in result.stdout
+
+
+def _media_authz(tmp_path: Path) -> dict[str, object]:
+    line = (tmp_path / "canary.jsonl").read_text().splitlines()[-1]
+    result: dict[str, object] = json.loads(line)["media_authz"]
+    return result
+
+
+def test_media_canary_checks_owner_other_user_and_anonymous(tmp_path: Path) -> None:
+    result = _run_authz_canary(tmp_path, media=("200", "404", "401"))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _media_authz(tmp_path) == {
+        "canary": "media-authz-ok",
+        "owner": 200,
+        "other": 404,
+        "anonymous": 401,
+    }
+    assert "media authz not proven" not in result.stdout
+    requests = (tmp_path / "curl.log").read_text()
+    assert requests.count("/gw/media/playable") == 3
+    assert requests.count("--data-urlencode bucket=canary-media") == 3
+    assert requests.count(f"--data-urlencode key={MEDIA_KEY}") == 3
+    assert MEDIA_KEY not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "media",
+    [
+        ("200", "200", "401"),  # another user reads the owner's media
+        ("200", "403", "401"),  # the refusal tells that the bucket exists
+        ("200", "404", "200"),  # anonymous access
+        ("404", "404", "401"),  # the owner is locked out, or no edge route
+        ("503", "503", "401"),  # an outage is not the membership mode
+        (MEMBERSHIP_MODE, "200", "401"),
+        (MEMBERSHIP_MODE, MEMBERSHIP_MODE, "200"),
+        ("000", "000", "000"),
+    ],
+)
+def test_media_canary_fails_on_any_other_answer(
+    tmp_path: Path, media: tuple[str, str, str]
+) -> None:
+    result = _run_authz_canary(tmp_path, media=media)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert _media_authz(tmp_path)["canary"] == "media-authz-failed"
+    assert "CANARY GATE FAILED: canary" in result.stdout
+
+
+def test_media_canary_names_the_token_membership_mode(tmp_path: Path) -> None:
+    result = _run_authz_canary(tmp_path, media=(MEMBERSHIP_MODE, MEMBERSHIP_MODE, "401"))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _media_authz(tmp_path)["canary"] == "media-authz-membership-mode-required"
+    assert "media authz not proven on canary" in result.stdout
+
+
+@pytest.mark.parametrize("absent", ["canary.media-fixture", "canary.upload-other.token"])
+def test_media_canary_names_what_is_not_provisioned(tmp_path: Path, absent: str) -> None:
+    result = _run_authz_canary(tmp_path, media=("200", "404", "401"), absent=absent)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _media_authz(tmp_path) == {"canary": "media-authz-not-provisioned", "missing": absent}
+    assert "media authz not proven on canary" in result.stdout
+    assert "/gw/media/playable" not in (tmp_path / "curl.log").read_text()
+
+
+@pytest.mark.parametrize("fixture", ["canary-media\n", "Not A Bucket\nkey.mp4\n"])
+def test_media_canary_fails_on_a_bad_fixture(tmp_path: Path, fixture: str) -> None:
+    result = _run_authz_canary(tmp_path, media=("200", "404", "401"), media_fixture=fixture)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert _media_authz(tmp_path)["detail"] == "invalid media fixture"
+
+
+def test_media_row_is_checked_by_an_anonymous_probe() -> None:
+    from tools.enforcement_matrix_validator import DEFAULT_MATRIX_PATH, load_matrix
+
+    data, _errors = load_canaries(DEFAULT_CANARIES)
+    matrix = load_matrix(DEFAULT_MATRIX_PATH).matrix
+    assert data is not None and matrix is not None
+    rows = {row["path_prefix"]: row for row in matrix["rows"]}
+    probes = {probe["id"]: probe for probe in data["probes"]}
+    probe = probes[rows["/umrs/media"]["verified_by"]]
+    assert probe["path"].startswith("/gw/media/playable?")
+    assert not probe.get("authenticated")

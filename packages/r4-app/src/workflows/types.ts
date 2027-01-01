@@ -24,6 +24,18 @@ export interface WorkflowDefinition {
   raw: JsonRecord;
 }
 
+/** One workflow the caller may run, as the list route answers it. */
+export interface WorkflowListRow {
+  name: string;
+  /** The version a run uses unless another is chosen. */
+  version: string;
+  /** Every registered version, highest first; always holds `version`. */
+  versions: readonly string[];
+  description: string;
+  /** Another user's workflow that is shared with the caller. */
+  shared: boolean;
+}
+
 /** A caller-owned input bucket and the owner response's exact output pair. */
 export interface BucketPair {
   bucket: string;
@@ -143,6 +155,65 @@ export interface WorkflowExecution {
   raw: JsonRecord;
 }
 
+export interface WorkflowErrorLog {
+  timestamp: string;
+  level: string;
+  source: string;
+  message: string;
+  /** Unmodified wire row, including fields unknown to this client. */
+  raw: JsonRecord;
+}
+
+export interface WorkflowExecutionErrors {
+  executionId: string;
+  errorLogs: readonly WorkflowErrorLog[];
+  count: number;
+  /** Unmodified wire response, including the complete execution record. */
+  raw: JsonRecord;
+}
+
+export interface WorkflowLog {
+  timestamp: string;
+  level: string;
+  source: string;
+  message: string;
+  /** Unmodified wire row, including fields unknown to this client. */
+  raw: JsonRecord;
+}
+
+export interface WorkflowExecutionLogs {
+  executionId: string;
+  logs: readonly WorkflowLog[];
+  count: number;
+  /** Unmodified wire response, including the complete execution record. */
+  raw: JsonRecord;
+}
+
+/** One row from the execution-history list, not the richer status read. */
+export interface WorkflowExecutionListRow {
+  executionId: string;
+  workflowName: string;
+  workflowVersion: string | null;
+  userId: string;
+  status: string;
+  progress: number;
+  submittedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: string | null;
+  stepsDone: number;
+  stepsTotal: number;
+  durableJobId: string | null;
+  raw: JsonRecord;
+}
+
+export interface WorkflowExecutionPage {
+  executions: readonly WorkflowExecutionListRow[];
+  /** Opaque owner cursor; pass it back unchanged and never fetch implicitly. */
+  nextCursor: string | null;
+  raw: JsonRecord;
+}
+
 export interface WorkflowResults {
   executionId: string;
   executionStatus: string;
@@ -154,6 +225,43 @@ export interface WorkflowResults {
   steps: Readonly<Record<string, JsonRecord>>;
   final: unknown;
   artifacts: readonly unknown[];
+  /** Native ADR-128 result manifest; null when the owner has no /manifest route. */
+  manifest: JsonRecord | null;
+  /** Typed native outputs; null alongside the raw manifest on the legacy fallback. */
+  nativeManifest: NativeResultManifest | null;
+  raw: JsonRecord;
+}
+
+export interface NativeManifestChecksum {
+  value: string;
+  state: string;
+  algorithm: string;
+}
+
+export interface NativeManifestOutput {
+  /** Null only for the pre-typed web fixture's omitted step; native protocol rows supply it. */
+  step: string | null;
+  bucket: string;
+  key: string;
+  role: string | null;
+  partial: boolean | null;
+  storage: string | null;
+  version: string | null;
+  etag: string | null;
+  mediaType: string | null;
+  sizeBytes: number | null;
+  checksum: NativeManifestChecksum | null;
+  playbackCandidates: readonly PlaybackCandidate[];
+  raw: JsonRecord;
+}
+
+export interface NativeResultManifest extends JsonRecord {
+  schemaVersion: 1 | "1.0";
+  executionId: string;
+  /** Opaque cursor for another native manifest page; null when complete. */
+  nextCursor: string | null;
+  outputs: readonly NativeManifestOutput[];
+  /** Wire metadata and outputs; multi-page results aggregate outputs and clear the cursor. */
   raw: JsonRecord;
 }
 
@@ -236,6 +344,26 @@ export interface PlanRunOptions {
   /** Fresh uploaded-step runs require a non-empty string `bucket`. */
   parameters?: JsonRecord;
   inputFiles?: readonly string[];
+}
+
+export interface WorkflowExecutionListOptions extends WorkflowRequestOptions {
+  /** Admin-only owner filter; UMRS remains responsible for enforcing it. */
+  userId?: string;
+  status?: string;
+  /** UMRS accepts integers from 1 through 500. */
+  limit?: number;
+  /** Opaque nextCursor returned by an earlier page. */
+  cursor?: string;
+}
+
+export interface WorkflowExecutionErrorsOptions extends WorkflowRequestOptions {
+  /** Positive integer passed to UMRS; omitted uses its bounded server default. */
+  tail?: number;
+}
+
+export interface WorkflowExecutionLogsOptions extends WorkflowRequestOptions {
+  /** Positive integer passed to UMRS; omitted uses its bounded server default. */
+  tail?: number;
 }
 
 export type WorkflowAction =
@@ -323,7 +451,7 @@ export class WorkflowPollLimit extends WorkflowClientError {
   constructor(lastExecution: WorkflowExecution, maxPolls: number) {
     super(
       "poll_limit",
-      `Execution ${lastExecution.executionId} is still ${lastExecution.status} after ${maxPolls} status reads`,
+      `Run ${lastExecution.executionId} is still ${lastExecution.status} after ${maxPolls} checks. Open the run again to keep watching it.`,
     );
     this.name = "WorkflowPollLimit";
     this.lastExecution = lastExecution;

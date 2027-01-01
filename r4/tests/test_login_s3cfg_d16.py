@@ -27,15 +27,14 @@ _BODY = {
 @pytest.fixture
 def legacy_server(monkeypatch, tmp_path):
     """connect-info answers like a pre-DEC-016 server; R4_WRITE_S3CFG=1 is set."""
-    import urllib.request
-
     import r4._http
+    import r4._no_redirect
 
     monkeypatch.setenv("R4_WRITE_S3CFG", "1")
     monkeypatch.setattr(r4._http, "probe_api_prefix", lambda _url: "/gw")
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        r4._no_redirect,
+        "open_without_redirect",
         lambda *_a, **_k: io.BytesIO(json.dumps(_BODY).encode()),
     )
     monkeypatch.setattr("r4.source._resolve_umrs_cfg_dir", lambda: tmp_path)

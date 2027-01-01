@@ -32,7 +32,7 @@
             "website/locales/ja/chapters/developers/adrs/006.md",
             "website/locales/ja/chapters/developers/adrs/007.md"
           ],
-          "englishSourceSha256": "48c81f83aba63e74d9390694b8b516a62c6dcfe81a5ba5646cd231d7d3e3f841",
+          "englishSourceSha256": "375aff19dc2cf1507a8cf4487bca9be16475d74e0592094c652eb245e83c2142",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -51,7 +51,7 @@
           "sources": [
             "website/locales/ja/chapters/developers/onboarding.md"
           ],
-          "englishSourceSha256": "f29f9acbc766a1fff94338ff2937541825dcdfee43e5172186dea70ac04ee409",
+          "englishSourceSha256": "4e620c2c3e715d2c68121cd2b526f6c4285df5487496791419f960f424b03041",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -95,7 +95,7 @@
             "website/locales/ja/chapters/reference/cli/06.md",
             "website/locales/ja/chapters/reference/cli/07.md"
           ],
-          "englishSourceSha256": "0ecc32fa150bc48e9c46c25af9c2536a0f6ccac735c484e7091625ddcaa61ca0",
+          "englishSourceSha256": "095aaeec44071e461665bd2a2476be20f8176e091b13fb3be9620bba6cfb72df",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -114,7 +114,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/sdk.md"
           ],
-          "englishSourceSha256": "9be702680018582d7b3df69a72fdbfbd3d4ee9b48bb10e4f8846b9d6027f6855",
+          "englishSourceSha256": "b505b1fa1bd791e69dc3226a777fb2a7f5f6997ea35cef5b38bbbfab72a90eb8",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -134,7 +134,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/environment.md"
           ],
-          "englishSourceSha256": "3686caf520a217d4aaed827709a74584312f091708bd910e453e8807ac2939b2",
+          "englishSourceSha256": "12c07c6840a8d9849a639cb57b249c3339fed2dbece11eaa26c69fe8f8ff3c38",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -162,7 +162,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/api.md"
           ],
-          "englishSourceSha256": "f8e98a3bf860d487b5381cca2a01446c5ea02ebfe55007b43956d73f88923a0d",
+          "englishSourceSha256": "25243693b11452b247d6beae75ffacd0aa994be273f152ebc66876547cfb97a8",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -181,7 +181,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/protocol.md"
           ],
-          "englishSourceSha256": "d5caf15e523abe5595b40db86b7099a9e01959b55a8fec745fc721011c644259",
+          "englishSourceSha256": "3f7d272a104b1f3998be3007ed85623ea790c13ea367967ba2412906f35231ff",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -210,7 +210,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/security.md"
           ],
-          "englishSourceSha256": "4a866b6e61060cefb632ef584d8ea7d04a7eb79afda26fe916c8a93fe6407451",
+          "englishSourceSha256": "abce446386d0f32539fc7f5e03791ffbc031b7d46de3731cd7a88b9da115d707",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -229,7 +229,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/glossary.md"
           ],
-          "englishSourceSha256": "33ea821c378094d8ac515b158576487fcf3dda331b4459b20963316619f434d5",
+          "englishSourceSha256": "88d1b083c54973741f6ebb1cf5a951a074b4c0d4dda5894a84982b47ad73227b",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -248,7 +248,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/architecture.md"
           ],
-          "englishSourceSha256": "1a2af8c8e6c76007e1969448b4096910df8536e0d5f3252c9c8484ef4f4949e0",
+          "englishSourceSha256": "632fe8129e2701563172d18324a90cea0d953353e7f4803213a48aea2ebdc246",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -262,13 +262,13 @@
       "notice": "This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior.",
       "titleJa": "R4 + UMRS — プロジェクト設計概要",
       "sectionJa": "概念・アーキテクチャ",
-      "descriptionJa": "R4 + UMRS は、現場で研究に取り組む科学者のための AI プラットフォームおよび基盤です。研究グループ自身の知識、ツール、コンピュート資源を AI エージェントから直接利用できるようにし、日常の研究活動の効率、正確さ、速度を AI によって高めます。",
+      "descriptionJa": "目標の修正、2026-12-17： ADR-128 は、 umrs を、エージェントなしで科学モデルを 実行するための完全なクライアントと定めます。その Python クライアント API は、オプションの R4 と 共有します。UMRS は、オブジェクトパイプライン、ナレッジサービス、モデルレジストリー、ワークフロー、 ジョブ、ストレージポリシーを所有します。R4 はエージェントの作業を所有します。オプションの エンジンホストは…",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/concepts/platform.md"
           ],
-          "englishSourceSha256": "20a7c4287525c5801dd064a4cbf9a899de42d0f55b503ba9eb4db9bb8247772a",
+          "englishSourceSha256": "5a4212e6a30858337b22fb6bf648a8f8ab0ccaaf5d14e03685a42db1ae9c2291",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -297,7 +297,7 @@
           "sources": [
             "website/locales/ja/chapters/status/current-state.md"
           ],
-          "englishSourceSha256": "71a80e9e57ed792b47b6c5f1483eee6243c2357bea9da3d7ea004884176aaeee",
+          "englishSourceSha256": "e316cc09ea0a48c2f38baf0933133d951e17232a299432de50b5ecc5a3b6c056",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -318,7 +318,7 @@
             "website/locales/ja/chapters/status/gap-analysis/01.md",
             "website/locales/ja/chapters/status/gap-analysis/02.md"
           ],
-          "englishSourceSha256": "53ef7ca9e04081c724f20db4eddb75c76e716d42f04a3a0080fc8f4c7402cc7e",
+          "englishSourceSha256": "e1303af3a9ea9bb030265f07387a7bc7dc360758108cc95d0b17ee9bf2df2c2f",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -337,7 +337,7 @@
           "sources": [
             "website/locales/ja/chapters/start/onboarding.md"
           ],
-          "englishSourceSha256": "f852bb9d6257dccf22f62e8ea9461874495b607df2c1646330f11462e00cda8c",
+          "englishSourceSha256": "3f92c48ee9be0f19b599b224b67019b51fbd5609fd2a4e077cdd583e032387a7",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -350,13 +350,13 @@
       "description": "Install the client, authenticate and reach a working model in minutes.",
       "titleJa": "2. クイックスタート",
       "sectionJa": "はじめに",
-      "descriptionJa": "目標: 約 5 分で利用可能なモデルとチャットできる状態にします。管理者が発行したトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。",
+      "descriptionJa": "目標: 約 5 分で利用可能なモデルとチャットできる状態にします。管理者から受け取った Gateway のアドレスまたはトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/start/quickstart.md"
           ],
-          "englishSourceSha256": "0bac8b44d83316e105f7c77c10379f697180ed84d99da76147a0cf34bfd3bfc1",
+          "englishSourceSha256": "9547af85c33dd202ffc23212f20f81eeac7f14a87a9122ed1f88accc00a6fbaf",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -369,13 +369,13 @@
       "description": "API-key, OIDC and connection-profile authentication.",
       "titleJa": "3. 認証",
       "sectionJa": "はじめに",
-      "descriptionJa": "R4 は、デプロイメントに応じて複数の認証モードをサポートしています。",
+      "descriptionJa": "ログインの方法は、サイトの Gateway によって異なります。詳しい説明はすべてこの章にあり、 他の章からはここへリンクしています。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/start/authentication.md"
           ],
-          "englishSourceSha256": "27aa990d3d23ccfe9bd84710b87e08c96e9dfb201cdf605b58c7eaf011ad429a",
+          "englishSourceSha256": "111d547af20b5df2e288c1926d0b0d20d2325bcbc2367f7a9d699c2c0e6981f6",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -409,7 +409,7 @@
       }
     },
     {
-      "title": "R4 Platform — Troubleshooting Guide",
+      "title": "UMRS Platform — Troubleshooting Guide",
       "section": "Get started",
       "url": "start/troubleshooting.html",
       "source": "docs/getting-started/troubleshooting.md",
@@ -423,7 +423,7 @@
           "sources": [
             "website/locales/ja/chapters/start/troubleshooting.md"
           ],
-          "englishSourceSha256": "3637f3e7750b1e41bd1cd48a1e49a8e8a4fbfc748e3b0f1bb2442712e3e69a90",
+          "englishSourceSha256": "97380245b90ba9b48416a57907fc436adc1a5e00865ed9a46fa47b4c073a048b",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -444,13 +444,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "16. デプロイ概要",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "本章では、R4 プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。",
+      "descriptionJa": "本章では、UMRS プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/deployment.md"
           ],
-          "englishSourceSha256": "429a6b512060fc8265a4050e27df77a89948fecc205051d08ab5b45a9e799c32",
+          "englishSourceSha256": "b2de19cafd1dd2d36730912dec45d98d846a15ed769dc33909a5fe7435a397f4",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -470,7 +470,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/docker.md"
           ],
-          "englishSourceSha256": "0deff0c3e70efbf589833f3c87a7bea69c9842923fea60d2a9f4accacd201584",
+          "englishSourceSha256": "01f2b94494b2ac60e70432a36f36133523b4525837446a1dae03dec3d69e4a65",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -484,13 +484,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "18. HPC デプロイ",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "Slurm と Podman サンドボックスを使用して、HPC クラスターに R4 をデプロイします。",
+      "descriptionJa": "Slurm と Podman サンドボックスを使用して、HPC クラスターに UMRS をデプロイします。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/hpc.md"
           ],
-          "englishSourceSha256": "9e3d623ba12d06941e58443765b119db8c3e6811444124112b9b8e288e82d9a3",
+          "englishSourceSha256": "7c9fd9b417bc2092940c0f98a7475b286c6aae87526862607b431ef6189c61a8",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -504,13 +504,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "19. Kubernetes デプロイ",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "プラットフォームの個別の部分には Kubernetes アセットが存在します。このチェックアウトには、 検証済みで、チャート主導のフルスタック R4 デプロイ手順はありません 。",
+      "descriptionJa": "プラットフォームの個別の部分には Kubernetes アセットが存在します。このチェックアウトには、 検証済みで、チャート主導のフルスタック R4 + UMRS デプロイ手順はありません 。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/kubernetes.md"
           ],
-          "englishSourceSha256": "98e763d9ce356940c12f82d87513a4ac89e620a5a1543bca5eb155a2ac9e81ea",
+          "englishSourceSha256": "1fea9b39c73a74a6aff14d250c2f5f88942ee9f0daaed61b5ff818bcaf38576b",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -523,13 +523,13 @@
       "description": "Enroll users, issue tokens, bind Slurm accounts and manage project membership.",
       "titleJa": "20. ユーザーとアクセス管理",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "本章では、ユーザー登録、トークン管理、Slurm アカウントの関連付け、プロジェクトメンバーシップについて説明します。",
+      "descriptionJa": "短い説明が必要ですか？ 管理者とユーザーの手順については、 ユーザー管理の概要 を参照してください。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/users-access.md"
           ],
-          "englishSourceSha256": "70aa5c14de1ea72bce31a18e926631e545ca532feeb319ac2c846dd1f6daf11f",
+          "englishSourceSha256": "5912acfd6480ca822e9e6d9711e74efb29cc8d9fa5f8a426b875af87cd19e4fe",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -549,7 +549,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/umrs.md"
           ],
-          "englishSourceSha256": "6267fd25b3826cd29de5d4fc387f461b574e7dee6ba5ed835175a4a7d3fc347f",
+          "englishSourceSha256": "211122c6cc082145368c0635f43678594c810202d862ea700ba5b2867b7bcf26",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -572,7 +572,7 @@
             "website/locales/ja/chapters/operations/standalone-manual/03.md",
             "website/locales/ja/chapters/operations/standalone-manual/04.md"
           ],
-          "englishSourceSha256": "5874a8d383a7c40c7999752d7a5fe612d42798e28d6e662dfc075448b78505d2",
+          "englishSourceSha256": "54963ee5593469edc188b9b90fb70296adc2b77e11620317c5ed13ce325a1c21",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -627,28 +627,6 @@
       }
     },
     {
-      "title": "R4 Platform — Admin Guide",
-      "section": "Operations & deployment",
-      "url": "operations/admin-guide.html",
-      "source": "docs/admin/admin-guide.md",
-      "description": "Administrator deployment, configuration, identity, monitoring and backup guide.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
-      "titleJa": "R4 プラットフォーム — 管理者ガイド",
-      "sectionJa": "運用・デプロイ",
-      "descriptionJa": "対象読者: オペレーター、管理者 ステータス: 2026-12-03 にソースとリポジトリのデプロイプロファイルに照らしてレビューした現状ガイダンス",
-      "translation": {
-        "ja": {
-          "sources": [
-            "website/locales/ja/chapters/operations/admin-guide/001.md",
-            "website/locales/ja/chapters/operations/admin-guide/002.md",
-            "website/locales/ja/chapters/operations/admin-guide/003.md"
-          ],
-          "englishSourceSha256": "ca4d545c924a8e4c32ed6cb9c1a41208e397d770b2611c39cb66539836ce92bb",
-          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
-        }
-      }
-    },
-    {
       "title": "Stand-alone R4 + UMRS — the whole platform on one host",
       "section": "Operations & deployment",
       "url": "operations/standalone.html",
@@ -666,7 +644,29 @@
             "website/locales/ja/chapters/operations/standalone/04.md",
             "website/locales/ja/chapters/operations/standalone/05.md"
           ],
-          "englishSourceSha256": "97cb8dfccf3b6dc135eae1ee2ddfe13afd7cc758d37ac4058c01978117ba1299",
+          "englishSourceSha256": "e72a50c92caf3a729ea29476a830ec5d3477a165e2256d75476269e312a5032a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
+    },
+    {
+      "title": "UMRS — Admin Guide",
+      "section": "Operations & deployment",
+      "url": "operations/admin-guide.html",
+      "source": "docs/admin/admin-guide.md",
+      "description": "Administrator deployment, configuration, identity, monitoring and backup guide.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "UMRS — 管理者ガイド",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "対象読者: オペレーター、管理者 ステータス: 2026-12-03 にソースとリポジトリのデプロイプロファイルに照らしてレビューした現状ガイダンス",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/admin-guide/001.md",
+            "website/locales/ja/chapters/operations/admin-guide/002.md",
+            "website/locales/ja/chapters/operations/admin-guide/003.md"
+          ],
+          "englishSourceSha256": "8b16e7161e54fbab289999070636034895944b3f5b6d3694ff273ff76619226c",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -693,7 +693,7 @@
           "sources": [
             "website/locales/ja/chapters/research/autonomous-loop.md"
           ],
-          "englishSourceSha256": "21612bdb4ede8cbb10aee57abc2f90aec0482a77db90bb543a8e7c50b475ec07",
+          "englishSourceSha256": "214c3b5c68953d52b804ade21d7c7b3058e6d0eadb80542c286e27b249813644",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -713,7 +713,7 @@
           "sources": [
             "website/locales/ja/chapters/research/knowledge.md"
           ],
-          "englishSourceSha256": "2bd281a0331935fef08d3a97d1cbff909f6c95ec1c8e94c31dcd945484838613",
+          "englishSourceSha256": "ceed71ccbf5da87f7bed3ff7616a194e9149c4ca24e78a20430afb62470d8d1b",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -733,7 +733,7 @@
           "sources": [
             "website/locales/ja/chapters/research/knowledge-visibility.md"
           ],
-          "englishSourceSha256": "c72b8b93142209e7fffccb67a231b39f6e9166e3e95b917bbb319ca3754b6ce4",
+          "englishSourceSha256": "37720eba232a95f7ee02c23d190133999cc9ca8bd3d64c247f42c1d649a76fa5",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -755,7 +755,7 @@
             "website/locales/ja/chapters/research/hpc-accounts/002.md",
             "website/locales/ja/chapters/research/hpc-accounts/003.md"
           ],
-          "englishSourceSha256": "b0cb974eb4be5619447a2502f479c1e97fe09f48df9e8ae5f3a32785dbdcf4e5",
+          "englishSourceSha256": "625f374d30b7245705660cadfb7313ae96c8b246f36de90a1316acf9ddbbe95e",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -768,13 +768,13 @@
       "description": "Upload documents, build retrieval indexes and ask evidence-grounded questions.",
       "titleJa": "7. RAG（検索拡張生成）",
       "sectionJa": "研究・ナレッジ",
-      "descriptionJa": "R4 の RAG システムでは、ドキュメントのアップロード、埋め込みの構築、および LLM による回答拡張を組み合わせたセマンティック検索でデータを照会できます。",
+      "descriptionJa": "UMRS ナレッジサービスでは、ドキュメントのアップロード、埋め込みの構築、および LLM による回答拡張を組み合わせたセマンティック検索でデータを照会できます。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/research/rag.md"
           ],
-          "englishSourceSha256": "6a7071f05bf0fa61b863dc8a5d0a521a6fdede375c40c101230e9b7a0c0486a7",
+          "englishSourceSha256": "0717ae809c3613749b2d42358fa9ed9440f4820f813095ae777fdd10574f2940",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -794,7 +794,7 @@
           "sources": [
             "website/locales/ja/chapters/research/remote-sessions.md"
           ],
-          "englishSourceSha256": "bcd3cd3929ac6cb9b3b3737307cc1ed545702821849765fe5cf5aa9fb3760010",
+          "englishSourceSha256": "0e4fef201dbb22a3200c9633509782c65ae34df2d401ca43f388268a70bc47a0",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -841,7 +841,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/sources.md"
           ],
-          "englishSourceSha256": "b5c63a51d56b1b8164ff8e256cd2571664b0353a0b8ad7df39fc26bb5e0043a3",
+          "englishSourceSha256": "df7ec484608054ded0afcfe1263cc1927ae740217570d29402a6bee18598d9e5",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -880,7 +880,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/chat-companion.md"
           ],
-          "englishSourceSha256": "d0d70940bc84d0504509dbdac39433c27f201005ab1a70e33ebafc00afc4fa4a",
+          "englishSourceSha256": "71a1b7761e908fea917e679e3b8ee1bd319ed3c28e5b588b256d70ed2173bd9e",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -893,13 +893,13 @@
       "description": "Project lifecycle, data classes, model discovery, staging and registration.",
       "titleJa": "5. プロジェクトとモデル",
       "sectionJa": "研究者ガイド",
-      "descriptionJa": "プロジェクトは、チームや研究グループのための分離されたワークスペースです。プラットフォームのすべてのリソース（データ、モデル、エンドポイント、ワークフロー）は、プロジェクトをスコープとします。",
+      "descriptionJa": "プロジェクトは、チームや研究グループのための分離されたワークスペースです。登録済みプロジェクト、 メンバーシップ、サーバー側のリソースは UMRS が所有します。R4 は、ローカルでのプロジェクト選択と コマンドのためのクライアントです。プラットフォームのすべてのリソース（データ、モデル、エンドポイント、ワークフロー）は、プロジェクトをスコープとします。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/guide/projects-models.md"
           ],
-          "englishSourceSha256": "9c88e0d17ede003ec437c5ef4992d56e4d9ac8237fce06c9760598c8e6c46e79",
+          "englishSourceSha256": "f96e50b586ec7505a4014fd906013926d4b1272310d6144ffd27e907027fbeba",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -918,7 +918,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/endpoints.md"
           ],
-          "englishSourceSha256": "b7346528dd390ab005e23c958fcb6c402a118a8b9d7ba303155a0e185d73e72f",
+          "englishSourceSha256": "75b85b72bee576b6569f84647810039ecd2f71ac73aa02edb1cd937a47829661",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -937,7 +937,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/mcp-tools.md"
           ],
-          "englishSourceSha256": "31af0b003ddb2612edae7af502914cd60f5a9f014650f9de4f6da055134c01c3",
+          "englishSourceSha256": "59ff30fc5fa5e7fe4845331a92a2e14f21d7414167e33e592631f49679e6726a",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -956,7 +956,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/workflows-jobs.md"
           ],
-          "englishSourceSha256": "b31ff6f809302448fc120dd31e5663387819de618f92ff0713bed33475f25bdf",
+          "englishSourceSha256": "afda735cd712d132ee7b399925a274afb8fe2089cfb1b31f3ce17629334b99af",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -982,7 +982,7 @@
             "website/locales/ja/chapters/guide/console/007.md",
             "website/locales/ja/chapters/guide/console/008.md"
           ],
-          "englishSourceSha256": "41f6a1bd348e3f7cb8a80d46afd6d72ef7d200f05a7b86bad6ab61ee1f326040",
+          "englishSourceSha256": "4f9b4d31a1438b7cbd1b8e436292a84b717959141569a76951f0af77c8515bf5",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }

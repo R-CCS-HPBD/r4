@@ -57,9 +57,10 @@ async function askApproval(app: Mounted, preview?: string, queued: readonly stri
 
 const answers = (bridge: FakeBridge) => bridge.sent.filter((line) => !("cancel_turn" in line));
 
-/** The Thread's rows: under the header, above the live line (a turn runs). */
+/** The Thread's rows: under the header, above the live line (a turn runs).
+ * Under a card the live line names Ctrl+C: Esc is the card's (2026-12-30). */
 function threadRows(rows: string[]): number {
-  return rows.findIndex((row) => row.includes("esc esc stop")) - 1;
+  return rows.findIndex((row) => row.includes("^C stop")) - 1;
 }
 
 describe("the dock in Shell2App", () => {
@@ -133,15 +134,21 @@ describe("the dock in Shell2App", () => {
 
   it("PgUp/PgDn page only the card evidence, never answer, and preserve the selection", async () => {
     const app = await mount();
-    const preview = Array.from({ length: 6 }, (_unused, index) => `evidence ${index + 1}`).join("\n");
-    await askApproval(app, preview);
+    // 30 lines: more than the card can take from the Thread at 80x24 (a
+    // card that fits shows everything and has nothing to page, 2026-12-30).
+    const preview = Array.from({ length: 30 }, (_unused, index) => `evidence ${index + 1}`).join("\n");
+    const first = await askApproval(app, preview);
+    // The card took the Thread down to its last 3 rows to show 11 lines.
+    expect(first.join("\n")).toContain("evidence 11");
+    expect(first.join("\n")).toContain("19 more lines ↓");
+    expect(threadRows(first)).toBe(3);
     for (let step = 0; step < 3; step += 1) {
       app.setup.mockInput.pressKey("\x1b[6~");
       await app.frame();
     }
     const bottom = await app.frame();
-    expect(bottom.join("\n")).toContain("evidence 6");
-    expect(bottom.join("\n")).toContain("4 lines above ↑");
+    expect(bottom.join("\n")).toContain("evidence 30");
+    expect(bottom.join("\n")).toContain("19 lines above ↑");
     expect(bottom.join("\n")).toContain("▸ 1 Yes, once");
     expect(bottom[23]).toContain("Pg↑↓ card");
     expect(answers(app.bridge)).toEqual([]);
@@ -152,7 +159,7 @@ describe("the dock in Shell2App", () => {
     }
     const top = await app.frame();
     expect(top.join("\n")).toContain("evidence 1");
-    expect(top.join("\n")).toContain("▸ 2 Yes, always");
+    expect(top.join("\n")).toContain("▸ 2 Yes, and do not ask again");
     expect(answers(app.bridge)).toEqual([]);
     await app.setup.mockInput.typeText("1");
     await app.frame();
@@ -162,7 +169,9 @@ describe("the dock in Shell2App", () => {
 
   it("uses the narrowed Tasks card width after resize, with queued rows and the selection intact", async () => {
     const app = await mount(160, 32, "docked");
-    const columns = Array.from({ length: 96 }, (_unused, index) => `--column-${index}`).join(" ");
+    // Long enough to need paging in the narrowed card even when the card
+    // takes the Thread down to 3 rows (2026-12-30).
+    const columns = Array.from({ length: 300 }, (_unused, index) => `--column-${index}`).join(" ");
     const preview = `python fit.py ${columns}\nchmod 600 /protected/fit.csv && echo NARROW-TAIL-52d8`;
     await askApproval(app, preview, ["queued one", "queued two"]);
     app.setup.resize(120, 32);
@@ -177,7 +186,7 @@ describe("the dock in Shell2App", () => {
     expect(bottom.join("\n")).toContain("NARROW-TAIL-52d8");
     expect(bottom.join("\n")).toContain("lines above ↑");
     expect(bottom.join("\n")).not.toContain("more lines ↓");
-    expect(bottom.join("\n")).toContain("▸ 2 Yes, always");
+    expect(bottom.join("\n")).toContain("▸ 2 Yes, and do not ask again");
     expect(answers(app.bridge)).toEqual([]);
     app.setup.resize(160, 32);
     let top: string[] = [];
@@ -186,7 +195,7 @@ describe("the dock in Shell2App", () => {
       top = await app.frame();
     }
     expect(top.join("\n")).toContain("python fit.py --column-0");
-    expect(top.join("\n")).toContain("▸ 2 Yes, always");
+    expect(top.join("\n")).toContain("▸ 2 Yes, and do not ask again");
     expect(top.join("\n")).toContain("queued two");
     expect(answers(app.bridge)).toEqual([]);
     app.done();

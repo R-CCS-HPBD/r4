@@ -11,9 +11,12 @@
  *   turn.send       POST /sessions/{sid}/queue                     { action: "append", content }
  *   turn.stop       POST /sessions/{sid}/venue/stop                {}
  *   venue.start     POST /sessions/{sid}/venue/start               {}
+ *   venue.pause     POST /sessions/{sid}/venue/pause               {}
+ *   venue.resume    POST /sessions/{sid}/venue/resume              {}
  *   ask (approval)  POST /sessions/{sid}/approvals/{aid}/decision  { decision }
  *   ask (question)  POST /sessions/{sid}/questions/{qid}/answer    { answer }
  *   task.verb       POST /sessions/{sid}/tasks/{taskId}/{verb}     {}  (planned: no server serves it yet)
+ *   session.archive POST /sessions/{sid}/archive                  {}
  *   session.create  POST /sessions                                 {[name][, project]}
  *
  * An Ask id names its route: `approval:<aid>`, `question:<qid>` (the
@@ -99,6 +102,21 @@ function createRequest(base: string, command: Extract<Command, { kind: "session.
   return post(`${rootOf(base)}/sessions`, withOptional(body, "project", command.project));
 }
 
+function venueRequest(base: string, command: Command): HttpRequest | undefined {
+  switch (command.kind) {
+    case "turn.stop":
+      return post(`${sessionUrl(base, command.sid)}/venue/stop`, {});
+    case "venue.start":
+      return post(`${sessionUrl(base, command.sid)}/venue/start`, {});
+    case "venue.pause":
+      return post(`${sessionUrl(base, command.sid)}/venue/pause`, {});
+    case "venue.resume":
+      return post(`${sessionUrl(base, command.sid)}/venue/resume`, {});
+    default:
+      return undefined;
+  }
+}
+
 /** The POST of one command (route table above), or undefined when the
  * command has no HTTP route. */
 export function commandRequest(base: string, command: Command): HttpRequest | undefined {
@@ -106,10 +124,6 @@ export function commandRequest(base: string, command: Command): HttpRequest | un
     case "turn.send":
       if (command.taskId !== undefined) return undefined;
       return post(`${sessionUrl(base, command.sid)}/queue`, { action: "append", content: command.text });
-    case "turn.stop":
-      return post(`${sessionUrl(base, command.sid)}/venue/stop`, {});
-    case "venue.start":
-      return post(`${sessionUrl(base, command.sid)}/venue/start`, {});
     case "ask.answer":
     case "ask.reject":
       return askRequest(base, command);
@@ -119,8 +133,12 @@ export function commandRequest(base: string, command: Command): HttpRequest | un
     }
     case "session.resync":
       return undefined;
+    case "session.archive":
+      return post(`${sessionUrl(base, command.sid)}/archive`, {});
     case "session.create":
       return createRequest(base, command);
+    default:
+      return venueRequest(base, command);
   }
 }
 

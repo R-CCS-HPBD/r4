@@ -20,11 +20,14 @@
  * place; the footer names its keys from `../keys-vocab.ts`.
  */
 
-import { type Line, type Row, type Span, SEP, displayWidth, span, truncateSpans } from "../sessions/render-kit";
+import { type Line, type Row, type Span, SEP, displayWidth, justify, span, truncateSpans } from "../sessions/render-kit";
 import { padColumns, safeText } from "../../../../r4-console-core/src/render/index";
-import { KEY, helpKey } from "../keys-vocab";
+import { KEY, escKey, helpKey } from "../keys-vocab";
+import { shownText } from "../settings/active";
 import { type PaneChrome, READ_ONLY, bareChrome, hintPrompt, paneScreen, positionText } from "../pane";
 import type { Screen } from "../state/screen";
+import { filterRow } from "../tasks/panel";
+import { filterHelp } from "./filter";
 import type { KeyRow, KeySection } from "./keys";
 
 export interface TextPage {
@@ -34,9 +37,17 @@ export interface TextPage {
   lines: readonly Line[];
   /** The first line shown. */
   top: number;
+  /** What was typed on the help page (2026-12-25): `lines` stays the whole
+   * page, `shownLines` is what it leaves. Absent: nothing. */
+  filter?: string;
 }
 
-/** The keys the page's footer names (`../keys-vocab.ts`). */
+/** The lines on screen (`top` counts over these). */
+export function shownLines(page: TextPage): readonly Line[] {
+  return page.filter ? filterHelp(page.lines, page.filter) : page.lines;
+}
+
+/** The keys the footer of a command's output names (`../keys-vocab.ts`). */
 export const PAGE_FOOTER_KEYS: readonly string[] = [KEY.scroll, KEY.close];
 /** The same as one line (until 2026-12-04 the footer was this string). */
 export const PAGE_FOOTER = PAGE_FOOTER_KEYS.join(SEP);
@@ -64,7 +75,9 @@ const under = (): Span[] => [span(" ".repeat(INDENT + KEY_COLUMN))];
 
 /** One key row: the keys, then the action wrapped under its column. Keys
  * wider than the column stand on a line of their own. */
-function rowLines(row: KeyRow, room: number): Line[] {
+function rowLines(source: KeyRow, room: number): Line[] {
+  // The help is the console's own words: all of them in the set in use.
+  const row = { keys: shownText(source.keys), action: shownText(source.action) };
   const parts = wrapWords(row.action, room);
   if (displayWidth(row.keys) >= KEY_COLUMN) {
     return [{ spans: lead(row.keys) }, ...parts.map((part) => ({ spans: [...under(), span(` ${part}`)] }))];
@@ -94,14 +107,18 @@ export interface HelpPageInput {
   commands: KeySection;
   /** Every command of the catalog (`catalogSection`). */
   catalog: KeySection;
+  /** Sections after the catalog: what changed from the previous console
+   * (2026-12-30, rubric-20: migration notes stand apart, last). */
+  last?: readonly KeySection[];
   width: number;
 }
 
 /** The whole help page: the version, the keys, where the navigation verbs
- * go, then every command of the catalog. */
+ * go, every command of the catalog, then the `last` sections. */
 export function helpPageLines(input: HelpPageInput): Line[] {
   const keys = helpLines(input.sections, input.commands, input.width);
-  return [versionLine(input.version), ...keys, ...sectionLines(input.catalog, input.width)];
+  const last = (input.last ?? []).flatMap((section) => sectionLines(section, input.width));
+  return [versionLine(input.version), ...keys, ...sectionLines(input.catalog, input.width), ...last];
 }
 
 /** The first line that names `/topic` as a command row; -1: none. */
@@ -188,7 +205,7 @@ export function openPage(kind: TextPage["kind"], title: string, lines: readonly 
 
 /** The last top that still fills the room. */
 function maxTop(page: TextPage, room: number): number {
-  return Math.max(0, page.lines.length - room);
+  return Math.max(0, shownLines(page).length - room);
 }
 
 const SCROLL: Readonly<Record<string, (top: number, room: number) => number>> = {
@@ -208,9 +225,33 @@ export function typesText(chord: string): boolean {
   return [...chord].length === 1 && !CLOSE_KEYS.has(chord);
 }
 
+/** The longest filter. */
+const FILTER_MAX = 100;
+
+/** The filter after `chord` on the help page; undefined: no such key. Esc
+ * empties a filter first; with one typed `?` is text (F1 closes always). */
+function filterAfter(filter: string, chord: string): string | undefined {
+  if (chord === "ctrl+u" || (chord === "escape" && filter !== "")) return "";
+  if (chord === "backspace") return [...filter].slice(0, -1).join("");
+  const text = typedCharacter(filter, chord);
+  if (text === undefined) return undefined;
+  return [...filter].length < FILTER_MAX ? filter + text : filter;
+}
+
+/** The character `chord` types; an empty filter takes no blank and no `?`. */
+function typedCharacter(filter: string, chord: string): string | undefined {
+  const text = chord === "space" ? " " : chord;
+  if ([...text].length !== 1 || text < " ") return undefined;
+  return filter === "" && (text === "?" || text === " ") ? undefined : text;
+}
+
 /** One key on the page: the next page, or null when the key closes it.
- * A key the page does not use leaves it as it is. */
+ * A key the page does not use leaves it as it is. Typing narrows the help
+ * page, as every list (2026-12-25). */
 export function pageKey(page: TextPage, chord: string, room: number): TextPage | null {
+  const typed = page.filter ?? "";
+  const filter = page.kind === "help" ? filterAfter(typed, chord) : undefined;
+  if (filter !== undefined) return filter === typed ? page : { ...page, filter, top: 0 };
   if (CLOSE_KEYS.has(chord)) return null;
   const step = Object.hasOwn(SCROLL, chord) ? SCROLL[chord] : undefined;
   if (!step) return page;
@@ -223,20 +264,28 @@ export function pageRoom(screen: Screen): number {
   return screen.thread.length + screen.live.length + screen.dock.length;
 }
 
+/** ` › type to filter`, the row of every list, and where the window is. */
+function filterPrompt(filter: string, where: string, width: number): Span[] {
+  const right = where === "" ? [] : [span(where, "dim")];
+  return justify(filterRow(filter, Math.max(1, width - displayWidth(where) - 3)).spans, right, width);
+}
+
 /** The frame with the page in place of the Thread, as a pane
  * (`../pane.ts`): `project › Help` in the header, the lines, `read-only`
- * and where the window is (`1–20 of 96`) in the composer's place, the keys
+ * (the filter row on the help page) and where the window is (`1–20 of 96`)
+ * in the composer's place, the keys
  * in the footer. `chrome` is the session's (`paneChrome`); without one the
  * footer has the keys and the toast alone. */
 export function pageScreen(screen: Screen, page: TextPage, project: string, width: number, toast: string, chrome?: PaneChrome): Screen {
   const room = pageRoom(screen);
   const top = Math.min(page.top, maxTop(page, room));
-  const body = page.lines.slice(top, top + room).map((line): Row => ({ region: "thread", spans: truncateSpans(line.spans, width) }));
+  const lines = shownLines(page);
+  const body = lines.slice(top, top + room).map((line): Row => ({ region: "thread", spans: truncateSpans(line.spans, width) }));
   const pane = {
     crumbs: [page.title],
     body,
-    prompt: hintPrompt(READ_ONLY, positionText(top, room, page.lines.length)),
-    keys: PAGE_FOOTER_KEYS,
+    prompt: page.kind === "help" ? filterPrompt(page.filter ?? "", positionText(top, room, lines.length), width) : hintPrompt(READ_ONLY, positionText(top, room, lines.length)),
+    keys: [KEY.scroll, escKey({ filter: page.filter })],
     // `?` and F1 close this page: it names no help key.
     help: helpKey("none"),
   };

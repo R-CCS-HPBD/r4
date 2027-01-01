@@ -93,6 +93,18 @@ class TestLoopClient:
             client.start_loop("proj-a", "goal", max_tracks=3)
             assert mock_core.post.call_args.kwargs["json_body"]["max_tracks"] == 3
 
+    def test_start_loop_sends_catalog_pin(self):
+        from r4.client import Client
+
+        mock_core = MagicMock()
+        with patch.object(Client, "http", new_callable=lambda: property(lambda self: mock_core)):
+            client = Client()
+            mock_core.post = MagicMock(return_value={"loop_id": "loop-1"})
+            client.start_loop("proj-a", "goal", catalog="sc-v1@0.2.0")
+            assert mock_core.post.call_args.kwargs["json_body"]["catalog"] == "sc-v1@0.2.0"
+            client.start_loop("proj-a", "goal")
+            assert "catalog" not in mock_core.post.call_args.kwargs["json_body"]
+
     def test_approval_inbox_routes(self):
         """ADR-036 (a): pending approvals are answerable from any client."""
         from r4.client import Client

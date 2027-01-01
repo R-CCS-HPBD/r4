@@ -21,6 +21,7 @@ import pytest
 
 from r4 import config as r4_config
 from r4 import model_scale
+from r4.model_routing import ModelRoute
 from r4.model_scale import (
     CACHE_TTL_S,
     PROBE_TIMEOUT_S,
@@ -115,6 +116,9 @@ class FakeNet:
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    registry = tmp_path / "r4" / "sources.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text('{"sources": []}', encoding="utf-8")
     for name in ("R4_MODEL_SCALE", "R4_RAG_PROFILE", "R4_SOURCE", "R4_GATEWAY_URL", "R4_MODEL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(r4_config, "_config", None)
@@ -555,6 +559,152 @@ def _client(**config):
     base = {"model_routes": {}, "endpoint_url": None, "endpoint_provider": None}
     base.update(gateway_url="http://gw.test", api_key=None, endpoint_api_key=None)
     return SimpleNamespace(config=SimpleNamespace(**{**base, **config}))
+
+
+def test_model_scale_probes_a_venue_site_route_through_the_rail_client(net, monkeypatch):
+    token = "lease-session-token"
+    seen = []
+    client = _client(
+        endpoint_url="http://egress:8080",
+        endpoint_api_key=token,
+        api_key=token,
+    )
+
+    def resolve(model):
+        seen.append(model)
+        return ModelRoute(kind="public", base_url="http://egress:8080/site")
+
+    client._resolve_gated_route = resolve
+    monkeypatch.setattr(
+        model_scale,
+        "get_source_store",
+        lambda: pytest.fail("the venue site probe consulted the global source store"),
+    )
+    net.add(
+        "GET",
+        "http://egress:8080/site/v1/models",
+        {"data": [{"id": "qwen3-8b", "param_count": 8_000_000_000}]},
+    )
+
+    scale = detect_model_scale("qwen3-8b@site", client=client)
+
+    assert seen == ["qwen3-8b@site"]
+    assert (scale.model, scale.params_b, scale.basis) == ("qwen3-8b", 8.0, "endpoint")
+    assert net.paths() == ["/site/v1/models"]
+    assert net.requests[-1].headers["authorization"] == f"Bearer {token}"
+
+
+def test_bare_active_model_on_a_venue_site_route_uses_the_gated_client(net, monkeypatch):
+    token = "lease-session-token"
+    seen = []
+    client = _client(
+        model="qwen3-8b@site",
+        endpoint_url="http://egress:8080",
+        endpoint_api_key=token,
+        api_key=token,
+    )
+
+    def resolve(model):
+        seen.append(model)
+        return ModelRoute(kind="public", base_url="http://egress:8080/site")
+
+    client._resolve_gated_route = resolve
+    monkeypatch.setattr(
+        model_scale,
+        "get_source_store",
+        lambda: pytest.fail("the venue site probe consulted the global source store"),
+    )
+    net.add(
+        "GET",
+        "http://egress:8080/site/v1/models",
+        {"data": [{"id": "qwen3-8b", "param_count": 8_000_000_000}]},
+    )
+
+    scale = detect_model_scale("qwen3-8b", client=client)
+
+    assert seen == ["qwen3-8b@site"]
+    assert (scale.model, scale.params_b, scale.basis) == ("qwen3-8b", 8.0, "endpoint")
+    assert net.paths() == ["/site/v1/models"]
+    assert [request.headers["authorization"] for request in net.requests] == [f"Bearer {token}"]
+
+
+def test_model_scale_never_sends_rail_credential_to_an_unrelated_route(net, monkeypatch):
+    token = "lease-session-token"
+    seen = []
+    client = _client(
+        endpoint_url="http://egress:8080",
+        endpoint_api_key=token,
+        api_key=token,
+    )
+
+    def resolve(model):
+        seen.append(model)
+        return ModelRoute(kind="public", base_url="https://public.example/v1")
+
+    client._resolve_gated_route = resolve
+    monkeypatch.setattr(
+        model_scale,
+        "get_source_store",
+        lambda: pytest.fail("the unrelated route consulted the global source store"),
+    )
+    net.add(
+        "GET",
+        "https://public.example/v1/models",
+        {"data": [{"id": "qwen3-8b", "param_count": 8_000_000_000}]},
+    )
+
+    scale = detect_model_scale("qwen3-8b@site", client=client)
+
+    assert seen == ["qwen3-8b@site"]
+    assert (scale.model, scale.params_b, scale.basis) == ("qwen3-8b", 8.0, "endpoint")
+    assert net.paths() == ["/v1/models"]
+    assert all("authorization" not in request.headers for request in net.requests)
+
+
+def test_site_scale_route_preserves_rail_url_and_credential(net, monkeypatch):
+    token = "lease-session-token"
+    client = _client(
+        endpoint_url="http://egress:8080",
+        endpoint_api_key=token,
+        api_key=token,
+    )
+    route = ModelRoute(kind="public", base_url="http://egress:8080/site")
+    monkeypatch.setattr(
+        model_scale,
+        "get_source_store",
+        lambda: pytest.fail("the scale-route adapter consulted the global source store"),
+    )
+
+    source = model_scale._scale_route_source(route, client)
+
+    assert source.url == "http://egress:8080/site"
+    assert source.api_key == token
+    net.add("GET", "http://egress:8080/site/v1/models", {"data": [{"id": "qwen3-8b"}]})
+    model_scale._probe_openai(source.url, "qwen3-8b", source, verify=False)
+    assert net.requests[-1].headers["authorization"] == f"Bearer {token}"
+
+
+def test_site_scale_route_drops_credential_for_an_unrelated_url(net, monkeypatch):
+    token = "lease-session-token"
+    client = _client(
+        endpoint_url="http://egress:8080",
+        endpoint_api_key=token,
+        api_key=token,
+    )
+    route = ModelRoute(kind="public", base_url="https://public.example/v1")
+    monkeypatch.setattr(
+        model_scale,
+        "get_source_store",
+        lambda: pytest.fail("the scale-route adapter consulted the global source store"),
+    )
+
+    source = model_scale._scale_route_source(route, client)
+
+    assert source.url == "https://public.example/v1"
+    assert source.api_key is None
+    net.add("GET", "https://public.example/v1/models", {"data": []})
+    model_scale._probe_openai(source.url, "qwen3-8b", source, verify=False)
+    assert "authorization" not in net.requests[-1].headers
 
 
 def test_the_clients_route_map_picks_the_source(net):

@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: d0d70940bc84d0504509dbdac39433c27f201005ab1a70e33ebafc00afc4fa4a -->
+<!-- r4-source-sha256: 71a1b7761e908fea917e679e3b8ee1bd319ed3c28e5b588b256d70ed2173bd9e -->
 
 # 4. チャットと Companion
 
@@ -101,6 +101,7 @@ Companion TUI 内で `/` と入力すると、利用可能なコマンドが表�
 |---------|---------|
 | `-p / --prompt TEXT`（ルート CLI） | ワンショットプロンプトを実行して終了。Console v3 は開きません |
 | `/models` | アクティブなモデルを表示または切り替え |
+| `/effort` | このセッションでのモデルの推論エフォートを表示または設定 |
 | `/mode <mode>` | 選択：`chat`、`plan`、または `autopilot` |
 | `/trust` | autopilot と、その監査対象となる承認動作を選択 |
 | `/tools` | このセッションで利用可能なツールを確認 |

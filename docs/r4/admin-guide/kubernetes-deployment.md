@@ -1,6 +1,6 @@
 # Kubernetes Deployment Guide
 
-Complete guide for deploying the R4 Platform on Kubernetes.
+Complete guide for deploying the UMRS platform on Kubernetes.
 
 ## Table of Contents
 

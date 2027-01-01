@@ -68,6 +68,8 @@ class AgentTurnRequest:
     instructions, the tool allowlist (the broker narrows it further), a
     catalog model name and an optional output schema. ``call_key`` is the
     journal key; ``label`` names the agent in events and approvals.
+    ``reasoning_effort`` is the profile's own level (ADR-129 D-4); None
+    leaves it to the broker (the lead's, else the model's default).
     """
 
     call_key: str
@@ -80,6 +82,7 @@ class AgentTurnRequest:
     max_tool_rounds: int = 8
     taint_in: tuple[TaintedSegment, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,9 @@ class AgentTurnResult:
     # made — the query, the project and the numbered passages' handles —
     # journalled with the call so a result names what it was grounded on.
     retrieval: tuple[dict[str, Any], ...] = ()
+    # False: the turn did not run as its call key says (ADR-129: the effort
+    # could not be checked), so a resume runs the call again.
+    replay: bool = True
 
 
 @dataclass(frozen=True)

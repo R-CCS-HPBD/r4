@@ -18,6 +18,7 @@ import {
 } from "../lib/tool-activity";
 import type { ToolArgs } from "../lib/tool-args";
 import { parseToolArgs } from "../lib/tool-args";
+import { bridgeRestartText, takeBridgeExit } from "../lib/bridge-exit";
 import { isTodoToolName, parseTodoPayload } from "../lib/session-todos";
 import type { HostResources } from "../lib/resource-monitor";
 import type { KnowledgeBaseState, ScienceLoopState } from "../lib/companion-panels";
@@ -113,9 +114,12 @@ export function clearTurnPinSlices(): void {
 export function toolSelectionRollupLine(record: ToolSelectionRecord): string {
   const skillSuffix = skillsSuffix(record.selected_skills ?? []);
   if (record.strategy === "passthrough" && record.candidate_tools === record.available_tools) {
-    return `⚙ all ${record.available_tools} tools offered (no selection)${skillSuffix}`;
+    return `⚙ all ${record.available_tools} tools available this turn${skillSuffix}`;
   }
-  return `⚙ ${record.candidate_tools} of ${record.available_tools} tools offered (${record.strategy})${skillSuffix}`;
+  // The selection strategy's code name ("family", "policy_filter") stays in
+  // the record; the line says it in words where there are words for it.
+  const why = record.strategy === "policy_filter" ? " (limited by policy)" : "";
+  return `⚙ ${record.candidate_tools} of ${record.available_tools} tools available this turn${why}${skillSuffix}`;
 }
 
 /** " · skills: code, residual-report" — the active skill NAMES (tutorial
@@ -762,18 +766,29 @@ function onToolResult(raw: Record<string, unknown>): void {
   agentActions.refreshMissionControl();
 }
 
-function onTurnStopped(): void {
+/** Close the companion's agent row at turn end, if it is still live. */
+function closeCompanionAgent(state: "completed" | "failed", currentTask: string): void {
   const current = acc().companionAgentId;
-  if (current) {
-    const agent = agentActions.getAgentById(current);
-    if (agent && (agent.state === "running" || agent.state === "planning" || agent.state === "waiting")) {
-      agentActions.patchAgent(current, {
-        state: "completed",
-        progress: 100,
-        currentTask: "turn complete",
-      });
-    }
-  }
+  if (!current) return;
+  const agent = agentActions.getAgentById(current);
+  if (!agent || !["running", "planning", "waiting"].includes(agent.state)) return;
+  agentActions.patchAgent(current, { state, progress: 100, currentTask });
+}
+
+/**
+ * A turn whose send was rejected (rate limit, provider error, bridge exit):
+ * no result arrives, so nothing closed the agent row and the status bar
+ * kept "● companion: last: <tool>" for good (UX review 2026-12-30,
+ * tui-classic-rubric-16). The chat adapter calls this once the owning tab
+ * is active.
+ */
+export function handleTurnFailed(): void {
+  closeCompanionAgent("failed", "turn failed");
+  agentActions.refreshMissionControl();
+}
+
+function onTurnStopped(): void {
+  closeCompanionAgent("completed", "turn complete");
   actions.setChatTurnStatus(null);
   flushTurnSummary();
   agentActions.refreshMissionControl();
@@ -948,9 +963,21 @@ export function handleTurnComplete(opts: { refresh: boolean }): void {
   if (opts.refresh) refreshTurnEndViews();
 }
 
+/** The backend of a tab started again after it had stopped: say what the
+ * restart kept, and take the "!" off the tab (tui-classic-rubric-17). */
+function announceBridgeRestart(tabId: string, sessionBefore: string): void {
+  // The event's own tab: a backend can start again while its tab is in the
+  // background, and the tab on screen has another session id.
+  actions.sendSystemNotice(bridgeRestartText(sessionBefore, eventScopedTab().sessionId ?? ""));
+  actions.setTabMeta(tabId, { needsAttention: false });
+}
+
 /** init_state channel: seed inventory + chat-scoped session fields. */
 export function handleInitState(snapshot: unknown): void {
+  const tabId = eventTargetTab() ?? workspace.activeChatTabId;
+  const sessionBefore = takeBridgeExit(tabId);
   applyBridgeStatePatch(mapBridgeStateToWorkspace(snapshot, undefined));
+  if (sessionBefore !== null) announceBridgeRestart(tabId, sessionBefore);
   // Opencode-style workspace greeting: absolute root visible at boot so the
   // user knows exactly where the agent operates before the first message.
   const root =

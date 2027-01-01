@@ -235,7 +235,7 @@ def test_login_records_the_default_site(xdg, monkeypatch):
     from r4._cli import login
 
     _quiet_login(monkeypatch)
-    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda _profile: login.VERIFIED)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda *_args: login.VERIFIED)
     store = _sources(("a", A_URL, None), ("b", B_URL, None), active="a")
 
     code, _ = _login(monkeypatch, "--api-key-stdin", "--gateway-url", B_URL, stdin="B-KEY")
@@ -297,8 +297,8 @@ def test_site_less_logins_use_the_server_site_name(xdg, monkeypatch):
     from r4.config import ProfileConfigStore
 
     _quiet_login(monkeypatch)
-    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda profile: login.VERIFIED)
-    monkeypatch.setattr(login, "_sync_projects_from_server", lambda profile: None)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda *_args: login.VERIFIED)
+    monkeypatch.setattr(login, "_sync_projects_from_server", lambda *_args: None)
     sites = {A_URL: "Site / One", B_URL: "Site / Two"}
 
     class _SiteClient:
@@ -801,14 +801,19 @@ def test_the_login_homes_zmq_session_registers_at_home_with_the_login(bound_to_b
     """While the process is bound to b, a transport for a registers at a."""
     from r4.config import get_config
     from r4.source import get_source_store
-    from r4.source_context import config_for_source, transport_session_fields
+    from r4.source_context import (
+        config_for_source,
+        sent_credential,
+        transport_session_fields,
+    )
+    from r4.umrs_transport import UMRSTransport, UMRSTransportConfig
 
     home = config_for_source(get_source_store().get("a"), get_config())
-    assert transport_session_fields(home) == {
-        "session_bound": True,
-        "session_gateway_url": A_URL,
-        "session_credential": A_KEY,
-    }
+    fields = transport_session_fields(home)
+    transport = UMRSTransport(UMRSTransportConfig(**fields))
+    assert fields["session_bound"] is True  # its session file is its own
+    assert transport._resolve_session_base_url() == A_URL
+    assert sent_credential(fields["session_config"]) == A_KEY
 
 
 def test_an_unknown_home_says_how_to_record_it(xdg, monkeypatch):

@@ -10,6 +10,10 @@
 export type SessionMode = 'ask' | 'plan' | 'agent';
 
 export type OutboundMessage =
+  /** Open one of this extension's settings in the Settings editor. */
+  | { type: 'openSetting'; key: string }
+  /** Edit the complete composer draft in a native untitled editor. */
+  | { type: 'openExternalEditor'; requestId: number; text: string; sessionId?: string }
   // ADR-103 VP-2 (bridge backend): answers to the inline cards.
   | { type: 'approvalDecision'; id: string | number; decision: ApprovalDecision }
   | { type: 'askUserAnswer'; id: string | number; answer: string | null }
@@ -145,13 +149,17 @@ export type InboundEvent =
       running: string[];
     }
   // Inventory
-  | { type: 'inventory'; endpoints: EndpointOption[]; connected: boolean }
+  | { type: 'inventory'; endpoints: EndpointOption[]; connected: boolean; platform?: string; reauth?: number }
   // Session selection
   | {
       type: 'sessionSelected';
       session: SessionSummary;
       fresh: boolean;
       messages: AgentSessionMessage[];
+      /** R4 restarted and could not reopen session `from`: this new session
+       *  takes its place. The view keeps the earlier conversation readable
+       *  and puts an unanswered prompt back in the composer. */
+      replaced?: { from: string; lostPrompt?: string };
     }
   // Session state (running/idle/error)
   | { type: 'sessionState'; sessionId: string; state: 'running' | 'idle' | 'error' }
@@ -233,6 +241,8 @@ export type InboundEvent =
   | { type: 'citationEvent'; sessionId: string; citations: CitationPayload[] }
   // Interaction mode change (ask | plan | agent)
   | { type: 'modeChanged'; sessionId: string; mode: string }
+  // Server permission mode; empty or unrecognized values render as unknown.
+  | { type: 'permissionModeChanged'; sessionId: string; mode: string }
   // Shell streaming — per-line output chunks from a shell_exec running the
   // streaming executor (W5c). flow via shell_streaming → acp → agent-view.
   | { type: 'shellStream'; sessionId: string; streamId: string; chunk: string }
@@ -254,8 +264,8 @@ export type InboundEvent =
   | { type: 'workflowDescribe'; workflowName: string; describe?: WorkflowDescribe; error?: string }
   // Science catalogue search results for the Knowledge panel card
   | { type: 'catalogState'; query: string; payload?: { project_id?: string; query?: string; results?: CatalogSearchHit[]; total?: number }; error?: string }
-  // System tab snapshot (skills + MCP + slash catalog); skillsOnly = partial update
-  | { type: 'systemState'; skills: SkillEntry[]; sessionBound?: boolean; skillsSessionId?: string; commands?: CommandEntry[]; mcpServers?: MCPServerInfo[]; mcpTools?: MCPToolInfo[]; errors?: Record<string, string>; skillsOnly?: boolean }
+  // System tab snapshot (overview + skills + MCP + slash catalog); skillsOnly = partial update
+  | { type: 'systemState'; skills: SkillEntry[]; sessionBound?: boolean; skillsSessionId?: string; commands?: CommandEntry[]; mcpServers?: MCPServerInfo[]; mcpTools?: MCPToolInfo[]; logs?: SessionLogEvent[]; overview?: SystemOverview; errors?: Record<string, string>; skillsOnly?: boolean }
   // Ingest telemetry after a knowledge/import call
   | { type: 'knowledgeIngested'; result: Record<string, unknown> }
   // File chips returned by the extension host's file-picker
@@ -295,11 +305,19 @@ export type InboundEvent =
   | ({ type: 'approvalRequest'; sessionId: string } & ApprovalAsk)
   | { type: 'approvalResolved'; sessionId: string; id: string | number; decision: string }
   | { type: 'askUserRequest'; sessionId: string; id: string | number; question: string; options: string[] }
-  | { type: 'askUserResolved'; sessionId: string; id: string | number }
-  | { type: 'planConfirm'; sessionId: string; request: string }
+  /** `outcome`: how the user closed it (absent: a Stop or the server closed it). */
+  | { type: 'askUserResolved'; sessionId: string; id: string | number; outcome?: 'answered' | 'declined'; answer?: string }
+  /** `plan`: the text of the plan (the reply that proposed it); `request`: what the user asked for. */
+  | { type: 'planConfirm'; sessionId: string; request: string; plan?: string; earlier?: string[] }
+  /** The plan card is answered (`action`) or the plan is no longer waiting (no `action`). */
+  | { type: 'planResolved'; sessionId: string; action?: PlanAction }
   /** A turn refused before it ran (session_conflict, stage before_turn):
    *  its text goes back into the composer. */
-  | { type: 'restoreDraft'; sessionId: string; text: string; force?: boolean }
+  | { type: 'restoreDraft'; sessionId?: string; text: string; force?: boolean }
+  /** Native editor save returns text; closing without saving cancels. */
+  | { type: 'externalEditorResult'; requestId: number; sessionId?: string; text?: string; cancelled?: boolean; error?: string }
+  /** R4: Focus Agent / Cmd+Escape: put the caret in the composer. */
+  | { type: 'focusComposer' }
   // VP-2b (bridge backend): queue, !cmd cells, turn ids, citations, changed files, plan.
   | { type: 'queueState'; sessionId: string; items: string[] }
   | { type: 'shellStarted'; sessionId: string; id: string; echo: string }
@@ -333,7 +351,14 @@ export type InboundEvent =
   | { type: 'sessionFilterState'; filter: SessionFilterState }
   /** The agent view's backend (the bridge queues messages typed during a turn). */
   | { type: 'backendInfo'; backend: string }
-  | { type: 'error'; message: string; sessionId?: string };
+  | { type: 'projectFailed'; action: 'create' | 'switch'; projectId: string; message: string }
+  /** `turn`: the session's turn failed (the transcript marks it and offers the next step).
+   * `retry: false`: sending the last message again is not that step (a plan's run failed: its card is back). */
+  /** A pane's request failed (Studio, System, Knowledge): shown in the pane. */
+  | { type: 'paneError'; pane: 'studio' | 'system' | 'knowledge'; message: string; notHere?: boolean; action?: boolean }
+  /** "R4: Show Help" from the Command Palette. */
+  | { type: 'showHelp' }
+  | { type: 'error'; message: string; sessionId?: string; turn?: boolean; retry?: boolean };
 
 /** The Sessions filters sent to the server (VP-3a). */
 export interface SessionFilterState {
@@ -453,6 +478,7 @@ export type MgmtCardKind =
   | 'wf-show'
   | 'wf-run'
   | 'wf-results'
+  | 'wf-export'
   | 'loop-list'
   | 'loop-status'
   | 'session-view'
@@ -468,6 +494,8 @@ export interface MgmtCardMessage {
   status: 'pending' | 'ok' | 'error';
   error?: string;
   at: string;
+  /** The transcript row the card was asked after (its id; 0 = before any). */
+  after?: number;
 }
 
 /** Descriptor for the query → (method, params, card) mapping that the
@@ -516,6 +544,14 @@ export interface WfRunDetail {
   step_results?: Record<string, WfRunStep> | WfRunStep[];
   attempts?: WfRunStep[];
   [key: string]: unknown;
+}
+
+export interface WfExportResponse {
+  ok?: boolean;
+  workflow_name?: string;
+  path?: string;
+  files?: number | null;
+  excluded?: number | null;
 }
 
 export interface LoopListResponse {
@@ -832,6 +868,81 @@ export interface MCPToolInfo {
   description?: string;
   server?: string;
   input_schema?: Record<string, unknown>;
+}
+
+/** One persisted session event, in the companion's oldest-first order. */
+export interface SessionLogEvent {
+  id?: number;
+  session_id?: string;
+  event_type?: string;
+  timestamp?: string;
+  message?: string;
+  data?: Record<string, unknown>;
+  tool_name?: string | null;
+  tool_status?: string | null;
+  tool_duration_ms?: number | null;
+  [key: string]: unknown;
+}
+
+/** Read-only backend dashboard returned by the companion bridge. */
+export interface SystemOverview {
+  dashboard?: {
+    model?: string;
+    mode?: string;
+    approval?: string;
+    secure?: boolean;
+    profile?: string;
+    project?: string;
+    gateway?: string;
+    readiness?: {
+      ready?: boolean;
+      error?: string;
+      [key: string]: unknown;
+    };
+    jobs?: SystemOverviewJob[];
+    endpoints?: SystemOverviewEndpoint[];
+    errors?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  state?: {
+    session?: {
+      id?: string;
+      name?: string;
+      model?: string | null;
+      interaction_mode?: string;
+      permission_mode?: string;
+      [key: string]: unknown;
+    };
+    config?: {
+      profile?: string;
+      project_id?: string | null;
+      source_name?: string;
+      [key: string]: unknown;
+    };
+    total_messages?: number;
+    message_window?: number;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface SystemOverviewJob {
+  id?: string;
+  name?: string;
+  status?: string;
+  type?: string;
+  kind?: string;
+  error?: string;
+  [key: string]: unknown;
+}
+
+export interface SystemOverviewEndpoint {
+  id?: string;
+  status?: string;
+  model?: string;
+  backend?: string;
+  location?: string;
+  [key: string]: unknown;
 }
 
 export interface WorkflowStepSnapshot {

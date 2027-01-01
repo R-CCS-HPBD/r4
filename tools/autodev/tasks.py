@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .config import Config
+from .config import Config, Limits
 
 LABEL = "autodev"
 READY = "autodev:ready"
@@ -28,13 +28,22 @@ CI_OK = "autodev:ci-ok"
 #: A blocked task that cannot pass as written: the planning agent is asked
 #: to write it again (ADR-126 D-17).
 REWRITE = "autodev:rewrite"
+#: Measured graph escape, and terminal state after two turns could not replace it.
+GRAPH = "autodev:graph-replan"
+GRAPH_HOLD = "autodev:graph-hold"
+#: Complete replacement whose old targets closed; activation can retry safely.
+ACTIVATE = "autodev:activate"
 ALL_LABELS = (
     LABEL, READY, RUNNING, IN_PR, BLOCKED, PRIORITY, HOLD, STATUS, REPORT, CI_OK, REWRITE,
+    GRAPH, GRAPH_HOLD, ACTIVATE,
 )  # fmt: skip
 
 START_MARK = "<!-- autodev:start"
 RESULT_MARK = "<!-- autodev:result"
 NOTE_MARK = "<!-- autodev:note"
+#: A graph that failed in execution must be replaced by the planner, not retried
+#: unchanged when two planning turns declined to provide a replacement.
+GRAPH_REPLAN = f"{NOTE_MARK} graph-replan"
 INFRA = "infra"
 
 _BLOCK_RE = re.compile(r"```autodev[ \t]*\n(.*?)```", re.DOTALL)
@@ -58,6 +67,17 @@ class Task:
     #: Tasks that must be finished (their issues closed) before this one
     #: starts: ``after: 12, 15`` in the settings block.
     after: tuple[int, ...] = ()
+    #: The planner's estimate of the changed lines (``lines: 120``); 0: none.
+    lines: int = 0
+    #: The implementation lane the planner assigned (server, contracts, ...).
+    owner: str = ""
+    #: The task this one is written again from, or is a piece of; 0: none.
+    replaces: int = 0
+    #: All replaced ancestors, including the root; durable across generations.
+    roots: tuple[int, ...] = ()
+
+    def ancestry(self) -> tuple[int, ...]:
+        return self.roots or ((self.replaces,) if self.replaces else ())
 
     def slug(self) -> str:
         words = re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
@@ -97,6 +117,14 @@ def _fields(body: str) -> dict[str, str]:
     return {pair[0].strip().lower(): pair[1].strip() for pair in pairs if len(pair) == 2}
 
 
+def _whole_number(text: str) -> int:
+    return int(text) if text.isascii() and text.isdigit() else 0
+
+
+def _number_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(found) for found in re.findall(r"\d+", text))
+
+
 def from_issue(issue: dict[str, Any], default_repo: str) -> Task:
     body = str(issue.get("body") or "")
     block = _fields(body)
@@ -107,7 +135,11 @@ def from_issue(issue: dict[str, Any], default_repo: str) -> Task:
         body=_BLOCK_RE.sub("", body).strip(),
         validate=block.get("validate", ""),
         scope=scope_of(body),
-        after=tuple(int(found) for found in re.findall(r"\d+", block.get("after", ""))),
+        after=_number_tuple(block.get("after", "")),
+        lines=_whole_number(block.get("lines", "")),
+        owner=block.get("owner", ""),
+        replaces=_whole_number(block.get("replaces", "")),
+        roots=_number_tuple(block.get("roots", "")),
         author=str((issue.get("author") or {}).get("login") or ""),
         labels=frozenset(str(label.get("name")) for label in issue.get("labels") or []),
     )
@@ -223,6 +255,11 @@ def outcomes(comments: list[dict[str, Any]]) -> list[str]:
 #: How the reviewing agent starts the finding that a task cannot be met
 #: (prompts/reviewer.md).
 CONTRADICTION = "The task contradicts itself:"
+#: How it starts the finding that the code already did what the task asks, or
+#: that what the task names does not exist. 2026-12-25: #4510 was merged with
+#: a branch that repeated a call the code already made; its test counted that
+#: call, its check passed, and the review read the change, not the claim.
+PREMISE = "The task's premise is false:"
 
 #: The two ends of a task whose check and whose reviewer want opposite things.
 _TUG = {"validation_failed", "review_rejected"}
@@ -244,6 +281,19 @@ def failed_tests(output: str) -> tuple[str, ...]:
     return tuple(sorted(set(_FAILED_TEST_RE.findall(output))))
 
 
+def _text_at_fault(feedback: str) -> bool:
+    return CONTRADICTION in feedback or PREMISE in feedback
+
+
+def false_premise(comments: list[dict[str, Any]]) -> bool:
+    """True when the task's own text is the fault: its last attempt found
+    nothing to change, or its reviewer a contradiction. Another attempt on
+    the same text ends the same way."""
+    said = _text_at_fault(last_feedback(comments))
+    ended = outcomes(comments)[-1:]
+    return ended == ["no_change"] or (ended == ["review_rejected"] and said)
+
+
 def stuck_tests(comments: list[dict[str, Any]]) -> tuple[str, ...]:
     """The tests the last two counted attempts both failed on; () unless they
     are the same ones. The same kind of failure is not enough: after two
@@ -258,14 +308,24 @@ def stuck_tests(comments: list[dict[str, Any]]) -> tuple[str, ...]:
     return now if now == before else ()
 
 
+def _reviewer_said(ended: list[str], feedback: str) -> str:
+    """What the last review found wrong with the task's own text."""
+    if ended[-1:] != ["review_rejected"]:
+        return ""
+    if CONTRADICTION in feedback:
+        return "its reviewer found that its text forbids what its check needs"
+    return "its reviewer found that its premise does not hold" if PREMISE in feedback else ""
+
+
 def unwinnable(comments: list[dict[str, Any]]) -> str:
     """Why more attempts on the task as written are wasted; "" when they are
     not. 2026-12-16: four such tasks took 32 of 78 attempts. One named a
     class that does not exist (ten attempts changed nothing); two had a check
     that passed only with a change the reviewer had to refuse."""
     ended = outcomes(comments)
-    if ended[-1:] == ["review_rejected"] and CONTRADICTION in last_feedback(comments):
-        return "its reviewer found that its text forbids what its check needs"
+    said = _reviewer_said(ended, last_feedback(comments))
+    if said:
+        return said
     if ended[-1:] == ["no_change"]:
         return "the last attempt changed nothing: its premise does not hold"
     if _too_large(ended):
@@ -277,6 +337,68 @@ def unwinnable(comments: list[dict[str, Any]]) -> str:
     if len(last) == 4 and set(last) == _TUG and turns:
         return "its check failed and its reviewer refused, in turn, twice: both cannot be met"
     return ""
+
+
+#: Failed attempts after which a task whose change never passed its own check is
+#: split instead of tried again (2026-12-25; it was three, whatever failed).
+SPLIT_AFTER = 5
+#: Outcomes of a change that did pass its task's check. What is left is a list
+#: of findings, and the change is kept: the next attempt has only those to do.
+#: Up to 2026-12-25, of 39 tasks whose third attempt ended so 35 were published
+#: by a later one, and of the other 72 tasks with a fourth attempt 62.
+_FINDINGS = {"review_rejected", "gate_failed", "commit_refused"}
+
+
+def size_note(lines: int, files: int) -> str:
+    return f"- The whole change so far: {lines} lines in {files} file(s)."
+
+
+_WHOLE_RE = re.compile(r"^- The whole change so far: (\d+) lines in \d+ file\(s\)\.$", re.MULTILINE)
+
+
+def _beyond_graph_budget(task: Task, comments: list[dict[str, Any]], limits: Limits) -> int:
+    """The change size when it escaped the graph's bounds, otherwise zero."""
+    results = _counted(comments)
+    found = _WHOLE_RE.search(results[-1]) if results else None
+    whole = int(found.group(1)) if found else 0
+    absolute = limits.rescue_diff_lines > 0 and whole >= limits.rescue_diff_lines
+    factor = limits.rescue_growth_factor > 0 and whole >= limits.rescue_growth_factor * task.lines
+    return whole if whole and (absolute or (task.lines > 0 and factor)) else 0
+
+
+def _graph_escape(
+    task: Task, comments: list[dict[str, Any]], ended: list[str], limits: Limits
+) -> str:
+    if ended[-1:] == ["exhausted"]:
+        return "the attempt exhausted its turn: the work graph needs smaller nodes"
+    over = _beyond_graph_budget(task, comments, limits)
+    if ended[-1:] == ["review_rejected"] and over:
+        return f"review rejected an overgrown change of {over} lines: rebuild its work graph"
+    return ""
+
+
+def to_split(task: Task, comments: list[dict[str, Any]], limits: Limits | None = None) -> str:
+    """Measured evidence that the planner must rebuild the node and its edges.
+
+    Small review fixes continue on their kept change. A replacement step is not
+    split again, nor is a published PR's fix. A trailing infrastructure turn is
+    a free retry, never graph evidence (ADR-140).
+    """
+    ended = outcomes(comments)
+    if task.replaces or last_outcome(comments) == INFRA or "published" in ended:
+        return ""
+    escaped = _graph_escape(task, comments, ended, limits or Limits())
+    if escaped:
+        return escaped
+    if ended[-1:] and ended[-1] in _FINDINGS:
+        return ""
+    if len(ended) >= SPLIT_AFTER:
+        return f"{len(ended)} attempts did not pass: it needs smaller steps"
+    return ""
+
+
+def graph_replan_pending(comments: list[dict[str, Any]]) -> bool:
+    return bool(_own(comments, GRAPH_REPLAN))
 
 
 def _too_large(ended: list[str]) -> bool:
@@ -311,15 +433,130 @@ def last_pr_url(comments: list[dict[str, Any]]) -> str:
     return ""
 
 
+#: How much of a stopped task a later turn is shown: of its last result and
+#: of what people wrote, and of its kept change.
+RECORD_TEXT, RECORD_DIFF = 4_000, 10_000
+#: The worker of one step reads one record: more of the change fits.
+RECORD_DIFF_ONE = 40_000
+
+
+_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+
+
+def _open_fence(text: str) -> str:
+    """The fence a code block of ``text`` was opened with and not closed; ""
+    when none is open. A fence closes with its own character, at least as long."""
+    opened = ""
+    for line in text.splitlines():
+        found = _FENCE_RE.match(line)
+        if not found:
+            continue
+        mark = found.group(1)
+        if not opened:
+            opened = mark
+        elif mark[0] == opened[0] and len(mark) >= len(opened) and line.strip() == mark:
+            opened = ""
+    return opened
+
+
+def cut(text: str, limit: int) -> str:
+    """``text`` within ``limit`` characters; a cut one says so, ends at a line
+    and closes the code block it was cut in: what follows it in a turn's text
+    must not read as part of that block."""
+    if len(text) <= limit:
+        return text
+    kept = text[:limit].rpartition("\n")[0] or text[:limit]
+    opened = _open_fence(kept)
+    return f"{kept.rstrip()}\n{opened}\n[cut here]" if opened else f"{kept.rstrip()}\n[cut here]"
+
+
+def _result_digest(result: str) -> str:
+    """A result with its findings whole: they are its last fenced block, and
+    the list of changed files before them can be thousands of characters
+    (2026-12-29, #5096: 308 files)."""
+    head, fence, findings = result.partition("\n```\n")
+    return cut(head, RECORD_TEXT // 3) + (f"{fence}{cut(findings, RECORD_TEXT)}" if fence else "")
+
+
+def _stop_notes(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The comments from the last counted result on: the notes of this stop,
+    not those of an earlier one whose change was dropped since."""
+    last = max(
+        (
+            index
+            for index, item in enumerate(comments)
+            if item.get("viewerDidAuthor") and str(item.get("body") or "").startswith(RESULT_MARK)
+        ),
+        default=0,
+    )
+    return comments[last:]
+
+
+def _last_note(comments: list[dict[str, Any]], kind: str) -> str:
+    found = _own(_stop_notes(comments), f"{NOTE_MARK} {kind}")
+    return found[-1].split("-->", 1)[-1].strip() if found else ""
+
+
+_DIFF_FILE_RE = re.compile(r"^diff --git a/(\S+) ", re.M)
+
+
+def _change_digest(note: str, limit: int) -> str:
+    """The kept change within ``limit`` characters. A cut one names every
+    file of the whole change first: the change of a task that is cut into
+    steps is a large one, and a step may be about its last file."""
+    if len(note) <= limit:
+        return note
+    names = ", ".join(f"`{name}`" for name in dict.fromkeys(_DIFF_FILE_RE.findall(note)))
+    listed = f"Files of the whole change, of which only the first part follows: {names}\n\n"
+    return (listed if names else "") + cut(note, limit)
+
+
+def record(comments: list[dict[str, Any]], cfg: Config, diff: int = RECORD_DIFF) -> str:
+    """What a stopped task's issue holds for the turn that writes it again or
+    takes over one of its steps: its last result, why it was stopped, what a
+    person wrote, the change so far (``diff`` characters of it). The line
+    reads it and puts it into the turn's text: a turn runs in the sandbox,
+    which has no GitHub login (2026-12-29: every ``gh issue view`` of a
+    planning turn ended with "gh auth login", and tasks were written again
+    without their reviews)."""
+    parts = (
+        ("Its last attempt", _result_digest(last_feedback(comments))),
+        ("Why it was stopped", _last_note(comments, "blocked")),
+        (
+            "What a person wrote on it",
+            cut("\n\n".join(maintainer_notes(comments, cfg)[-3:]), RECORD_TEXT),
+        ),
+        ("Its change so far", _change_digest(_last_note(comments, "kept-work"), diff)),
+    )
+    return "\n\n".join(f"**{name}:**\n\n{text}" for name, text in parts if text)
+
+
 def maintainer_notes(comments: list[dict[str, Any]], cfg: Config) -> list[str]:
     """Comments a trusted person wrote on the issue: guidance for the worker."""
     notes = []
     for item in comments:
         body = str(item.get("body") or "").strip()
         login = str((item.get("author") or {}).get("login") or "")
-        if body and login in cfg.trusted_authors and "<!-- autodev:" not in body:
+        if body and login in cfg.trusted_authors and not _line_wrote(body):
             notes.append(body)
     return notes
+
+
+#: How the line's comments without a mark begin (it closes an issue with
+#: one). The line and its maintainer may share a GitHub login: found
+#: 2026-12-29, when "Closed: its premise does not hold" was a maintainer note.
+_LINE_SAYS = (
+    "Closed: its premise does not hold",
+    "Done: merged with ",
+    "Merged: ",
+    "Superseded by #",
+    "Written again as ",
+    "The line published a pull request again.",
+)
+
+
+def _line_wrote(body: str) -> bool:
+    return "<!-- autodev:" in body or body.startswith(_LINE_SAYS)
 
 
 def by_priority(tasks: list[Task]) -> list[Task]:

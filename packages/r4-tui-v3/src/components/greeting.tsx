@@ -8,12 +8,29 @@
  * discovery surface (the canonical command index stays the palette).
  */
 
-import { Show } from "solid-js";
-import { workspace, activeTab } from "../stores";
+import { For, Show } from "solid-js";
+import { activeTab, workspace } from "../stores";
 import { palette } from "../themes";
+import { SIGNED_OUT_STEP, firstSteps, greetingRows } from "../lib/first-steps";
+import { isOfflineBackend } from "../lib/console-mode";
+import { isSignedOut } from "../lib/identity-words";
+import { useTerminalDims } from "../lib/terminal-dims";
+
+const HEAD = "First steps: ";
+/** Cells beside the head row: the chat frame, its padding and the scrollbar. */
+const HEAD_CHROME = 5;
 
 export function GreetingPanel() {
-  const show = () => activeTab().chatMessages.length <= 1;
+  // Until the first message is sent. It used to hide as soon as any second
+  // row existed, and a live console always has one ("workspace ready"), so
+  // only the demo start showed first steps (tui-classic-rubric-14).
+  const show = () => !activeTab().chatMessages.some((m) => m.role === "user");
+  const dims = useTerminalDims();
+  // The head is one row: it takes the wording that fits it (it was cut
+  // after "(demo: no" at 60 columns).
+  const headRoom = () => dims().width - HEAD_CHROME - HEAD.length;
+  // The demo adapter gets the steps that work on sample data.
+  const demo = () => workspace.demoMode || isOfflineBackend();
   return (
     <Show when={show()}>
       <box
@@ -24,15 +41,16 @@ export function GreetingPanel() {
         paddingLeft={1}
         overflow="hidden"
       >
-        <box height={1} overflow="hidden">
-          <text fg={palette.accent}>welcome to r4 console</text>
+        <box height={1} overflow="hidden" marginBottom={1}>
+          <text fg={palette.accent}>{HEAD}{firstSteps(demo(), headRoom())[0]}</text>
         </box>
-        <box height={1} overflow="hidden" marginTop={1}>
-          <text fg={palette.fgDim}>· type anything to chat — /help (F12) · /tour for a guided run</text>
-        </box>
-        <box height={1} overflow="hidden">
-          <text fg={palette.fgDim}>· Ctrl+P command palette — verbs/chords live there</text>
-        </box>
+        <For each={greetingRows(isSignedOut(activeTab().identityCredential), demo())}>
+          {(row) => (
+            <box width="100%" overflow="hidden">
+              <text fg={row === SIGNED_OUT_STEP ? palette.statusWarn : palette.fgDim}>{row}</text>
+            </box>
+          )}
+        </For>
       </box>
     </Show>
   );

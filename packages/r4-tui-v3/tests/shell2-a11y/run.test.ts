@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import { openAsks } from "../../../r4-console-core/src/view/index";
 import { Log } from "../../../r4-console-core/tests/render/fixtures";
-import { NOTHING_TO_STOP, OUTCOME_NOTES, PlainSession, asksOpen, bridgeDownUnsent, runPlain } from "../../src/shell2/plain/run";
+import { NOTHING_TO_STOP, OFFLINE_UNSENT, OUTCOME_NOTES, PlainSession, asksOpen, bridgeDownUnsent, runPlain } from "../../src/shell2/plain/run";
 
 import { DEFAULT_A11Y } from "../../src/shell2/settings/types";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
@@ -138,7 +138,10 @@ describe("plain mode (ux-s7-02, -03, -04, -06 together)", () => {
     const h = harness(null);
     await h.runtime.start();
     h.session.line("hello");
-    expect(h.text()).toContain(OUTCOME_NOTES.refused);
+    // 2026-12-30 (rubric-12, D3): why, and what to do; one word, `offline`.
+    expect(h.text()).toContain(OFFLINE_UNSENT);
+    expect(OFFLINE_UNSENT).toContain("start r4 again with a backend");
+    expect(h.text()).not.toContain("bridge");
   });
 
   test("runPlain: input that ends on an idle session exits 0, the bridge shut down", async () => {

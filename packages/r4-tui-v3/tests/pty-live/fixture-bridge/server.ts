@@ -18,8 +18,15 @@ import { appendFileSync } from "node:fs";
 import { emitCost, runRichStep, type StepHost } from "./rich-steps";
 import { scriptFor, slashReply, type SlashLine, type TurnScript, type TurnStep } from "./turns";
 import { emit, emitEvent, noteInbound, nowIso, SESSION_ID, sleep, WORKSPACE_ROOT } from "./wire-out";
-import { pageHandlers } from "./pages";
+import { PAGES, pageHandlers } from "./pages";
+import { snapshotIdentity } from "./ux-shell2-identity";
+import { sessionJobHandlers } from "./ux-shell2-session-job";
+import { RESEARCH, RESEARCH_PROJECT, researchHandlers } from "./research";
+import { RUN_HANDLERS, runsDetail } from "./runs";
+import { pageMoreHandlers } from "./pages-parity";
+import { knowledgeHandlers } from "./knowledge";
 import { richDetail, richPackage, WORK_HANDLERS } from "./work";
+import { TEAMS_HANDLERS } from "./teams";
 import { servingExtra } from "./serving";
 import {
   INVENTORY,
@@ -150,6 +157,7 @@ const session = {
   web: { ...UNCHOSEN } as WebAccessChoice,
   sandboxMode: "off" as "off" | "on",
   sandboxSource: "default_off",
+  effort: null as string | null,
 };
 
 /** sandbox_bridge.sandbox_state of the fixture's local session. */
@@ -294,6 +302,28 @@ function sessionBlock(): SnapshotSession {
     venue_runtime: venueRuntime(),
     ...(WEB ? { web_access: { ...session.web } } : {}),
     ...(SANDBOX ? { sandbox: sandboxState() } : {}),
+    reasoning_effort: session.effort ?? "",
+  };
+}
+
+const FIXTURE_EFFORTS = ["low", "high"];
+
+/** effort_bridge.set_reasoning_effort for a model whose catalog lists two levels. */
+function setReasoningEffort(params: Json): RpcResult<"set_reasoning_effort"> {
+  const read = !("effort" in params);
+  const word = String(params.effort ?? "");
+  if (!read && !["default", "unset", ...FIXTURE_EFFORTS].includes(word)) {
+    throw new Error(`fixture-model accepts reasoning effort ${FIXTURE_EFFORTS.join(", ")}; not '${word}'.`);
+  }
+  if (!read) session.effort = word === "unset" ? null : word === "default" ? "" : word;
+  const whose = session.effort === null ? "nothing set for this session" : "this session";
+  return {
+    effort: session.effort ?? "",
+    asked: session.effort,
+    model: "fixture-model",
+    message: `effort: ${session.effort || "none sent"} to fixture-model (${whose})`,
+    ...(read ? { levels: FIXTURE_EFFORTS, levels_listed: true } : {}),
+    state: snapshot(),
   };
 }
 
@@ -325,11 +355,16 @@ const EMPTY_USAGE: RpcResult<"get_state">["usage"] = {
   },
 };
 
+function fixtureProject(): string {
+  if (RESEARCH) return RESEARCH_PROJECT;
+  return INVENTORY ? inventoryProject() : "";
+}
+
 /** CompanionBridgeServer.snapshot, typed by the bridge contract. */
 function snapshot(): RpcResult<"get_state"> {
   return {
     session: sessionBlock(),
-    config: { profile: "fixture", gateway_url: "", project_id: INVENTORY ? inventoryProject() : "", source_name: "fixture", username: "", credential: CREDENTIAL },
+    config: { profile: "fixture", gateway_url: "", project_id: fixtureProject(), source_name: "fixture", ...snapshotIdentity(CREDENTIAL) },
     total_messages: session.messages.length,
     message_window: 200,
     messages: session.messages.map(messageRow),
@@ -700,6 +735,12 @@ function queueClear(): RpcResult<"session.queue_clear"> {
 
 /** list_slash_commands rows for the companion-only commands slashReply answers (registry text). */
 const SLASH_CATALOG = [
+  {
+    name: "effort",
+    help: "Show or set the model's reasoning effort: /effort [LEVEL|default|unset]",
+    category: "model",
+    takesArgs: true,
+  },
   { name: "export", help: "Preview markdown or save: /export [path.md]", category: "export", takesArgs: true },
   {
     name: "artifact",
@@ -807,6 +848,10 @@ function workflowDetail(params: Json): RpcResult<"workflow.detail"> {
   if (inventory) return inventory;
   const rich = richDetail(params);
   if (rich) return rich;
+  // R4_PTY_FIXTURE_RUNS=1 only (lane runs, 2026-12-24; runs.ts): the richer
+  // record of this run, a run at a manual gate and a failed one.
+  const runs = runsDetail(params);
+  if (runs) return runs as RpcResult<"workflow.detail">;
   const id = String(params.execution_id ?? "");
   if (id !== FX_EXECUTION_ID) throw new Error(`workflow.not_found: execution ${id} not found`);
   return {
@@ -896,7 +941,11 @@ function venueDecide(params: Json): RpcResult<"session.venue_decide"> {
 
 const HANDLERS: Record<string, (params: Json) => unknown> = {
   ...EMPTY_READS,
+  // Lane runs (2026-12-24): a run's traces, log, results, gate and stop.
+  ...RUN_HANDLERS,
   ...WORK_HANDLERS,
+  // 2026-12-24 (lane teams): R4_PTY_FIXTURE_TEAMS=1 only; empty otherwise.
+  ...TEAMS_HANDLERS,
   ...inventoryHandlers(),
   initialize,
   "session.web_access_get": (): RpcResult<"session.web_access_get"> => ({
@@ -933,17 +982,29 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
   "session.queue_pop": queuePop,
   "session.queue_clear": queueClear,
   set_model: () => snapshot(),
+  set_reasoning_effort: setReasoningEffort,
   // Lane UX-S6a: the pages' reads, only with R4_PTY_FIXTURE_PAGES=1.
   ...pageHandlers(snapshot, {
     currentProject: INVENTORY ? inventoryProject : undefined,
     switchProject: INVENTORY ? selectInventoryProject : undefined,
     afterGetState: INVENTORY ? releaseInventoryAlpha : undefined,
   }),
+  // 2026-12-24 (parity wave, lane pages): only with R4_PTY_FIXTURE_PAGES_MORE=1.
+  ...pageMoreHandlers(snapshot, (params) => dispatchSlash(params)),
+  // Lane knowledge, 2026-12-24: Changes, the catalog, Knowledge, the
+  // Library's actions; with the pages' switch only (`knowledge.ts`).
+  ...knowledgeHandlers(PAGES),
+  // Lane research, 2026-12-25: with R4_PTY_FIXTURE_RESEARCH=1 (`research.ts`).
+  ...researchHandlers(RESEARCH),
   shutdown: () => {
     setTimeout(() => process.exit(0), 20);
     return {};
   },
 };
+
+// UX review 2026-12-30 (persona-12): with R4_PTY_FIXTURE_SESSION_JOB=1 the
+// session's job can be read, has a log and stops (`ux-shell2-session-job.ts`).
+Object.assign(HANDLERS, sessionJobHandlers(HANDLERS.get_job));
 
 async function answer(request: Json): Promise<void> {
   const id = request.id;

@@ -51,9 +51,15 @@ export type Command =
   /** Ask the owner for a `session.snapshot` (after a gap in seq). Over SSE
    * this reopens the stream without a resume id (no POST). */
   | { kind: "session.resync"; sid: string }
+  /** Archive the session after the bridge acknowledges the request. */
+  | { kind: "session.archive"; sid: string }
   /** Start (or wake) the session's venue. A hosted session made by
    * `session.create` runs nothing until this; `r4 web` answers it at once. */
   | { kind: "venue.start"; sid: string }
+  /** Pause the session's venue without ending the session. */
+  | { kind: "venue.pause"; sid: string }
+  /** Resume the session's paused venue. */
+  | { kind: "venue.resume"; sid: string }
   /** Start a new session; `title` goes out as the route's `name`. */
   | { kind: "session.create"; project?: string; title?: string };
 
@@ -290,10 +296,15 @@ export interface RowView {
 
 // ── Ask card (model/ask-card.ts) ────────────────────────────────────────────
 
-/** `choose`: the numbered options. `note`: a one-line text (a note for the
- * option `pending`, or a free answer when `pending` is undefined).
- * `confirm`: "reject? enter confirms" (Escape never rejects by itself). */
+/** `choose`: the numbered options. `note`: a text field under the options
+ * (a note for the option `pending`; without `pending` a free answer, or,
+ * for an Ask with options, a note whose answer is not marked yet). `confirm`: refuse or dismiss, asked once (Escape never
+ * rejects by itself). */
 export type AskStage = "choose" | "note" | "confirm";
+
+/** No option has been chosen yet. NaN also makes the core's `askOptions`
+ * renderer leave every option unselected instead of clamping to option 0. */
+export const NO_SELECTION = Number.NaN;
 
 /** The card's own state; plain data, never mutated. */
 export interface AskCardState {
@@ -301,12 +312,19 @@ export interface AskCardState {
    * `askCardFor`. */
   askId: string;
   stage: AskStage;
-  /** Index from 0 of the highlighted option. */
+  /** Index from 0 of the marked option: the one Enter sends; `NO_SELECTION`
+   * until the user marks one. */
   selected: number;
   /** `note` stage: the id of the option the note goes with. */
   pending?: string;
-  /** Text typed in the `note` stage. */
+  /** Text of the note field. */
   note: string;
+  /** A key before this time (epoch milliseconds) is not an answer: the
+   * card appeared ASK_GUARD_MS earlier, or a burst of keys that began
+   * inside the guard is still going on. */
+  guardUntil: number;
+  /** One line the card shows after a key that did not answer. */
+  hint?: string;
 }
 
 /** What a card key asks for. */
@@ -322,8 +340,21 @@ export interface AskKeyResult {
 }
 
 export const NOTE_MAX = 200;
-export const CONFIRM_REJECT = "reject? enter confirms";
-export const CONFIRM_DISMISS = "dismiss? enter confirms";
+/** A key this soon after the card appeared was meant for something else. */
+export const ASK_GUARD_MS = 600;
+/** Keys closer together than this are one burst of typing. */
+export const ASK_BURST_MS = 300;
+export const CONFIRM_REJECT = "Refuse this request? The assistant is told that you said no.";
+export const CONFIRM_DISMISS = "Dismiss this question? It is closed without an answer.";
+export const ASK_GUARD_HINT = "That key came just as this card appeared, so it was not taken as an answer. Press it again to answer.";
+export const ASK_NOTE_HINT = "Type in the text field. Enter sends, Esc goes back.";
+/** Enter in stage `choose` while no option is marked. */
+export const ASK_UNMARKED_HINT = "No answer is marked yet. Press a number, or ↑ ↓ and then Enter.";
+/** Enter in stage `note` of an Ask with options while no option is marked. */
+export const ASK_NOTE_UNMARKED_HINT = "Mark the answer this note goes with first: ↑ ↓ on a choice, or click one.";
+export const ASK_NOTE_KEYS = "Enter sends · ↑ ↓ on a choice changes the answer · Esc back to the choices";
+/** The keys of stage `note` of an Ask with options while no option is marked: Enter sends nothing yet. */
+export const ASK_NOTE_UNMARKED_KEYS = "↑ ↓ on a choice marks the answer, then Enter sends · Esc back to the choices";
 
 // ── Composer (model/composer.ts) ────────────────────────────────────────────
 
@@ -347,7 +378,13 @@ export type ComposerEffect =
   /** A turn runs: the text was added to `queued` (shown dim, not sent). */
   | { kind: "queued"; text: string }
   /** Esc Esc: stop the running turn. */
-  | { kind: "stop" };
+  | { kind: "stop" }
+  /** The text was exactly `/name`, a command of `env.commands`: the mount
+   * runs it. Nothing is sent to the model. */
+  | { kind: "command"; name: string }
+  /** The text was one `/word` that is no command: nothing is sent and the
+   * text stays in the input (`typed` is that text). */
+  | { kind: "no-command"; typed: string };
 
 export interface ComposerEnv {
   /** A turn of the session on screen runs. */
@@ -355,6 +392,10 @@ export interface ComposerEnv {
   /** Milliseconds since the previous Escape that reached the composer, or
    * undefined when there was none. */
   sinceEscapeMs?: number;
+  /** The mount's commands, by name without the slash, lower case
+   * (`["help", "new"]`). Absent: the mount has none and every text is a
+   * message. */
+  commands?: readonly string[];
 }
 
 export interface ComposerKeyResult {
@@ -366,8 +407,32 @@ export interface ComposerKeyResult {
 }
 
 export const HISTORY_MAX = 100;
-/** Two Escapes closer than this stop the turn. */
-export const ESC_ESC_MS = 600;
+/** Two Escapes closer than this stop the turn. Long enough for a
+ * deliberate second press: after the first one the composer says
+ * ESC_AGAIN_HINT for this long (UX review 2026-12-30, web-next-persona-09). */
+export const ESC_ESC_MS = 2000;
+export const ESC_AGAIN_HINT = "Press Esc again to stop the answer.";
+/** The line under the input: how a message is sent. */
+export const COMPOSER_HINT = "Enter sends · Shift+Enter new line";
+export const COMPOSER_HINT_RUNNING = "Enter queues behind this answer · Shift+Enter new line · Esc Esc stops";
+/** The same line while the input holds one `/word` (the mount has
+ * commands): Enter then sends nothing, and the line says so (decision D2:
+ * a hint such as "Enter sends" must be true). */
+export const COMPOSER_HINT_COMMAND = "Enter runs this command · it is not sent to the assistant";
+export const COMPOSER_HINT_NO_COMMAND = "This is not a command: Enter sends nothing · add words to send it as a message";
+/** What Enter (and the button beside the input) does with the text in
+ * the input now (model/composer.ts `composerIntent`). */
+export type ComposerIntent =
+  /** The input is blank: nothing. */
+  | "none"
+  | "send"
+  | "queue"
+  /** One `/word` that is a command of the mount: it runs. */
+  | "command"
+  /** One `/word` that is no command: nothing is sent or run. */
+  | "no-command";
+/** The heading of the queued messages. */
+export const QUEUED_TITLE = "Queued · sent when this answer ends";
 
 // ── Sessions (model/sessions.ts) ────────────────────────────────────────────
 
@@ -381,7 +446,7 @@ export const SESSION_GROUP_TITLES: Readonly<Record<SessionGroupId, string>> = {
 
 export interface SessionRow {
   sid: string;
-  /** The session's title, or `new session` when it has none. */
+  /** The session's title, or `New conversation` when it has none. */
   title: string;
   project: string;
   group: SessionGroupId;
@@ -447,10 +512,9 @@ export interface TaskListState {
 export type TaskListEffect =
   /** Show the Thread of this Task (Enter or ArrowRight on a task row). */
   | { kind: "enter"; sid: string; taskId: string }
-  /** Open the Ask's card (Enter on a Needs you row). */
+  /** Open the Ask's card (Enter or a digit on a Needs you row: the card,
+   * not the list, answers an Ask). */
   | { kind: "ask"; sid: string; askId: string }
-  /** Answer the Ask of a Needs you row with option `index` (digit key). */
-  | { kind: "answer"; sid: string; askId: string; index: number }
   /** Escape, or ArrowLeft: leave the list. */
   | { kind: "close" };
 

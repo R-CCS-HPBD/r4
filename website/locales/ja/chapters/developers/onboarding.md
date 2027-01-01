@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: f29f9acbc766a1fff94338ff2937541825dcdfee43e5172186dea70ac04ee409 -->
+<!-- r4-source-sha256: 4e620c2c3e715d2c68121cd2b526f6c4285df5487496791419f960f424b03041 -->
 
 # 開発者オンボーディング — 1日目から最初の PR まで
 
@@ -65,8 +65,10 @@ git -C umrs remote add upstream https://github.com/UMRS-org/umrs.git   # the pre
 非公開開発リポジトリのメンテナーは、代わりに各自のリモートからクローンします
 （インストーラー用に `R4_REPO_URL` / `R4_RELEASE_REPO` を設定し、`r4 tui install` にも反映）。
 
-**umrs リモート（2026-10-18 訂正）。** `.gitmodules` は `UMRS-org/umrs` の
-ブランチ `main` を指定します（ADR-117 U5/U6 により 2026-11-21 から単一ブランチ。
+**umrs リモート（2026-10-18 訂正。2026-12-18：UMRS の作業は `devel` にランディングし、
+親は `devel` のコミットにリンクします。これは、メンテナーが `main` へのマージを依頼するまで続きます
+（[ADR-128](../adr/128-umrs-client-and-r4-separation.md) D-7）。** `.gitmodules` は `UMRS-org/umrs` の
+ブランチ `devel` を指定します（ADR-117 U5/U6 により 2026-11-21 から単一ブランチ。
 `ai4s-platform` は `bd53fb08` でアーカイブ済み。それ以前については
 [ADR-010](../adr/010-umrs-submodule-branch-policy.md) を参照）。したがって新規クローンでは、
 サブモジュールの `origin` は*そのまま* UMRS-org になります。pre-push フック
@@ -74,13 +76,27 @@ git -C umrs remote add upstream https://github.com/UMRS-org/umrs.git   # the pre
 これが、上記の最後のコマンドで origin の URL をその名前でも重複設定する理由です。
 
 - **メンテナーの配置:** `origin` = UMRS-org。系譜フック用に同じ URL を `upstream`
-  としても重複設定します。機能ブランチでコミットし、`UMRS-org/umrs` の `main` へ PR を作成します。
-  マージ後、親をマージ済みの `main` コミットへピン留めします。converge は、この正準リポジトリと
+  としても重複設定します。機能ブランチでコミットし、`UMRS-org/umrs` の `devel` へ PR を作成します。
+  マージ後、親をマージ済みの `devel` コミットへピン留めします。converge は、この正準リポジトリと
   ブランチを直接フェッチします。
 - **UMRS-org への push 権限を持たないコントリビューター:** umrs をフォークし、自分の
-  ブランチをそのフォークへ push して、`UMRS-org/umrs` のブランチ `main` に対する PR を作成します。
+  ブランチをそのフォークへ push して、`UMRS-org/umrs` のブランチ `devel` に対する PR を作成します。
   マージ後、親ポインターをマージ済みコミットへ更新してください（またはメンテナーに依頼）。
   フックは、ピンが UMRS-org 上にない親の push を拒否し、CI はそのピンを UMRS-org からフェッチします。
+- **UMRS のプルリクエストは、準備完了になるとランディングします（2026-12-18、ADR-126 D-26）。**
+  `devel` に向けて作成し、**レビュー中はドラフトのままにしてください**。レビュー準備完了
+  （ready for review）にすることは「グリーンになったらマージする」という意味です。その後、
+  すべてのチェックが合格してマージ可能になると、autodev ラインが `devel` へマージします。
+  マージはチェックしたコミットに固定され、`ci-success` の合格後に行われます。`.github/` 配下の変更、UMRS の CI が
+  合否の判定のために読むファイル（`label_paths`：ラチェット、スキップリスト、ゲートスクリプト、
+  lint と pytest の設定、conftest ファイル、CODEOWNERS、ルールファイル）の変更、および
+  ファイルの名前変更やコピーには、引き続き `autodev:land` ラベルが必要です。`needs-maintainer`、
+  またはレビュアーの変更要求（そのレビュアーが承認するか、レビューが却下されるまで）があると
+  保留されます。`main` へマージされることはありません。向き先を `devel` に変更したプルリクエストは、
+  必須チェックが再実行されるまでランディングしません（コミットを push してください）。UMRS の CI は
+  ベースの変更では再実行されないためです。セッションのブランチに、このラインのブランチ
+  プレフィックス `wave/autodev-` を使わないでください。
+  [運用ガイド](../operations/autodev.md#how-umrs-pull-requests-land-2026-12-18-adr-126-d-26)。
 
 **フック**（2026-10-18 書き換え、計画 H-3.4）。フックは `scripts/git-hooks/` で
 追跡されています。`bash scripts/install-hooks.sh` は、これらを共有の `.git/hooks/` にリンクします
@@ -97,7 +113,7 @@ git -C umrs remote add upstream https://github.com/UMRS-org/umrs.git   # the pre
   既存の lizard のノイズでは遮断されません。チェックはすべての `GIT_*` 変数を除去した状態で
   実行されるため、一時リポジトリを作成するテストが実際のリポジトリに書き込むことはできません
   （計画 H-3.3）。
-- `pre-push`: umrs のピンが UMRS-org 上にない親の push を拒否します
+- `pre-push`: umrs のピンが UMRS-org の `devel` と `main` のどちらにもない親の push を拒否します
   （`scripts/check-umrs-lineage.sh`）。
 
 追跡されている `.pre-commit-config.yaml` には、`pre-push` ステージのバリデーターが

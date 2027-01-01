@@ -228,6 +228,35 @@ def test_client_export_body_carries_chunk_text_only_when_asked():
     assert posted == [{"project_id": "p"}, {"project_id": "p", "chunk_text": True}]
 
 
+@pytest.mark.parametrize("export_kwargs", [{"include_raw": True}, {"chunk_text": True}])
+def test_raw_export_never_falls_back_to_metadata_only_bundle(monkeypatch, export_kwargs):
+    from r4.errors import APIError
+    from r4.knowledge import KnowledgeClient
+
+    error = APIError("export unavailable", status_code=404)
+
+    class _Http:
+        def post(self, url, json):
+            raise error
+
+    client = KnowledgeClient.__new__(KnowledgeClient)
+    client._client = _Http()
+    client._knowledge_url = lambda name: f"/gw/knowledge/{name}"
+    fallback_calls = []
+
+    def fallback(*args):
+        fallback_calls.append(args)
+        return {"partial": True}
+
+    monkeypatch.setattr(client, "_export_fallback", fallback)
+
+    with pytest.raises(APIError) as raised:
+        client.export("p", **export_kwargs)
+
+    assert raised.value is error
+    assert fallback_calls == []
+
+
 def test_client_export_body_carries_allow_unsigned_only_when_asked():
     """A server without UMRS_SECRET_KEY refuses an export unless the caller
     opts out explicitly (2026-10-12)."""

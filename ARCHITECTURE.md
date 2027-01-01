@@ -89,8 +89,8 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 
 | | Design | Today |
 |---|---|---|
-| Control plane | HTTPS to UMRS's edge process (ADR-059) | HTTPS to the gateway (`/gw/*`) → UMRS HTTP sidecar; JWT validated by the auth sidecar |
-| Data plane | ZeroMQ + CurveZMQ + ZAP | Direct TCP with CURVE session keys minted at `r4 auth login`. Ports are site-specific on umrs-front: RCCS 50090 + 50091–50098; AI4S 50100 + 50101–50108; BDRT 50110 + 50111–50118; Octopus 50120 + 50121–50128. Clients normally adopt them from `/gw/ops/connect-info` during login, not hard-coded profiles. Operations are routed by `r4/src/r4/config.py` (`OPERATION_ZMQ_ELIGIBLE`: status, models, jobs, workflows, file upload/download, embedding export; `OPERATION_GATEWAY_ONLY`: chat, MCP) |
+| Control plane | HTTPS to UMRS's edge process (ADR-059) | HTTPS to the gateway (`/gw/*`) → UMRS HTTP sidecar; JWT validated by the auth sidecar. Workflow catalog, run and upload operations use this lane |
+| Data plane | ZeroMQ + CurveZMQ + ZAP | Direct TCP with CURVE session keys minted at `r4 auth login`. Ports are site-specific on umrs-front: RCCS 50090 + 50091–50098; AI4S 50100 + 50101–50108; BDRT 50110 + 50111–50118; Octopus 50120 + 50121–50128. Clients normally adopt them from `/gw/ops/connect-info` during login, not hard-coded profiles. Operations are routed by `r4/src/r4/config.py` (`OPERATION_ZMQ_ELIGIBLE`: status, models, jobs, file upload/download, embedding export; `OPERATION_GATEWAY_ONLY`: chat, MCP) |
 | Identity | ZAP keys managed by UMRS accounts | JWT login (admin-issued or OIDC) → session-CURVE keypair with TTL; long-lived account keys on the user record (`curve_public_key`, revocation) accepted by ZAP on the same path (D-03 Implemented, umrs `5b4a1263`, `0df7daf9`) |
 | Versioning | versioned public protocol | protocol v1.0 over both lanes ([docs/R4-UMRS-PROTOCOL.md](docs/R4-UMRS-PROTOCOL.md), `r4_contracts.protocol.PROTOCOL_VERSION`, ZeroMQ handshake `READY!:v1.0`); bridge JSONL v1 (D-04 Implemented) |
 
@@ -111,9 +111,9 @@ described 2026-09-22 and now follow gap rows D-03 and D-04.)
 | LLM / vision endpoint on a GPU node | podman-compose stack launched by the Slurm wrapper; offline at boot; EgressGuard per tier | mini-RiVault `model-server` profile |
 | Workflow job | same stack (`umrs_job` / `python_exec` / `shell_exec` steps run under the endpoint's attempt) | Scheduler-managed job isolation on Slurm / Kubernetes / Podman |
 | Remote agent session | rootless Podman on the front-end, `egress-net`, credential-injecting proxy; nftables guard privileged/opt-in | Optional R4 session add-on |
-| Docling + GLiNER ingest | Default warm `umrs-docmodels` container; an optional one-shot ingest sandbox is a bounded fallback, with process placement otherwise configuration-dependent | Broader mini-RiVault `embedding-job` coverage remains a target (D-12) |
-| Text embedding | Separate text-embedding backend; `UMRS_EMBEDDING_SANDBOX=podman` opts into the one-shot sandbox, otherwise it runs in the configured backend/server process | mini-RiVault `embedding-job` (D-12) |
-| Other knowledge extraction | Not universally sandboxed; follows the configured server/API process path | Universal mini-RiVault coverage remains a target (D-12) |
+| Docling + GLiNER ingest | Default warm `umrs-docmodels` container; an optional one-shot ingest sandbox is a bounded fallback, with process placement otherwise configuration-dependent | mini-RiVault `embedding-job` for bounded model compute; UMRS knowledge service owns ingest, indexing and store I/O (D-12) |
+| Text embedding | Separate text-embedding backend; `UMRS_EMBEDDING_SANDBOX=podman` opts into the one-shot sandbox, otherwise it runs in the configured backend/server process | mini-RiVault `embedding-job` for embedding model compute; UMRS knowledge service owns indexing and store I/O (D-12) |
+| Other knowledge extraction | Not universally sandboxed; follows the configured server/API process path | UMRS knowledge service; no universal mini-RiVault target (D-12) |
 | Default MCP runtimes | host venv under `/opt/umrs/mcp-runtimes` (privileged Ansible cadence) | `mcp-trusted` profile on a trusted host (D-21) |
 
 ### 2.4 Durable planes

@@ -14,7 +14,7 @@
  * Deleted when every venue emits ops natively (plan section 3.4).
  */
 
-import { type Rec } from "../view/fields";
+import { type Rec, isRecord } from "../view/fields";
 import type { ViewOp } from "../view/types";
 import { approvalEnvelope, approvalRequest, approvalResponse, askUserRequest, askUserResponse } from "./asks";
 import { EVENT_HANDLERS } from "./events";
@@ -33,6 +33,7 @@ import {
 } from "./session";
 import { type PendingRequest, type Projection, type WireEntry, own, patchSession, rec, text, wireId } from "./state";
 import { subagentLog } from "./subagent";
+import { teamEvent } from "./team";
 import { toolStart } from "./tools";
 import { appendThinking, bridgeExit, closeTurn, endThinking } from "./turn";
 
@@ -41,6 +42,7 @@ export { inboxNoteText } from "./notes";
 export { REMOTE_APPROVAL, REMOTE_QUESTION, remoteTurnOpen } from "./remote";
 export { type Disposition, BRIDGE_LINES, TURN_METHODS, dispositionOf, lineKind } from "./lines";
 export { type Projection, type WireEntry, createProjection } from "./state";
+export { CONCLUSION_MAX, PLAN_RING_MAX, TEAM_RING_MAX, TEAM_START_HINT, planRing, teamRing } from "./team";
 export { ARGS_MAX, argsTextOf, primaryArgOf, resultSizeOf } from "./tools";
 
 type Handler = (p: Projection, at: number, body: Rec) => void;
@@ -223,6 +225,21 @@ export function project(projection: Projection, entry: WireEntry): ViewOp[] {
 export function projectBridgeExit(projection: Projection, at: number, code: number | null = null): ViewOp[] {
   projection.out = [];
   bridgeExit(projection, at, code);
+  return projection.out;
+}
+
+/**
+ * One `{"team_event": {...}}` line as Thread notes (2026-12-24, audit
+ * TEAM-2/3/4, PRUN-2): a team started or failed to start, how a run ended,
+ * a plan run's results, gate and budget. Beside `project()`, not in it:
+ * `project()` drops the channel (`lines.ts` says why), so a client calls
+ * this for the same wire entry. No ops for any other line, and none before
+ * the session is known.
+ */
+export function projectTeamEvent(projection: Projection, entry: WireEntry): ViewOp[] {
+  projection.out = [];
+  const body = entry.dir === "out" ? entry.line.team_event : undefined;
+  if (isRecord(body)) teamEvent(projection, entry.at, body);
   return projection.out;
 }
 

@@ -85,6 +85,7 @@ companion/
   session_runtime.py       — harness lifecycle + endpoint refresh
   session_render.py        — duration / report / markdown rendering
   session_models.py        — message + usage data structures
+  session_effort.py        — the session's own reasoning effort (`/effort`): set, restore on load, keep or clear on a model switch (2026-12-25, ADR-129)
   session_state.py         — session metadata serialization
   session_store.py         — SQLite persistence + compatibility; default listing/loading excludes children, explicit read-only child filters retain lineage (D-70 S3)
   subagent_sessions.py     — existing-store/event-log child recording, stable lineage and terminal lifecycle (2026-11-10, D-70 S1/S2); local-only child writes never use the parent snapshot rail
@@ -107,6 +108,7 @@ companion/
     bridge_server.py       — JSON-lines bridge (protocol v1) to the console
     command_bridge.py      — slash commands bridged into the companion UIs
     project_bridge.py      — typed project_* RPCs for the console
+    effort_bridge.py       — set_reasoning_effort; its push to a remote session (2026-12-25, ADR-129)
     sandbox_bridge.py      — session.sandbox_get / session.sandbox_set, snapshot key session.sandbox (2026-10-30, ADR-101)
     session_bus_bridge.py  — shared interactive-session lifecycle: register/withdraw, heartbeat, durable bind, `session_inbox` notices (ADR-114)
     subagent_bridge.py     — D-70 S3 read-only/non-resumable inspect_subagent + exact opt-in local child inventory; raw store/event-log reads, bounded/redacted event pages, no live child constructor or writer

@@ -171,8 +171,11 @@ your workstation.
 
 Check `r4 doctor` (or `r4 health full`) for the `knowledge_models` line. A
 fallback is reported honestly when the server image or model service is too
-old or unavailable. Text inside figures can still be lost, so inspect any
-scanned or figure-heavy source that matters to the research question.
+old or unavailable. A scanned PDF is read with OCR when the platform has a model
+for it, and the text waits for your review (see "Scanned PDFs" in
+[Knowledge management](27-knowledge-management.md#how-documents-are-read-docling-and-gliner)).
+Text inside figures can still be lost, so inspect any scanned or figure-heavy
+source that matters to the research question.
 
 Operator settings control these models platform-wide; a researcher should not
 provision a replacement model or place API keys in a project just to change

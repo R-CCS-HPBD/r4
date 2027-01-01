@@ -81,8 +81,8 @@ describe("goldens: a team-up with 4 children", () => {
 
   test("the ASCII set", () => {
     const rows = lines(fold(paperReview(), mouse()), 80, { ascii: true, cursor: 0 });
-    // The activity text is the emitter's (`·`); every glyph of the row is ASCII.
-    for (const row of rows) expect(row.replaceAll("·", "")).toMatch(/^[\x20-\x7e]*$/);
+    // 2026-12-25: the joints of an activity (` · `) too, not the glyphs alone.
+    for (const row of rows) expect(row).toMatch(/^[\x20-\x7e]*$/);
     expectGolden("teamup-80-ascii", rows);
   });
 });

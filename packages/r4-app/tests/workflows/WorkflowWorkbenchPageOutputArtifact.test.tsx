@@ -98,6 +98,7 @@ function testEnv(outputFetch: typeof fetch): AppEnv {
     now: () => 0,
     setTitle: () => undefined,
     assign: () => undefined,
+    open: () => false,
   };
 }
 
@@ -176,8 +177,9 @@ function launchCalls(declared: JsonRecord): ExpectedCall[] {
       path: `/gw/workflows/executions/${EXECUTION_ID}`,
       payload: executionBody("succeeded", "succeeded"),
     },
-    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
     { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/outputs`, payload: declared },
+    { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
   ];
 }
 
@@ -204,6 +206,9 @@ async function launchOutputs(declared: JsonRecord, outputFetch: typeof fetch, ex
   await settle();
   click(one(mounted.container, ".r4-workflow-commit-button"));
   await settle();
+  await vi.waitFor(() => {
+    expect(one(mounted.container, ".r4-workflow-results")).toBeTruthy();
+  });
   return { ...mounted, env, transport };
 }
 

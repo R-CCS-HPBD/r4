@@ -70,7 +70,7 @@ def _remote_with_take_receipt(
         assert tail == "inbox"
         requests.append({"method": method, "tail": tail, "body": body})
         if body.get("action") == "ack":
-            return {"messages": []}
+            raise AssertionError("action=ack is not supported by the session bus")
         if isinstance(response, Exception):
             raise response
         return {"messages": response}
@@ -117,7 +117,7 @@ def test_send_accepts_the_receipt_for_the_requested_message() -> None:
     )
 
 
-def test_take_acknowledges_only_the_messages_it_returned() -> None:
+def test_take_uses_single_atomic_request() -> None:
     first = _take_message("msg-remote0001", "first")
     second = _take_message("msg-remote0002", "second", sent_at=2.0)
     remote, requests = _remote_with_take_receipt([second.as_dict(), first.as_dict()])
@@ -138,25 +138,27 @@ def test_take_acknowledges_only_the_messages_it_returned() -> None:
                 "limit": 2,
             },
         },
-        {
-            "method": "POST",
-            "tail": "inbox",
-            "body": {
-                "action": "ack",
-                "acked_message_ids": [first.message_id, second.message_id],
-            },
-        },
     ]
 
 
-def test_empty_take_sends_an_empty_acknowledgement() -> None:
+def test_empty_take_uses_single_request() -> None:
     remote, requests = _remote_with_take_receipt([])
 
     assert remote.take("sess-local01") == []
     assert [request["body"] for request in requests] == [
         {"action": "take", "message_ids": [], "limit": 20},
-        {"action": "ack", "acked_message_ids": []},
     ]
+
+
+def test_take_rejects_unrequested_messages_without_acknowledgement() -> None:
+    requested = _take_message("msg-remote0001", "requested")
+    unrequested = _take_message("msg-remote0002", "unrequested", sent_at=2.0)
+    remote, requests = _remote_with_take_receipt([requested.as_dict(), unrequested.as_dict()])
+
+    with pytest.raises(SessionBusError, match="inbox message receipt does not match"):
+        remote.take("sess-local01", message_ids=[requested.message_id])
+
+    assert [request["body"]["action"] for request in requests] == ["take"]
 
 
 def test_failed_take_sends_no_acknowledgement() -> None:
@@ -174,6 +176,18 @@ def test_invalid_take_message_sends_no_acknowledgement() -> None:
     remote, requests = _remote_with_take_receipt([invalid])
 
     with pytest.raises(SessionBusError, match="inbox recipient receipt does not match"):
+        remote.take("sess-local01")
+
+    assert [request["body"]["action"] for request in requests] == ["take"]
+
+
+@pytest.mark.parametrize("field", ["body", "sender_name", "reply_to", "sender_kind"])
+def test_take_rejects_non_string_message_fields(field: str) -> None:
+    invalid = _take_message("msg-remote0001", "remote").as_dict()
+    invalid[field] = 42
+    remote, requests = _remote_with_take_receipt([invalid])
+
+    with pytest.raises(SessionBusError, match="remote session bus message receipt is invalid"):
         remote.take("sess-local01")
 
     assert [request["body"]["action"] for request in requests] == ["take"]

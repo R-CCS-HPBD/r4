@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -65,8 +66,10 @@ def _max_ttl_setting(env: Mapping[str, str]) -> int:
     if not raw:
         return DEFAULT_MAX_TTL_SEC
     # Plain digits only: int() alone also takes "+5", "1_000" and other scripts.
-    if not (raw.isascii() and raw.isdigit() and int(raw) > 0):
-        raise ValueError("JWT_SITE_MAX_TTL_SEC must be a positive number of seconds")
+    if not re.fullmatch(r"[0-9]{1,10}", raw) or int(raw) == 0:
+        raise ValueError(
+            "JWT_SITE_MAX_TTL_SEC must be a number of seconds above 0, at most ten digits"
+        )
     return int(raw)
 
 
@@ -206,7 +209,7 @@ def _is_canonical_base64url(text: str) -> bool:
 
 
 def _signed_claims(token: str, key: Ed25519PublicKey) -> dict[str, Any]:
-    if not _is_canonical_base64url(token.rsplit(".", 1)[-1]):
+    if not all(_is_canonical_base64url(segment) for segment in token.split(".")):
         raise SiteTokenError("bad_signature")
     try:
         payload = jwt.PyJWS().decode(token, key, algorithms=["EdDSA"])

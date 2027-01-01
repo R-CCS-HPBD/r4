@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from ..cost_event import context_window_usage
 from .command_bridge import CompanionSessionAdapter
 
 _REQUEST_INT_FIELDS = (
@@ -67,20 +68,23 @@ def _request_status(context: Any) -> dict[str, Any] | None:
 def context_status(session: Any) -> dict[str, Any]:
     """Return current context accounting without refresh, I/O or mutation.
 
-    The request total is the turn-initial window estimate; later tool rounds
-    are not re-measured. Session token totals use the same cumulative accounting as textual
-    ``/context``; they are not a measure of current window occupancy.
+    ``current`` is the latest measured model-round prompt and effective limit,
+    exactly as the footer cost event reports it. ``last_request`` remains the
+    separate turn-initial estimate. Session totals are cumulative, not occupancy.
     """
     adapted = CompanionSessionAdapter(session)
     context = getattr(session, "context", None)
     prompt_tokens = adapted.total_prompt_tokens
     completion_tokens = adapted.total_completion_tokens
+    used, limit = context_window_usage(session)
+    current = {"used_tokens": used, "limit_tokens": limit} if used > 0 else None
     return {
         "window": _window(getattr(context, "model_context_window", None)),
         "window_basis": str(getattr(context, "context_window_basis", None) or ""),
         "budget": _integer(getattr(context, "max_context_tokens", 0)),
         "compaction_threshold": _threshold(getattr(context, "compaction_threshold", None)),
         "last_request": _request_status(context),
+        "current": current,
         "turns": len(adapted.turns),
         "messages": len(adapted.messages),
         "prompt_tokens": prompt_tokens,

@@ -108,7 +108,9 @@ export interface GateStore {
 
 /** The receipt of a crew the server accepted (shell2 words: Tasks, not the Work pane). */
 export function teamStartedText(crew: string): string {
-  return `⚙ team-up ${crew} accepted: it opens when ready; follow it in Tasks (^T)`;
+  // 2026-12-25 (teams D4): the started note names Tasks once a Task
+  // exists; a start that fails is an error row, not a row to follow.
+  return `⚙ team-up ${crew} accepted: the server is starting it`;
 }
 export const TEAM_NOT_ACCEPTED = "team-up not accepted by the server: your goal is back in the composer";
 

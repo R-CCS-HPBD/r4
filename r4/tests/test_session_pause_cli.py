@@ -158,6 +158,40 @@ def test_server_refusal_json_is_machine_readable(
     assert captured.err == ""
 
 
+def test_pause_rejects_a_response_that_did_not_pause(
+    patched: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = _Client(answer=_answer("running"))
+    patched(client)
+
+    assert _handler("handle_pause")(_args()) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "action": "pause",
+        "session_id": "sess-1",
+        "error": "unexpected state 'running'; expected 'paused'",
+    }
+    assert captured.err == ""
+
+
+def test_resume_rejects_a_response_that_did_not_resume(
+    patched: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = _Client(answer=_answer("paused"))
+    patched(client)
+
+    assert _handler("handle_resume")(_args()) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "action": "resume",
+        "session_id": "sess-1",
+        "error": "unexpected state 'paused'; expected 'running'",
+    }
+    assert captured.err == ""
+
+
 @pytest.mark.parametrize(("verb", "handler_name", "_state"), _VERBS)
 def test_subagent_session_is_refused_before_any_http(
     patched: Any,

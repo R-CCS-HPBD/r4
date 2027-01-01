@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import type { ExecutionOutput, ExecutionOutputsManifest } from "../companion/media";
+import type { RecentExecution } from "../companion/mediaOutputs";
 import type { MediaTreeEntry, MediaTreeLevel } from "../companion/mediaTree";
 import type { WorkflowSelection } from "../companion/workflowDefinition";
 import {
@@ -9,8 +10,16 @@ import {
   PROJECT_STORAGE_KEY,
   type ProjectSelectionChangeDetail,
 } from "../companion/project";
-import type { WorkflowCommitResult, WorkflowInput, WorkflowPlan } from "../companion/workflowRuns";
+import type {
+  WorkflowCommitResult,
+  WorkflowErrors,
+  WorkflowInput,
+  WorkflowLogs,
+  WorkflowPlan,
+} from "../companion/workflowRuns";
 import type { ProjectTree } from "./Media";
+import { plainRouterLinks } from "../test-support/routerLinks";
+import { plainShell } from "../test-support/plainShell";
 
 declare const require: (id: string) => any;
 
@@ -118,6 +127,8 @@ function resetHooks() {
   recursiveTreeHandler = async () => [];
   listMediaTreeMock.mockClear();
   listMediaTreeRecursiveMock.mockClear();
+  fetchRecentExecutionsMock.mockClear();
+  fetchRecentExecutionsMock.mockImplementation(async () => []);
 }
 
 mock.module("react", () => ({ ...react, useEffect, useState, useRef }));
@@ -141,22 +152,44 @@ const fetchExecutionOutputsMock = mock(async (executionId: string): Promise<Exec
   outputs_source: "run_record",
   outputs: [],
 }));
+const fetchRecentExecutionsMock = mock(async (): Promise<RecentExecution[]> => []);
 mock.module("../companion/mediaOutputs", () => ({
   fetchExecutionOutputs: fetchExecutionOutputsMock,
+  fetchRecentExecutions: fetchRecentExecutionsMock,
 }));
 
 const planWorkflowMock = mock(async (_name: string, _input: WorkflowInput): Promise<WorkflowPlan> => ({
   plan_id: "plan-1",
 }));
 const commitWorkflowMock = mock(async (_name: string, _plan: WorkflowPlan): Promise<WorkflowCommitResult> => ({}));
+const fetchWorkflowErrorsMock = mock(async (): Promise<WorkflowErrors> => ({
+  execution: { execution_id: "execution-1" },
+  error_logs: [],
+}));
+const fetchWorkflowLogsMock = mock(async (): Promise<WorkflowLogs> => ({
+  execution: { execution_id: "execution-1" },
+  logs: [],
+}));
 mock.module("../companion/workflowRuns", () => ({
   commitWorkflow: commitWorkflowMock,
+  fetchWorkflowErrors: fetchWorkflowErrorsMock,
+  fetchWorkflowLogs: fetchWorkflowLogsMock,
   planWorkflow: planWorkflowMock,
 }));
 const fetchWorkflowSelectionMock = mock(async (): Promise<WorkflowSelection | null> => null);
 mock.module("../companion/workflowDefinition", () => ({
   fetchWorkflowSelection: fetchWorkflowSelectionMock,
+  fetchWorkflowPackage: mock(async (name: string, version?: string) => ({
+    selection: await fetchWorkflowSelectionMock(name, version),
+    parameterSchema: null,
+    description: "",
+    version: "",
+    versions: [],
+  })),
 }));
+mock.module("../companion/workflowCatalog", () => ({ listWorkflows: mock(async () => []) }));
+mock.module("react-router-dom", () => plainRouterLinks(createElement));
+mock.module("../components/Shell", () => plainShell(createElement));
 
 const { Media, OutputRow, OutputsPane, ProjectBucketContent, ProjectBucketPane, ProjectTreeResults, RunPane } =
   require("./Media") as typeof import("./Media");
@@ -192,8 +225,20 @@ function renderOutput(overrides: Partial<ExecutionOutput>): string {
 }
 
 function reviewHrefs(markup: string): string[] {
-  return [...markup.matchAll(/<a href="([^"]+)">/g)].map((match) =>
+  return [...markup.matchAll(/<a href="([^"]+)"[^>]*>Review/g)].map((match) =>
     (match[1] ?? "").replaceAll("&amp;", "&"),
+  );
+}
+
+function projectRow(markup: string, key: string): string {
+  const row = markup.split("<tr").find((part) => part.includes(key));
+  if (!row) throw new Error(`Missing project tree row for ${key}`);
+  return row.split("</tr>")[0] ?? row;
+}
+
+function rowCellText(row: string): string[] {
+  return [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) =>
+    (match[1] ?? "").replace(/<[^>]*>/g, ""),
   );
 }
 
@@ -299,10 +344,25 @@ function submitExecutionOutputs(tree: TestElement): Promise<void> {
   return form.props.onSubmit({ preventDefault() {} });
 }
 
+async function loadManualReview(tree: TestElement, executionId = "execution-1") {
+  changeExecutionId(tree, executionId);
+  let nextTree = renderMediaPane();
+  await submitExecutionOutputs(nextTree);
+  nextTree = renderMediaPane();
+  return nextTree;
+}
+
 function submitProjectTree(tree: TestElement): Promise<void> {
   return requiredElement(tree, (element) => element.type === "form").props.onSubmit({
     preventDefault() {},
   });
+}
+
+function loadProjectDescendants(tree: TestElement): Promise<void> {
+  return requiredElement(
+    tree,
+    (element) => element.type === "button" && element.props.children === "List everything below",
+  ).props.onClick();
 }
 
 function submitRunPlan(tree: TestElement): Promise<void> {
@@ -311,17 +371,18 @@ function submitRunPlan(tree: TestElement): Promise<void> {
   });
 }
 
-function loadRunSelection(tree: TestElement): Promise<void> {
-  return requiredElement(
+async function loadRunSelection(tree: TestElement): Promise<void> {
+  requiredElement(
     tree,
-    (element) => element.type === "button" && element.props.children === "Load declaration",
+    (element) => element.type === "button" && element.props.children === "Show inputs",
   ).props.onClick();
+  await flushRequests();
 }
 
 function clickRunCommit(tree: TestElement): Promise<void> {
   return requiredElement(
     tree,
-    (element) => element.type === "button" && element.props.type === "button",
+    (element) => element.type === "button" && element.props.id === "workflow-start",
   ).props.onClick();
 }
 
@@ -358,6 +419,93 @@ describe("project bucket navigation", () => {
     expect(markup).toContain(">Review</a>");
   });
 
+  test("shows project tree provenance beside review links", async () => {
+    resetHooks();
+    storage.setItem(PROJECT_STORAGE_KEY, "project-output");
+    const oneLevelProvenance = { codec: "h264", source: "one-level" };
+    const descendantProvenance = { codec: "av1", source: "recursive" };
+    const oneLevelJson = JSON.stringify(oneLevelProvenance).replaceAll('"', "&quot;");
+    const descendantJson = JSON.stringify(descendantProvenance).replaceAll('"', "&quot;");
+    treeHandler = async () => ({
+      prefixes: [],
+      objects: [
+        { key: "runs/one-level.mov", size: 1, provenance: oneLevelProvenance },
+        { key: "runs/no-provenance.mov", size: 2, provenance: null },
+      ],
+    });
+    recursiveTreeHandler = async () => [
+      {
+        bucket: "project-output",
+        key: "runs/nested.mov",
+        is_dir: false,
+        size: 3,
+        provenance: descendantProvenance,
+      },
+      {
+        bucket: "project-output",
+        key: "runs/nested-no-provenance.mov",
+        is_dir: false,
+        size: 4,
+      },
+      { bucket: "project-output", key: "runs/folder/", is_dir: true },
+    ];
+
+    let pane = renderPane();
+    await flushRequests();
+    await submitProjectTree(pane);
+    await flushRequests();
+    pane = renderPane();
+    const oneLevelMarkup = renderToStaticMarkup(pane);
+
+    const oneLevelRow = projectRow(oneLevelMarkup, "runs/one-level.mov");
+    expect(oneLevelRow).toContain(oneLevelJson);
+    expect(oneLevelRow.indexOf(oneLevelJson))
+      .toBeLessThan(oneLevelRow.indexOf(">Review</a>"));
+    expect(reviewHrefs(oneLevelRow)).toEqual([
+      "/media/review?bucket=project-output&key=runs%2Fone-level.mov",
+    ]);
+    const blankOneLevelRow = projectRow(oneLevelMarkup, "runs/no-provenance.mov");
+    expect(rowCellText(blankOneLevelRow)).toEqual([
+      "runs/no-provenance.mov",
+      "2",
+      "",
+      "Review",
+    ]);
+    expect(listMediaTreeMock).toHaveBeenCalledWith(
+      "project-output",
+      "",
+      { provenance: true },
+    );
+
+    await loadProjectDescendants(pane);
+    const descendantMarkup = renderToStaticMarkup(renderPane());
+    const descendantRow = projectRow(descendantMarkup, "runs/nested.mov");
+    expect(descendantRow).toContain(descendantJson);
+    expect(descendantRow.indexOf(descendantJson))
+      .toBeLessThan(descendantRow.indexOf(">Review</a>"));
+    expect(reviewHrefs(descendantRow)).toEqual([
+      "/media/review?bucket=project-output&key=runs%2Fnested.mov",
+    ]);
+    const blankDescendantRow = projectRow(
+      descendantMarkup,
+      "runs/nested-no-provenance.mov",
+    );
+    expect(rowCellText(blankDescendantRow)).toEqual([
+      "runs/nested-no-provenance.mov",
+      "File",
+      "",
+      "Review",
+    ]);
+    const directoryRow = projectRow(descendantMarkup, "runs/folder/");
+    expect(rowCellText(directoryRow)).toEqual(["runs/folder/", "Directory", "", ""]);
+    expect(reviewHrefs(directoryRow)).toEqual([]);
+    expect(listMediaTreeRecursiveMock).toHaveBeenCalledWith(
+      "project-output",
+      "",
+      { provenance: true },
+    );
+  });
+
   test("passes the returned prefix to one-level navigation without rewriting it", () => {
     let openedPrefix = "";
     const tree = ProjectTreeResults({
@@ -373,13 +521,13 @@ describe("project bucket navigation", () => {
 
   test("renders loading, request error, and empty-level states", () => {
     expect(renderProjectContent({ loading: true })).toContain("Loading project bucket");
-    expect(renderProjectContent({ error: "listing failed" })).toContain(
-      "Request error: listing failed",
-    );
+    // The pane's sentence is shown as it is: no transport prefix before it.
+    expect(renderProjectContent({ error: "The files could not be listed: not found (404)." }))
+      .toMatch(/<p role="alert"[^>]*>The files could not be listed: not found \(404\)\.<\/p>/);
 
     const empty = renderProjectTree({ prefixes: [], objects: [] });
-    expect(empty).toContain("No child prefixes at this level.");
-    expect(empty).toContain("No objects at this level.");
+    expect(empty).toContain("No folders here.");
+    expect(empty).toContain("No files here.");
   });
 
   test("project switcher selects a project bucket", async () => {
@@ -400,12 +548,16 @@ describe("project bucket navigation", () => {
     };
 
     let pane = renderPane();
-    expect(listMediaTreeMock).toHaveBeenCalledWith("project-alpha", "");
+    expect(listMediaTreeMock).toHaveBeenCalledWith(
+      "project-alpha",
+      "",
+      { provenance: true },
+    );
     expect(renderToStaticMarkup(pane)).toContain('value="project-alpha"');
     changeProjectField(pane, "project-prefix", "old-prefix/");
     pane = renderPane();
     const loadDescendants = findElement(pane, (element) =>
-      element.type === "button" && element.props.children === "Load descendants");
+      element.type === "button" && element.props.children === "List everything below");
     await loadDescendants!.props.onClick();
     pane = renderPane();
     expect(renderToStaticMarkup(pane)).toContain("old-prefix/nested.mov");
@@ -415,7 +567,11 @@ describe("project bucket navigation", () => {
       { detail: { projectId: "project-beta" } },
     ));
     pane = renderPane();
-    expect(listMediaTreeMock).toHaveBeenLastCalledWith("project-beta", "");
+    expect(listMediaTreeMock).toHaveBeenLastCalledWith(
+      "project-beta",
+      "",
+      { provenance: true },
+    );
     expect(renderToStaticMarkup(pane)).toContain('value="project-beta"');
     expect(renderToStaticMarkup(pane)).toContain('value=""');
     expect(renderToStaticMarkup(pane)).not.toContain("old-prefix/nested.mov");
@@ -521,7 +677,7 @@ describe("project bucket navigation", () => {
     pane = renderPane();
     const action = findElement(
       pane,
-      (element) => element.type === "button" && element.props.children === "Load descendants",
+      (element) => element.type === "button" && element.props.children === "List everything below",
     );
     expect(action).not.toBeNull();
     await action!.props.onClick();
@@ -611,7 +767,11 @@ describe("project bucket navigation", () => {
     expect(markup).toContain("current-prefix/raw.mov");
     expect(markup).toContain("current-prefix/child/");
     expect(markup).not.toContain("stale/raw.mov");
-    expect(listMediaTreeMock).toHaveBeenLastCalledWith("current-bucket", "current-prefix/");
+    expect(listMediaTreeMock).toHaveBeenLastCalledWith(
+      "current-bucket",
+      "current-prefix/",
+      { provenance: true },
+    );
   });
 });
 
@@ -703,7 +863,7 @@ describe("execution output review", () => {
     tree = renderMediaPane();
     let markup = renderToStaticMarkup(tree);
     expect(markup).not.toContain("Loading workflow outputs");
-    expect(markup).toContain("Enter an execution ID to review its outputs.");
+    expect(markup).toContain("Enter a run id to review its outputs.");
     const secondRequest = submitExecutionOutputs(tree);
     tree = renderMediaPane();
     expect(renderToStaticMarkup(tree)).toContain("Loading workflow outputs");
@@ -746,6 +906,268 @@ describe("execution output review", () => {
     expect(markup).not.toContain("stale outputs failed");
     expect(markup).not.toContain("Loading workflow outputs");
   });
+
+  test("shows bounded execution diagnostics with the outputs manifest", async () => {
+    fetchWorkflowErrorsMock.mockClear();
+    fetchWorkflowLogsMock.mockClear();
+    fetchExecutionOutputsMock.mockResolvedValue({
+      execution_id: "execution-1",
+      execution_status: "failed",
+      outputs_source: "run_record",
+      outputs: [{
+        step: "encode",
+        bucket: "project-output",
+        key: "runs/execution-1/output.mov",
+      }],
+    });
+    fetchWorkflowErrorsMock.mockResolvedValue({
+      execution: { execution_id: "execution-1" },
+      error_logs: [{
+        timestamp: "2026-10-18T12:00:00Z",
+        level: "ERROR",
+        source: "step:encode",
+        message: "encode failed",
+      }],
+      count: 1,
+    });
+    fetchWorkflowLogsMock.mockResolvedValue({
+      execution: { execution_id: "execution-1" },
+      logs: [{
+        timestamp: "2026-10-18T12:00:01Z",
+        level: "INFO",
+        source: "workflow",
+        message: "workflow started",
+      }],
+      count: 1,
+    });
+    let tree = await loadManualReview(renderMediaPane());
+    let markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("runs/execution-1/output.mov");
+    expect(markup).toContain("Load errors and logs");
+    expect(fetchWorkflowErrorsMock).not.toHaveBeenCalled();
+    expect(fetchWorkflowLogsMock).not.toHaveBeenCalled();
+
+    const diagnosticsButton = findElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Load errors and logs");
+    expect(diagnosticsButton).toBeDefined();
+    await diagnosticsButton?.props.onClick();
+    tree = renderMediaPane();
+    markup = renderToStaticMarkup(tree);
+
+    expect(fetchWorkflowErrorsMock).toHaveBeenCalledWith("execution-1", 50);
+    expect(fetchWorkflowLogsMock).toHaveBeenCalledWith("execution-1", 50);
+    expect(markup).toContain("Errors and logs");
+    expect(markup).toContain("runs/execution-1/output.mov");
+    expect(markup).toContain("Run <code>execution-1</code>");
+    expect(markup).toContain("encode failed");
+    expect(markup).toContain("step:encode");
+    // The time reads as on every page: the reader's zone, UTC in the tooltip.
+    expect(markup).toMatch(/<time dateTime="2026-10-18T12:00:00\.000Z" title="2026-10-18T12:00:00\.000Z \(UTC\)">2026-10-18 \d\d:\d\d:00 \S+<\/time>/);
+    expect(markup).not.toContain(">2026-10-18T12:00:00Z<");
+    // Two lines of a log in the same minute are told apart by their seconds.
+    expect(markup).toMatch(/>2026-10-18 \d\d:\d\d:01 \S+<\/time>/);
+    expect(markup).toContain("workflow started");
+    expect(markup).not.toContain("Loading diagnostics");
+  });
+
+  test("execution diagnostics show loading, HTTP-error, and empty states", async () => {
+    let resolveErrors!: (value: WorkflowErrors) => void;
+    let resolveLogs!: (value: WorkflowLogs) => void;
+    fetchWorkflowErrorsMock.mockClear();
+    fetchWorkflowLogsMock.mockClear();
+    fetchWorkflowErrorsMock.mockImplementation(() => new Promise((resolve) => {
+      resolveErrors = resolve;
+    }));
+    fetchWorkflowLogsMock.mockImplementation(() => new Promise((resolve) => {
+      resolveLogs = resolve;
+    }));
+    let tree = await loadManualReview(renderMediaPane());
+    const diagnosticsButton = findElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Load errors and logs");
+    const pendingRequest = diagnosticsButton?.props.onClick();
+    tree = renderMediaPane();
+    expect(renderToStaticMarkup(tree)).toContain("Loading errors of the run");
+    expect(renderToStaticMarkup(tree)).toContain("Loading logs of the run");
+
+    resolveErrors({ execution: { execution_id: "execution-1" }, error_logs: [], count: 0 });
+    resolveLogs({ execution: { execution_id: "execution-1" }, logs: [], count: 0 });
+    await pendingRequest;
+    tree = renderMediaPane();
+    let markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("No errors for run execution-1.");
+    expect(markup).toContain("No logs for run execution-1.");
+
+    fetchWorkflowErrorsMock.mockRejectedValue(new Error("Workflow errors request failed: 403 Forbidden"));
+    fetchWorkflowLogsMock.mockRejectedValue(new Error("Workflow logs request failed: 500 Internal Server Error"));
+    await findElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Load errors and logs")?.props.onClick();
+    tree = renderMediaPane();
+    markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("Request error: Workflow errors request failed: 403 Forbidden");
+    expect(markup).toContain("Request error: Workflow logs request failed: 500 Internal Server Error");
+    expect(markup).toContain("runs/old-output.mov");
+  });
+});
+
+describe("recent execution picker", () => {
+  beforeEach(() => {
+    resetHooks();
+    fetchExecutionOutputsMock.mockClear();
+    fetchExecutionOutputsMock.mockImplementation(async (executionId: string) => ({
+      execution_id: executionId,
+      execution_status: "succeeded",
+      outputs_source: "run_record",
+      outputs: [{ step: "encode", bucket: "project-output", key: `runs/${executionId}/output.mov` }],
+    }));
+    fetchRecentExecutionsMock.mockClear();
+    fetchRecentExecutionsMock.mockResolvedValue([]);
+  });
+
+  test("recent execution list renders server ids and statuses and a recent run opens its review", async () => {
+    fetchRecentExecutionsMock.mockResolvedValue([
+      { execution_id: "execution-recent", status: "running" },
+      { execution_id: "execution-finished", status: "succeeded" },
+      { execution_id: "execution-without-status" },
+    ]);
+    let tree = renderMediaPane();
+    expect(renderToStaticMarkup(tree)).toContain("Loading recent runs");
+    await flushRequests();
+    tree = renderMediaPane();
+    let markup = renderToStaticMarkup(tree);
+    expect(fetchRecentExecutionsMock).toHaveBeenCalledTimes(1);
+    expect(markup).toContain("execution-recent");
+    expect(markup).toContain("running");
+    expect(markup).toContain("execution-finished");
+    expect(markup).toContain("succeeded");
+    expect(markup).toContain("execution-without-status");
+    expect(markup).toContain("Status: Unavailable");
+    expect(markup).toMatch(/class="r4-status r4-status-finished"[^>]*>.*?finished<\/span>/);
+    expect(markup).not.toContain(">succeeded<");
+
+    const recentRun = requiredElement(tree, (element) =>
+      element.type === "button" && element.props["aria-label"] === "Review recent run execution-recent");
+    const selection = recentRun.props.onClick();
+    tree = renderMediaPane();
+    expect(renderToStaticMarkup(tree)).toContain('value="execution-recent"');
+    await selection;
+    tree = renderMediaPane();
+    markup = renderToStaticMarkup(tree);
+    expect(fetchExecutionOutputsMock).toHaveBeenCalledWith("execution-recent");
+    expect(markup).toContain("runs/execution-recent/output.mov");
+    expect(markup).toContain("run_record");
+  });
+
+  test("recent execution list has empty, HTTP-error, and malformed-payload states without clearing a review", async () => {
+    let tree = renderMediaPane();
+    await flushRequests();
+    tree = renderMediaPane();
+    expect(renderToStaticMarkup(tree)).toContain("No recent runs.");
+
+    tree = await loadManualReview(tree);
+    expect(renderToStaticMarkup(tree)).toContain("runs/execution-1/output.mov");
+    for (const error of [
+      new Error("Workflow execution list request failed: 503 Service Unavailable"),
+      new Error("Malformed workflow execution list: 'executions' must be a list"),
+    ]) {
+      fetchRecentExecutionsMock.mockRejectedValueOnce(error);
+      const refresh = requiredElement(tree, (element) =>
+        element.type === "button" && element.props.children === "Refresh recent runs");
+      const request = refresh.props.onClick();
+      tree = renderMediaPane();
+      expect(renderToStaticMarkup(tree)).toContain("Loading recent runs");
+      await request;
+      tree = renderMediaPane();
+      const markup = renderToStaticMarkup(tree);
+      expect(markup).toContain(error.message.replaceAll("'", "&#x27;"));
+      expect(markup).toContain("runs/execution-1/output.mov");
+    }
+  });
+
+  test("a run opened from a job's link loads its outputs, and the list names each run's job", async () => {
+    fetchRecentExecutionsMock.mockResolvedValue([
+      { execution_id: "wf-linked", status: "failed", durable_job_id: "job-history-1" },
+      { execution_id: "wf-other", status: "running" },
+    ]);
+    Object.defineProperty(globalThis, "location", {
+      configurable: true, value: { search: "?execution=wf-linked" },
+    });
+    try {
+      renderMediaPane();
+      await flushRequests();
+    } finally {
+      Object.defineProperty(globalThis, "location", { configurable: true, value: undefined });
+    }
+    const markup = renderToStaticMarkup(renderMediaPane());
+
+    expect(fetchExecutionOutputsMock).toHaveBeenCalledTimes(1);
+    expect(fetchExecutionOutputsMock).toHaveBeenCalledWith("wf-linked");
+    expect(markup).toContain('value="wf-linked"');
+    expect(markup).toContain("runs/wf-linked/output.mov");
+    expect(markup).toMatch(/job <span[^>]*>job-history-1<\/span>/);
+    expect(markup.match(/>job <span/g)).toHaveLength(1);
+  });
+
+  test("a failed list of runs is said in one sentence, without the transport's words", async () => {
+    const { HttpFailure } = require("../companion/format") as typeof import("../companion/format");
+    fetchRecentExecutionsMock.mockRejectedValueOnce(
+      new HttpFailure("Workflow execution list request failed: 502 Bad Gateway", 502),
+    );
+    renderMediaPane();
+    await flushRequests();
+    const markup = renderToStaticMarkup(renderMediaPane());
+
+    expect(markup).toContain("The list of runs could not be loaded: the server is unreachable (502).");
+    expect(markup).not.toContain("request failed");
+  });
+
+  test("recent execution list ignores stale success and failure responses", async () => {
+    let resolveOld!: (runs: RecentExecution[]) => void;
+    let rejectOld!: (error: Error) => void;
+    fetchRecentExecutionsMock.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveOld = resolve;
+      rejectOld = reject;
+    }));
+    let tree = renderMediaPane();
+    const oldRequest = flushRequests();
+    fetchRecentExecutionsMock.mockResolvedValueOnce([
+      { execution_id: "execution-current", status: "running" },
+    ]);
+    let refresh = requiredElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Refresh recent runs");
+    await refresh.props.onClick();
+    tree = renderMediaPane();
+    let markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("execution-current");
+    expect(markup).not.toContain("execution-stale");
+    resolveOld([{ execution_id: "execution-stale", status: "failed" }]);
+    await oldRequest;
+    tree = renderMediaPane();
+    markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("execution-current");
+    expect(markup).not.toContain("execution-stale");
+
+    fetchRecentExecutionsMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectOld = reject;
+    }));
+    refresh = requiredElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Refresh recent runs");
+    const staleFailure = refresh.props.onClick();
+    tree = renderMediaPane();
+    fetchRecentExecutionsMock.mockResolvedValueOnce([
+      { execution_id: "execution-latest", status: "succeeded" },
+    ]);
+    refresh = requiredElement(tree, (element) =>
+      element.type === "button" && element.props.children === "Refresh recent runs");
+    await refresh.props.onClick();
+    tree = renderMediaPane();
+    rejectOld(new Error("stale execution list failed"));
+    await staleFailure;
+    tree = renderMediaPane();
+    markup = renderToStaticMarkup(tree);
+    expect(markup).toContain("execution-latest");
+    expect(markup).not.toContain("stale execution list failed");
+    expect(markup).not.toContain("Loading recent runs");
+  });
 });
 
 describe("execution output review links", () => {
@@ -758,14 +1180,16 @@ describe("execution output review links", () => {
     };
     const markup = renderToStaticMarkup(createElement(OutputsPane, { manifest }));
 
-    expect(markup).toContain("<dt>Execution status</dt><dd>succeeded</dd>");
+    // One word per stage on every page: the server's "succeeded" reads "finished".
+    expect(markup).toMatch(/<dt>Run status<\/dt><dd><span class="r4-status r4-status-finished"[^>]*>.*?finished<\/span><\/dd>/);
+    expect(markup).not.toContain(">succeeded<");
     expect(markup).toContain("runs/source.mov");
 
     for (const executionStatus of [null, ""]) {
       const unavailable = renderToStaticMarkup(createElement(OutputsPane, {
         manifest: { ...manifest, execution_status: executionStatus },
       }));
-      expect(unavailable).toContain("<dt>Execution status</dt><dd>Unavailable</dd>");
+      expect(unavailable).toContain("<dt>Run status</dt><dd>Unavailable</dd>");
       expect(unavailable).not.toContain("<dd>succeeded</dd>");
     }
   });
@@ -786,14 +1210,14 @@ describe("execution output review links", () => {
     };
     const withEvidence = renderToStaticMarkup(createElement(OutputsPane, { manifest }));
 
-    expect(withEvidence).toContain("<th>Evidence</th>");
-    expect(withEvidence).toContain(`<td>${evidenceKey}</td>`);
+    expect(withEvidence).toContain("<dt>Evidence</dt>");
+    expect(withEvidence).toContain(`>${evidenceKey}</dd>`);
 
     const withoutEvidence = renderToStaticMarkup(createElement(OutputsPane, {
       manifest: { ...manifest, outputs: [output] },
     }));
     expect(withoutEvidence).toContain("runs/wf-1/detect/clip.mp4");
-    expect(withoutEvidence).toContain("<td></td>");
+    expect(withoutEvidence).not.toContain("<dt>Evidence</dt>");
     expect(withoutEvidence).not.toContain(evidenceKey);
   });
 
@@ -810,6 +1234,21 @@ describe("execution output review links", () => {
       ]);
       expect(markup).toContain(">Review output</a>");
     }
+  });
+
+  test("offers a separate download action for outputs without playback candidates", () => {
+    const markup = renderOutput({
+      bucket: "project output/?",
+      key: "runs/wf 1/results #1.tsv",
+      playback_candidates: [],
+    });
+
+    expect(markup).toContain(">Download output</a>");
+    expect(markup).toContain(
+      'href="/gw/files/download/runs/wf%201/results%20%231.tsv?bucket=project+output%2F%3F" download=""',
+    );
+    expect(markup).toContain("No playback candidates");
+    expect(markup).not.toContain("disposition=inline");
   });
 
   test("displays output provenance", () => {
@@ -834,7 +1273,51 @@ describe("execution output review links", () => {
       "/media/review?bucket=project-output&key=runs%2Fclip.mp4",
     ]);
     expect(markup).toContain(">Review output</a>");
-    expect(markup).toContain(">Review</a>");
+    expect(markup).toContain(">Review playback copy</a>");
+  });
+
+  test("a row shows the file, its size and its actions; storage facts stay folded", () => {
+    const manifest: ExecutionOutputsManifest = {
+      execution_id: "wf-1",
+      execution_status: "succeeded",
+      outputs_source: "run_record",
+      outputs: [{
+        step: "produce",
+        bucket: "project-output",
+        key: "runs/wf-1/produce/produced.txt",
+        size: 1536,
+        provenance: { sha256: "dddd" },
+        evidence_keys: ["runs/wf-1/produce/metrics.json"],
+        playback_candidates: [{ bucket: "project-output", key: "runs/wf-1/clip.mp4", kind: "video/mp4" }],
+      }],
+    };
+    const markup = renderToStaticMarkup(createElement(OutputsPane, {
+      manifest,
+      onBrowseFolder: () => {},
+    }));
+
+    expect(markup).toContain("<th>File</th><th>Step</th><th>Size</th><th>Actions</th>");
+    expect(markup).toContain('<div class="r4-table-wrap"><table class="r4-table">');
+    for (const old of ["<th>Bucket</th>", "<th>Key</th>", "<th>Provenance</th>", "<th>Playback candidates</th>"]) {
+      expect(markup).not.toContain(old);
+    }
+    expect(markup).toContain('<strong title="runs/wf-1/produce/produced.txt">produced.txt</strong>');
+    expect(markup).toContain('<td class="r4-size" title="1536 bytes">1.5 kB</td>');
+    for (const action of [">Review output</a>", ">Download output</a>", ">Browse folder</button>",
+      ">Review playback copy (video/mp4)</a>"]) {
+      expect(markup).toContain(action);
+    }
+
+    const folded = [...markup.matchAll(/<details[\s\S]*?<\/details>/g)].map((match) => match[0]);
+    expect(folded).toHaveLength(1);
+    expect(folded[0]).toContain("<summary>Storage details</summary>");
+    for (const fact of ["sha256", "video/mp4", "<dt>Bucket</dt>", "metrics.json"]) {
+      expect(folded[0]).toContain(fact);
+    }
+    // No JSON in the row itself.
+    const row = markup.replace(/<details[\s\S]*?<\/details>/g, "");
+    expect(row).not.toContain("{");
+    expect(row).not.toContain("sha256");
   });
 
   test("does not fabricate a review link for an incomplete output location", () => {
@@ -847,37 +1330,39 @@ describe("execution output review links", () => {
 });
 
 describe("workflow selection review", () => {
-  test("shows the chunked run count in selection review", async () => {
-    const refs = ["one", "two", "three", "four", "five"].map(
-      (name) => `s3://project-media/${name}.mp4`,
-    );
-    const cases = [
-      { selected: refs.slice(0, 4), runs: 2, finalChunkSize: 2 },
-      { selected: refs, runs: 3, finalChunkSize: 1 },
-      { selected: [], runs: 0, finalChunkSize: 0 },
-    ];
-    fetchWorkflowSelectionMock.mockImplementation(async () => ({
-      param: "videos",
-      mode: "chunked",
-      chunk_items: 2,
-    }));
-
-    for (const { selected, runs, finalChunkSize } of cases) {
+  test("leaves the number of chunked runs to the server's plan", async () => {
+    for (const chunkItems of [2, undefined, null]) {
       resetHooks();
+      planWorkflowMock.mockClear();
+      planWorkflowMock.mockImplementation(async () => ({
+        plan_id: "plan-1",
+        input_manifest: { chunks: [2, 1, 2] },
+      }));
+      fetchWorkflowSelectionMock.mockImplementation(async () => ({
+        param: "videos",
+        mode: "chunked",
+        chunk_items: chunkItems,
+      }));
       let tree = renderRunPane();
       changeRunField(tree, "workflow-name", "media-review");
-      changeRunField(tree, "workflow-selected-refs", selected.join("\n"));
+      changeRunField(tree, "workflow-selected-refs", "s3://m/a.mp4\ns3://m/b.mp4\ns3://m/c.mp4");
       tree = renderRunPane();
       await loadRunSelection(tree);
 
-      const markup = renderToStaticMarkup(renderRunPane());
-      expect(markup).toContain(`Chunked runs: ${runs}`);
-      expect(markup).toContain(`Final chunk size: ${finalChunkSize}`);
+      const review = renderToStaticMarkup(renderRunPane());
+      expect(review).toContain("The plan shows how many.");
+      expect(review).not.toContain("Selection error:");
+      expect(review).not.toContain("This plan starts");
+
+      await submitRunPlan(renderRunPane());
+      expect(renderToStaticMarkup(renderRunPane())).toContain(
+        "This plan starts 3 runs for 5 objects (2, 1, 2).",
+      );
     }
   });
 
-  test("rejects an incomplete chunked declaration before planning", async () => {
-    for (const chunkItems of [undefined, 0, -1, 1.5, "2", true]) {
+  test("rejects a chunk size the server would refuse before planning", async () => {
+    for (const chunkItems of [0, -1, 1.5, "2", true]) {
       resetHooks();
       planWorkflowMock.mockClear();
       fetchWorkflowSelectionMock.mockImplementation(async () => ({
@@ -895,7 +1380,6 @@ describe("workflow selection review", () => {
       const markup = renderToStaticMarkup(tree);
       expect(markup).toContain("Selection error:");
       expect(markup).toContain("selection.chunk_items must be a positive integer");
-      expect(markup).not.toContain("Chunked runs:");
       expect(requiredElement(
         tree,
         (element) => element.type === "button" && element.props.children === "Plan",

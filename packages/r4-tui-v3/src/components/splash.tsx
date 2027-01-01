@@ -14,11 +14,14 @@
 
 import { createEffect, createSignal, For, onCleanup } from "solid-js";
 import { useTerminalDims } from "../lib/terminal-dims";
-import { actions } from "../stores";
+import { actions, workspace } from "../stores";
 import { topClaimant } from "../keymap/key-claims";
 import { appendPromptHistory } from "../lib/prompt-history";
 import { palette } from "../themes";
 import { splashLinesWithLegacy, R4_LOGO, SPLASH_TAGLINE } from "../lib/splash";
+import { titleHint } from "../lib/first-steps";
+import { DEMO_SPLASH_LINE } from "../lib/demo-label";
+import { isOfflineBackend } from "../lib/console-mode";
 import {
   LOGO_FRAME_MS,
   rippleRowColor,
@@ -27,8 +30,8 @@ import {
 import { t, fg, bold, type PasteEvent } from "@opentui/core";
 import { pastedText } from "./key-trap";
 import pkg from "../../package.json" with { type: "json" };
+import { decorativeInterval } from "../lib/motion";
 
-const TITLE_HINT = "enter to begin · esc to skip · /help for commands";
 const INPUT_PLACEHOLDER = "Ask anything… (enter to start)";
 const LEGACY_WAVE_ROWS = 18;
 /** Rows under the logo column: gap + 3-row input + gap + hint line. */
@@ -42,14 +45,24 @@ const LOGO_COLUMN_BASE = (total: number) => total - 1 - LEGACY_WAVE_ROWS;
  * drawn off-screen (you typed blind at 80x24), and at ~22 rows on narrow
  * widths OpenTUI's native renderer segfaulted. Drop the wave first, then
  * the hint block, then everything but the input. */
-export function splashBudget(height: number, totalLines: number): { wave: boolean; rows: number } {
+export function splashBudget(
+  height: number,
+  totalLines: number,
+  demoRows = 0,
+): { wave: boolean; rows: number } {
   const base = LOGO_COLUMN_BASE(totalLines);
   if (height >= totalLines + INPUT_BLOCK_ROWS) return { wave: true, rows: totalLines };
   if (height >= base + INPUT_BLOCK_ROWS) return { wave: false, rows: base };
-  // Logo + blank + tagline (the hint rows go).
-  const logoAndTagline = R4_LOGO.length + 2;
+  // Logo + blank + tagline and the demo line under it (the hint rows go).
+  const logoAndTagline = R4_LOGO.length + 2 + demoRows;
   if (height >= logoAndTagline + INPUT_BLOCK_ROWS) return { wave: false, rows: logoAndTagline };
   return { wave: false, rows: 0 };
+}
+
+/** Colour of a text row under the logo: tagline, demo label, hint. */
+function staticLineColor(line: string): string {
+  if (line === DEMO_SPLASH_LINE) return palette.statusWarn;
+  return line.includes(SPLASH_TAGLINE) ? palette.fg : palette.fgDim;
 }
 
 type Chunk = ReturnType<typeof bold>;
@@ -71,18 +84,24 @@ export function SplashOverlay() {
   const [draft, setDraft] = createSignal("");
 
   // Animation driver — unmount (splash close) stops it permanently via cleanup.
-  const timer = setInterval(() => setTick((n) => n + 1), LOGO_FRAME_MS);
+  const timer = decorativeInterval(() => setTick((n) => n + 1), LOGO_FRAME_MS);
   onCleanup(() => clearInterval(timer));
 
-  const lines = () => splashLinesWithLegacy(pkg.version);
+  // The demo adapter (also the fallback when the r4 CLI is missing) is
+  // named on the title: workspace.demoMode is set at boot, after this mounts.
+  const demo = () => workspace.demoMode || isOfflineBackend();
+  /** Cells a title row may take: the terminal less one cell each side. */
+  const room = () => Math.max(1, dims().width - 2);
+  const lines = () => splashLinesWithLegacy(pkg.version, demo(), room());
+  const hint = () => titleHint(room());
   const legacyStart = () => LOGO_COLUMN_BASE(lines().length);
   /** Widest static content row — the column the screen centers on, never
    * wider than the terminal (an over-wide column overflowed both sides). */
   const columnWidth = () =>
-    Math.min(Math.max(...lines().map((line) => line.length), TITLE_HINT.length, 44), Math.max(1, dims().width - 2));
+    Math.min(Math.max(...lines().map((line) => line.length), hint().length, 44), room());
 
   /** Height budget: drop the legacy wave first on short terminals. */
-  const budget = () => splashBudget(dims().height, lines().length);
+  const budget = () => splashBudget(dims().height, lines().length, demo() ? 1 : 0);
   const showLegacyWave = () => budget().wave;
 
   const inputWidth = () =>
@@ -179,9 +198,7 @@ export function SplashOverlay() {
                       palette.accent2,
                       palette.fgBright,
                     )
-                  : line.includes(SPLASH_TAGLINE)
-                    ? palette.fg
-                    : palette.fgDim
+                  : staticLineColor(line)
               }
             >
               {line}
@@ -217,8 +234,8 @@ export function SplashOverlay() {
           )}
         </For>
       </box>
-      <box width={Math.min(TITLE_HINT.length, Math.max(1, dims().width - 2))} height={1} overflow="hidden">
-        <text wrapMode="none" fg={palette.fgDim}>{TITLE_HINT}</text>
+      <box width={Math.min(hint().length, room())} height={1} overflow="hidden">
+        <text wrapMode="none" fg={palette.fgDim}>{hint()}</text>
       </box>
     </box>
   );

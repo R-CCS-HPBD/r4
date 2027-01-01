@@ -203,9 +203,9 @@ def _wait_for_health(service_url: str) -> None:
     pytest.fail("Gateway NGINX test container did not become healthy")
 
 
-def _audit_log(runtime: str, container_name: str) -> str:
+def _audit_log(runtime: str, container_name: str, name: str = "audit.json.log") -> str:
     result = subprocess.run(
-        [runtime, "exec", container_name, "cat", "/var/log/nginx/audit.json.log"],
+        [runtime, "exec", container_name, "cat", f"/var/log/nginx/{name}"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -244,6 +244,103 @@ def test_presigned_signature_redacted_in_runtime_audit_log(nginx_container):
         "secret-short",
     ):
         assert secret_value not in log_text
+
+
+def _all_logs(runtime: str, container_name: str) -> str:
+    """The JSON log and the container's output, where the image sends the main
+    log and the error log."""
+    output = subprocess.run(
+        [runtime, "logs", container_name],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=True,
+    )
+    return output.stdout + _audit_log(runtime, container_name)
+
+
+def _missing(logs: str, texts: tuple[str, ...]) -> list[str]:
+    return [text for text in texts if text not in logs]
+
+
+def _logs_up_to(runtime: str, container_name: str, *last: str) -> str:
+    """All logs, once they hold every text of the *last* request: the runtime
+    hands on what nginx prints a moment after the answer. Fails after 10 s."""
+    deadline = time.monotonic() + 10
+    logs = _all_logs(runtime, container_name)
+    while _missing(logs, last) and time.monotonic() < deadline:
+        time.sleep(0.2)
+        logs = _all_logs(runtime, container_name)
+    assert _missing(logs, last) == []
+    return logs
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+@pytest.mark.parametrize("path", ["/auth/web-login/callback", "/auth/cli-callback"])
+def test_a_login_code_is_in_no_log(nginx_container_fresh, path):
+    """ADR-137: the code is in the query of the way back. nginx answers here
+    itself, because no sidecar listens (5xx) and the limit is used up (429):
+    these codes were not redeemed yet."""
+    runtime, container_name, service_url = nginx_container_fresh
+    address = f"{service_url}{path}?state=s1&code=secret-code"
+    limited = path == "/auth/web-login/callback"
+
+    with httpx.Client(timeout=5) as client:
+        codes = {client.get(address).status_code for _ in range(150)}
+        # The browser names the page it was on, also to other addresses.
+        client.get(f"{service_url}/health?x=visible", headers={"referer": address})
+    assert codes == ({503, 429} if limited else {503})
+
+    logs = _logs_up_to(
+        runtime,
+        container_name,
+        '"GET /health?x=visible HTTP/1.1" 200 ',
+        '"path":"/health","venue":"","query":"x=visible","status":200,',
+    )
+    assert "secret-code" not in logs
+    for status in codes:
+        assert f'"GET {path}?<redacted> HTTP/1.1" {status} ' in logs
+        assert f'"path":"{path}","venue":"","query":"<redacted>","status":{status},' in logs
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_the_login_limit_counts_an_ipv6_network_as_one_client(nginx_container_fresh):
+    _, _, service_url = nginx_container_fresh
+
+    def statuses(address: str) -> list[int]:
+        found = []
+        with httpx.Client(timeout=5) as client:
+            for number in range(13):
+                headers = {"X-Forwarded-For": address.format(number + 1)}
+                found.append(client.post(f"{service_url}/auth/web-login", headers=headers))
+                time.sleep(0.03)  # below general_limit
+        return [answer.status_code for answer in found]
+
+    assert set(statuses("192.0.2.{}")) == {503}
+    assert statuses("2001:db8:1:2:{}::1")[-1] == 429
+    assert set(statuses("2001:db8:2:{}::1")) == {503}
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_a_group_behind_one_address_can_log_in_together(nginx_container_fresh):
+    """Twenty-five people, three requests each (503: past the limits, no sidecar).
+    The limit for guessed tokens stays, and theirs is not used up by pages."""
+    _, _, service_url = nginx_container_fresh
+    pages = ("/auth/web-login", "/auth/web-login/start", "/auth/web-login/callback")
+    with httpx.Client(timeout=5, headers={"X-Forwarded-For": "192.0.2.1"}) as client:
+
+        def status(method: str, path: str) -> int:
+            time.sleep(0.03)  # below general_limit
+            return client.request(method, service_url + path).status_code
+
+        assert {status("GET", path) for _ in range(25) for path in pages} == {503}
+        posts = [status("POST", "/auth/web-login") for _ in range(13)]
+    assert posts[:11] == [503] * 11
+    assert posts[-1] == 429
 
 
 # --- backend-aware health (issue #634, 2026-10-30) ---------------------------

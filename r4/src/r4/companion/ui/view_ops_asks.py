@@ -55,6 +55,22 @@ def _preview_of(args: Rec) -> str:
     return js_json(args) if args else ""
 
 
+def _approval_reason(request: Rec) -> str:
+    """The lines under an approval's preview (2026-12-25, parity row G05):
+    who asks, when it is not the lead agent; why no answer covers the
+    session, for a tool that is never approved for one; why this call is
+    asked on its own, for a fenced one. Joined with ``" · "``."""
+    agent = text(request.get("agent"))
+    fence = text(request.get("fence_reason"))
+    never = request.get("risk_tier") == "never_auto"
+    parts = [
+        f"asked by {agent}" if agent else "",
+        "never approved for the session: you answer this one each time" if never else "",
+        f"fenced: {fence} (this call only)" if fence else "",
+    ]
+    return " · ".join(part for part in parts if part != "")
+
+
 def _approval_ask(p: Projection, request: Rec, ask_id: str, tool: str) -> Rec:
     args = p.approval_args.get(wire_id(request.get("id")), {})
     ask: Rec = {
@@ -66,10 +82,12 @@ def _approval_ask(p: Projection, request: Rec, ask_id: str, tool: str) -> Rec:
     }
     # The canonical envelope carries edit arguments, not the legacy request's
     # server-computed unified diff; prefer that complete diff when it exists.
-    preview = text(request.get("diff")) or _preview_of(args)
+    # 2026-12-25: with neither, the description is all there is to read:
+    # whole, because a card cuts a prompt to one line and pages a preview.
+    preview = text(request.get("diff")) or _preview_of(args) or text(request.get("description"))
     if preview:
         ask["preview"] = preview
-    reason = text(request.get("fence_reason"))
+    reason = _approval_reason(request)
     if reason:
         ask["reason"] = reason
     return ask
@@ -112,8 +130,14 @@ def approval_request(p: Projection, at: int, request: Rec) -> None:
          :func:`approval_envelope` kept for this id: the first non-empty string
          of ``command, code, path, file_path, url``; else the arguments as
          ``JSON.stringify`` prints them (``js_json``: compact, array-index keys
-         first, ``30.0`` as ``30``) when there are any; else no preview.
-       * ``reason``: ``request["fence_reason"]`` when it is a non-empty string.
+         first, ``30.0`` as ``30``) when there are any; else a
+         non-empty ``request["description"]``, whole; else no preview.
+       * ``reason``: the parts that apply, joined with ``" · "``: ``asked
+         by <agent>`` for a non-empty string ``request["agent"]``; ``never
+         approved for the session: you answer this one each time`` when
+         ``request["risk_tier"] == "never_auto"``; ``fenced: <fence_reason>
+         (this call only)`` for a non-empty string
+         ``request["fence_reason"]``. No ``reason`` when none applies.
        * ``blockId``: the block of the newest open call of
          ``request["tool"]`` on the session's thread
          (``newest_tool_named``), when there is one.
@@ -216,7 +240,9 @@ def ask_user_response(p: Projection, at: int, response: Rec) -> None:
     * a string ``answer``: ``ask.resolve`` with ``answer``, then
       ``block.close`` ``ok`` with ``patch: {"body": answer}``;
     * any other ``answer`` (``None``: the question was dismissed):
-      ``ask.resolve`` with ``state: "expired"``, then ``block.close``
+      ``ask.resolve`` with ``state: "expired"`` and ``dismissed: True``
+      (the user closed it; ``expired`` alone is an Ask that ran out), then
+      ``block.close``
       ``stopped`` (no patch).
 
     Then the run state is synced.
@@ -234,7 +260,7 @@ def ask_user_response(p: Projection, at: int, response: Rec) -> None:
         emit(p, at, "ask.resolve", {"askId": ask_id, "answer": answer})
         close: Rec = {"state": "ok", "patch": {"body": answer}}
     else:
-        emit(p, at, "ask.resolve", {"askId": ask_id, "state": "expired"})
+        emit(p, at, "ask.resolve", {"askId": ask_id, "state": "expired", "dismissed": True})
         close = {"state": "stopped"}
     emit(p, at, "block.close", {"blockId": track.block_id, **close})
     sync_run_state(p, at)

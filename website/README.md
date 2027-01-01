@@ -136,7 +136,7 @@ A later Next.js frontend can live under the same `website/` root and replace the
 
 Dated operational chapters may remain when their content is still useful, but they carry a visible warning. The 2026-09-22 platform overview is labeled as an implementation snapshot, not a live audit. Always resolve conflicts in the order specified by `docs/README.md`: code and validators, newest dated ADR rollout, gap rows, overview, then plans.
 
-Generated HTML and JSON should be regenerated rather than hand-edited. Change the source Markdown, `manual_routes.py`, or the bespoke home/catalogue shells as appropriate.
+Generated HTML and JSON should be regenerated rather than hand-edited. Change the source Markdown, `manual_routes.py`, or the bespoke home/catalogue shells as appropriate. For a function catalogue entry, change `slides/r4_umrs_function_catalogue_data.js` (English) and `locales/ja/functions/<section-key>.json` (Japanese), then rebuild; never edit `catalogue.json` or `catalogue.ja.json` alone. `tests/test_website_catalogue_sources.py` rebuilds both and fails when they differ from these sources.
 
 ## English / Japanese (EN / 日本語)
 

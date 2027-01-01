@@ -34,10 +34,38 @@ def scratch(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     repo.mkdir()
     fake_python = tmp_path / "fake-python"
     fake_python.write_text(
-        '#!/bin/sh\nif [ "${CI_FAKE_PYTHON_FAIL:-0}" = 1 ]; then exit 23; fi\nexit 0\n'
+        """#!/bin/sh
+if [ "${CI_FAKE_PYTHON_FAIL:-0}" = 1 ]; then exit 23; fi
+if [ "${1:-}" = "-m" ] && [ "${2:-}" = "pytest" ]; then
+    if [ -n "${CI_FAKE_PYTEST_RECORD:-}" ]; then
+        basetemp=""
+        for arg in "$@"; do
+            case "$arg" in
+                --basetemp=*) basetemp=${arg#--basetemp=} ;;
+            esac
+        done
+        printf 'tmpdir=%s\nbasetemp=%s\n' "$TMPDIR" "$basetemp" > "$CI_FAKE_PYTEST_RECORD" || exit 24
+        printf 'scratch\n' > "$TMPDIR/fake-pytest-tmpdir-scratch" || exit 24
+        if [ -n "$basetemp" ]; then
+            mkdir -p "$basetemp" || exit 24
+            printf 'scratch\n' > "$basetemp/fake-pytest-basetemp-scratch" || exit 24
+        fi
+    fi
+    if [ "${CI_FAKE_PYTEST_FAIL:-0}" = 1 ]; then exit 23; fi
+    if [ -n "${CI_FAKE_PYTEST_SIGNAL:-}" ]; then
+        kill -s "$CI_FAKE_PYTEST_SIGNAL" "$PPID"
+        exit 128
+    fi
+fi
+exit 0
+"""
     )
     fake_python.chmod(0o755)
     (repo / "change.sh").write_text("#!/usr/bin/env bash\nprintf 'ok\\n'\n")
+    (repo / "r4" / "tests").mkdir(parents=True)
+    (repo / "r4" / "tests" / "change.py").write_text("# exercise the r4 test selection\n")
+    (repo / "umrs" / "tests").mkdir(parents=True)
+    (repo / "umrs" / "tests" / "change.py").write_text("# exercise the UMRS test selection\n")
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(
         HOME=str(home),
@@ -95,3 +123,65 @@ def test_early_exit_also_prints_total_and_preserves_status(scratch) -> None:
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert len(_elapsed_lines(result.stdout, "Total")) == 1
+
+
+def _assert_gate_temp_root_cleanup(record: Path, caller_tmp: Path, sentinel: Path) -> None:
+    paths = dict(line.split("=", 1) for line in record.read_text().splitlines())
+    gate_root = Path(paths["tmpdir"])
+    pytest_root = Path(paths["basetemp"])
+    assert gate_root.parent == caller_tmp
+    assert gate_root != caller_tmp
+    assert pytest_root.parent == gate_root
+    assert not gate_root.exists()
+    assert not pytest_root.exists()
+    assert sentinel.read_text() == "pre-existing caller data\n"
+    assert list(caller_tmp.iterdir()) == [sentinel]
+
+
+@pytest.mark.parametrize("test_file", ["r4/tests/change.py", "umrs/tests/change.py"])
+@pytest.mark.parametrize("pytest_status", [0, 23], ids=["success", "failure"])
+def test_gate_temp_root_cleanup_and_caller_tmpdir(
+    scratch, pytest_status: int, test_file: str
+) -> None:
+    repo, env = scratch
+    caller_tmp = repo.parent / "caller-tmp"
+    caller_tmp.mkdir()
+    sentinel = caller_tmp / "keep-me"
+    sentinel.write_text("pre-existing caller data\n")
+    record = repo.parent / "pytest-record"
+    env.update(
+        TMPDIR=str(caller_tmp),
+        CI_FAKE_PYTEST_RECORD=str(record),
+        CI_FAKE_PYTEST_FAIL=str(int(pytest_status != 0)),
+    )
+
+    result = _run_gate(repo, env, "--files", test_file)
+
+    expected_status = 0 if pytest_status == 0 else 1
+    assert result.returncode == expected_status, result.stdout + result.stderr
+    _assert_gate_temp_root_cleanup(record, caller_tmp, sentinel)
+    assert env["TMPDIR"] == str(caller_tmp)
+
+
+@pytest.mark.parametrize("signal_name, expected_status", [("INT", 130), ("TERM", 143)])
+def test_gate_temp_root_cleanup_on_interruption(
+    scratch, signal_name: str, expected_status: int
+) -> None:
+    repo, env = scratch
+    caller_tmp = repo.parent / "caller-tmp"
+    caller_tmp.mkdir()
+    sentinel = caller_tmp / "keep-me"
+    sentinel.write_text("pre-existing caller data\n")
+    record = repo.parent / "pytest-record"
+    env.update(
+        TMPDIR=str(caller_tmp),
+        CI_FAKE_PYTEST_RECORD=str(record),
+        CI_FAKE_PYTEST_SIGNAL=signal_name,
+    )
+
+    result = _run_gate(repo, env, "--files", "r4/tests/change.py")
+
+    assert result.returncode == expected_status, result.stdout + result.stderr
+    assert len(_elapsed_lines(result.stdout, "Total")) == 1
+    _assert_gate_temp_root_cleanup(record, caller_tmp, sentinel)
+    assert env["TMPDIR"] == str(caller_tmp)

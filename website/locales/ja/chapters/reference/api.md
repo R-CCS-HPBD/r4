@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: f8e98a3bf860d487b5381cca2a01446c5ea02ebfe55007b43956d73f88923a0d -->
+<!-- r4-source-sha256: 25243693b11452b247d6beae75ffacd0aa994be273f152ebc66876547cfb97a8 -->
 
 # 設計：API
 
@@ -31,7 +31,8 @@
 | ACP | JSON-RPC（独自語彙） | `r4 acp`（エディター向け） | ローカル（ADR-042） |
 | ワーカーレール | HTTP、リーストークン | `/umrs/companion/sessions/{sid}/rail/*` | `_rail_identity.py` |
 | 推論プロキシ | HTTP(S)、セッショントークン | フロントエンドベニュー → プロバイダー | リース + 封印されたソース（ADR-046） |
-| mini-RiVault 内部 | HTTP | LiteLLM `/v1/*`、vLLM、BentoML vision、RAG サービス | LiteLLM サービスキー |
+| mini-RiVault 内部 | HTTP | LiteLLM `/v1/*`、vLLM、BentoML vision | LiteLLM サービスキー |
+| RAG | HTTPS | UMRS ナレッジサービス：`/gw/rag/retrieve`、`/gw/rag/query`、`/gw/rag/upload`、`/gw/rag/upload-url` | JWT |
 
 ---
 
@@ -54,7 +55,7 @@
 | `/status/models.json` | 公開サービスモデルバッジ（shields.io エンドポイント JSON、[ADR-106 修正 2026-11-07](../../adr/106-amendment-2026-11-07-public-service-badge.md)）。匿名、GET/HEAD のみ。クライアントのヘッダー、本文、クエリー文字列は転送しない。→ `/umrs/status/service-badge`。1 つの固定キーによる 30 秒のマイクロキャッシュ。UMRS のエラーは固定応答に置き換える（5xx → 赤の `down`、429 → 灰の `rate limited`、その他の 4xx → 灰の `unknown`） |
 | `/health/ready` | auth sidecar 自身の `/health` |
 | `/ready` | 集約された準備状態。UMRS `/readiness`（必須ストア）が 200 を返した場合のみ 200。経由先はサイドカーの `/ready-aggregate` |
-| `/saml/`、`/auth/cli-callback`、`/auth/web-login` | ログインフロー（`auth_request` なし） |
+| `/saml/`、`/auth/cli-callback`、`/auth/web-login`（`/start` と `/callback` を含む、ADR-137） | ログインフロー（`auth_request` なし） |
 | `/gw/llm/` | `/umrs/llm/` — OpenAI 互換プロキシ、SSE、読み取りタイムアウト 600 秒 |
 | `/gw/chat/` | `/umrs/chat/` — Assistant Service（ADR-012） |
 | `/gw/companion/` | `/umrs/companion/` — セッション、ターン、承認、信頼、ベニュー |
@@ -164,8 +165,12 @@ FastAPI `/docs` と `/redoc` は、`GATEWAY_ENVIRONMENT`
   として署名する（`r4-contracts/src/r4_contracts/handshake_hmac.py`）。UMRS の strict モードは、
   有効な署名がある場合にのみ `X-Verified-*` を尊重する
   （`umrs/src/umrs/api/_verified_headers.py`）。クライアントがこれらを設定することは決してない。
-- **エージェントマーカー。** コンパニオン呼び出しは `x-r4-actor: agent` と
-  `x-r4-session-id` を持つ。エージェントからのグラフ変更には承認済みの提案が必要である
+- **エージェントマーカー。** コンパニオンのナレッジ書き込みは `x-r4-actor: agent` と
+  `x-r4-session-id` を持つ。エージェント（ツール、ループ、チーム計画、アシスタントのシェル内の
+  `r4`。`r4/src/r4/actor.py`）がジョブまたはワークフロー実行を開始するリクエストも、
+  人が承認した場合を含めてすべて同様である。承認は実行を許可するものであり、
+  作成者はエージェントのままである。プラットフォーム MCP サーバーはすべてのリクエストに
+  マーカーを付ける。エージェントからのグラフ変更には承認済みの提案が必要である
   （`umrs/src/umrs/api/_knowledge_mutation_guard.py`）。
 - **相関。** `X-Request-ID` は NGINX から、`X-Correlation-ID` は SDK から付与される
   （`umrs/src/umrs/server/correlation.py`）。

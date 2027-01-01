@@ -22,18 +22,50 @@ import json
 import logging
 import os
 import tempfile
+import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
-from r4_contracts.scheduler import ScheduleSpec, ScheduleStatus, cron_matches, validate_cron
+try:  # an advisory lock across r4 processes (POSIX)
+    import fcntl
+except ImportError:  # pragma: no cover - Windows: the in-process lock only
+    fcntl = None  # type: ignore[assignment]
+
+from r4_contracts.scheduler import (
+    ScheduleSpec,
+    ScheduleStatus,
+    _cron_day_matches,
+    _cron_field_matches,
+    cron_matches,
+    validate_cron,
+)
 
 logger = logging.getLogger(__name__)
 
 _STORE_ENV = "R4_SCHEDULE_STORE"
 _STORE_NAME = "schedules.json"
+_FILE_LOCK = threading.Lock()
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Serialize a store mutation against other threads and r4 processes."""
+    lock_path = path.with_name(f".{path.name}.lock")
+    with _FILE_LOCK:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+") as lock_file:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def default_store_path() -> Path:
@@ -55,11 +87,51 @@ def default_store_path() -> Path:
     return legacy if legacy.exists() else path
 
 
+def _cron_values(field_expr: str, maximum: int) -> list[int]:
+    return [value for value in range(maximum + 1) if _cron_field_matches(field_expr, value)]
+
+
+def _calendar_date_matches(date: datetime, day: str, month: str, weekday: str) -> bool:
+    return bool(_cron_field_matches(month, date.month, 1) and _cron_day_matches(day, weekday, date))
+
+
+def _next_time_on_date(
+    cron_expr: str, date: datetime, start: datetime, hours: list[int], minutes: list[int]
+) -> Optional[datetime]:
+    for candidate_hour in hours:
+        for candidate_minute in minutes:
+            probe = date.replace(hour=candidate_hour, minute=candidate_minute)
+            if probe >= start and cron_matches(cron_expr, probe):
+                return probe
+    return None
+
+
+def _next_calendar_run(cron_expr: str, start: datetime) -> Optional[datetime]:
+    """Find a matching date/time at or after the first unscanned minute."""
+    if validate_cron(cron_expr):
+        return None
+    minute, hour, day, month, weekday = cron_expr.strip().split()
+    hours = _cron_values(hour, 23)
+    minutes = _cron_values(minute, 59)
+    for day_offset in range(400 * 365 + 97):
+        date = (start + timedelta(days=day_offset)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        if not _calendar_date_matches(date, day, month, weekday):
+            continue
+        probe = _next_time_on_date(cron_expr, date, start, hours, minutes)
+        if probe is not None:
+            return probe
+    return None
+
+
 def _next_run(cron_expr: str, now: datetime, horizon_days: int = 366) -> Optional[datetime]:
     """Compute the next datetime matching ``cron_expr`` after ``now``.
 
-    Minute-resolution scan; cheap enough for interactive CLI usage
-    (worst case 366 * 24 * 60 ≈ 527k evaluations of pure-stdlib matching).
+    Search the first year at minute resolution to preserve the existing
+    boundary, then search calendar dates through one 400-year Gregorian cycle.
+    The longer search distinguishes sparse dates such as February 29 from
+    impossible dates such as February 31 without changing cron field semantics.
     """
     probe = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
     limit = now + timedelta(days=horizon_days)
@@ -67,7 +139,7 @@ def _next_run(cron_expr: str, now: datetime, horizon_days: int = 366) -> Optiona
         if cron_matches(cron_expr, probe):
             return probe
         probe += timedelta(minutes=1)
-    return None
+    return _next_calendar_run(cron_expr, probe)
 
 
 @dataclass
@@ -142,6 +214,25 @@ def _validate_edit_name(records: list[ScheduleRecord], record: ScheduleRecord, n
         raise ValueError(f"Schedule name already exists: {name}")
 
 
+def _apply_param_edit(
+    record: ScheduleRecord,
+    params: Optional[Dict[str, Any]],
+    unset_params: Optional[Sequence[str]],
+) -> None:
+    if not unset_params:
+        if params is not None:
+            # Keep the original replacement contract for --param alone.
+            record.params = params
+        return
+    updated_params = record.params.copy()
+    if params is not None:
+        updated_params.update(params)
+    for key in unset_params:
+        # Removals are applied last, so an explicit unset wins a conflict.
+        updated_params.pop(key, None)
+    record.params = updated_params
+
+
 def _apply_edit_fields(
     records: list[ScheduleRecord],
     record: ScheduleRecord,
@@ -149,19 +240,21 @@ def _apply_edit_fields(
     job_type: Optional[str],
     cron: Optional[str],
     params: Optional[Dict[str, Any]],
+    unset_params: Optional[Sequence[str]] = None,
 ) -> None:
     if name is not None:
         _validate_edit_name(records, record, name)
         record.name = name
     if job_type is not None:
+        if not job_type.strip():
+            raise ValueError("Schedule job type must not be blank")
         record.job_type = job_type
     if cron is not None:
         errors = validate_cron(cron)
         if errors:
             raise ValueError(f"Invalid cron expression: {'; '.join(errors)}")
         record.cron = cron
-    if params is not None:
-        record.params = params
+    _apply_param_edit(record, params, unset_params)
 
 
 def _update_edit_next_run(record: ScheduleRecord, now: Optional[datetime]) -> None:
@@ -252,29 +345,54 @@ class ScheduleStore:
         *,
         now: Optional[datetime] = None,
     ) -> ScheduleRecord:
+        if not name.strip():
+            raise ValueError("Schedule name must not be blank")
+        if not job_type.strip():
+            raise ValueError("Schedule job type must not be blank")
         now = now or datetime.now()
-        records = self._read(for_write=True)
-        if any(record.name == name for record in records):
-            raise ValueError(f"Schedule name already exists: {name}")
-        next_run = _next_run(cron, now)
-        if next_run is None:
-            raise ValueError(f"Cron expression has no next run within one year: {cron}")
-        record = ScheduleRecord(
-            schedule_id=uuid.uuid4().hex[:8],
-            name=name,
-            cron=cron,
-            job_type=job_type,
-            params=params,
-            status="active",
-            created_at=now.isoformat(timespec="seconds"),
-            next_run=next_run.isoformat(timespec="seconds"),
-        )
-        records.append(record)
-        self._save(records)
-        return record
+        with _locked(self._path):
+            records = self._read(for_write=True)
+            if any(record.name == name for record in records):
+                raise ValueError(f"Schedule name already exists: {name}")
+            next_run = _next_run(cron, now)
+            if next_run is None:
+                raise ValueError(f"Cron expression has no next run within one year: {cron}")
+            existing_ids = {record.schedule_id for record in records}
+            schedule_id = uuid.uuid4().hex[:8]
+            while schedule_id in existing_ids:
+                schedule_id = uuid.uuid4().hex[:8]
+            record = ScheduleRecord(
+                schedule_id=schedule_id,
+                name=name,
+                cron=cron,
+                job_type=job_type,
+                params=params,
+                status="active",
+                created_at=now.isoformat(timespec="seconds"),
+                next_run=next_run.isoformat(timespec="seconds"),
+            )
+            records.append(record)
+            self._save(records)
+            return record
 
     def list(self) -> list[ScheduleRecord]:
         return self._read()
+
+    def missed(self, at: datetime) -> List[ScheduleRecord]:
+        """Return active schedules whose persisted cursor is before ``at``."""
+        overdue: list[tuple[datetime, ScheduleRecord]] = []
+        for record in self.list():
+            if record.status != "active" or record.next_run is None:
+                continue
+            try:
+                next_run = datetime.fromisoformat(record.next_run)
+                is_overdue = next_run < at
+            except (TypeError, ValueError):
+                continue
+            if is_overdue:
+                overdue.append((next_run, record))
+        overdue.sort(key=lambda item: (item[0], item[1].schedule_id))
+        return [record for _, record in overdue]
 
     @staticmethod
     def _find_index(records: Sequence[ScheduleRecord], value: str) -> Optional[int]:
@@ -287,6 +405,17 @@ class ScheduleStore:
                 return index
         return None
 
+    @staticmethod
+    def _find_mutation_index(records: Sequence[ScheduleRecord], value: str) -> Optional[int]:
+        """Prefer an exact ID; reject a legacy name that identifies multiple records."""
+        for index, record in enumerate(records):
+            if record.schedule_id == value:
+                return index
+        matches = [index for index, record in enumerate(records) if record.name == value]
+        if len(matches) > 1:
+            raise ValueError(f"Schedule name is ambiguous: {value}; use an exact schedule_id")
+        return matches[0] if matches else None
+
     def get(self, schedule_id: str) -> Optional[ScheduleRecord]:
         records = self._read()
         index = self._find_index(records, schedule_id)
@@ -295,19 +424,26 @@ class ScheduleStore:
     def _mutate(
         self, schedule_id: str, status: str, now: Optional[datetime] = None
     ) -> Optional[ScheduleRecord]:
-        records = self._read(for_write=True)
-        index = self._find_index(records, schedule_id)
-        if index is None:
-            return None
-        record = records[index]
-        record.status = status
-        if status == "paused":
-            record.next_run = None
-        elif now is not None:
-            next_run = _next_run(record.cron, now)
-            record.next_run = next_run.isoformat() if next_run else None
-        self._save(records)
-        return record
+        with _locked(self._path):
+            records = self._read(for_write=True)
+            index = self._find_mutation_index(records, schedule_id)
+            if index is None:
+                return None
+            record = records[index]
+            next_run = None
+            if status == "active" and now is not None and record.status != "active":
+                next_run = _next_run(record.cron, now)
+                if next_run is None:
+                    raise ValueError(
+                        f"Cron expression has no next run within one year: {record.cron}"
+                    )
+            record.status = status
+            if status == "paused":
+                record.next_run = None
+            elif next_run is not None:
+                record.next_run = next_run.isoformat()
+            self._save(records)
+            return record
 
     def pause(self, schedule_id: str) -> Optional[ScheduleRecord]:
         return self._mutate(schedule_id, "paused")
@@ -323,28 +459,39 @@ class ScheduleStore:
         job_type: Optional[str] = None,
         cron: Optional[str] = None,
         params: Optional[Dict[str, Any]] = None,
+        unset_params: Optional[Sequence[str]] = None,
         now: Optional[datetime] = None,
     ) -> Optional[ScheduleRecord]:
-        records = self._read(for_write=True)
-        index = self._find_index(records, schedule_id)
-        if index is None:
-            return None
-        record = records[index]
-        if name is None and job_type is None and cron is None and params is None:
-            raise ValueError("No changes specified; provide at least one field to edit")
-        _apply_edit_fields(records, record, name, job_type, cron, params)
-        _update_edit_next_run(record, now)
-        self._save(records)
-        return record
+        with _locked(self._path):
+            records = self._read(for_write=True)
+            index = self._find_mutation_index(records, schedule_id)
+            if index is None:
+                return None
+            record = records[index]
+            no_changes = (
+                name is None
+                and job_type is None
+                and cron is None
+                and params is None
+                and not unset_params
+            )
+            if no_changes:
+                raise ValueError("No changes specified; provide at least one field to edit")
+            _apply_edit_fields(records, record, name, job_type, cron, params, unset_params)
+            if cron is not None:
+                _update_edit_next_run(record, now)
+            self._save(records)
+            return record
 
     def remove(self, schedule_id: str) -> Optional[ScheduleRecord]:
-        records = self._read(for_write=True)
-        index = self._find_index(records, schedule_id)
-        if index is None:
-            return None
-        removed = records.pop(index)
-        self._save(records)
-        return removed
+        with _locked(self._path):
+            records = self._read(for_write=True)
+            index = self._find_mutation_index(records, schedule_id)
+            if index is None:
+                return None
+            removed = records.pop(index)
+            self._save(records)
+            return removed
 
 
 __all__ = [

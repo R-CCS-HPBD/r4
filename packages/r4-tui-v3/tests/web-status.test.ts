@@ -32,15 +32,18 @@ describe("searchBackend", () => {
 
 describe("webStatusChip", () => {
   it("local session: the web choice and the search backend", () => {
-    expect(webStatusChip({ mode: "public" }, "up", "local")).toEqual({ label: "web:public srch:up", state: "ok" });
-    expect(webStatusChip({ mode: "public" }, "none", "local")).toEqual({ label: "web:public srch:none", state: "warn" });
-    expect(webStatusChip({ mode: "allowlist" }, "down", "local")).toEqual({ label: "web:allow srch:down", state: "info" });
-    expect(webStatusChip({ mode: "none" }, "up", "local")).toEqual({ label: "web:off srch:up", state: "dim" });
+    expect(webStatusChip({ mode: "public" }, "up", "local")).toEqual({ label: "web:public search:up", state: "ok" });
+    expect(webStatusChip({ mode: "public" }, "none", "local")).toEqual({ label: "web:public search:none", state: "warn" });
+    expect(webStatusChip({ mode: "allowlist" }, "down", "local")).toEqual({ label: "web:allow search:down", state: "info" });
+    expect(webStatusChip({ mode: "none" }, "up", "local")).toEqual({ label: "web:off search:up", state: "dim" });
   });
 
   it("not chosen yet (or no session) still shows a chip", () => {
-    expect(webStatusChip(null, "unknown", undefined).label).toBe("web:? srch:?");
-    expect(webStatusChip({ mode: "" }, "starting", "local").label).toBe("web:? srch:…");
+    // Words, and an unknown backend is left out (UX review 2026-12-30,
+    // tui-classic-persona-12: it read "web:? srch:?").
+    expect(webStatusChip(null, "unknown", undefined).label).toBe("web:not set");
+    expect(webStatusChip({ mode: "" }, "starting", "local").label).toBe("web:not set search:…");
+    expect(webStatusChip({ mode: "public" }, "unknown", "local").label).toBe("web:public");
   });
 
   it("a frontend session searches on the server: the choice alone", () => {

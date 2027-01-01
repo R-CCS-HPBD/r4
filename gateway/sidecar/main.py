@@ -5,14 +5,16 @@ import hmac
 import ipaddress
 import logging
 import os
+import posixpath
 import re
 import time
 from datetime import datetime
 from html import escape as html_escape
 from typing import Any, NamedTuple
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import asyncpg
+import console_login
 import httpx
 import jwt
 import site_tokens
@@ -59,6 +61,9 @@ JWT_LEGACY_HS256 = site_tokens.mode_setting(os.environ, "JWT_LEGACY_HS256", _TOK
 JWT_IDP_DIRECT = site_tokens.mode_setting(os.environ, "JWT_IDP_DIRECT", _TOKEN_CLASS_MODES)
 # The login applications whose provider tokens count here (off/report/enforce).
 JWT_IDP_CLIENT_IDS, JWT_IDP_CLIENT_CHECK = site_tokens.idp_client_settings(os.environ)
+# The login issuer the web console logs in at (CONSOLE_LOGIN_*); None = the
+# form for a pasted token.
+CONSOLE_LOGIN = console_login.ConsoleLogin.from_env(os.environ, SITE_TOKEN_SETTINGS.sites)
 
 # S3/MinIO settings
 S3_ENDPOINT = os.environ.get("S3_ENDPOINT", "http://minio:9000")
@@ -192,6 +197,9 @@ app = FastAPI(
     version="1.0.0",
 )
 
+logging.getLogger("uvicorn.access").addFilter(console_login.HideCallbackQuery())
+console_login.leave_untraced(os.environ)
+
 # WP-12 round 2: optional OTel (no-op unless OTEL_EXPORTER_OTLP_ENDPOINT).
 try:
     from otel import setup_otel
@@ -218,6 +226,9 @@ try:
 except ImportError:
     SAML_ENABLED = False
     logger.debug("saml_sp module not available; SAML disabled")
+
+if SAML_ENABLED and CONSOLE_LOGIN is not None:
+    raise ValueError(f"{console_login.ISSUER_ENV} and SAML_ENABLED are two logins; set one")
 
 # Database pool
 db_pool: asyncpg.Pool | None = None
@@ -761,7 +772,7 @@ def validate_jwt(token: str) -> dict:
         )
     except HTTPException:
         raise
-    except JWTError as exc:
+    except (JWTError, UnicodeError) as exc:  # UnicodeError: a lone surrogate
         logger.warning("JWT validation failed: %s", exc)
         raise HTTPException(status_code=401, detail=f"Invalid token: {exc}") from exc
 
@@ -1277,10 +1288,21 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _location_path(original_uri: str | None) -> str:
+    """The path nginx matches its locations on.
+
+    X-Original-URI is the raw request line. nginx picks the location after it
+    decodes %XX once, merges slashes and resolves dot segments, so a check on
+    the raw text can miss a request that still reaches the location.
+    """
+    raw = re.split(r"[?#]", original_uri or "", maxsplit=1)[0]
+    return posixpath.normpath(re.sub(r"/+", "/", unquote(raw)))
+
+
 def _media_membership_refusal(original_uri: str | None) -> HTTPException | None:
-    """Playable media needs a live membership check (ADR-115 D-79/M-4)."""
-    path = (original_uri or "").split("?", 1)[0]
-    if path != "/gw/media/playable" or GATEWAY_PROJECT_MEMBERSHIP in {"live", "enforce"}:
+    """Every /gw/media/ path needs a live membership check (ADR-115 D-79/M-4)."""
+    under_media = f"{_location_path(original_uri)}/".startswith("/gw/media/")
+    if not under_media or GATEWAY_PROJECT_MEMBERSHIP in {"live", "enforce"}:
         return None
     return _refused(
         503,
@@ -1536,6 +1558,7 @@ _WEB_LOGIN_HEADERS = {
     ),
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
 }
 
 
@@ -1547,18 +1570,48 @@ def _safe_redirect_target(raw: str) -> str:
     return "/app/"
 
 
+def _login_target(request: Request, redirect_to: str) -> str:
+    """The checked target of a login page request.
+
+    The edge sends `?redirect_to=$request_uri` unescaped, so everything after
+    the first `=` is the target, its `&` parts included. A link that escapes
+    the target begins with `%2F` and is read as an ordinary parameter.
+    """
+    query = request.scope["query_string"].decode("latin-1")
+    if query.startswith("redirect_to=/"):
+        redirect_to = query.removeprefix("redirect_to=")
+    return _safe_redirect_target(redirect_to)
+
+
 @app.get("/auth/web-login")
-async def web_login_page(redirect_to: str = "/app/"):
+async def web_login_page(request: Request, redirect_to: str = "/app/"):
     """Serve the browser login form (unauthenticated by design)."""
+    target = _login_target(request, redirect_to)
     if SAML_ENABLED:
         # SAML deployments have a real IdP flow — defer to it.
-        params = urlencode({"redirect_to": _safe_redirect_target(redirect_to)})
+        params = urlencode({"redirect_to": target})
         return Response(status_code=302, headers={"Location": f"/saml/login?{params}"})
 
-    target = html_escape(_safe_redirect_target(redirect_to), quote=True)
+    if CONSOLE_LOGIN is not None:
+        return _login_page(_issuer_card(target))
+
+    return _login_page(f"""<p>Paste a platform token. Get one with
+       <code>r4 auth token show</code> or ask an admin for
+       <code>umrs-server admin token generate-jwt</code>.</p>
+    <form method="post" action="/auth/web-login">
+      <input type="hidden" name="redirect_to" value="{html_escape(target, quote=True)}">
+      <input type="password" name="token" placeholder="Platform token (JWT)"
+             autocomplete="off" required autofocus>
+      <div class="err"></div>
+      <button type="submit">Sign in</button>
+    </form>""")
+
+
+def _login_page(card: str, *, status: int = 200, head: str = "") -> Response:
+    """One card of the login's look. ``card`` and ``head`` are escaped HTML."""
     html = f"""<!DOCTYPE html>
 <html>
-<head>
+<head>{head}
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>R4 Console Login</title>
@@ -1575,25 +1628,19 @@ async def web_login_page(redirect_to: str = "/app/"):
         color: white; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; }}
     .err {{ color: #f87171; font-size: 0.875rem; min-height: 1.25rem; }}
     code {{ background: #0f172a; padding: 0.1rem 0.3rem; border-radius: 4px; }}
+    a.button {{ display: block; margin-top: 1rem; padding: 0.5rem; background: #2563eb;
+        color: white; border-radius: 6px; font-weight: 600; text-align: center;
+        text-decoration: none; }}
   </style>
 </head>
 <body>
   <div class="card">
     <h1>R4 Console Login</h1>
-    <p>Paste a platform token. Get one with
-       <code>r4 auth token show</code> or ask an admin for
-       <code>umrs-server admin token generate-jwt</code>.</p>
-    <form method="post" action="/auth/web-login">
-      <input type="hidden" name="redirect_to" value="{target}">
-      <input type="password" name="token" placeholder="Platform token (JWT)"
-             autocomplete="off" required autofocus>
-      <div class="err"></div>
-      <button type="submit">Sign in</button>
-    </form>
+    {card}
   </div>
 </body>
 </html>"""
-    return Response(content=html, media_type="text/html", headers=_WEB_LOGIN_HEADERS)
+    return Response(html, status, _WEB_LOGIN_HEADERS, "text/html")
 
 
 async def _check_login_standing(claims: dict[str, Any]) -> None:
@@ -1617,6 +1664,13 @@ WEB_LOGIN_REJECTED = "Sign-in failed: the token was not accepted"
 @app.post("/auth/web-login")
 async def web_login_submit(request: Request):
     """Validate the submitted token and establish the r4_jwt cookie session."""
+    if CONSOLE_LOGIN is not None:
+        await audit_auth_failed(
+            request, method="POST", path="/auth/web-login", reason="paste_login_off", status=403
+        )
+        raise _never_stored(
+            _refused(403, "paste_login_off", "This console signs in at the login service")
+        )
     form = await request.form()
     token = str(form.get("token", "")).strip()
     target = _safe_redirect_target(str(form.get("redirect_to", "")))
@@ -1662,6 +1716,137 @@ async def web_login_submit(request: Request):
     return response
 
 
+# =============================================================================
+# Console login at the issuer (ADR-137, CONSOLE_LOGIN_*)
+# =============================================================================
+
+
+def _start_link(target: str) -> str:
+    return html_escape(f"{console_login.START_PATH}?{urlencode({'redirect_to': target})}")
+
+
+def _issuer_card(target: str) -> str:
+    # A link, not a redirect: after a logout or at the end of the session the
+    # person decides to sign in again.
+    return f"""<p>You sign in at the login service of your institution.</p>
+    <a class="button" href="{_start_link(target)}">Sign in</a>"""
+
+
+async def console_login_start(request: Request, redirect_to: str = "/app/") -> Response:
+    """Send the browser to the issuer, with a secret only this browser keeps."""
+    if CONSOLE_LOGIN is None:
+        raise HTTPException(status_code=404, detail="Not Found", headers=_NO_STORE)
+    target = _safe_redirect_target(redirect_to)
+    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+        # The provider may remember the person, so a login begins with a click on
+        # our own page. A browser too old for this header is let through.
+        return _login_page(_issuer_card(target))
+    login = console_login.BrowserLogin.new(target)
+    response = Response(status_code=303, headers=_WEB_LOGIN_HEADERS)
+    response.headers["Location"] = CONSOLE_LOGIN.start_url(login)
+    response.set_cookie(
+        console_login.COOKIE_NAME,
+        login.cookie,
+        max_age=console_login.LOGIN_SEC,
+        **console_login.COOKIE_RULES,
+    )
+    return response
+
+
+async def console_login_callback(request: Request) -> Response:
+    """The browser is back with the issuer's code, or with its refusal."""
+    if CONSOLE_LOGIN is None:
+        raise HTTPException(status_code=404, detail="Not Found", headers=_NO_STORE)
+    login = console_login.BrowserLogin.from_cookie(
+        request.cookies.get(console_login.COOKIE_NAME, "")
+    )
+    target, user_id = _safe_redirect_target(login.target), None
+    try:
+        token = await CONSOLE_LOGIN.site_token(login, request.query_params)
+        claims = _console_claims(token)
+        user_id = claims["user_id"]
+        await _check_login_standing(claims)
+    except (console_login.ConsoleLoginError, HTTPException) as exc:
+        return await _console_refusal(request, exc, target, user_id)
+    return await _console_session(request, token, claims, target)
+
+
+def _console_claims(token: str) -> dict[str, Any]:
+    """The claims of a token of this site that still lasts; nothing else counts
+    here, whatever the gateway accepts from other clients."""
+    if not site_tokens.is_site_token(token):
+        raise _refused(401, "bad_header", "not a site token")
+    claims = validate_jwt(token)
+    if claims["exp"] - time.time() < 1:  # within the clock tolerance
+        raise _refused(401, "expired", "the site token has ended")
+    return claims
+
+
+async def _console_refusal(
+    request: Request,
+    exc: console_login.ConsoleLoginError | HTTPException,
+    target: str,
+    user_id: str | None,
+) -> Response:
+    if isinstance(exc, HTTPException):
+        reason, status = auth_failure_reason(exc), exc.status_code
+        message = "Your account may not use this console. Ask an administrator."
+    else:
+        reason, status, message = exc.reason, exc.status, exc.message
+    await audit_auth_failed(
+        request,
+        method="GET",
+        path=console_login.CALLBACK_PATH,
+        reason=reason,
+        status=status,
+        user_id=user_id,
+    )
+    response = _login_page(
+        f"""<p class="err">{html_escape(message)}</p>
+    <a class="button" href="{_start_link(target)}">Sign in again</a>""",
+        status=status,
+    )
+    response.headers["X-Auth-Error"] = reason
+    if reason != "not_started":  # else it may be of another login of this browser
+        response.delete_cookie(console_login.COOKIE_NAME, **console_login.COOKIE_RULES)
+    return response
+
+
+async def _console_session(
+    request: Request, token: str, claims: dict[str, Any], target: str
+) -> Response:
+    await log_audit(
+        AuditEntry(
+            client_ip=_client_ip(request),
+            method="GET",
+            path=console_login.CALLBACK_PATH,
+            user_id=claims["user_id"],
+            action="web_login_success",
+        )
+    )
+    # A page and not a redirect: the way here began at another site, and the
+    # browser sends a SameSite=Strict cookie only after a step of our own.
+    link = html_escape(target)
+    response = _login_page(
+        f"""<p>You are signed in.</p>
+    <a class="button" href="{link}">Continue</a>""",
+        head=f"""
+  <meta http-equiv="refresh" content="0;url={link}">""",
+    )
+    response.set_cookie(
+        R4_JWT_COOKIE_NAME,
+        token,
+        max_age=_cookie_max_age_from_claims(claims),
+        **_session_cookie_attributes(request),
+    )
+    response.delete_cookie(console_login.COOKIE_NAME, **console_login.COOKIE_RULES)
+    return response
+
+
+app.add_api_route(console_login.START_PATH, console_login_start, methods=["GET"])
+app.add_api_route(console_login.CALLBACK_PATH, console_login_callback, methods=["GET"])
+
+
 def _cookie_max_age_from_claims(claims: dict) -> int:
     """Cookie lifetime bounded by token expiry (default/cap 8 hours)."""
     cap = 8 * 3600
@@ -1685,13 +1870,14 @@ def _session_cookie_attributes(request: Request) -> dict[str, Any]:
     for clearing it (a browser only replaces a cookie whose path matches, and
     refuses a non-Secure overwrite of a Secure one). UI-D6: ``Secure`` when
     the request arrived over https, or when R4_JWT_COOKIE_SECURE says so (a
-    TLS hop this sidecar cannot see)."""
+    TLS hop this sidecar cannot see). A console that logs in at the issuer has
+    an https address of its own."""
     configured = os.environ.get("R4_JWT_COOKIE_SECURE", "false").lower() == "true"
     return {
         "path": "/",
         "httponly": True,
         "samesite": "strict",
-        "secure": configured or _arrived_over_https(request),
+        "secure": configured or CONSOLE_LOGIN is not None or _arrived_over_https(request),
     }
 
 

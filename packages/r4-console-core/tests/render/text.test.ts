@@ -92,11 +92,13 @@ describe("spans", () => {
 describe("inline markdown", () => {
   test("bold, code, link and emphasis are attributes; the markers are gone", () => {
     const spans = parseInline("rms = **0.213 s** in `fit.py`, see [ak135](https://example.org/ak135) for *details*.");
-    expect(spansText(spans)).toBe("rms = 0.213 s in fit.py, see ak135 for details.");
+    // 2026-12-24 (parity row G02): the address is on screen after its label.
+    expect(spansText(spans)).toBe("rms = 0.213 s in fit.py, see ak135 (https://example.org/ak135) for details.");
     expect(spans.filter((s) => s.style)).toEqual([
       { text: "0.213 s", style: "bold" },
       { text: "fit.py", style: "code" },
       { text: "ak135", style: "link", href: "https://example.org/ak135" },
+      { text: "https://example.org/ak135", style: "dim", href: "https://example.org/ak135" },
       { text: "details", style: "italic" },
     ]);
   });

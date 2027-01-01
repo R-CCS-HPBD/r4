@@ -125,10 +125,30 @@ def _listing_limits(client: Any, model: str) -> dict[str, int | None]:
     return {}
 
 
+def _model_entry_limits(client: Any, model: str) -> dict[str, int | None] | None:
+    """Resolve the requested model when the client exposes ``model_entry``.
+
+    ``None`` selects the legacy listing fallback for older clients.  An empty
+    mapping means the qualified lookup failed or found no entry; do not turn
+    that into a lookup of the client's configured model.
+    """
+    fetch = getattr(client, "model_entry", None)
+    if not callable(fetch):
+        return None
+    try:
+        entry = fetch(model)
+    except Exception:
+        return {}
+    return _entry_limits(entry) if isinstance(entry, dict) else {}
+
+
 def _models_route_limits(client: Any, model: str) -> dict[str, int | None]:
     """Limits from the route's ``/v1/models`` entry: the UMRS LLM proxy publishes
     ``context_window`` and ``max_output_tokens`` there (W5/U3); vLLM-style sources
     publish ``max_model_len``."""
+    entry_limits = _model_entry_limits(client, model)
+    if entry_limits is not None:
+        return entry_limits
     fetch = getattr(client, "model_entries", None)
     if not callable(fetch):
         return {}

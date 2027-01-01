@@ -35,14 +35,25 @@ export function localShellRunning(): boolean {
 /** SIGINT every running `!` command's process group (the shell AND its
  *  children, like a terminal's Ctrl+C); SIGKILL whatever ignores it. */
 export function stopLocalShells(): number {
-  for (const [proc, state] of running) {
-    state.interrupted = true;
-    signalGroup(proc, "SIGINT");
-    setTimeout(() => {
-      if (running.has(proc)) signalGroup(proc, "SIGKILL");
-    }, KILL_GRACE_MS).unref?.();
-  }
+  for (const [proc, state] of running) interrupt(proc, state);
   return running.size;
+}
+
+function interrupt(proc: ShellProc, state: { interrupted: boolean }): void {
+  state.interrupted = true;
+  signalGroup(proc, "SIGINT");
+  setTimeout(() => {
+    if (running.has(proc)) signalGroup(proc, "SIGKILL");
+  }, KILL_GRACE_MS).unref?.();
+}
+
+/** Ctrl+C in the next shell (2026-12-25): the newest `!` command that was
+ * not told to stop yet, the one its live line names. True when there was one. */
+export function stopNewestLocalShell(): boolean {
+  const newest = [...running].findLast(([, state]) => !state.interrupted);
+  if (newest === undefined) return false;
+  interrupt(...newest);
+  return true;
 }
 
 /** Quitting with a `!` command still running (c2-tui 2026-10-21): it runs

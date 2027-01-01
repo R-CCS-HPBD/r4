@@ -8,9 +8,10 @@
 
 import { type TableBlock, fitCell, splitTableSegments, tableColumnWidths } from "../lib/markdown-tables";
 import { sliceColumns } from "../lib/markdown-wrap";
+import { diffLineStyle, isDiffShaped } from "./diff";
 import { MARK } from "./glyphs";
 import { parseInline, plainInline, wrapSpans, wrapUnder } from "./inline";
-import { type Line, type Span, span, truncateSpans } from "./spans";
+import { type Line, type Span, type Style, span, truncateSpans } from "./spans";
 
 export interface MarkdownWidths {
   /** Columns for prose (the Thread's width since 2026-12-14; the plan
@@ -92,7 +93,7 @@ export function softWrap(text: string, first: number, rest: number): string[] {
 }
 
 /** One source line of code under the bar; continuation rows carry `↪`. */
-export function barLines(source: string, width: number, style: "code" | "dim", lang = ""): Line[] {
+export function barLines(source: string, width: number, style: Style, lang = ""): Line[] {
   const text = source.replaceAll("\t", "    ");
   return softWrap(text, width - 2, width - 4).map((chunk, index) => ({
     spans: [
@@ -104,9 +105,21 @@ export function barLines(source: string, width: number, style: "code" | "dim", l
   }));
 }
 
+/** Fence languages drawn as a diff (parity row G38, 2026-12-24). */
+const DIFF_LANGS = new Set(["diff", "patch", "udiff"]);
+
+/** The style of one code line: a `diff` fence, and a fence without a
+ * language whose text is a unified diff, are drawn in diff styles. Any
+ * other fence is `code`: a client tokenises it by `Line.lang`. */
+function codeStyler(segment: CodeSegment): (source: string) => Style {
+  const diff = DIFF_LANGS.has(segment.lang.toLowerCase()) || (segment.lang === "" && isDiffShaped(segment.lines.join("\n")));
+  return diff ? (source) => diffLineStyle(source) ?? "code" : () => "code";
+}
+
 function codeLines(segment: CodeSegment, width: number): Line[] {
   const label: Line[] = segment.lang ? [{ spans: [span(segment.lang, "dim")], lang: segment.lang }] : [];
-  return [...label, ...segment.lines.flatMap((source) => barLines(source, width, "code", segment.lang))];
+  const styleOf = codeStyler(segment);
+  return [...label, ...segment.lines.flatMap((source) => barLines(source, width, styleOf(source), segment.lang))];
 }
 
 function gridRule(widths: number[], left: string, mid: string, right: string): Line {
@@ -145,7 +158,7 @@ const PROSE_RULES: ProseRule[] = [
   [/^\s{0,3}#{1,6}\s+(.*?)[\s#]*$/, (m, width) => wrapSpans(parseInline(m[1] as string, "heading"), width).map((spans) => ({ spans }))],
   [/^(\s*)[-*+]\s+(.*)$/, (m, width) => wrapUnder(parseInline(m[2] as string), width, span(`${m[1]}${MARK.bullet} `))],
   [/^(\s*\d+[.)])\s+(.*)$/, (m, width) => wrapUnder(parseInline(m[2] as string), width, span(`${m[1]} `))],
-  [/^\s*>\s?(.*)$/, (m, width) => wrapUnder(parseInline(m[1] as string, "dim"), width, span(`${MARK.bar} `, "border"))],
+  [/^\s*>\s?(.*)$/, (m, width) => wrapUnder(parseInline(m[1] as string, "dim").map((part) => ({ ...part, verbatim: true })), width, span(`${MARK.bar} `, "border"))],
 ];
 
 function proseLines(source: string, width: number): Line[] {

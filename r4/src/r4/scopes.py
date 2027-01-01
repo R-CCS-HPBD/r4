@@ -149,6 +149,20 @@ class ScopeClient:
         )
         return reply
 
+    def merge(self, token: str, *, include_beneath: bool = False) -> Dict[str, Any]:
+        """Move what the token's level proposed to the level above (D-5)."""
+        return self._decide("merge", token=token, include_beneath=include_beneath)
+
+    def discard(self, token: str, reason: str) -> Dict[str, Any]:
+        """Archive what the token's level and those beneath it proposed."""
+        return self._decide("discard", token=token, reason=reason)
+
+    def _decide(self, action: str, **body: Any) -> Dict[str, Any]:
+        reply: Dict[str, Any] = self._client.post(
+            f"{self._client._api_prefix}/scopes/{action}", json=body, timeout=30
+        )
+        return reply
+
 
 # ── W4: levels open and close their scope ──────────────────────────────────
 
@@ -198,11 +212,30 @@ def scope_error_code(exc: BaseException) -> str:
     return found.group(0) if found else "scopes.unavailable"
 
 
+def server_url(client: Any) -> str:
+    """The platform ``client`` talks to."""
+    config = getattr(client, "config", None)
+    return str(getattr(config, "gateway_url", None) or "").rstrip("/")
+
+
 class LevelScopes:
     """Open and revoke level scopes through one platform client."""
 
     def __init__(self, client: Any) -> None:
         self._api = ScopeClient(client)
+        self._project = str(getattr(getattr(client, "config", None), "project_id", None) or "")
+        self._server = server_url(client)
+
+    def worktree_root(self) -> str:
+        """The scope of the r4 worktree this process works in, "" outside one:
+        a level started there belongs to its branch (D-5)."""
+        from .worktrees import WorkspaceError, knowledge_scope
+
+        try:
+            return knowledge_scope(os.getcwd())
+        except (WorkspaceError, OSError) as exc:
+            logger.debug("no worktree scope: %s", exc)
+            return ""
 
     def open(
         self,
@@ -223,7 +256,21 @@ class LevelScopes:
             )
         except Exception as exc:  # noqa: BLE001 — every failure is refused by name
             raise LevelScopeError(scope_error_code(exc), f"scope {path} not issued: {exc}") from exc
-        return _issued(path, reply or {}, wanted)
+        level = _issued(path, reply or {}, wanted)
+        self._record(path)
+        return level
+
+    def _record(self, path: str) -> None:
+        """Note the level on the r4 worktree it is beneath. A level that no
+        merge or discard of the worktree would find does not start."""
+        if not path.startswith("wt-"):
+            return
+        from .worktrees import WorkspaceError, record_level
+
+        try:
+            record_level(os.getcwd(), path, self._project, self._server)
+        except (WorkspaceError, OSError) as exc:
+            raise LevelScopeError("worktree.not_recorded", f"scope {path}: {exc}") from exc
 
     def open_child(
         self, prefix: str, ident: str, declared: Optional[Iterable[str]]
@@ -235,7 +282,8 @@ class LevelScopes:
         parent = current_scope()
         if parent is None and declared is None:
             return None
-        path = child_path(parent, level_segment(prefix, ident))
+        root = "" if parent is not None else self.worktree_root()
+        path = child_path(parent, level_segment(prefix, ident), root)
         return self.open(path, start_grants(declared, parent), parent=parent)
 
     @staticmethod

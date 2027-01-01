@@ -2,7 +2,8 @@
 
 **Status:** Accepted (2026-12-20, maintainer: "yes go ahead", on the design below). Waves S-1…S-7
 in the alpha open-rows plan §4a, client lane
-first.
+first. *2026-12-25: S-5 shipped (umrs #325, pin `ce9940bd`), so the CONSTITUTION §2 amendment of D-5 is in
+force. The server lane stays off until a site sets `sources:` (S-7).*
 **Date:** 2026-12-20
 **Supersedes:** [ADR-115](115-project-media-browser.md) D-9 as a Nextcloud-only decision. Its
 security mechanics (sealed custody, root confinement, EgressGuard, idempotent hashed imports) are

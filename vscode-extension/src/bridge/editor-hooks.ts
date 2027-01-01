@@ -39,3 +39,85 @@ export async function openTextTab(_title: string, content: string): Promise<void
   const document = await vscode.workspace.openTextDocument({ content, language: "markdown" });
   await vscode.window.showTextDocument(document, { preview: true });
 }
+
+export interface ComposerEditorRequest {
+  requestId: number;
+  text: string;
+  sessionId?: string;
+}
+
+export type ComposerEditorResult =
+  | { requestId: number; status: "saved"; text: string }
+  | { requestId: number; status: "cancelled" }
+  | { requestId: number; status: "error"; message: string };
+
+export type ComposerEditorResultHandler = (result: ComposerEditorResult) => void;
+
+function isComposerRequestId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isComposerSessionId(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === "string" && value.trim().length > 0);
+}
+
+/** Validate a host-route payload before it can open a native editor. */
+export function parseComposerEditorRequest(value: unknown): ComposerEditorRequest | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const request = value as Record<string, unknown>;
+  if (!isComposerRequestId(request.requestId)) return undefined;
+  if (typeof request.text !== "string") return undefined;
+  if (!isComposerSessionId(request.sessionId)) return undefined;
+  return {
+    requestId: request.requestId,
+    text: request.text,
+    ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+  };
+}
+
+function composerEditorError(requestId: number, error: unknown): ComposerEditorResult {
+  return {
+    requestId,
+    status: "error",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+/** Edit a draft in an untitled native editor; save returns it, close cancels. */
+export async function openComposerDraftEditor(
+  request: ComposerEditorRequest,
+  onResult: ComposerEditorResultHandler,
+): Promise<void> {
+  let document: vscode.TextDocument;
+  try {
+    document = await vscode.workspace.openTextDocument({ content: request.text, language: "markdown" });
+  } catch (error) {
+    onResult(composerEditorError(request.requestId, error));
+    return;
+  }
+
+  let finished = false;
+  const listeners: vscode.Disposable[] = [];
+  const finish = (result: ComposerEditorResult): void => {
+    if (finished) return;
+    finished = true;
+    for (const listener of listeners) listener.dispose();
+    onResult(result);
+  };
+  listeners.push(
+    vscode.workspace.onDidSaveTextDocument((savedDocument) => {
+      if (savedDocument !== document) return;
+      finish({ requestId: request.requestId, status: "saved", text: savedDocument.getText() });
+    }),
+    vscode.workspace.onDidCloseTextDocument((closedDocument) => {
+      if (closedDocument !== document) return;
+      finish({ requestId: request.requestId, status: "cancelled" });
+    }),
+  );
+
+  try {
+    await vscode.window.showTextDocument(document, { preview: false });
+  } catch (error) {
+    finish(composerEditorError(request.requestId, error));
+  }
+}

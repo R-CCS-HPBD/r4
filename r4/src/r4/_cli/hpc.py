@@ -38,10 +38,36 @@ Standing permissions and usage (plan §6 and §7, waves C and D):
     r4 hpc usage [--project P] [--site S] [--since DATE] [--json]
                                           My HPC usage (or a project's, with its budget)
 
+What a site measured about itself (ADR-141):
+
+    r4 hpc capabilities [site] [--json] [--refresh] [--partition NAME] [--modules TEXT]
+                                          Partitions, node hardware, modules, tools
+    r4 hpc checkup [site]                 A site admin measures the site again
+    r4 hpc drift [site] [--json]          A site admin reads where the declared
+                                          profile and the record disagree
+
+A build of a workflow version's source under my own account (ADR-141, gate 6):
+
+    r4 hpc build <workflow>[@version] --site S --partition P --system cmake|make
+                 [--module M]... [--cc NAME] [--cflag=F]... [--define NAME=VALUE]...
+                                          Sign one build; r4 shows what I sign
+    r4 hpc sweep <workflow>[@version] --site S --partition P --system cmake|make
+                 [build options] --variant 'LABEL:key=value;key=value' ...
+                                          2 to 16 toolchains of one build: one
+                                          card, one question, a signature each
+    r4 hpc sweep show <workflow> <sweep_id> [--json]
+    r4 hpc sweep list <workflow>          The table of a sweep; my sweeps (read only)
+
+Measured facts grant nothing: the site's policy and UMRS decide what a job
+may ask. ``checkup`` is a person's act at a terminal; ``capabilities`` is
+read only. ``drift`` changes nothing either, and is a site admin's own read:
+it refuses in the assistant's shell.
+
 Every account command except ``status``, ``grants`` and ``usage`` is the
 person's act: it refuses in the assistant's shell (``R4_COMPANION_SESSION``),
-and ``add``, ``profile``, ``revoke``, ``rotate``, ``grant`` and
-``grant-cancel`` also need a terminal. The gate is installed over your own
+and ``add``, ``profile``, ``revoke``, ``rotate``, ``grant``,
+``grant-cancel``, ``build`` and ``sweep`` also need a terminal (``sweep show``
+and ``sweep list`` only read: they run anywhere). The gate is installed over your own
 SSH session; r4 never holds a credential for the site.
 
 A site is a registered platform source (``r4 source list``) or this profile's
@@ -137,6 +163,23 @@ def _act(args: Namespace) -> int:
 _Handler = Callable[[Namespace], int]
 
 
+def _auth_next_step(exc: Exception, site: Optional[str]) -> None:
+    """After a refused key, say what to do (2026-12-28: `Invalid or missing API
+    key` left the person guessing). The key text is never printed."""
+    from ..errors import AuthenticationError
+
+    if not isinstance(exc, AuthenticationError):
+        return
+    name = site or "<site>"
+    print(
+        f"  The site did not accept the key r4 holds for {name!r}. Check it with "
+        f"`r4 source list`, then store a fresh one: "
+        f"printf '%s' \"$KEY\" | r4 source add {name} --url <the site's gateway URL> "
+        "--api-key-stdin",
+        file=sys.stderr,
+    )
+
+
 def _account_command(
     action: str, *, person: bool = True, needs_tty: bool = False
 ) -> Callable[[_Handler], _Handler]:
@@ -157,6 +200,7 @@ def _account_command(
                 return fn(args)
             except R4Error as exc:
                 print(f"✗ r4 hpc {action} failed: {exc}", file=sys.stderr)
+                _auth_next_step(exc, getattr(args, "site", None))
                 return 1
 
         return run
@@ -483,7 +527,9 @@ def _witness_lines(site: str, report: Any) -> tuple[list[str], list[str]]:
         return [], _fork_lines(site, report.fork_reason)
     good = [f"✓ gate log verified: {report.head['n']} entries, head {report.head['h'][:16]}"]
     good += [f"  submit #{n}: intent {ident}" for n, ident in report.submits]
+    good += [f"  submit #{n}: build {ident}" for n, ident in report.build_submits]
     bad = [f"✗ intent {ident} was not signed by this r4" for ident in report.unknown]
+    bad += [f"✗ build {ident} was not signed by this r4" for ident in report.unknown_builds]
     grant_good, grant_bad = _grant_lines(report)
     return good + grant_good, bad + grant_bad
 
@@ -515,12 +561,12 @@ def _still_forked(site: str) -> list[str]:
 
 
 def _acknowledge(site: str, idents: list[str]) -> None:
-    """``--ack``: clear intents (64 hex) or grants (32 hex) I checked."""
-    from ..hpc_intents import acknowledge_unknown
+    """``--ack``: clear intents or builds (64 hex) or grants (32 hex) I checked."""
+    from ..hpc_intents import acknowledge_unknown, unknown_kind
 
     for ident in idents:
+        kind = unknown_kind(site, ident)
         done = acknowledge_unknown(site, ident)
-        kind = "grant" if len(ident) == 32 else "intent"
         print(f"{'acknowledged' if done else 'not pending'}: {kind} {ident}")
 
 
@@ -978,6 +1024,74 @@ def _usage(args: Namespace) -> int:
     return 1 if args.witness and errors else status
 
 
+def _home_site_name() -> str:
+    from .. import sites as _sites
+    from ..hpc_jobs import _home_source
+
+    return str(_home_source(_sites._base_config(None)).name)
+
+
+@_account_command("capabilities", person=False)
+def _capabilities(args: Namespace) -> int:
+    """Read only, not fenced: what each site measured about itself (ADR-141)."""
+    from . import hpc_capabilities
+
+    names = [args.site] if args.site else _all_sites()
+    return hpc_capabilities.show(args, names, _site_client)
+
+
+@_account_command("checkup", needs_tty=True)
+def _checkup(args: Namespace) -> int:
+    """A site admin's own act at a terminal (ADR-141 D-4): no ``--yes``."""
+    from . import hpc_capabilities
+
+    site = args.site or _home_site_name()
+    return hpc_capabilities.checkup(args, site, _site_client, _confirm)
+
+
+@_account_command("drift")
+def _drift(args: Namespace) -> int:
+    """A site admin's own read (ADR-141 slice 6): refused in the assistant's
+    shell; it changes nothing, so it asks nothing and needs no terminal."""
+    from . import hpc_drift
+
+    site = args.site or _home_site_name()
+    return hpc_drift.show(args, site, _site_client)
+
+
+@_account_command("build", needs_tty=True)
+def _build(args: Namespace) -> int:
+    """Sign one native build (ADR-141 slice 4): the person's act at a
+    terminal, with no ``--yes``."""
+    from . import hpc_build
+
+    return hpc_build.run(args, _site_client, _confirm)
+
+
+@_account_command("sweep", needs_tty=True)
+def _sweep_start(args: Namespace) -> int:
+    """Sign the builds of a toolchain sweep (ADR-141 slice 5): the person's
+    act at a terminal, one question for all, with no ``--yes``."""
+    from . import hpc_sweep
+
+    return hpc_sweep.start(args, _site_client, _confirm)
+
+
+@_account_command("sweep", person=False)
+def _sweep_read(args: Namespace) -> int:
+    """``sweep show`` and ``sweep list``: read only, every value built again
+    (as ``capabilities``; the table is the person's own job results)."""
+    from . import hpc_sweep
+
+    return hpc_sweep.read(args, _site_client)
+
+
+def _sweep(args: Namespace) -> int:
+    from . import hpc_sweep
+
+    return (_sweep_read if hpc_sweep.is_read(args) else _sweep_start)(args)
+
+
 _HANDLERS: dict[str, _Handler] = {
     "use": _use_site,
     "sites": _sites,
@@ -996,6 +1110,11 @@ _HANDLERS: dict[str, _Handler] = {
     "grants": _grants,
     "grant-cancel": _grant_cancel,
     "usage": _usage,
+    "capabilities": _capabilities,
+    "checkup": _checkup,
+    "drift": _drift,
+    "build": _build,
+    "sweep": _sweep,
 }
 
 _ACCOUNT_EPILOG = (
@@ -1129,6 +1248,39 @@ def _register_grants(sub: Any) -> None:
     usage.add_argument("--ssh", default=None, help="With --witness: my ssh destination")
 
 
+def _register_capabilities(sub: Any) -> None:
+    show = sub.add_parser("capabilities", help="What each site measured about itself")
+    show.add_argument("site", nargs="?", default=None, help="One site (default: every site)")
+    show.add_argument("--json", "-j", action="store_true", dest="as_json")
+    show.add_argument("--refresh", action="store_true", help="Read again (skip the cache)")
+    show.add_argument("--partition", default=None, metavar="NAME", help="One partition in full")
+    show.add_argument(
+        "--modules", default=None, metavar="TEXT", help="Module names containing TEXT (at most 50)"
+    )
+    show.add_argument(
+        "--raw", action="store_true", help="With --json: also the record as the site served it"
+    )
+    checkup = sub.add_parser("checkup", help="Measure a site again (a site admin, at a terminal)")
+    _site_arg(checkup, optional=True)
+    drift = sub.add_parser(
+        "drift", help="Where the declared profile and the record disagree (a site admin)"
+    )
+    _site_arg(drift, optional=True)
+    drift.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+
+def _register_build(sub: Any) -> None:
+    from . import hpc_build
+
+    hpc_build.register(sub)
+
+
+def _register_sweep(sub: Any) -> None:
+    from . import hpc_sweep
+
+    hpc_sweep.register(sub)
+
+
 @command
 class HpcCommand(CommandHandler):
     """``r4 hpc`` — my HPC sites and jobs across them."""
@@ -1150,7 +1302,8 @@ class HpcCommand(CommandHandler):
                 "Examples:\n"
                 "  r4 hpc sites\n"
                 "  r4 hpc jobs --status running\n"
-                "  r4 hpc cancel 1234@bdrt\n\n" + _ACCOUNT_EPILOG
+                "  r4 hpc cancel 1234@bdrt\n"
+                "  r4 hpc capabilities --partition gpu-a\n\n" + _ACCOUNT_EPILOG
             ),
         )
         sub = parser.add_subparsers(dest="hpc_command", metavar="<hpc_command>")
@@ -1167,6 +1320,9 @@ class HpcCommand(CommandHandler):
             act = sub.add_parser(action, help=f"{action.title()} a job through its own site")
             act.add_argument("job", help="Job id, or <id>@<site>")
         _register_account(sub)
+        _register_capabilities(sub)
+        _register_build(sub)
+        _register_sweep(sub)
         return parser
 
     def handle(self, args: Namespace) -> int:

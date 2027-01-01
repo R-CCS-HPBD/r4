@@ -24,10 +24,13 @@ describe("splash branding", () => {
     const joined = lines.join("\n");
     expect(joined).toContain(SPLASH_TAGLINE);
     expect(joined).toContain("v1.2.3");
-    expect(joined).toContain("chat is the primary surface");
+    // Plain first steps (UX review 2026-12-30, tui-classic-rubric-14).
+    expect(joined).toContain("Type a question and press Enter");
+    expect(joined).toContain("/tour");
+    expect(joined).not.toMatch(/verbs|overlays|IS the help/);
     // No function keys anywhere (F-keys are unavailable on some terminals).
     expect(joined).not.toMatch(/\bF\d+\b/);
-    expect(joined).toContain("Ctrl+P command palette");
+    expect(joined).toContain("Ctrl+P  all commands");
   });
 
   test("title screen waits for the first message — no auto-dismiss timer", () => {

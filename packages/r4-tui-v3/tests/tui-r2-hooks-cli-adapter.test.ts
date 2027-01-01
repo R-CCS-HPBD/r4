@@ -13,22 +13,24 @@
  * (R4_TUI_PYTHON) whose answers come from FAKE_* env vars.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRoot } from "solid-js";
 import { R4CliDataSource, _setKnowledgeTimeoutForTests, cliExitCode } from "../src/adapters/r4-cli";
 import { createBackendPoller, stopBackendPoller } from "../src/hooks/useBackend";
+import { runCliText } from "../src/lib/connect";
 import { setDemoMode } from "../src/lib/console-mode";
 import { resetResolvedPythonCache } from "../src/lib/resolve-python";
 import { resetWorkspace, setWorkspace, workspace } from "../src/stores";
 
-const FAKE_KEYS = ["FAKE_ENDPOINTS", "FAKE_MODELS", "FAKE_JOBS", "FAKE_SKILLS", "FAKE_KNOWLEDGE"];
+const FAKE_KEYS = ["SITE_LOG", "FAKE_ENDPOINTS", "FAKE_MODELS", "FAKE_JOBS", "FAKE_SKILLS", "FAKE_KNOWLEDGE"];
 const saved: Record<string, string | undefined> = {};
 let dir = "";
 
 const SCRIPT = `#!/bin/sh
 shift 2
+[ -n "$SITE_LOG" ] && echo "$1 $2 $R4_IGNORE_DEFAULT_VENUE" >> "$SITE_LOG"
 case "$1 $2" in
   "endpoint list") eval "$FAKE_ENDPOINTS" ;;
   "model list") eval "$FAKE_MODELS" ;;
@@ -60,6 +62,12 @@ afterAll(() => {
 
 const ok = (json: unknown) => `echo '${JSON.stringify(json)}'`;
 const ep = (id: string, source: string) => ({ instance_id: id, model: `m-${id}`, status: "ready", _source: source });
+
+/** Poll until ``done()`` holds (or the deadline passes; the asserts then report). */
+async function waitFor(done: () => boolean, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!done() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+}
 
 beforeEach(() => {
   resetWorkspace();
@@ -237,11 +245,28 @@ describe("global inventory vs the tab project", () => {
       return snap;
     };
     createRoot(() => createBackendPoller(source, 20));
-    for (let i = 0; i < 400 && polls.length < 1; i++) await new Promise((r) => setTimeout(r, 10));
+    await waitFor(() => polls.length >= 1);
     tabProject("PRO_B");
-    for (let i = 0; i < 400 && polls.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    await waitFor(() => polls.length >= 3);
     expect(polls.length).toBeGreaterThanOrEqual(3);
     expect(workspace.events.filter((e) => e.action === "job-created")).toEqual([]);
     expect(workspace.notifications.filter((n) => n.title === "Job update")).toEqual([]);
+  });
+});
+
+describe("the console's own r4 commands stay at the session's site", () => {
+  it("jobs and workflow logs do not follow the profile's default venue", async () => {
+    const log = join(dir, "site.log");
+    process.env["SITE_LOG"] = log;
+    const source = new R4CliDataSource();
+    await source.cancelJob("job-1");
+    await source.retryJob("job-1");
+    await source.getJobLogs("job-1");
+    await source.pollBackend().catch(() => null);
+    await runCliText(["workflow", "logs", "run-1"]);
+    const seen = readFileSync(log, "utf8").trim().split("\n");
+    for (const verb of ["job cancel", "job retry", "job describe", "job list", "workflow logs"]) {
+      expect(seen).toContain(`${verb} 1`);
+    }
   });
 });

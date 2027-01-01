@@ -60,9 +60,13 @@ not exist here. Loopback is deliberately exempt from the `https://` upgrade
 
 ## Native Workspace static package (RA-1A, 2026-11-29)
 
-The stand-alone `gateway-nginx` image now builds the native R4 Workspace from the committed `packages/r4-app/bun.lock`, verifies its strict distribution CSP, and bakes the resulting static `dist` into the runtime image. It serves that exact artifact at **`/app/next/`**, behind the existing cookie-auth edge and with SPA deep-link fallback and response CSP. There is no Node/Bun runtime, browser backend, development asset mount, or `/app/umrs-src` overlay in the package. The legacy `/app/` routing is not changed by this fragment, and no default flip is implied. The served tree is root-owned and non-writable by the NGINX worker; `standalone.sh up` rebuilds the gateway from current sources (using layer cache), so a later checkout cannot silently serve an older Workspace.
+The stand-alone `gateway-nginx` image now builds the native R4 Workspace from the committed `packages/r4-app/bun.lock`, verifies its strict distribution CSP, and bakes the resulting static `dist` into the runtime image. It serves that exact artifact at **`/app/next/`**, behind the existing cookie-auth edge and with SPA deep-link fallback and response CSP. There is no Node/Bun runtime, browser backend, development asset mount, or `/app/umrs-src` overlay in the package. No default flip is implied. *(2026-12-24: `/app/` now serves the r4-web console, next section.)* The served tree is root-owned and non-writable by the NGINX worker; `standalone.sh up` rebuilds the gateway from current sources (using layer cache), so a later checkout cannot silently serve an older Workspace.
 
 Build tools and registry/model downloads belong to the build/bootstrap stages, not browser execution. This packaging does not by itself claim offline fresh-install acceptance, complete workflow/chat/model journeys, a published GHCR digest, or production rollout; see the dated release-acceptance plan for the evidence boundary.
+
+## Web console static package (M-9, 2026-12-24)
+
+The same image builds the r4-web console from `packages/r4-web/bun.lock` and serves it at **`/app/`**: open `http://127.0.0.1:8080/app/` in a browser. Without a login the edge redirects to the token form at `/auth/web-login`. Deep links such as `/app/media/review` fall back to the console's index page, and `/app/next/` stays the Workspace. The security headers, `media-src 'self'` included, are those of a front deployed with Ansible. The image carries no source maps: they are five times the size of the script, and the sources are in your checkout. The media pages have not been tried in a browser on this stack yet.
 
 ## One command
 

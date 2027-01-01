@@ -72,7 +72,7 @@ The default safe profile exposes these discovery and read operations:
 | Workflows | `workflow_list`, `workflow_describe`, `workflow_status`, `workflow_executions`, `workflow_results` |
 | Durable jobs | `job_list`, `job_status`, `job_receipt`, `job_events` |
 | Retrieval | `rag_list_documents`, `rag_query` |
-| Planning | `workflow_plan` — non-mutating; a readable plan neither starts work nor proves that execution is allowed |
+| Planning | `workflow_plan`, `job_plan` — non-mutating; a readable plan neither starts work nor proves that execution is allowed |
 
 Elevated operations require explicit operator opt-in. Launching with
 `--allow-elevated` (or setting `UMRS_MCP_MAX_RISK=elevated`) exposes
@@ -80,14 +80,17 @@ the existing mutations, including workflow run/cancel/upload, job cancel/retry,
 endpoint provision/stop, governed knowledge mutation and registered MCP
 invocation. The user must separately request the specific mutation. Elevation
 is local tool exposure, not authorization; gateway and UMRS policy remain
-authoritative. The native full set is 32 safe tools by default and 43 with
+authoritative. The native full set is 33 safe tools by default and 44 with
 elevation. Multipart `rag_upload` is not exposed even with elevation;
 `workflow_upload` remains a separate ZIP-only adapter confined by
 `UMRS_MCP_UPLOAD_ROOTS`.
 
 ### Human-only CLI for a generic saved plan
 
-Neither `workflow_commit` nor `job_commit` is an MCP tool. For an ordinary plan
+Neither `workflow_commit` nor `job_commit` is an MCP tool. The command below
+accepts a `workflow_plan` result only; a person starts a script job with
+[`r4 job plan` and `r4 job commit`](09-workflows-jobs.md#plan-a-job-script-before-it-runs).
+For an ordinary plan
 that can use generic plan/commit, save the exact MCP `structuredContent`
 object returned by `workflow_plan` as `PLAN_FILE`: the complete
 `ok`/`http_status`/`platform_error_code`/`request_id`/`result` envelope, not the
@@ -132,8 +135,9 @@ skill publication.
 
 R4's own `r4-mcp platform` is a different adapter. It retains R4-specific
 residual tools (including endpoint lifecycle, `workflow_upload`,
-`workflow_wait`, `workflow_trigger`, `model_get`, `platform_guide`, and
-`platform_health`) and its existing workflow policy, configuration, transport,
+`workflow_wait`, `workflow_trigger`, `model_get`, `platform_guide`,
+`platform_health`, and, for external data sources, `source_tree` and
+`source_import`) and its existing workflow policy, configuration, transport,
 and result behavior. Sharing the `umrs_protocol` manifest/schema/path builder
 does not make the two adapters' personalities or safety behavior identical.
 

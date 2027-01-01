@@ -15,6 +15,9 @@ umrs/tests/test_sidecar_sign_parity.py  # gateway/sidecar/main.py — sibling-tr
 umrs/tests/test_presigned_ttl_edges.py  # gateway/sidecar/main.py — sibling-tree script
 umrs/tests/test_ttl_clamp.py            # gateway/sidecar/main.py via sys.path
 umrs/tests/test_umrs_step_helper.py     # umrs/deploy/_common/umrs_step_helper.py — stdlib login-node script, no package route (2026-09-26)
+umrs/tests/test_step_helper_survey.py   # same script, its `survey` verb (ADR-141 slice 1, 2026-12-29)
+umrs/tests/test_step_helper_survey_job.py  # same script, its `survey-job` verb (ADR-141 slice 2, 2026-12-29)
+umrs/tests/test_node_survey.py          # umrs/deploy/_common/umrs_node_survey.py — stdlib compute-node script, no package route (ADR-141 slice 2, 2026-12-29)
 
 # --- Standalone per-server package dirs / scripts trees (one `server.py`
 # module name per server; name collision is inherent to the layout).

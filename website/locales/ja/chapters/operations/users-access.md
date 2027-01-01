@@ -1,10 +1,18 @@
-<!-- r4-source-sha256: 70aa5c14de1ea72bce31a18e926631e545ca532feeb319ac2c846dd1f6daf11f -->
+<!-- r4-source-sha256: 5912acfd6480ca822e9e6d9711e74efb29cc8d9fa5f8a426b875af87cd19e4fe -->
 
 # 20. ユーザーとアクセス管理
+
+> **短い説明が必要ですか？** 管理者とユーザーの手順については、[ユーザー管理の概要](user-management-overview.md)を参照してください。
 
 本章では、ユーザー登録、トークン管理、Slurm アカウントの関連付け、プロジェクトメンバーシップについて説明します。
 
 > **ユーザー登録を初めて行いますか？** 管理者とユーザーの手順を 1 か所にまとめた段階的な説明については、[第 0 章 — アカウント作成とオンボーディング](00-onboarding.md)を参照してください。
+
+## UMRS と R4 の所有範囲
+
+UMRS は、ユーザー管理、プロジェクト、認可、クォータ、ストレージを所有します。以下の `umrs-server admin` の操作は、これらの UMRS 所有リソースを直接管理します。R4 は引き続きオプションのエージェントクライアントです。
+
+R4 は、HPC アクセスモードが `user_account` のサイト向けに、支援付きの投入経路をすでに提供しています。署名付き実行インテントの場合、`r4 workflow trigger` に `--site SITE` を指定すると、インテントを準備して検証し、そのサマリーを表示し、端末での確認を求めてから、署名してユーザー自身の HPC アカウントで投入します。`hpcaccess.signature_required` を受け取った通常の R4 トリガーも同じフローに入り、必ず端末での確認を求めます。既存のワークフローと HPC アカウントの手順については、[ワークフローのトリガー](09-workflows-jobs.md#triggering-a-workflow)と[作業の実行](31-own-hpc-accounts.md#317-run-work)を参照してください。スタンドアロン UMRS の別の制限は残っています。スタンドアロンの `umrs workflow run` は、この R4 支援付きの署名済み投入経路ではなく、個人自身の HPC アカウントでの投入にはまだ対応していません。
 
 ## 管理者 CLI
 
@@ -93,6 +101,27 @@ umrs-server admin user set-role alice admin
 umrs-server admin user set-role alice user
 ```
 
+## 一度のログインですべてのサイトを使う
+
+サイトにログイン発行サービス（login issuer）がある場合、ユーザーは所属機関の ID プロバイダーまたは
+セキュリティキーでログインし、管理者からトークンを受け取る必要はありません。ただし、利用を許可するか
+どうかは、各サイトが自身のユーザーレコードで判断します。ユーザーが作業するすべてのサイトで、次を実行します。
+
+```bash
+umrs-server admin user add alice --project team-alpha
+umrs-server admin user set-oidc-subject alice SUBJECT   # without a subject: unlink
+```
+
+`SUBJECT` は、ID プロバイダーでの本人の識別子です。レコードがない、無効になっている、または関連付けられて
+いない場合、そのサイトのトークンは発行されません。r4 は、3 つのうちどれに当たるかを本人に表示します。
+サイトのトークンに入るのはレコードにあるプロジェクトだけなので、どのレコードにもプロジェクトを設定して
+ください。関連付けやロールを変更した後は、本人が `r4 auth refresh` を実行します。実行しない場合、変更は
+次のトークンから、1 時間以内に反映されます。
+
+あるサイトでアカウントを無効にすると、そのサイトの新しいトークンはすぐに発行されなくなります。ユーザーの
+すべてのログインを終了したり、セキュリティキーを追加・削除したりするには、発行サービス自身のコマンドを使います。
+[管理者ガイド](../admin/admin-guide.md#login-issuer-one-login-for-every-site)を参照してください。
+
 ## トークン管理
 
 ### 管理者トークンの生成
@@ -109,7 +138,7 @@ Gateway/r4 の HTTP 認証には `generate-jwt` を使用してください。
 
 ### JWT の生成
 
-Gateway/r4 認証用：
+サイトにログイン発行サービスがない場合の Gateway/r4 認証用：
 
 ```bash
 umrs-server admin token generate-jwt \
@@ -477,7 +506,9 @@ umrs-server admin token generate-jwt \
 # 1. Install client (Python 3.10+; from the repository checkout)
 ./scripts/setup_r4_client.sh
 
-# 2. Authenticate (the token carries the gateway URL and project)
+# 2. Authenticate. With a login issuer:
+#   r4 auth login --gateway-url "https://HOST/SITE"
+# With a token (it carries the gateway URL and project):
 r4 auth login --api-key TOKEN
 # A token without a gateway URL needs it named:
 #   r4 auth login --gateway-url "https://HOST/SITE" --api-key TOKEN

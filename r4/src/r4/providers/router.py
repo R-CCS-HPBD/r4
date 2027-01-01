@@ -140,15 +140,15 @@ class SmartRouter:
         for provider in ranked[: self._max_retries + 1]:
             t0 = time.time()
             try:
+                first = True
                 chunks = provider.stream(messages, model=model, **kwargs)
                 # We can't easily measure full latency for streams,
                 # so record first-chunk latency.
-                first = True
                 for chunk in chunks:
                     if first:
                         latency = (time.time() - t0) * 1000
                         self._registry.record_success(provider.name, latency)
-                        first = True
+                        first = False
                     yield chunk
                 return
             except Exception as exc:
@@ -160,6 +160,8 @@ class SmartRouter:
                     latency,
                     exc,
                 )
+                if not first:
+                    raise
                 last_error = exc
 
         if last_error:

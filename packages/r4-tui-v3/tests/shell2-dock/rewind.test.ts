@@ -5,7 +5,8 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { REWIND_ID, REWIND_MAX, REWIND_NONE, REWIND_UNSUPPORTED, rewindAsk } from "../../src/shell2/dock";
+import { makeCtx, rowText } from "../../../r4-console-core/src/render/index";
+import { NONE_SELECTED, REWIND_ID, REWIND_MAX, REWIND_NONE, REWIND_PICK, REWIND_UNSUPPORTED, dockFaceRows, dockFooterKeys, rewindAsk } from "../../src/shell2/dock";
 import { DockController } from "../../src/shell2/state/dock";
 import { SID, viewWith } from "./helpers";
 
@@ -58,10 +59,48 @@ describe("DockController.openRewind", () => {
     expect(face.ask?.options.map((option) => option.label)).toEqual(["fit the residuals"]);
   });
 
-  it("Enter rewinds to the prompt and puts it back in the composer", async () => {
+  it("picks nothing by itself: the first Enter rewinds nothing and says how to choose", async () => {
+    const { dock, calls, toasts } = rig();
+    const view = viewWith();
+    dock.openRewind(view);
+    expect(dock.face(view).selected).toBe(NONE_SELECTED);
+    expect(dock.key(view, "enter")).toBe(true);
+    await settle();
+    expect(calls).toEqual([]);
+    expect(toasts).toEqual([REWIND_PICK]);
+    expect(dock.hasFocus()).toBe(true);
+  });
+
+  it("a typed character closes the card and starts the draft", () => {
+    for (const [chord, text] of [["w", "w"], ["/", "/"], ["space", " "], ["7", "7"]] as const) {
+      const { dock, calls } = rig();
+      const view = viewWith();
+      dock.openRewind(view);
+      expect(dock.key(view, chord)).toBe(true);
+      expect(dock.hasFocus()).toBe(false);
+      expect(calls).toEqual([`draft ${text}`]);
+    }
+  });
+
+  it("draws no marked prompt, no note hint, and the keys that work", () => {
+    const { dock } = rig();
+    const view = viewWith();
+    dock.openRewind(view);
+    const rows = (): string => dockFaceRows(dock.face(view), makeCtx(view, 80, {}), 12).map(rowText).join("\n");
+    expect(rows()).toContain("┌ Rewind to which prompt? ─");
+    expect(rows()).toContain("prompt comes back to the composer.");
+    expect(rows()).not.toContain("▸");
+    expect(rows()).not.toContain("adds a note");
+    expect(dockFooterKeys(dock.face(view))).toEqual(["1 or ↑↓ enter", "esc close"]);
+    dock.key(view, "down");
+    expect(rows()).toContain("▸ 1 fit the residuals");
+  });
+
+  it("an arrow, then Enter rewinds to the prompt and puts it back in the composer", async () => {
     const { dock, calls } = rig();
     const view = viewWith();
     dock.openRewind(view);
+    dock.key(view, "down");
     expect(dock.key(view, "enter")).toBe(true);
     expect(dock.hasFocus()).toBe(false);
     await settle();
@@ -106,6 +145,8 @@ describe("DockController.openRewind", () => {
     const view = viewWith();
     dock.openRewind(view);
     dock.key(view, "1");
+    expect(toasts).toEqual([]);
+    dock.key(view, "enter");
     await settle();
     expect(toasts).toEqual(["rewind failed: busy"]);
     expect(drafts).toEqual([]);

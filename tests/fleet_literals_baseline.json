@@ -111,9 +111,6 @@
     "packages/r4-tui-v3/src/lib/status-footer.ts": {
       "rccs": 1
     },
-    "packages/r4-tui-v3/src/stores/index.ts": {
-      "ai4s": 2
-    },
     "packages/r4-tui-v3/src/stores/loops.ts": {
       "rccs": 1
     },

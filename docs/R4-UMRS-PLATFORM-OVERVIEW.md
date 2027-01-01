@@ -61,7 +61,7 @@ mode. ADR-001, ADR-003, ADR-014, ADR-018.
 
 | Plane | Authority | Lives in |
 |---|---|---|
-| Postgres (+ pgvector) | jobs, attempts, endpoints, models, projects, knowledge graph + vectors, data catalog, session journal, trust, grants, audit, A2L | `umrs/src/umrs/migrations/` (0001–0154; latest `0154_security_watch_enrichment.sql`) |
+| Postgres (+ pgvector) | jobs, attempts, endpoints, models, projects, knowledge graph + vectors, data catalog, session journal, trust, grants, audit, A2L | `umrs/src/umrs/migrations/` (numbered from 0001; the file with the highest number is the latest) |
 | S3 | raw uploads, attempt-scoped outputs, bundles, RAG payloads | `S3_BACKEND` abstraction (ADR-055): supported current profiles deploy SeaweedFS 4.47; umrs-front has used it since 2026-09-14. MinIO is a support adapter / legacy compatibility path, not the server on other profiles (D-17); since 2026-10-01 a project may bind its own object store / Postgres by locator (ADR-077; files API, workflow runs and artifacts follow it; test pair on rccs login1, `umrs/deploy/extdb/`); presigned URLs internal to compute; per-user `s3cfg` delivery is winding down (D-16). ADR-128 D-2 (implementation pending) keeps relay through UMRS available and defines direct transfer as a site-policy choice, not a general S3 bypass; UMRS authorizes direct object access without handing out store credentials. Direct transfer is object-scoped and enabled only by site policy. |
 | User records | role, Slurm accounts, projects, quota | Postgres-first reads when the venue-scoped lane is wired, with JSON under `user_files/` retained for offline bootstrap/recovery and fallback; writes dual-write JSON and Postgres (D-06, migrations 0110/0113) |
 

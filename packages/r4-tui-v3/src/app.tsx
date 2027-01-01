@@ -10,13 +10,15 @@ import { SlashPickerOverlay } from "./components/slash-picker";
 import { workspace, actions, activeTab } from "./stores";
 import { palette, themeEpoch } from "./themes";
 import { t, fg, bold } from "@opentui/core";
-import { createR4Keymap, updateKeymapClaims, updateKeymapIdle, updateKeymapSpace } from "./keymap";
+import { createR4Keymap, getRegisteredBindings, updateKeymapClaims, updateKeymapIdle, updateKeymapSpace } from "./keymap";
+import { installPaneStrayKeys } from "./lib/pane-stray-keys";
 import { letterShortcutsBlocked } from "./lib/space-shortcuts";
 import { createPlatformAdapter } from "./adapters";
 import { loadWorkspace, createBackendPoller, stopBackendPoller } from "./hooks/useBackend";
 import { createKnowledgePoller, stopKnowledgePoller } from "./hooks/useKnowledge";
 import { seedAgentRuntimeDemo } from "./stores/agent-runtime-demo";
 import { setDemoMode } from "./lib/console-mode";
+import { ASCII_NOTICE, asciiMode } from "./lib/a11y-flags";
 import { offlineBannerMessage, resolveDataSource } from "./lib/detect-backend";
 import { shutdownCompanionBridge } from "./bridge";
 import { ensureApprovalBridgeStarted } from "./bridge/approval-bridge";
@@ -51,8 +53,10 @@ import { SubagentInspectorOverlay } from "./components/subagent-inspector-overla
 import { umrsWorkflowActions } from "./stores/umrs-workflow";
 import { createCompanionChatBackend } from "./adapters/companion-chat";
 import { installTerminalKeyInterceptor } from "./terminal/interceptor";
+import { installConfirmKeyInterceptor, watchConfirmOwner } from "./lib/confirm-action";
 import { termSession } from "./terminal/pty-session";
 import { Floating } from "./ui/Floating";
+import { DEMO_CONNECTION } from "./lib/demo-label";
 
 function QuitDialog() {
   return (
@@ -80,6 +84,15 @@ export function App(props: {
   // AFTER the keymap so prependListener ordering makes it the FIRST global
   // keypress listener (terminal/interceptor.ts documents the focus contract).
   installTerminalKeyInterceptor(renderer);
+  // The answer to a pane's confirmation ("Stop endpoint …? [y]") reaches
+  // nothing else: installed after the keymap, so it runs before it (D5).
+  installConfirmKeyInterceptor(renderer);
+  // …and it lapses when the place that shows it loses the keys (D1).
+  watchConfirmOwner();
+  // A key a focused pane has no use for says where the keys are; "/" goes
+  // back to the composer. Prepended before the confirm interceptor in run
+  // order is fine: it stands down while a question is pending.
+  installPaneStrayKeys(renderer, getRegisteredBindings);
   // Chat tabs: register the dispatch table + per-bridge attacher before any
   // bridge can spawn (idempotent).
   wireChatTabsOnce();
@@ -151,14 +164,17 @@ export function App(props: {
       );
     }
     installLiveTabWatchers(offline);
-    setDemoMode(offline);
+    // --ascii: say once what is ASCII here and what is not (rubric-26).
+    if (asciiMode()) actions.sendSystemNotice(ASCII_NOTICE);
+    setDemoMode(offline, reason);
     actions.setDemoMode(offline);
     if (offline) {
       if (props.demoVisuals) {
         seedAgentRuntimeDemo();
       }
-      // Fixtures simulate connected channels; DEMO MODE banner is the honesty signal.
-      actions.setConnection({ gateway: "connected", umrs: "connected", hpc: "connected" });
+      // Sample data is not a connection: the status bar, the pane and
+      // /health say so (the DEMO MODE header this relied on is not mounted).
+      actions.setConnection(DEMO_CONNECTION);
       const banner = offlineBannerMessage(reason);
       actions.setBackendState({ error: banner });
       if (reason === "r4-unavailable") {
@@ -184,8 +200,7 @@ export function App(props: {
       }
       if (offline) {
         actions.setBackendState({ error: offlineBannerMessage(reason) });
-        // Fixtures simulate connected channels; header DEMO MODE is the honesty signal.
-        actions.setConnection({ gateway: "connected", umrs: "connected", hpc: "connected" });
+        actions.setConnection(DEMO_CONNECTION);
       } else {
         void ensureApprovalBridgeStarted();
         void umrsWorkflowActions.loadCatalog();

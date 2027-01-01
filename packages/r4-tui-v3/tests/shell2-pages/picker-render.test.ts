@@ -12,6 +12,7 @@ import {
   pickerLines,
   pickerPrompt,
   pickerRowLine,
+  pickerRowLines,
   pickerTitleWidth,
 } from "../../src/shell2/pages/picker-render";
 import type { PickerGroup, PickerItem } from "../../src/shell2/pages/types";
@@ -129,6 +130,22 @@ describe("pickerRowLine", () => {
 });
 
 describe("pickerLines", () => {
+  // 2026-12-25 (lane research): a sentence is read whole, and lines about
+  // the page stand above its things without taking the selection.
+  it("a `wrap` row continues under its detail; a `lead` row is not selected first and has no count", () => {
+    const words = "one two three four five six seven eight nine ten eleven twelve";
+    const lead = item("lead", { group: "skills", lead: true });
+    const rows = texts(pickerLines(input({ rows: [lead, item("a", { detail: words, wrap: true, right: "60%" })], groups: [...GROUPS].reverse(), width: 40 })));
+    expect(rows[0]).toBe(" SKILLS");
+    expect(rows[1]?.startsWith("   lead")).toBe(true);
+    expect(rows[2]).toBe(" WORKFLOWS (1)");
+    expect(rows[3]).toMatch(/^ ▌ a .*60%/u);
+    expect(rows.slice(3, -1).join(" ").replace("60%", "").replace(/\s+/gu, " ").trim()).toBe(`▌ a ${words}`);
+    // No room beside the right text: it joins the words, nothing is cut.
+    const narrow = texts(pickerRowLines(item("a", { detail: words, wrap: true, right: "confidence 60%" }), { selected: false, width: 40, titleWidth: 8 }));
+    expect(narrow.join(" ").replace(/\s+/gu, " ").trim()).toBe(`a ${words} · confidence 60%`);
+  });
+
   it("height 0 gives nothing, height 1 only the prompt", () => {
     expect(pickerLines(input({ height: 0 }))).toEqual([]);
     expect(texts(pickerLines(input({ height: 1 })))).toEqual(["  › type to filter".slice(1)]);
@@ -144,7 +161,8 @@ describe("pickerLines", () => {
 
   it("an empty filter result names the filter", () => {
     const rows = pickerLines(input({ height: 3, filter: "zz" }));
-    expect(texts(rows)[0]).toBe(' · nothing matches "zz"');
+    // 2026-12-30 (persona-23): and the way back to the whole list.
+    expect(texts(rows)[0]).toBe(' · nothing matches "zz" · esc clears');
     expect(texts(rows)[2]).toBe(" › zz");
   });
 
@@ -191,5 +209,51 @@ describe("adversarial review (UX-S6a-rv)", () => {
     expect(rowText(row).startsWith(" › …")).toBe(true);
     expect(spansWidth(row.spans)).toBe(40);
     expect(spansWidth(pickerPrompt("界".repeat(60), 41).spans)).toBeLessThanOrEqual(41);
+  });
+});
+
+// UX review 2026-12-30, finding tui-next rubric-06: at 120 columns a page
+// beside the chat showed less than the same page at 80.
+describe("a row that does not fit one line (rubric-06)", () => {
+  const job = (n: number): PickerItem => ({ id: `jobs:fx-alpha-standalone-00${n}`, group: "jobs", title: `fx-alpha-standalone-00${n}`, state: "done", detail: "completed_fixture_step · compose", right: "completed" });
+  const lines = (width: number): string[] => pickerLines({ rows: [job(1), job(2)], groups: [{ key: "jobs", title: "Jobs" }], selectedId: "", filter: "", empty: "", width, height: 8 }).map((row) => rowText(row));
+
+  it("the title is whole and the detail stands under it, so two jobs do not read alike", () => {
+    const shown = lines(44);
+    expect(shown.slice(0, 5)).toEqual([
+      " JOBS (2)",
+      " ▌ ✓ fx-alpha-standalone-001       completed",
+      "     completed_fixture_step · compose",
+      "   ✓ fx-alpha-standalone-002       completed",
+      "     completed_fixture_step · compose",
+    ]);
+    for (const row of shown) expect(row.length).toBeLessThanOrEqual(44);
+  });
+
+  it("a row that fits stays one line", () => {
+    expect(lines(80)[1]).toBe(" ▌ ✓ fx-alpha-standalone-001  completed_fixture_step · compose         completed");
+  });
+
+  it("both rows of an item carry its id", () => {
+    const rows = pickerRowLines(job(1), { selected: false, width: 44, titleWidth: 14 });
+    expect(rows.map((row) => row.id)).toEqual([job(1).id, job(1).id]);
+  });
+
+  it("a detail cut to a few columns goes under the title; one that keeps most of the row stays beside it", () => {
+    const item: PickerItem = { id: "workflows:fit", group: "w", title: "fit-residuals", detail: "v1.2.0 · fit a line to the picks of a station", right: "project" };
+    expect(pickerRowLines(item, { selected: false, width: 44, titleWidth: 13 }).map((row) => rowText(row))).toEqual(["   fit-residuals                     project", "   v1.2.0 · fit a line to the picks of a st…"]);
+    expect(pickerRowLines(item, { selected: false, width: 60, titleWidth: 13 })).toHaveLength(1);
+  });
+});
+
+describe("a state row wider than the page (rubric-06)", () => {
+  it("wraps at its words above the rows: every source it names can be read", () => {
+    const text = "4 of 6 sources did not answer (unknown method: list_up_models, get_resources, list_jobs, jobs.durable.list)";
+    const shown = pickerLines({ rows: [{ id: "a:1", group: "a", title: "one", detail: "", right: "" }], groups: [], selectedId: "", filter: "", empty: "", status: { kind: "degraded", text }, width: 44, height: 10 }).map((row) => rowText(row));
+    const head = shown.slice(0, shown.findIndex((row) => row.startsWith(" A (1)")));
+    expect(head.length).toBeGreaterThan(1);
+    expect(head[0]).toBe(" ⊘ degraded: 4 of 6 sources did not");
+    expect(head.join(" ").replace(/\s+/gu, " ")).toContain(text);
+    for (const row of head) expect(row.length).toBeLessThanOrEqual(44);
   });
 });

@@ -214,6 +214,14 @@ Nothing landed yet. The slices, each its own wave:
 - **D-8, second bullet: met per site, after a lane receipt.** A site meets it for the users whose steps run on the gated lane once a gated lane receipt has passed there (one step run end to end under a user's own login through the gate). Until that receipt, nothing changes on that site. Steps of users without an account and link at that site keep running under the site's platform login, so `user:` images stay refused for them.
 - **I0 stays open** until the first gated lane receipt, or a dedicated step account. It still gates I2–I5. B2 is in progress on `wave/gated-b2-intents`, not merged and not deployed; it needs a step-image rebuild and a staged converge before the receipt (maintainer legs).
 
+## Rollout-status (2026-12-25): the guide is rewritten, I2 starts on the server
+
+- **I5, today's half: done.** [custom-workflows.md](../guides/custom-workflows.md) describes how an image reaches a site now: built on the platform image, handed to the operator, allowed by name. The part about `r4 image` follows when the commands exist.
+- **I2 is built before I0 is settled.** Registering and checking an image never touches a cluster, so it does not need the step account. I0 still gates I3 and I4, and `user:` images stay refused on every site until D-8 is met there.
+- **Upload.** An image is registered from an archive the user already uploaded to their own bucket through the ADR-079 intake. There is no second upload path.
+- **Filed for the development line, on UMRS `devel`:** the archive checker (#4301), the table and store (#4302), the routes (#4303) and the background check (#4304).
+- **After those, not filed yet:** the gateway route, `r4 image push|ls|show|pin|rm`, then `r4 image base` and `r4 image share`. They need a UMRS pin that contains the routes.
+
 ## Related
 
 - [ADR-069](069-identity-mapping-per-target.md), [ADR-074](074-uploaded-step-code-runs-sandboxed.md), [ADR-079](079-researcher-self-service-data-path.md), [ADR-080](080-one-access-guard-shareable-resources.md), [ADR-109](109-vision-service-and-routed-endpoints-for-steps.md)

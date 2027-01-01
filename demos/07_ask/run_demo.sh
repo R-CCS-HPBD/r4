@@ -44,13 +44,13 @@ demo_note "--approve accepts the readiness report; --max-iterations bounds the l
 # its DAG next to the user's own workflows (Ops Watch #532 investigation).
 DEMO_LOOP_WORKFLOW="${R4_DEMO_COMPLEX_WORKFLOW_NAME:-r4-complex-dag-demo}"
 if demo_has_ready_llm_endpoint; then
-    demo_try_cmd r4 project loop start --approve --max-iterations 2 --workflow "$DEMO_LOOP_WORKFLOW"
+    demo_run_and_wait loop r4 project loop start --approve --max-iterations 2 --workflow "$DEMO_LOOP_WORKFLOW"
 else
-    demo_note "Skipped: the loop's experiments run $DEMO_LOOP_WORKFLOW, whose steps all need an LLM endpoint, and this venue has no ready one (start one in Demo 04, or: r4 endpoint up)."
+    demo_skip "The loop's experiments run $DEMO_LOOP_WORKFLOW, whose steps all need an LLM endpoint, and this venue has no ready one (start one in Demo 04, or: r4 endpoint up)."
 fi
 
 demo_step "Export the project knowledge bundle (.kb) for reuse elsewhere"
-demo_try_cmd r4 project export
+demo_run_and_wait job r4 project export
 
 demo_step "List saved agent sessions"
 demo_try_cmd r4 agent sessions

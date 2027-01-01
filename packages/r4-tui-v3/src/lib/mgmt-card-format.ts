@@ -101,6 +101,8 @@ export function wfDetailSteps(payload: unknown): {
 
 /** Native outputs listed on one card; the rest are counted in one row. */
 const NATIVE_OUTPUT_LIMIT = 10;
+/** Native provenance references listed on one card; the rest are counted in one row. */
+const NATIVE_PROVENANCE_LIMIT = 10;
 
 export function wfResultsRows(payload: unknown): MgmtRow[] {
   const rows = wfStatusRows(payload);
@@ -110,6 +112,8 @@ export function wfResultsRows(payload: unknown): MgmtRow[] {
   if (typeof p.result_manifest === "object" && p.result_manifest !== null) {
     const manifest = p.result_manifest as Record<string, unknown>;
     pushNativeOutputField(rows, "manifest execution", manifest.execution_id);
+    pushNativeOutputField(rows, "manifest status", manifest.status);
+    pushNativeOutputField(rows, "manifest error", manifest.error);
     rows.push(...wfNativeManifestRows(manifest));
   }
   return rows;
@@ -132,6 +136,7 @@ function wfNativeManifestRows(manifest: Record<string, unknown>): MgmtRow[] {
   const rows: MgmtRow[] = [];
   const outputs = Array.isArray(manifest.outputs) ? manifest.outputs : [];
   pushNativeOutputField(rows, "manifest schema", manifest.schema_version);
+  rows.push(...wfNativeProvenanceRows(manifest));
   rows.push(...wfNativeOutputRows(outputs.slice(0, NATIVE_OUTPUT_LIMIT), manifest));
   // The manifest is one page: `outputs_total` counts the outputs of every page.
   const total = typeof manifest.outputs_total === "number" ? manifest.outputs_total : 0;
@@ -140,6 +145,55 @@ function wfNativeManifestRows(manifest: Record<string, unknown>): MgmtRow[] {
   if (!rows.some((row) => row.key === "verification")) {
     pushNativeOutputField(rows, "verification", nativeVerification(manifest));
   }
+  return rows;
+}
+
+/** Execution and input identity carried by ADR-128 D-3 native manifests. */
+function wfNativeProvenanceRows(manifest: Record<string, unknown>): MgmtRow[] {
+  const rows: MgmtRow[] = [];
+  pushNativeOutputField(rows, "project", manifest.project_id);
+  pushNativeOutputField(rows, "job", manifest.job_id);
+  pushNativeOutputField(rows, "attempt", manifest.attempt_id);
+  pushNativeOutputField(rows, "attempt number", manifest.attempt_no);
+  pushNativeOutputField(rows, "partial", manifest.partial);
+  rows.push(...wfNativeModelRows(manifest.models));
+  rows.push(...wfNativeInputRows(manifest.inputs));
+  return rows;
+}
+
+function wfNativeModelRows(models: unknown): MgmtRow[] {
+  if (!Array.isArray(models)) return [];
+  const rows: MgmtRow[] = [];
+  models.slice(0, NATIVE_PROVENANCE_LIMIT).forEach((value, index) => {
+    if (typeof value !== "object" || value === null) return;
+    const model = value as Record<string, unknown>;
+    const id = firstText(model, ["id", "model_id", "name"]);
+    const version = firstText(model, ["version", "model_version"]);
+    const text = id ? `${id}${version ? ` (version: ${version})` : ""}` : version ? `version: ${version}` : "";
+    pushNativeOutputField(rows, `model ${index + 1}`, text);
+  });
+  const hidden = models.length - Math.min(models.length, NATIVE_PROVENANCE_LIMIT);
+  if (hidden > 0) rows.push({ key: "more models", value: `${hidden} not shown` });
+  return rows;
+}
+
+function wfNativeInputRows(inputs: unknown): MgmtRow[] {
+  if (!Array.isArray(inputs)) return [];
+  const rows: MgmtRow[] = [];
+  inputs.slice(0, NATIVE_PROVENANCE_LIMIT).forEach((value, index) => {
+    if (typeof value !== "object" || value === null) return;
+    const input = value as Record<string, unknown>;
+    const text = ["bucket", "key", "prefix", "parameter", "step"]
+      .map((field) => {
+        const fieldValue = input[field];
+        return fieldValue === undefined || fieldValue === null || fieldValue === "" ? "" : `${field}=${String(fieldValue)}`;
+      })
+      .filter(Boolean)
+      .join(" ");
+    pushNativeOutputField(rows, `input ${index + 1}`, text);
+  });
+  const hidden = inputs.length - Math.min(inputs.length, NATIVE_PROVENANCE_LIMIT);
+  if (hidden > 0) rows.push({ key: "more inputs", value: `${hidden} not shown` });
   return rows;
 }
 
@@ -165,6 +219,9 @@ function wfNativeOutputRows(outputs: unknown[], manifest: Record<string, unknown
     const output = value as Record<string, unknown>;
     const name = `${firstText(output, ["bucket"])}/${firstText(output, ["key"])}`;
     rows.push({ key: `output ${index + 1}`, value: trunc(name, 160) });
+    pushNativeOutputField(rows, "step", output.step);
+    pushNativeOutputField(rows, "partial", output.partial);
+    pushNativeOutputField(rows, "storage", output.storage);
     pushNativeOutputField(rows, "role", output.role);
     pushNativeOutputField(rows, "version", output.version_id ?? output.version);
     pushNativeOutputField(rows, "etag", output.etag);
@@ -454,4 +511,34 @@ export function wfDescribeRows(payload: unknown): MgmtRow[] {
     rows.push({ key, value: trunc(String(value), 60) });
   }
   return rows.slice(0, 12);
+}
+
+/** The record an answered approval leaves in the transcript (UX review
+ * 2026-12-30, rubric-29): what was answered, on what, with an outcome
+ * glyph that differs between approved and rejected. */
+export interface RequestOpLine {
+  approved: boolean;
+  glyph: string;
+  /** "approved once" | "approved for this session" | "approved" | "rejected". */
+  status: string;
+  /** The tool, then the command (or path) that was on the card. */
+  subject: string;
+}
+
+const REQUEST_OP_STATUS: Record<string, string> = {
+  once: "approved once",
+  yes: "approved",
+  always: "approved for this session",
+};
+
+export function requestOpLine(payload: { tool?: string; decision?: string; subject?: string }): RequestOpLine {
+  const status = REQUEST_OP_STATUS[payload.decision ?? ""];
+  const tool = payload.tool ?? "tool call";
+  const subject = (payload.subject ?? "").trim();
+  return {
+    approved: status !== undefined,
+    glyph: status !== undefined ? "\u2713" : "\u2717",
+    status: status ?? "rejected",
+    subject: subject ? `${tool} \u00b7 ${subject}` : tool,
+  };
 }

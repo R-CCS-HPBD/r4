@@ -9,6 +9,16 @@ the per-wave detail is kept in the maintainers' development records.
 
 ## [Unreleased]
 
+## [v0.3.5] — 2027-01-01
+
+- **HPC access gate 6. Runs under your own account need r4 and the site on the same gate version.** Sites move from 5 to 6 after this release. When your site has moved, install 0.3.5 and run `r4 hpc add <site>` again; until then your own-account runs there stop. While your site still runs version 5, keep 0.3.4 for own-account runs: 0.3.5 refuses to enrol there and cannot sign for it. Nothing else depends on the gate version.
+- **Signed builds (ADR-141):** `r4 hpc build` compiles the CMake or Make source of a registered workflow on a compute node under your own account, without network and without access to your home directory. A person signs each build. `r4 hpc capabilities` and `r4 hpc checkup` show what a site offers; `r4 hpc sweep` builds one workflow with several toolchains. None of this has run on a real cluster yet.
+- **Workflow steps over several nodes (ADR-139):** a step can state its nodes, tasks and GPUs, and the signed plan fixes them. Receipts show who started a run, its cancel record and the step image. Not run on a real cluster yet.
+- **One login for every site (ADR-137):** where a server names a login service, `r4 auth login` opens it in the browser and one login serves all its sites. Security keys work with `r4 auth login --key`.
+- **External sources:** `r4 sources` connects read-only external sources and imports files from them into your project.
+- **UMRS 0.3.5 on `devel`:** the pin moves from `254ae767` to `d9ec392b`; the stand-alone images are rebuilt from it.
+- **A worktree's knowledge goes with its branch (ADR-108):** the new `r4 worktree merge` merges the branch and then moves on what loops and team runs proposed in the worktree; `r4 worktree remove --discard` archives it with a reason. A worktree that may hold such knowledge is no longer removed as unchanged. `r4 knowledge merge|discard LEVEL` does the same for any loop or team run, or repeats the step later. Only a person can decide. Needs a UMRS server with the merge and discard routes.
+
 ## [v0.3.4] — 2026-12-24
 
 - **Login fix:** after `r4 login` without `--profile`, r4 runs under the profile the login was saved to. 0.3.3 saved it under the server's site name and kept using `default`, so the model, user and project of the login were not used and a request could answer "No active endpoint". The settings `default` held for the same server follow your first login. Coming from 0.3.3, log in once more, or set `R4_PROFILE=<site>`.

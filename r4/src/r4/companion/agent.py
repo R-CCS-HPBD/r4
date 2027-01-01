@@ -24,9 +24,11 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, cast
 
+from r4.actor import acting_as_agent
 from r4.agent.large_response import handle_large_response
 from r4.client import STREAM_CUT_FINISH
 from r4.errors import APIError, RateLimitError
+from r4.model_effort import configured, is_unset, rejected_by_server
 from r4.stream_assembly import (
     ARGS_BUDGET_FINISH,
     TEXT_BUDGET_FINISH,
@@ -34,7 +36,7 @@ from r4.stream_assembly import (
     RoundLimits,
 )
 
-from .cancellation import TurnCancelledError
+from .cancellation import TOOL_CANCEL, TurnCancelledError
 from .context import opens_with
 from .env_switch import autonomous as _env_autonomous
 from .env_switch import env_switch
@@ -62,7 +64,14 @@ if TYPE_CHECKING:
     from .permissions import PermissionManager
     from .skills import SkillRegistry
 
-from .subagent_types import DEFAULT_SUBAGENT_TYPE, subagent_type, typed_tools, unknown_type_error
+from .subagent_types import (
+    DEFAULT_SUBAGENT_TYPE,
+    SUBAGENT_TYPES,
+    SubagentType,
+    subagent_type,
+    typed_tools,
+    unknown_type_error,
+)
 from .taint import TaintRegistry
 from .tool_args import ToolArgumentError, coerce_to_schema
 
@@ -277,18 +286,8 @@ _EFFORT_FIELD = "reasoning_effort"
 
 
 def _initial_reasoning_effort(explicit: str | None) -> str | None:
-    """The constructor argument, else R4_COMPANION_REASONING_EFFORT; empty → None."""
-    if explicit is None:
-        explicit = os.environ.get("R4_COMPANION_REASONING_EFFORT", "")
-    return explicit.strip() or None
-
-
-def _names_reasoning_effort(exc: Exception) -> bool:
-    """An HTTP 400 whose body names ``reasoning_effort`` (ADR-129 D-6)."""
-    if getattr(exc, "status_code", None) != 400:
-        return False
-    body = str(getattr(exc, "response_body", None) or "") + str(exc)
-    return _EFFORT_FIELD in body.lower()
+    """None follows the configured default at each request; "" sends nothing."""
+    return "" if explicit is not None and is_unset(explicit) else explicit
 
 
 def _think_budget_chars() -> int:
@@ -959,18 +958,18 @@ def _stall_reason(recent_steps: list[dict[str, str]]) -> str | None:
 # times (layout ``HUWHQob``) passed the exact-replay guard because their results
 # changed. The same (name, arguments) 6 times in a row, or an A/B pair over 6
 # steps, trips the guard whatever the results. Polls (sleep/tail/watch/wait
-# outside heredoc bodies), scheduler and monitoring probes (squeue, sacct,
+# outside heredoc bodies), selected scheduler and monitoring probes (sacct,
 # nvidia-smi, git status, curl to localhost …), read-only probes and
-# status-like tools are exempt. Results are compared as they are: no digits
-# are stripped anywhere. The guard runs in unattended runs (R4_AUTONOMOUS=1),
-# where a trip is a bounded nudge; R4_COMPANION_SAME_CALL_GUARD=0 turns it
-# off there and =1 opts an interactive session in (review 2026-10-24: an
-# interactive trip switches to answer mode, which a user watching a job with
-# squeue must not get).
+# status-like tools are exempt; repeated squeue is not. Results are compared
+# as they are: no digits are stripped anywhere. The guard runs in unattended
+# runs (R4_AUTONOMOUS=1), where a trip is a bounded nudge;
+# R4_COMPANION_SAME_CALL_GUARD=0 turns it off there and =1 opts an interactive
+# session in (review 2026-10-24: an interactive trip switches to answer mode,
+# which a user watching a job with squeue must not get).
 _SAME_CALL_RUN = 6
 _POLL_WORDS = re.compile(r"\b(?:sleep|tail|watch|wait)\b")
 _MONITOR_COMMAND = re.compile(
-    r"\b(?:squeue|sacct|sinfo|scontrol|pjstat|qstat|bjobs|nvidia-smi|rocm-smi"
+    r"\b(?:sacct|sinfo|scontrol|pjstat|qstat|bjobs|nvidia-smi|rocm-smi"
     r"|git\s+(?:status|log))\b"
     r"|\b(?:curl|wget)\b[^|;&\n]*\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b"
 )
@@ -1322,6 +1321,16 @@ def _control_notes(agent: Any) -> list[str]:
     """What reached a worker's turn from outside since the last round (ADR-134)."""
     control = getattr(agent, "turn_control", None)
     return control.notes() if control is not None else []
+
+
+#: Before a helper's result that came after the model already answered.
+_ANSWER_HELD = (
+    "[harness note] That was not taken as your final answer: a helper you started had "
+    "not reported back. Read what follows, act on it if needed, then answer again in "
+    "full, with the closing block you were asked for."
+)
+#: How often a waiting turn looks at its clock, its messages and its cancel.
+_HELPER_POLL_SEC = 0.1
 
 
 def _autonomous_guard_nudge(reason: str) -> dict[str, str]:
@@ -2804,6 +2813,15 @@ class ResearchCompanion:
     model_context_window: int | None = None
     model_output_limit: int | None = None
     _served_window_memo: tuple[str, int | None] | None = None
+    # The lead session's model, handed down to every descendant: what a
+    # ``review`` child runs on, also when the ``fast`` role spawned it.
+    _lead_model: str | None = None
+    # True for a sub-agent: its ``tools`` are an allow-list already.
+    _tools_handed: bool = False
+    # Tools the run's standing instructions rely on, set by the code that
+    # writes them: family selection keeps these, whatever the task's words.
+    # It only selects: a denied, refused or absent tool stays that.
+    needed_tools: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -2831,6 +2849,7 @@ class ResearchCompanion:
         # ADR-129: sent only when set; a server's 400 naming it drops it (D-6).
         self.reasoning_effort = _initial_reasoning_effort(reasoning_effort)
         self._reasoning_effort_refused = False
+        self._settled_default_effort: tuple[str | None, str] | None = None
         configured_rounds = (
             max_tool_rounds
             if max_tool_rounds is not None
@@ -2922,9 +2941,9 @@ class ResearchCompanion:
         from .async_agents import AsyncAgentPool
 
         self._async_pool = AsyncAgentPool()
-        # G15: the current turn's wire set, stashed per send for the
-        # evaluator tool subset (`build_contract_review`).
-        self._last_wire_tools: list[dict[str, Any]] | None = None
+        # What the current turn may use, stashed per send: a typed sub-agent
+        # gets its tools from it.
+        self._delegable_tools: list[dict[str, Any]] | None = None
 
     # -- public API ---------------------------------------------------------
 
@@ -3078,7 +3097,7 @@ class ResearchCompanion:
         # [Tool limit] note names it (review (80)).
         wire_tools = self._with_tool_result_fetch(wire_tools)
         wire_tools = self._with_async_agent_tools(wire_tools)
-        self._last_wire_tools = wire_tools
+        self._delegable_tools = self._delegable(tools or [], offer_only_names, tool_refusals)
         note = callable_tools_note(
             [str(t.get("name", "")) for t in wire_tools], self._turn_refusals
         )
@@ -3153,6 +3172,18 @@ class ResearchCompanion:
         wire, extra_filtered_out = self._offered_tools(wire, extra_filtered_out, None)
         return wire, extra_filtered_out, utility_offered
 
+    def _delegable(
+        self,
+        tools: list[dict[str, Any]],
+        offer_only_names: frozenset[str] | None,
+        tool_refusals: Mapping[str, str] | None,
+    ) -> list[dict[str, Any]]:
+        """The tools this turn may use, before family selection: that one saves
+        tokens in this agent's requests and says nothing about a child's."""
+        catalog, _ = self._offered_tools(self._prune_denied_tools(tools), {}, None)
+        refused = self._turn_tool_refusals(catalog, offer_only_names, tool_refusals)
+        return [tool for tool in catalog if tool.get("name") not in refused]
+
     def _apply_turn_refusals(
         self,
         wire_tools: list[dict[str, Any]],
@@ -3224,7 +3255,7 @@ class ResearchCompanion:
 
         if self._selection_strategy() != "family":
             return tools, {}, None
-        return select_with_family(tools=tools, message_text=user_message)
+        return select_with_family(tools=tools, message_text=user_message, needed=self.needed_tools)
 
     def _build_selection_context(
         self,
@@ -3274,9 +3305,12 @@ class ResearchCompanion:
         )
 
     def _selection_strategy(self) -> str:
-        """ADR-037 strategy: the env flag, else ``family`` for every window."""
+        """ADR-037 strategy: the env flag, else ``family`` for every window. A
+        sub-agent was handed its tools by name: nothing is left to select."""
         from .tool_selection import resolve_strategy
 
+        if self._tools_handed:
+            return "passthrough"
         return resolve_strategy(self._selection_window())
 
     def _selection_window(self) -> int | None:
@@ -3306,8 +3340,10 @@ class ResearchCompanion:
 
         The meta tools come FIRST: a hard-limit trim keeps the earliest tools,
         and ``send`` appends the metas again whatever the fit kept, so they
-        must be the part the trim never drops (review 2026-11-23)."""
+        must be the part the trim never drops (review 2026-11-23). The run's
+        ``needed_tools`` come next, for the same reason."""
         wire, _filtered, _utility = self._wire_tools(tools, intent)
+        wire = sorted(wire, key=lambda tool: tool.get("name") not in self.needed_tools)
         full = self._with_async_agent_tools(self._with_tool_result_fetch(wire))
         return [*full[len(wire) :], *wire]
 
@@ -3571,6 +3607,7 @@ class ResearchCompanion:
         # (new evidence) or STOP (same evidence across a whole block). Only a
         # bounded hard roof stops a genuinely productive run.
         while rounds_so_far < self.max_total_tool_rounds:
+            messages = self._held_before_forced_answer(messages, force_text_response)
             messages = self._drain_async_notifications(messages)
             force_text_response = self._closing(force_text_response)
             messages, active_tools = self._round_preparation(
@@ -3646,6 +3683,7 @@ class ResearchCompanion:
         # evidence (opencode MAX_STEPS pattern); the deterministic digest
         # remains the safety net when the wrap-up round fails or mis-shapes.
         self.stopped_by_guard = True
+        messages = self._held_before_forced_answer(messages)
         answer = self._wrap_up_summary(messages, recent_tool_steps, rounds_so_far)
         # Emit as a full stream slice (START + CHUNK + DONE), not a bare
         # RESPONSE_DONE: chat clients that render chunks (TUI bridge) would
@@ -3654,13 +3692,57 @@ class ResearchCompanion:
         self._emit_streamed_text(answer, messages=messages)
         return answer
 
-    def _drain_async_notifications(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _await_helper(self) -> bool:
+        """A worker's turn does not end while a helper runs (ADR-127 T-5): wait
+        for the next result, within the turn's time. True: the turn goes on
+        with a result, a message or its closing answer. Other turns never wait."""
+        control = self.turn_control
+        if control is None or not self._async_pool.outstanding():
+            return False
+        while control.may_wait():
+            self._check_turn_cancel()
+            if self._async_pool.wait_result(_HELPER_POLL_SEC):
+                return True
+        self._check_turn_cancel()
+        if control.wait_over():
+            return True
+        self.stopped_by_guard = True
+        return False
+
+    def _held_for_helper(
+        self,
+        messages: list[dict[str, Any]],
+        tools_open: bool,
+        answer: str = "",
+    ) -> bool:
+        """True when ``answer`` is not the last word: a helper was still out."""
+        if not tools_open or not self._await_helper():
+            return False
+        if answer:
+            messages.append({"role": "assistant", "content": answer})
+        self._drain_async_notifications(messages, _ANSWER_HELD)
+        return True
+
+    def _held_before_forced_answer(
+        self, messages: list[dict[str, Any]], forced: bool = True
+    ) -> list[dict[str, Any]]:
+        """A guard ends the turn: its one answer still gets every helper's
+        result, within the turn's time."""
+        while forced and self._await_helper():
+            messages = self._drain_async_notifications(messages)
+            if self.turn_control is None or not self.turn_control.time_to_wait():
+                break
+        return messages
+
+    def _drain_async_notifications(
+        self, messages: list[dict[str, Any]], *first: str
+    ) -> list[dict[str, Any]]:
         """G9: completed background agents land as one user-role block per round.
 
         Appending only on actual completions keeps the request prefix intact
-        while nothing finished (cache-safe no-op).
+        while nothing finished (cache-safe no-op). ``first`` leads the block.
         """
-        notes = self._async_pool.drain() + self._drain_job_notes() + _control_notes(self)
+        notes = [*first] + self._async_pool.drain() + self._drain_job_notes() + _control_notes(self)
         if not notes:
             return messages
         messages.append({"role": "user", "content": "\n\n".join(notes)})
@@ -3904,7 +3986,11 @@ class ResearchCompanion:
             rounds_so_far=rounds_so_far,
             recent_tool_steps=recent_tool_steps,
         )
-        if decision is None or self._review_before_final(
+        if decision is None or self._held_for_helper(
+            message_stream[2], bool(active_tools), decision
+        ):
+            return _LOOP_CONTINUE
+        if self._review_before_final(
             decision, content, active_tools, message_stream[2], user_message
         ):
             return _LOOP_CONTINUE
@@ -3932,7 +4018,10 @@ class ResearchCompanion:
         """True once per task in an unattended run (H4); the review is then spent.
 
         Sub-agents and role agents (call type ``subagent``) report to a parent
-        whose own task gets the review."""
+        whose own task gets the review. A turn that is out of time or was told
+        to stop ends with the answer it has."""
+        if self.turn_control is not None and self.turn_control.closed:
+            return False
         if getattr(self, "_completion_reviewed", False) or not _completion_review_on():
             return False
         if getattr(self, "_call_type", "turn") != "turn":
@@ -3980,6 +4069,8 @@ class ResearchCompanion:
         final_output this round, or the completion review was queued instead (H4)."""
         terminal = _terminal_tool_answer(messages, tool_calls)
         if terminal is None:
+            return None
+        if self._held_for_helper(messages, not force_text_response):
             return None
         if not force_text_response and self._take_completion_review():
             self._queue_completion_review(messages, task)
@@ -4463,7 +4554,7 @@ class ResearchCompanion:
 
     def _last_stream_effort(self) -> dict[str, Any]:
         """The effort field the round's stream request carried (none once refused)."""
-        effort = self._sent_reasoning_effort()
+        effort = self.sent_reasoning_effort()
         if effort is None:
             return {}
         return {"model": self._effective_model(), _EFFORT_FIELD: effort}
@@ -4736,7 +4827,7 @@ class ResearchCompanion:
 
         from .build_contract import contract_payload
         from .sprint_review import (
-            evaluator_tools,
+            fail_note,
             parse_verdict,
             record_review,
             review_task,
@@ -4748,24 +4839,22 @@ class ResearchCompanion:
             return _json.dumps(
                 {"error": "no build contract found; start one with build_contract_start"}
             )
-        tools = evaluator_tools(self._last_wire_tools or [])
+        spec = SUBAGENT_TYPES["review"]
         task = review_task(payload["data"], focus)
         started_status = payload["status"]
         if not started_status.get("active"):
             return _json.dumps({"error": "contract is complete; nothing to review"})
         result = self.spawn_subagent(
             task,
-            system="You are a skeptical QA evaluator. Grade the work, never the intent.",
-            tools=tools,
+            system=spec.system_prompt,
+            tools=typed_tools(self._delegable_tools, spec),
+            model=self._typed_model(spec),
         )
         verdict = parse_verdict(result)
         record_review(root, verdict, focus)
         verdict["next"] = started_status.get("next")
         if verdict.get("verdict") == "fail":
-            verdict["note"] = (
-                "Sprint failed review — fix the findings, then re-run build_contract_review "
-                "before marking anything passing."
-            )
+            verdict["note"] = fail_note(verdict["findings"])
         return _json.dumps(verdict, indent=2)
 
     def _async_agent_spawn_tool_dict(self) -> dict[str, Any]:
@@ -4776,7 +4865,8 @@ class ResearchCompanion:
                 "its result arrives in a later round as a <subagent-notification>. Use for "
                 "parallel read-heavy work (exploration, searches, reviews); pass everything "
                 "the agent needs in the task text (it starts with a clean context). "
-                "Optional type: explore (default; read/search/list) or review (adds shell_exec)."
+                "Optional type: explore (default; read/search/list) or review (adds shell_exec; "
+                "runs on the review model, by default this session's)."
             ),
             "parameters": {
                 "type": "object",
@@ -4813,9 +4903,9 @@ class ResearchCompanion:
             return unknown_type_error(type)
         return self.spawn_subagent_async(
             task,
-            model=model or None,
+            model=self._typed_model(spec, model),
             system=spec.system_prompt,
-            tools=typed_tools(self._last_wire_tools, spec),
+            tools=typed_tools(self._delegable_tools, spec),
         )
 
     def _async_agent_status_tool_dict(self) -> dict[str, Any]:
@@ -5191,11 +5281,13 @@ class ResearchCompanion:
         history: list[dict[str, Any]] | None = None,
         system: str = "",
         tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
     ) -> str:
         """Spawn a focused sub-agent for a delegated task.
 
         The sub-agent runs in the same process, uses the same Client, but
-        gets a clean context window with only the task description.
+        gets a clean context window with only the task description. It runs on
+        ``model``, else on the default of :meth:`_subagent_model`.
 
         The spawn/result events carry the delegation contract
         (agent_id, task, and the verbatim system prompt the sub-agent ran
@@ -5213,12 +5305,12 @@ class ResearchCompanion:
         try:
             agent_id = uuid.uuid4().hex[:12]
             system_prompt = system or "You are a sub-agent. Be concise. Return only results."
-            label = self._subagent_label()
+            label = self._subagent_label(model)
             execution = self._begin_subagent_execution(
                 agent_id=agent_id,
                 task=task,
                 system_prompt=system_prompt,
-                model=self._subagent_model() or "",
+                model=self._subagent_model(model) or "",
                 execution_kind="sync",
                 tools=tools,
             )
@@ -5243,7 +5335,7 @@ class ResearchCompanion:
 
         sub = None
         try:
-            sub = self._new_sync_subagent(execution)
+            sub = self._new_sync_subagent(execution, model)
             result = sub.send(task, history=history, extra_system=system_prompt, tools=tools)
         except BaseException as exc:
             if execution is not None:
@@ -5272,10 +5364,10 @@ class ResearchCompanion:
         )
         return result
 
-    def _new_sync_subagent(self, execution: Any) -> "ResearchCompanion":
+    def _new_sync_subagent(self, execution: Any, model: str | None = None) -> "ResearchCompanion":
         """Construct and attach a child, rolling back only when it cannot start."""
         try:
-            sub = self._new_subagent()
+            sub = self._new_subagent(model)
             if execution is not None:
                 execution.attach(sub)
             turn_cancel = getattr(self, "_turn_cancel", None)
@@ -5336,12 +5428,16 @@ class ResearchCompanion:
         # Multi-HPC plan S2: the user's HPC sites, fetched once per session
         # and kept for a TTL (never per turn), only when there are >= 2.
         hpc_sites = self._load_hpc_sites()
+        # ADR-141 D-5: what those sites measured, kept the same way; "" when
+        # no site has a record.
+        measured = self._load_hpc_capabilities()
         content = join_parts(
             _base_system_prompt(terminal),
             extra_system,
             f"<repo_briefing>\n{briefing}\n</repo_briefing>" if briefing else "",
             project_state,
             f"<hpc_sites>\n{hpc_sites}\n</hpc_sites>" if hpc_sites else "",
+            f"<hpc_capabilities>\n{measured}\n</hpc_capabilities>" if measured else "",
         )
         return {"role": "system", "content": content}
 
@@ -5377,6 +5473,15 @@ class ResearchCompanion:
             from ..sites import SitesPromptCache
 
             cache = self._hpc_sites_cache = SitesPromptCache()
+        return cache.text(getattr(self.client, "config", None))
+
+    def _load_hpc_capabilities(self) -> str:
+        """The ``<hpc_capabilities>`` text from this agent's session cache."""
+        cache = getattr(self, "_hpc_capabilities_cache", None)
+        if cache is None:
+            from .site_capability_block import CapabilityPromptCache
+
+            cache = self._hpc_capabilities_cache = CapabilityPromptCache()
         return cache.text(getattr(self.client, "config", None))
 
     def _load_project_state(self) -> str:
@@ -5461,22 +5566,39 @@ class ResearchCompanion:
         top_p = getattr(self, "top_p", None)
         if top_p is not None:
             sampling["top_p"] = top_p
-        effort = self._sent_reasoning_effort()
+        effort = self.sent_reasoning_effort()
         if effort is not None:
             sampling[_EFFORT_FIELD] = effort
         return sampling
 
-    def _sent_reasoning_effort(self) -> str | None:
-        """The effort requests carry: None when unset or refused by the server."""
+    def sent_reasoning_effort(self) -> str | None:
+        """The effort requests carry: this agent's own, else the configured
+        default (ADR-129 D-4); None when unset or refused by the server."""
         if getattr(self, "_reasoning_effort_refused", False):
             return None
-        return getattr(self, "reasoning_effort", None)
+        own = getattr(self, "reasoning_effort", None)
+        if own is None:
+            own = self._default_effort()
+        return own or None
+
+    def settle_default_effort(self, value: str) -> None:
+        """Hold ``value`` ("" for none) as the default of this agent's current
+        model; any other model, a sub-agent's too, follows its own default."""
+        self._settled_default_effort = (self._effective_model(), value)
+
+    def _default_effort(self) -> str:
+        """The default settled for the current model, else the configured one."""
+        model = self._effective_model()
+        settled = getattr(self, "_settled_default_effort", None)
+        if settled is not None and settled[0] == model:
+            return str(settled[1])
+        return configured(self.client, model)
 
     def _effort_rejected(self, exc: Exception, payload: dict[str, Any]) -> bool:
         """ADR-129 D-6: a request carrying ``reasoning_effort`` refused with an
         HTTP 400 naming it. The field is dropped for the session and the
         session told once; the caller retries once without it."""
-        if _EFFORT_FIELD not in payload or not _names_reasoning_effort(exc):
+        if _EFFORT_FIELD not in payload or not rejected_by_server(exc):
             return False
         self._reasoning_effort_refused = True
         logger.warning(
@@ -5804,7 +5926,8 @@ class ResearchCompanion:
                 detail=f"Error: tool '{name}' has no executor",
             )
         try:
-            result = executor(**_without_null_optionals(tool_def, args))
+            with acting_as_agent():  # ADR-118 D-7: the runs a tool starts
+                result = executor(**_without_null_optionals(tool_def, args))
             result_str = json.dumps(result) if not isinstance(result, str) else result
             result_str = handle_large_response(
                 result_str,
@@ -5848,8 +5971,10 @@ class ResearchCompanion:
         with ThreadPoolExecutor(max_workers=1) as pool:
             # The tool runs in the turn's context (review 2026-10-24: a ContextVar
             # such as status_report's skills marker did not reach the worker).
+            context = contextvars.copy_context()
+            context.run(TOOL_CANCEL.set, self._turn_cancel)
             future = pool.submit(
-                contextvars.copy_context().run,
+                context.run,
                 self._invoke_tool_executor,
                 name,
                 tool_def,
@@ -6335,6 +6460,15 @@ class ResearchCompanion:
         ``fast`` role, else this companion's model (ADR-106 D-10)."""
         return model or _fast_role_model(self.client) or self.model
 
+    def _typed_model(self, spec: SubagentType, model: str | None = None) -> str | None:
+        """The model a typed child is started on; None leaves the ``fast``
+        default. ``review`` never takes that default (ADR-127 D-2)."""
+        if model or spec.model_role != "review":
+            return model or None
+        from r4.service_roles import explicit_role_model
+
+        return explicit_role_model("review") or self._lead_model or self._effective_model()
+
     def _subagent_label(self, model: str | None = None) -> str:
         """The sub-agent's model as the user sees it (role aliases name the
         backing model)."""
@@ -6351,9 +6485,10 @@ class ResearchCompanion:
         permissions = getattr(self, "_permissions", None)
         fork = getattr(permissions, "fork_for_agent", None)
         child_permissions = fork("subagent") if callable(fork) else permissions
+        child_model = self._subagent_model(model)
         sub = ResearchCompanion(
             self.client,
-            model=self._subagent_model(model),
+            model=child_model,
             temperature=self.temperature,
             reasoning_effort=getattr(self, "reasoning_effort", None),
             max_tool_rounds=max(1, self.max_tool_rounds // 2),
@@ -6364,12 +6499,20 @@ class ResearchCompanion:
             _subagent_budget=self._shared_subagent_budget(),
             _subagent_depth=int(getattr(self, "_subagent_depth", 0)) + 1,
         )
-        if not model or model == self.model:
+        self._share_effort_state(sub, child_model)
+        sub._lead_model = self._lead_model or self._effective_model()
+        sub._tools_handed = True
+        if not model or model == self._effective_model():
             sub.model_context_window = self.model_context_window
             sub.model_output_limit = self.model_output_limit
-            # A server's refusal of reasoning_effort holds for its model (ADR-129 D-6).
-            sub._reasoning_effort_refused = getattr(self, "_reasoning_effort_refused", False)
         return sub
+
+    def _share_effort_state(self, sub: "ResearchCompanion", model: str | None) -> None:
+        """Hand ``sub``, on ``model``, what holds for a model, not for this agent (ADR-129):
+        the settled default, and a server's refusal of the field (D-6)."""
+        sub._settled_default_effort = getattr(self, "_settled_default_effort", None)
+        if model in (self.model, self._effective_model()):
+            sub._reasoning_effort_refused = getattr(self, "_reasoning_effort_refused", False)
 
     def _served_window(self, model: str) -> int | None:
         """The window an Ollama server serves ``model`` with, when the chat

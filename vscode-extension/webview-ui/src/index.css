@@ -79,6 +79,10 @@ body {
   color: var(--vscode-button-foreground, #ffffff);
   background: var(--vscode-button-background, #0078d4);
   border-color: transparent;
+  /* Never narrower than its label (review 2026-12-30): a squeezed button drew
+     its white label over the neighbour and, in light themes, on the page. */
+  min-width: max-content;
+  flex-shrink: 0;
 }
 
 .r4-btn-primary:hover:not(:disabled) {
@@ -175,28 +179,169 @@ body {
   overflow: auto;
 }
 
+/* Narrow layouts (review 2026-12-30, D7): the body is never three columns
+   at side-bar widths. The webview is its own viewport, so these widths are
+   the view's own (the side bar, or a chat tab in the editor area). */
 @media (max-width: 900px) {
-  .r4-body:not(:has(.r4-detail-pane)) {
+  /* Chat only: the session list is a strip above the transcript, which
+     keeps at least 60% of the height. */
+  .r4-body:not(.r4-body-detail) {
     flex-direction: column;
+  }
+
+  .r4-body:not(.r4-body-detail) > .r4-sessions {
+    width: auto;
+    max-height: 34%;
+    border-right: none;
+    border-bottom: 1px solid var(--vscode-panel-border, #ffffff1a);
+  }
+
+  /* Studio or System open: the pane sits beside the transcript only. */
+  .r4-body-detail > .r4-sessions {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Studio or System open: the pane takes the whole width; its × and the
+     Chat tab bring the transcript back. */
+  .r4-body-detail > :not(.r4-detail-pane) {
+    display: none;
+  }
+
+  .r4-body-detail > .r4-detail-pane {
+    width: 100%;
+    min-width: 0;
+    border-left: none;
   }
 }
 
 /* ── Top bar ────────────────────────────────────────────────────────────── */
 
+/* The bar wraps, it never clips (review 2026-12-30, D7). Two groups:
+   `.r4-topbar-main` (tabs, New chat, Help/Reload/Restart or "More") and
+   `.r4-topbar-context` (project, mode, chips). Wide: one line. Stacked
+   (`.r4-topbar-stacked`, set from lib/topbar-layout.ts): context takes the
+   second line. No child shrinks below its label. The groups are written in
+   the order they are seen (TopBar.tsx), so there is no `order` here: Tab and
+   a screen reader follow the visual order. */
 .r4-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--vscode-panel-border, #ffffff1a);
+  flex-shrink: 0;
 }
 
-.r4-title {
-  font-weight: 600;
+.r4-topbar-main {
+  display: contents;
 }
 
-.r4-topbar-spacer {
-  flex: 1;
+.r4-topbar-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.r4-topbar-main > *,
+.r4-topbar-context > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.r4-topbar-stacked .r4-topbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.r4-topbar-stacked .r4-topbar-context {
+  flex: 1 0 100%;
+}
+
+/* The project picker is the one child that may give way (its select
+   ellipsizes), so project and mode share a line at the default width. */
+.r4-topbar-context > .r4-project-picker {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.r4-topbar-context .r4-project-select {
+  flex: 0 1 auto;
+  min-width: 84px;
+}
+
+.r4-topbar-compact .r4-tabbar {
+  margin-right: 0;
+}
+
+.r4-topbar-compact .r4-tab {
+  padding: 3px 7px;
+}
+
+.r4-topbar-action,
+.r4-topbar-more-btn {
+  gap: 4px;
+}
+
+.r4-topbar-more {
+  display: inline-flex;
+}
+
+/* Fixed: the bar clips its own overflow (completion sweep). */
+.r4-topbar-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  /* Placed by lib/topbar-layout.ts `menuPosition`; never wider than the view. */
+  max-width: calc(100vw - 8px);
+  /* Its height is capped to the view by `menuPosition`; it scrolls inside. */
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #ffffff33));
+  border-radius: 5px;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526));
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+.r4-topbar-menuitem {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.r4-topbar-menuitem:hover,
+.r4-topbar-menuitem:focus-visible {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #094771));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff));
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+
+@media (max-width: 360px) {
+  /* The face is decoration; at side-bar widths its room goes to the tabs
+     and "New chat" (the footer says the same state in words). */
+  .r4-topbar .r4-mascot {
+    display: none;
+  }
 }
 
 /* ── Session list ───────────────────────────────────────────────────────── */
@@ -216,10 +361,13 @@ body {
   font-size: 12px;
 }
 
+/* A row is its name and facts at full width (ellipsis, full text in the
+   tooltip); its actions take a second line and only when the row is the open
+   one, has the keyboard focus, or the pointer rests on it (review
+   2026-12-30: seven always-laid-out buttons left the name zero width). */
 .r4-session {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 4px 6px;
   border-radius: 3px;
   cursor: pointer;
@@ -246,6 +394,16 @@ body {
   gap: 4px;
   font-size: 12px;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.r4-session-name > * {
+  flex-shrink: 0;
+}
+
+.r4-session-name > .r4-session-label {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -276,6 +434,16 @@ body {
 }
 
 /* A2: slash autocomplete popup. */
+/* A `/name` that matches no command: one line where the list would be. */
+.r4-slash-none {
+  margin-bottom: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #888);
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+
 .r4-slash-popup {
   display: flex;
   flex-direction: column;
@@ -283,7 +451,12 @@ body {
   border-radius: 4px;
   background: var(--vscode-editor-background, #1e1e1e);
   margin-bottom: 4px;
-  overflow: hidden;
+  /* Bounded and scrolling (review 2026-12-30, D7): a long catalog never
+     pushes the composer, Send or the status footer out of the view. */
+  max-height: min(40vh, 220px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex-shrink: 0;
 }
 
 .r4-slash-option {
@@ -292,6 +465,8 @@ body {
   padding: 3px 8px;
   cursor: pointer;
   align-items: baseline;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .r4-slash-option.selected {
@@ -301,6 +476,12 @@ body {
 .r4-slash-option .r4-slash-name {
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.r4-slash-option.selected {
+  /* Not by colour alone: the selected row carries a bar. */
+  box-shadow: inset 2px 0 0 var(--vscode-focusBorder, #007fd4);
 }
 
 .r4-slash-option .r4-slash-hint {
@@ -309,6 +490,51 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* One line under the textarea: why nothing was sent, a "did you mean", or
+   the rewind question. Wraps at narrow widths; its buttons stay reachable. */
+.r4-composer-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+  border-left: 2px solid var(--vscode-editorWarning-foreground, #cca700);
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 10%, transparent);
+}
+
+.r4-composer-notice-text {
+  flex: 1 1 12ch;
+  min-width: 0;
+}
+
+.r4-editor-context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.r4-editor-context-hide {
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.r4-chip:disabled,
+.r4-select:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 /* D5: editor-context chip — subtle inline chip above the composer. */
@@ -336,9 +562,34 @@ body {
   margin-bottom: 4px;
 }
 
+/* Hint, usage chip and Send/Stop never overlap (review 2026-12-30,
+   vscode-bridge-rubric-15): the row wraps, the chip shortens with an ellipsis,
+   the button keeps its size. */
 .r4-composer-actions {
+  flex-wrap: wrap;
   justify-content: space-between;
   margin-bottom: 0;
+}
+.r4-composer-actions > .r4-hint {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.r4-composer-actions > .r4-usage-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.r4-composer-actions > .r4-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+@media (max-width: 360px) {
+  /* The chip takes its own line under the hint and the button. */
+  .r4-composer-actions > .r4-usage-chip {
+    order: 3;
+    flex-basis: 100%;
+  }
 }
 
 .r4-hint {
@@ -387,12 +638,145 @@ body {
   flex: 1;
 }
 
+/* The footer is one line at every width (review 2026-12-30: a chip that
+   wrapped to three lines made it 39 px high and pushed it out of a short
+   pane). The state word and the chips keep their text; the detail at the
+   right end gives way with an ellipsis (its full text is its tooltip). */
+.r4-statusbar > [data-testid='status-live'],
+.r4-statusbar > .r4-status-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.r4-statusbar > .r4-status-error {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .r4-status-error {
   color: var(--vscode-errorForeground, #f48771);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 60%;
+}
+
+/* The agent's state names the program that runs the chat and opens its
+   setting: it reads as the status text it is, underlined on hover. */
+.r4-status-agent {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.r4-status-agent:hover {
+  text-decoration: underline;
+}
+
+.r4-status-agent:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+
+.r4-statusbar > .r4-sign-in-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 1px 7px;
+  margin-left: 0;
+}
+
+/* "Restart agent" beside the agent's state: the next step is where the
+   state is said, at every width. */
+.r4-status-restart {
+  flex-shrink: 0;
+  border: 1px solid var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #fff);
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.r4-status-restart:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+.r4-status-restart:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+
+/* The mode in words: only where the bar cannot show the mode buttons. */
+.r4-status-mode {
+  display: none;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Side-bar widths: an error has the footer's second line to itself, so the
+   cause is readable beside nothing (at 200 px it had no width at all, at
+   300 px 20 characters). The platform's state, with its Sign in or Reload,
+   is shown with or without an error: it goes to the next line when the
+   first has no room for it, the error after it, so both connections are
+   read in full (on one line it read "Platform: 2 mod…" at 300 px); a part
+   alone on its line still gives way with an ellipsis. A short pane keeps
+   one line (see the max-height block). */
+@media (max-width: 420px) {
+  .r4-statusbar,
+  .r4-statusbar:has(> .r4-status-error) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .r4-statusbar > .r4-status-chip,
+  .r4-statusbar > .r4-status-meta {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .r4-statusbar > .r4-status-error {
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+}
+
+/* Narrower than the state word, the button and a chip together: while an
+   error is shown the chips give way (they come back with the error gone).
+   The stale-source warning is not one of them: it stays at every size
+   (task 5470; status is honest). */
+@media (max-width: 260px) {
+  .r4-statusbar:has(> .r4-status-error) > .r4-status-chip:not(.r4-source-stale-badge) {
+    display: none;
+  }
+
+  /* Two lines at most: the agent, then the platform. */
+  .r4-statusbar > .r4-status-chip:not(.r4-source-stale-badge) {
+    display: none;
+  }
+}
+
+/* Where its words have no room (a narrow view, or the one-line footer of a
+   short pane at side-bar width) the stale-source warning is its sign alone
+   and does not shrink; the sentence is its title and its accessible name. */
+@media (max-width: 260px), (max-height: 200px) and (max-width: 420px) {
+  .r4-statusbar > .r4-source-stale-badge {
+    flex-shrink: 0;
+    overflow: visible;
+    font-size: 0;
+  }
+
+  .r4-statusbar > .r4-source-stale-badge::before {
+    content: '⚠';
+    font-size: 11px;
+  }
 }
 
 /* Sign-in affordance in the disconnected state (docs/WEBVIEW_AUTH_CHAIN_FINDING.md §R6).
@@ -704,6 +1088,19 @@ body {
   flex: 1;
 }
 
+.r4-turn-navigation {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--vscode-panel-border, #ffffff1a);
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  z-index: 10;
+}
+
 .r4-jump-bottom {
   position: absolute;
   bottom: 12px;
@@ -855,17 +1252,53 @@ body {
   display: none;
 }
 
-/** Session list hover affordances — actions fade in on row hover. */
-.r4-session-actionset {
-  display: inline-flex;
-  gap: 1px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
+/** Session row actions. The open row and a row reached by keyboard show
+ *  them on a second line of their own. A row under the pointer shows them
+ *  laid over its right end, as VS Code's own lists do: no row changes height
+ *  under the pointer, so the rows below never move away from a click (review
+ *  2026-12-30: the row grew by 22 px after a rest and shrank at once on
+ *  leave). They appear at once: nothing turns up under a resting pointer. */
+.r4-session {
+  position: relative;
 }
 
-.r4-session:hover .r4-session-actionset,
-.r4-session-actionset:focus-within {
-  opacity: 1;
+.r4-session-actionset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  max-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.r4-session:hover .r4-session-actionset {
+  position: absolute;
+  /* The whole height of the row's right end: no line of text is sliced. */
+  top: 1px;
+  right: 2px;
+  bottom: 1px;
+  align-items: center;
+  align-content: center;
+  max-width: calc(100% - 4px);
+  max-height: none;
+  visibility: visible;
+  border-radius: 3px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  box-shadow: 0 0 0 1px var(--vscode-widget-border, #ffffff33);
+}
+
+.r4-session.r4-session-active .r4-session-actionset,
+.r4-session:focus-visible .r4-session-actionset,
+.r4-session:has(:focus-visible) .r4-session-actionset {
+  position: static;
+  max-width: none;
+  max-height: 80px;
+  visibility: visible;
+  align-items: stretch;
+  background: none;
+  color: inherit;
+  box-shadow: none;
 }
 
 .r4-session-action {
@@ -884,7 +1317,6 @@ body {
   .r4-thinking-chevron,
   .r4-copy-btn,
   .r4-send-arrow,
-  .r4-session-actionset,
   .r4-msg-actions,
   .r4-textarea-autogrow,
   .r4-mascot,
@@ -1269,6 +1701,9 @@ body {
 .r4-mode-btn-active {
   background: var(--vscode-button-background);
   color: var(--vscode-button-foreground);
+  /* Chosen is marked by more than colour (and by aria-pressed). */
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
 }
 
 /* ── Studio layout ───────────────────────────────────────────────────────── */
@@ -1660,13 +2095,17 @@ body {
     flex-direction: column;
     overflow-y: auto;
   }
+  /* Cards stack at the view's width (review 2026-12-30): a sideways rail of
+     200 px cards cut the second card at the default side-bar width. */
   .r4-studio-rail {
     width: 100%;
-    flex-direction: row;
-    overflow-x: auto;
+    min-width: 0;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: visible;
   }
   .r4-studio-card {
-    min-width: 200px;
+    min-width: 0;
   }
 }
 
@@ -1674,6 +2113,8 @@ body {
 
 .r4-studio-tabs {
   display: flex;
+  /* The two panel buttons wrap; a label is never cut (200 px side bar). */
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -1931,6 +2372,7 @@ body {
 /* Session list project filter */
 .r4-sessions-filter {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin-bottom: 4px;
@@ -2259,6 +2701,14 @@ body {
 @media (max-width: 640px) {
   .r4-system-columns {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* A stacked column is as wide as the view: at a 200 px side bar its
+     240 px floor put "Reload skills" and "Reload MCP servers" out of view
+     with nothing to scroll (review 2026-12-30, D7). */
+  .r4-system-column {
+    min-width: 0;
   }
 }
 
@@ -2274,9 +2724,12 @@ body {
   z-index: 1000;
 }
 
+/* Never taller than the view: the body scrolls inside it (review
+   2026-12-30: at 300 px the list was cut at the bottom of the view). */
 .r4-help-modal {
   width: min(520px, 92vw);
-  max-height: 80vh;
+  max-height: calc(100% - 16px);
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--vscode-sideBar-background, #1e1e1e);
@@ -2294,7 +2747,10 @@ body {
 }
 
 .r4-help-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 10px 14px 14px;
   display: flex;
   flex-direction: column;
@@ -2401,11 +2857,51 @@ body {
 }
 
 /* ── ADR-103 VP-2: inline cards of the bridge backend (approval, question, plan) ── */
+/* The cards never push the bar or the footer out (review 2026-12-30,
+   vscode-bridge-rubric-15): the stack takes at most half the view and scrolls
+   in its own box; while it is open the transcript keeps room for the message
+   being answered. */
 .r4-ask-stack {
   display: flex;
   flex-direction: column;
+  flex: 0 1 auto;
   gap: 6px;
+  min-height: 0;
+  max-height: 50%;
+  overflow-y: auto;
   padding: 6px 10px 0;
+}
+/* One card fits the stack: what it asks about (command, diff, plan) shrinks
+   and scrolls in its own box, so the buttons and the keys line stay in view. */
+.r4-ask-stack > .r4-ask-card {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.r4-ask-card > * {
+  flex-shrink: 0;
+}
+.r4-ask-card > .r4-ask-command,
+.r4-ask-card > .r4-ask-diff,
+.r4-ask-card > .r4-ask-plan {
+  flex: 0 1 auto;
+  min-height: 2.6em;
+}
+.r4-ask-card > .r4-ask-more {
+  align-self: flex-start;
+}
+@media (min-height: 320px) {
+  .r4-app:has(> .r4-ask-stack) > .r4-body {
+    min-height: 96px;
+  }
+}
+@media (max-height: 700px) {
+  /* In a short view the shortcut chips give their line to the transcript
+     while a card waits (the same commands can be typed after "/"). */
+  .r4-app:has(> .r4-ask-stack) .r4-mgmt-chips {
+    display: none;
+  }
 }
 .r4-ask-card {
   border-left: 3px solid var(--vscode-editorWarning-foreground, var(--vscode-focusBorder));
@@ -2450,6 +2946,181 @@ body {
   gap: 6px;
   margin-top: 6px;
 }
+/* What is approved, exactly as it will run: line breaks kept, editor font. */
+.r4-ask-command {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 4px 0;
+  padding: 4px 6px;
+  white-space: pre;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 12px);
+  background: var(--vscode-textCodeBlock-background);
+}
+.r4-ask-desc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.r4-ask-tool {
+  font-weight: normal;
+  color: var(--vscode-descriptionForeground);
+}
+.r4-ask-plan {
+  max-height: 30vh;
+  overflow: auto;
+  margin: 4px 0;
+  padding: 2px 6px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+  border-radius: 3px;
+}
+.r4-ask-more {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* The selected choice: a mark and an outline, not colour alone. */
+.r4-ask-selected {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+  font-weight: 600;
+}
+.r4-ask-short {
+  display: none;
+}
+.r4-ask-key {
+  margin-left: 0.35em;
+}
+/* The keys that answer, the pending selection, or the key that did not. */
+.r4-ask-keys {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  overflow-wrap: anywhere;
+  /* Brought into view when it changes: with the card's padding under it. */
+  scroll-margin-bottom: 8px;
+}
+.r4-ask-line-short {
+  display: none;
+}
+@media (max-width: 360px) {
+  /* Fewer words, never fewer keys. */
+  .r4-ask-long {
+    display: none;
+  }
+  .r4-ask-short {
+    display: inline;
+  }
+}
+/* The replies before the one on the plan card (after a typed revision). */
+.r4-ask-earlier > summary {
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+/* The narrowest side bar (review 2026-12-30, vscode-bridge-rubric-15, repair
+   round 1): the buttons share lines, what is asked about may shrink to one
+   line, and the stack may take a little more of the view, so the buttons and
+   the line under them (which says how to reach the card) stay in the stack
+   without scrolling it. */
+@media (max-width: 260px) {
+  .r4-ask-stack {
+    max-height: 62%;
+    padding: 4px 6px 0;
+  }
+  .r4-ask-card {
+    padding: 6px 8px;
+    line-height: 1.4;
+  }
+  .r4-ask-card > .r4-ask-command,
+  .r4-ask-card > .r4-ask-diff,
+  .r4-ask-card > .r4-ask-plan {
+    min-height: 1.6em;
+    margin: 2px 0;
+  }
+  .r4-ask-actions {
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .r4-ask-actions > .r4-btn {
+    min-height: 22px;
+    padding: 1px 5px;
+  }
+  /* Repair round 2: the line under the buttons was cut there (it says how
+     to reach the card, or what Enter will do): it gets fewer words, and the
+     request above the plan keeps to one line (its full text is the tooltip). */
+  .r4-ask-line-long {
+    display: none;
+  }
+  .r4-ask-line-short {
+    display: inline;
+  }
+  .r4-ask-request {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+/* The session filters at that width: one line (the "archives" box used to
+   wrap to a second one, which a waiting card then cut in half), and the
+   strip keeps that line while a card takes room from the body. */
+@media (max-width: 260px) {
+  .r4-sessions-filter {
+    flex-wrap: nowrap;
+  }
+  .r4-sessions-filter > .r4-session-filter {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .r4-sessions-filter > .r4-session-filter-archives {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .r4-app:has(> .r4-ask-stack) .r4-body:not(.r4-body-detail) > .r4-sessions {
+    min-height: 36px;
+  }
+}
+
+/* A reply a Stop or a failure cut short, and the failed turn's row. */
+.r4-msg-cut {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+.r4-turn-failed-head {
+  font-weight: 600;
+}
+.r4-turn-failed-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+}
+.r4-turn-failed-next .r4-btn {
+  flex-shrink: 0;
+}
+.r4-turn-failed-hint,
+.r4-turn-failed-detail {
+  color: var(--vscode-descriptionForeground, #888);
+}
+.r4-turn-failed-detail summary {
+  cursor: pointer;
+}
+.r4-turn-failed-detail pre {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
 .r4-ask-input {
   flex: 1 1 200px;
   min-width: 0;
@@ -2485,11 +3156,71 @@ body {
   background: var(--vscode-textCodeBlock-background);
   border-left: 3px solid var(--vscode-descriptionForeground);
   white-space: pre-wrap;
+  /* Lines wrap inside the block at every width: nothing runs past its
+     right edge (review 2026-12-30: /help at 300 px scrolled sideways). */
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
+/* A pane's own failure, with its Retry (Studio, System, Knowledge). */
+.r4-pane-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--vscode-errorForeground, #f48771);
+  background: var(--vscode-textCodeBlock-background);
+  overflow-wrap: anywhere;
+}
+.r4-pane-error[data-not-here='true'] {
+  border-left-color: var(--vscode-descriptionForeground);
+}
+.r4-pane-error > span {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+/* A Help section's heading: a full line of its own (the 70 px key column
+   of Studio broke "The agent is not running: what to do" into four). */
+.r4-help-heading {
+  display: block;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+/* A project that was not created or switched: said beside the picker. */
+.r4-project-failure {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--vscode-errorForeground, #f48771);
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Studio: its failure line first, above the cards, at every width. */
+.r4-studio-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.r4-studio-pane > .r4-pane-error {
+  flex: none;
+  margin: 8px 8px 0;
+}
+.r4-help-row-action {
+  margin-left: 6px;
+}
+/* Room for the label and for the chevron beside it, not over it. */
 .r4-session-filter {
   font-size: 11px;
-  padding: 0 2px;
-  max-width: 48%;
+  padding: 0 18px 0 4px;
+  width: auto;
+  flex: 1 1 76px;
+  min-width: 76px;
 }
 .r4-session-filter-archives {
   display: inline-flex;
@@ -2618,4 +3349,249 @@ body {
 }
 .r4-file-revert-armed {
   background: var(--vscode-inputValidation-warningBackground, var(--vscode-button-secondaryBackground));
+}
+
+/* Small heights (review 2026-12-30, first open): the bar, the composer's
+   Send and the status footer never give way; shortcuts and the session
+   strip do, and come back when the view is taller. */
+.r4-composer,
+.r4-statusbar {
+  flex-shrink: 0;
+}
+
+@media (max-height: 260px) {
+  .r4-mgmt-chips,
+  .r4-model-row,
+  .r4-composer .r4-hint,
+  .r4-body > .r4-sessions {
+    display: none;
+  }
+}
+
+/* VS Code's smallest pane is 120 px high (seven panes expanded). There the
+   bar is one line, the composer is its text box and Send, and the footer is
+   one line that says the connection state: 32 + 58 + 24 px at most. */
+@media (max-height: 200px) {
+  .r4-topbar .r4-mascot,
+  .r4-editor-context-chip,
+  .r4-app > .r4-dock,
+  .r4-statusbar .r4-status-chip:not(.r4-source-stale-badge),
+  .r4-statusbar .r4-budget-badge,
+  .r4-statusbar .r4-workflow-badge {
+    display: none;
+  }
+
+  .r4-topbar,
+  .r4-composer {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .r4-composer .r4-textarea {
+    min-height: 26px;
+    max-height: 26px;
+  }
+
+  .r4-composer-actions {
+    justify-content: flex-end;
+  }
+
+  /* Everything between the bar and the footer gives way and scrolls in its
+     own box, so the footer stays in view: an approval card, and the composer
+     (a notice under the text box scrolls inside it). The session's queue,
+     todos and changed files are hidden above; they come back with height. */
+  .r4-app > :not(.r4-topbar):not(.r4-statusbar) {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .r4-app > .r4-composer {
+    flex: 0 1 auto;
+  }
+
+  .r4-statusbar,
+  .r4-statusbar:has(> .r4-status-error) {
+    flex-wrap: nowrap;
+    max-height: 24px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .r4-statusbar > * {
+    flex-shrink: 0;
+  }
+
+  /* The detail gives way (ellipsis); the state word and Sign in do not. */
+  .r4-statusbar > .r4-status-error,
+  .r4-statusbar > .r4-status-meta {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Project and mode are not hidden by CSS here: the bar leaves its second
+     line out (lib/topbar-layout.ts `contextInMenu`) and "More" lists
+     "Project and mode", which shows them over the view. The footer says
+     which mode is on. */
+  .r4-statusbar > .r4-status-mode {
+    display: inline;
+  }
+}
+
+/* Short pane: Send stands beside the text box, so it is in view whatever
+   is under them (verified 2027-01-01: at 197x120 the bar takes two lines,
+   the composer had 41 px and Send was cut off under the footer; a "not
+   sent" line pushed it out at every width). The line about the draft comes
+   after both, as one line; the usage figure gives way as the hint does. */
+@media (max-height: 200px) {
+  .r4-composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 6px;
+    align-items: start;
+  }
+
+  .r4-composer > * {
+    grid-column: 1 / -1;
+  }
+
+  .r4-composer > .r4-composer-input {
+    grid-column: 1;
+    order: 1;
+    margin-bottom: 0;
+  }
+
+  .r4-composer > .r4-composer-actions {
+    grid-column: 2;
+    order: 2;
+  }
+
+  /* One line, cut with an ellipsis (its title has all of it). "Restart
+     agent" is in the status line right under it, so its copy here is left
+     out: nothing in this line takes focus and scrolls Send away. */
+  .r4-composer > .r4-composer-notice {
+    order: 3;
+    flex-wrap: nowrap;
+    margin: 0;
+    padding: 0 6px;
+  }
+
+  .r4-composer-notice > .r4-composer-notice-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .r4-composer-notice > .r4-btn {
+    flex-shrink: 0;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .r4-composer-notice[data-footer-action] > .r4-btn {
+    display: none;
+  }
+
+  .r4-composer-actions > .r4-usage-chip {
+    display: none;
+  }
+}
+
+/* The agent is not running, in a side-bar pane (verified 2027-01-01,
+   vscode-acp-rubric-09: at 297x120 "Restart agent" was cut at the edge and
+   the cause had no width; at 197x606 the cause was cut after 32 characters).
+   Restart follows the state word in the markup, so nothing stands before it.
+   Tall pane: the cause wraps (six lines at most; its title has all of it),
+   and a state text wider than the pane wraps too. */
+@media (max-width: 420px) and (min-height: 201px) {
+  .r4-statusbar > .r4-status-error {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-agent {
+    flex-shrink: 1;
+    min-width: 0;
+    white-space: normal;
+    text-align: left;
+  }
+}
+
+/* Short pane (one line): the state word alone and "Restart" (their titles
+   and accessible names say the rest), then the cause with what is left and
+   never less than a few letters; the permission word gives way to it. */
+@media (max-height: 200px) and (max-width: 420px) {
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-agent,
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-restart {
+    font-size: 0;
+  }
+
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-agent::before {
+    content: attr(data-state);
+    font-size: 11px;
+  }
+
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-restart::before {
+    content: attr(data-short);
+    font-size: 11px;
+  }
+
+  .r4-statusbar[data-agent='disconnected']:has(> .r4-status-error) > .r4-status-permission,
+  .r4-statusbar[data-agent='disconnected']:has(> .r4-status-error) > .r4-statusbar-spacer {
+    display: none;
+  }
+
+  .r4-statusbar[data-agent='disconnected'] > .r4-status-error {
+    flex: 1 1 4em;
+    min-width: 4em;
+    max-width: none;
+  }
+}
+
+@media (max-height: 200px) and (max-width: 260px) {
+  .r4-statusbar[data-agent='disconnected']:has(> .r4-status-error) > .r4-status-meta {
+    display: none;
+  }
+}
+
+/* "Project and mode" (More menu, short panes): the bar's second line laid
+   over the view under the bar. Fixed, as the menu is: the bar clips. */
+.r4-topbar-context-popover {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 39;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-height: calc(100vh - 34px);
+  overflow-y: auto;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #ffffff1a);
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+.r4-topbar-stacked .r4-topbar-context-popover > .r4-topbar-context {
+  flex: 1 1 auto;
+}
+
+.r4-topbar-context-close {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.r4-title {
+  font-weight: 600;
+}
+
+.r4-topbar-spacer {
+  flex: 1;
 }

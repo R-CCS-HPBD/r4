@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 from r4_contracts.workflow_params import check_workflow_params
 from r4_contracts.workflows import WORKFLOW_TOOL_HELP, WorkflowStructuredError
 
+from ..actor import acting_as_agent
+from ..cancel_state import cancel_sentence, cancel_state_of
+from ..plan_approval import approving_person
 from ..workflow_serving import serving_fields
+from .permissions import gate_decision_key
 from .workflow_policy import load_workflow_policy, policy_denied_error
 
 if TYPE_CHECKING:
@@ -59,6 +63,104 @@ def _structured_error(code: str, message: str, **details: Any) -> str:
         WorkflowStructuredError(code=code, message=message, details=details).to_dict(),
         indent=2,
     )
+
+
+#: The next step after UMRS refused a gate answer no person gave on its card.
+GATE_NEEDS_A_PERSON = (
+    "Nothing was decided: a workflow gate is the person's to answer, and nobody "
+    "answered this call's approval card (autopilot, an 'always' rule or an "
+    "unattended run asks nobody). Tell the person the gate waits. They answer it "
+    "on the approval card of workflow_approve_gate in chat mode, or with "
+    "`r4 workflow approve EXECUTION_ID STEP` (or `reject`) in their own terminal."
+)
+
+
+def _refused_as_an_agents(exc: Exception) -> bool:
+    """Whether UMRS refused the request as an agent's (403, ``*.forbidden``)."""
+    details = getattr(exc, "details", None)
+    found = details if isinstance(details, dict) else {}
+    code = str(found.get("code") or "")
+    return found.get("status_code") == 403 or code.rpartition(".")[2] == "forbidden"
+
+
+def gate_decision(
+    client: Any,
+    permission_manager: Any,
+    execution_id: str,
+    step_name: str,
+    approved: bool = True,
+    approver: str | None = None,
+    comment: str | None = None,
+) -> str:
+    """Answer a workflow gate for ``workflow_approve_gate`` (ADR-139 D-1).
+
+    A gate is the person's to answer. Their yes on this call's card is sent
+    as their own request (no agent mark, no work-level scope token), so UMRS
+    records them. Any other call (autopilot, an "always" rule, a team member
+    on its own) goes out marked as an agent's: UMRS refuses it, and the
+    result names how the person answers.
+    """
+    card = {"execution_id": execution_id, "step_name": step_name, "approved": approved}
+    key = gate_decision_key({**card, "comment": comment})
+    # Taken before the request: a refused call must not leave its yes behind.
+    take = getattr(permission_manager, "take_commit_approval", None)
+    human = bool(take and take(key))
+    try:
+        with approving_person() if human else acting_as_agent():
+            result = client.workflows.approve_gate(
+                execution_id, step_name, approved=approved, approver=approver, comment=comment
+            )
+    except Exception as exc:
+        if human or not _refused_as_an_agents(exc):
+            raise
+        return _structured_error("gate_needs_a_person", str(exc), next_step=GATE_NEEDS_A_PERSON)
+    return json.dumps(result, indent=2, default=str)
+
+
+PLAN_REQUIRED = "workflows.plan_required"
+#: The next step when a project starts a workflow only from a plan. UMRS's
+#: own text names its REST routes, which the assistant cannot call.
+PLAN_FIRST = (
+    "Nothing was started: this project starts a workflow only from a plan. Call "
+    "workflow_plan with the same workflow_name, version, parameters and input_files, "
+    "show the person the plan, then call job_commit with it."
+)
+REPLAY_PLAN_FIRST = (
+    "Nothing was started: this project starts a workflow only from a plan, and a run "
+    "definition has no plan of its own. Read the definition's workflow, version and "
+    "parameters first (`r4 workflow definition show NAME --json`), call workflow_plan "
+    "with exactly those, show the person the plan, then call job_commit with it."
+)
+
+
+#: ``workflow_plan`` and ``job_commit`` take no site: they use this session's
+#: client. Following the steps above for a run asked at another site would plan
+#: and start it at the wrong one, so that case gets the person's commands.
+OTHER_SITE_PLAN_FIRST = (
+    "Nothing was started: the project at site {site} starts a workflow only from a plan. "
+    "workflow_plan and job_commit work only at this session's own site, so do not call "
+    "them for this run: they would plan and start it at the wrong site. Tell the person "
+    "to plan and commit against that site in their own terminal: "
+    "`R4_SOURCE={site} r4 workflow plan NAME ... --output plan.json`, read the plan, then "
+    "`R4_SOURCE={site} r4 workflow commit NAME --plan plan.json`."
+)
+
+
+def _plan_step(target: Any, home_step: str) -> str:
+    """The next step for the site the call went to (see OTHER_SITE_PLAN_FIRST)."""
+    if getattr(target, "home", True) is False:
+        return OTHER_SITE_PLAN_FIRST.format(site=target.site)
+    return home_step
+
+
+def _start_refused(fallback: str, exc: Exception, plan_step: str, target: Any = None) -> str:
+    """A refused trigger or replay as the tool result. ``plan_required`` keeps
+    its typed code and names the plan tools; any other failure is as before."""
+    details = getattr(exc, "details", None)
+    code = str(details.get("code") or "") if isinstance(details, dict) else ""
+    if code != PLAN_REQUIRED:
+        return _structured_error(fallback, str(exc))
+    return _structured_error(code, str(exc), next_step=_plan_step(target, plan_step))
 
 
 def _policy_guard(client: "Client", operation: str) -> str | None:
@@ -157,6 +259,8 @@ def _workflow_status_extras(client: "Client", execution_id: str) -> dict[str, ob
         extras["steps"] = steps
     if detail.get("artifacts"):
         extras["artifacts"] = detail["artifacts"]
+    if detail.get("chunks"):
+        extras["chunks"] = detail["chunks"]
     # Slice 5c: the run's serving block as the server sent it, and its
     # one-line summary; nothing from an older server.
     extras.update(serving_fields(detail))
@@ -330,7 +434,7 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             )
             return _result_json(result, target)
         except Exception as exc:
-            return _structured_error("workflow_run_failed", str(exc))
+            return _start_refused("workflow_run_failed", exc, PLAN_FIRST, target)
 
     tools.append(
         _tool(
@@ -363,12 +467,16 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
                     "workflow_name": {"type": "string"},
                     "workflow_id": {"type": "string", "description": "Deprecated alias"},
                     "parameters": _RUN_PARAMETERS_PARAM,
+                    "version": VERSION_PARAM,
                 },
                 "required": [],
             },
-            lambda workflow_name=None, workflow_id=None, parameters=None: _workflow_run(
-                workflow_name or workflow_id or "",
-                parameters=parameters,
+            lambda workflow_name=None, workflow_id=None, parameters=None, version=None: (
+                _workflow_run(
+                    workflow_name or workflow_id or "",
+                    parameters=parameters,
+                    version=version,
+                )
             ),
         )
     )
@@ -436,7 +544,7 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             result = target.client.workflows.trigger_run_definition(name, wait=wait)
             return _result_json(result, target, definition=name)
         except Exception as exc:
-            return _structured_error("workflow_replay_failed", str(exc))
+            return _start_refused("workflow_replay_failed", exc, REPLAY_PLAN_FIRST, target)
 
     tools.append(
         _tool(
@@ -520,6 +628,9 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
                     if not _is_absent_result_manifest_error(exc):
                         raise
                 else:
+                    manifest = target.client.workflows.complete_result_manifest(
+                        target.ident, manifest
+                    )
                     return _result_json(result, target, result_manifest=manifest)
             return _result_json(result, target)
         except Exception as exc:
@@ -556,21 +667,23 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             return denied
         try:
             from ..errors import R4Error
+            from ..workflows import with_downloads
 
             if native:
                 try:
-                    manifest = target.client.workflows.get_result_manifest(target.ident)
+                    workflows = target.client.workflows
+                    manifest = workflows.get_result_manifest(target.ident)
                 except R4Error as exc:
                     if not _is_absent_result_manifest_error(exc):
                         raise
                     # Optional native manifest: fall back to the legacy result.
                 else:
+                    manifest = workflows.complete_result_manifest(target.ident, manifest)
                     if destination:
                         downloaded = target.client.workflows.download_result_outputs(
                             target.ident, Path(destination), manifest=manifest
                         )
-                        manifest = dict(manifest)
-                        manifest["downloaded_files"] = [str(path) for path in downloaded]
+                        manifest = with_downloads(manifest, downloaded)
                     return json.dumps(manifest, indent=2, default=str)
             result = target.client.workflows.get_results(target.ident)
             return _result_json(result, target)
@@ -613,10 +726,14 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             return denied
         try:
             status = target.client.workflows.cancel(target.ident)
+            # ADR-139 D-5: the answer means requested, so say how far it got.
+            state = cancel_state_of(status)
             payload = {
                 "execution_id": status.execution_id,
                 "status": status.status,
                 "error": status.error,
+                "cancel_state": state,
+                "message": cancel_sentence(state),
             }
             return _tagged_json(payload, target, status.execution_id)
         except Exception as exc:

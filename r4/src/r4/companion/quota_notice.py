@@ -39,7 +39,14 @@ _SESSIONS_RE = re.compile(
 _ADMIN = "A platform admin can raise it."
 #: The console's hint for a rate-limit refusal (the bridge shows it beside
 #: the error); a quota notice converted from a RateLimitError keeps it.
-RATE_LIMIT_HINT = "Rate limited — check /quota first (owner-scoped gauge), or switch models."
+#: 2027-01-01 (UX review 2026-12-30, S-list of section 3): it read "Rate
+#: limited — check /quota first (owner-scoped gauge), or switch models."
+#: Every client shows this text; it says what happened and three next steps
+#: that exist (the same words as the terminal's own, `turn-outcome.ts`).
+RATE_LIMIT_HINT = (
+    "Too many requests. Wait and send again, see your quota with /quota, "
+    "or pick another model with /models."
+)
 #: The longest wait for a request-rate refusal's Retry-After (Q5).
 RPM_WAIT_CAP_SEC = 60.0
 

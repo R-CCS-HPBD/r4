@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from argparse import Namespace
 from types import SimpleNamespace
 
@@ -21,11 +22,15 @@ class _FakeStore:
         session: SimpleNamespace | None,
         *,
         pull_outcome: str = "not-found",
+        pull_error: Exception | None = None,
         set_state_succeeds: bool = True,
+        set_state_error: Exception | None = None,
     ) -> None:
         self.session = session
         self.pull_outcome = pull_outcome
+        self.pull_error = pull_error
         self.set_state_succeeds = set_state_succeeds
+        self.set_state_error = set_state_error
         self.client: object | None = None
         self.pull_calls: list[tuple[object, str]] = []
         self.set_state_calls: list[tuple[str, str]] = []
@@ -37,12 +42,16 @@ class _FakeStore:
 
     def pull_session(self, client: object, session_id: str) -> str:
         self.pull_calls.append((client, session_id))
+        if self.pull_error is not None:
+            raise self.pull_error
         if self.pull_outcome in ("pulled", "already-local") and self.session is None:
             self.session = SimpleNamespace(session_id=session_id, state="ongoing")
         return self.pull_outcome
 
     def set_state(self, session_id: str, state: str) -> bool:
         self.set_state_calls.append((session_id, state))
+        if self.set_state_error is not None:
+            raise self.set_state_error
         if (
             not self.set_state_succeeds
             or self.session is None
@@ -215,3 +224,132 @@ def test_conclude_completes_a_row_created_during_the_pull(
     assert capsys.readouterr().out == (
         f"Concluded companion session {_SESSION_ID} (state=completed).\n"
     )
+
+
+def test_conclude_storage_failure_returns_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stored_session = SimpleNamespace(session_id=_SESSION_ID, state="ongoing")
+    store = _FakeStore(stored_session, set_state_error=OSError("disk is read-only"))
+
+    assert _run_conclude(monkeypatch, store, as_json=True) == 1
+
+    assert store.set_state_calls == [(_SESSION_ID, "completed")]
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "session_id": _SESSION_ID,
+        "concluded": False,
+        "state": None,
+    }
+    assert "Traceback" not in captured.out + captured.err
+
+
+def test_conclude_storage_failure_reports_human_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stored_session = SimpleNamespace(session_id=_SESSION_ID, state="ongoing")
+    store = _FakeStore(stored_session, set_state_error=OSError("disk is read-only"))
+
+    assert _run_conclude(monkeypatch, store, as_json=False) == 1
+
+    assert store.set_state_calls == [(_SESSION_ID, "completed")]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "Conclude failed: the local state transition to completed failed for "
+        f"{_SESSION_ID}: disk is read-only\n"
+    )
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+def test_conclude_state_transition_sqlite_failure_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    as_json: bool,
+) -> None:
+    stored_session = SimpleNamespace(session_id=_SESSION_ID, state="ongoing")
+    store = _FakeStore(
+        stored_session,
+        set_state_error=sqlite3.OperationalError("database is locked"),
+    )
+
+    assert _run_conclude(monkeypatch, store, as_json=as_json) == 1
+
+    assert (store.set_state_calls, stored_session.state) == (
+        [(_SESSION_ID, "completed")],
+        "ongoing",
+    )
+    captured = capsys.readouterr()
+    if as_json:
+        assert json.loads(captured.out) == {
+            "session_id": _SESSION_ID,
+            "concluded": False,
+            "state": None,
+        }
+        assert captured.err == ""
+    else:
+        assert captured.out == ""
+        assert captured.err == (
+            "Conclude failed: the local state transition to completed failed for "
+            f"{_SESSION_ID}: database is locked\n"
+        )
+    assert "Traceback" not in captured.out + captured.err
+
+
+def test_conclude_read_only_subagent_returns_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = f"subagent session {_SESSION_ID} is read-only; use inspect_subagent"
+    stored_session = SimpleNamespace(session_id=_SESSION_ID, state="ongoing")
+    store = _FakeStore(stored_session, set_state_error=ValueError(message))
+
+    assert _run_conclude(monkeypatch, store, as_json=True) == 1
+
+    assert store.set_state_calls == [(_SESSION_ID, "completed")]
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "session_id": _SESSION_ID,
+        "concluded": False,
+        "state": None,
+    }
+    assert "Traceback" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["human", "json"])
+@pytest.mark.parametrize(
+    ("pull_error", "error_text"),
+    [
+        (sqlite3.OperationalError("database is locked"), "database is locked"),
+        (OSError("disk is read-only"), "disk is read-only"),
+    ],
+    ids=["sqlite", "os"],
+)
+def test_conclude_pull_storage_failure_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pull_error: Exception,
+    error_text: str,
+    as_json: bool,
+) -> None:
+    store = _FakeStore(None, pull_error=pull_error)
+
+    assert _run_conclude(monkeypatch, store, as_json=as_json) == 1
+
+    assert (store.pull_calls, store.set_state_calls) == (
+        [(store.client, _SESSION_ID)],
+        [],
+    )
+    captured = capsys.readouterr()
+    message = f"local storage error for {_SESSION_ID}: {error_text}"
+    if as_json:
+        assert json.loads(captured.out) == {
+            "session_id": _SESSION_ID,
+            "concluded": False,
+            "state": None,
+        }
+        assert captured.err == ""
+    else:
+        assert captured.out == ""
+        assert captured.err == f"Conclude failed: {message}\n"
+    assert "Traceback" not in captured.out + captured.err

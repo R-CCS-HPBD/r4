@@ -91,6 +91,7 @@ export type PlainCommand =
   | { kind: "answer"; effect: DockEffect }
   | { kind: "stop" }
   | { kind: "quit" }
+  | { kind: "help" }
   | { kind: "refused"; why: string };
 
 /** The fields of an Ask the input parser reads. */

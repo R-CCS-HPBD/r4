@@ -224,6 +224,7 @@ def honest_intent(
         "output_bucket": OUTPUT_BUCKET,
         "params": params,
         "site_profile_sha256": profile_sha256,
+        "plan_digest": "",  # gate v6: `workflow trigger --site` has no plan
         "trusted_image": dict(TRUSTED),
         "src_manifest": {
             "files": manifest_files(),

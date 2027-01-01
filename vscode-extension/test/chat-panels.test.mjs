@@ -146,8 +146,29 @@ test("messages without the tab's nonce are dropped; non-chat ones point to the s
   assert.equal(panel.posted.length, 0);
   panel.send({ type: "refreshStudio", messageToken: nonceOf(panel) });
   await tick();
-  assert.match(panel.posted.at(-1).message, /sidebar's R4 Agent view/);
+  // Said inside the pane, not as an error of the chat (review 2026-12-30).
+  assert.deepEqual(panel.posted.at(-1), { type: "paneError", pane: "studio", message: "Studio is in the side bar's R4 Agent view. This tab carries one chat.", notHere: true });
+  const before = panel.posted.length;
+  panel.send({ type: "noSuchRequest", messageToken: nonceOf(panel) });
+  await tick();
+  assert.equal(panel.posted.length, before, "an unknown request is not an error on screen");
   assert.equal(made.length, 1);
+});
+
+test("a project asked for in a tab is not dropped: the id comes back with the reason and where projects are made", async () => {
+  const { tabs } = setup();
+  tabs.open();
+  const panel = panels[0];
+  panel.send({ type: "createProject", projectId: "tabproj", messageToken: nonceOf(panel) });
+  await tick();
+  await tick();
+  const said = 'Project "tabproj" was not created: projects are created in the side bar\'s R4 Agent view. This tab carries one chat.';
+  // The picker reopens with the id (projectFailed) and the footer says why.
+  assert.deepEqual(panel.posted.slice(-2), [
+    { type: "projectFailed", action: "create", projectId: "tabproj", message: said },
+    { type: "error", message: said },
+  ]);
+  assert.ok(!said.includes("Try again"), "no advice that cannot work in a tab");
 });
 
 test("the title follows the session; ● while a turn runs, ! for a background approval", async () => {

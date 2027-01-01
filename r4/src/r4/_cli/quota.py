@@ -49,11 +49,31 @@ class QuotaCommand(CommandHandler):
             disk = result["disk_bytes"]
 
             def _ratio(row: dict) -> str:
-                if not row["limit"]:
+                if row["limit"] is None:
                     return f"{row['current']} (uncapped)"
                 return f"{row['current']}/{row['limit']}"
 
             print(f"user:           {result.get('user_id', '?')}")
             print(f"cpu processes:  {_ratio(cpu)}")
             print(f"disk bytes:     {_ratio(disk)}")
+            reserved = result.get("disk_reserved_bytes")  # absent from older servers
+            if reserved is not None:
+                print(f"disk reserved:  {reserved} (open uploads; counts against the disk limit)")
+            for key, label in (
+                ("sessions", "sessions"),
+                ("tokens_today", "user tokens today"),
+                ("estimated_usd_today", "user estimated USD today"),
+                ("project_tokens_today", "project tokens today"),
+                ("project_estimated_usd_today", "project estimated USD today"),
+            ):
+                if key not in result:  # absent from older servers
+                    continue
+                pole = result[key]
+                if pole is None:
+                    value = "unavailable"
+                elif pole["limit"] is None:
+                    value = f"{pole['current']} (uncapped)"
+                else:
+                    value = f"{pole['current']}/{pole['limit']}"
+                print(f"{label}: {value}")
         return 0

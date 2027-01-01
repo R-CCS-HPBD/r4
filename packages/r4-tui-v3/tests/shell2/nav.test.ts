@@ -17,7 +17,11 @@ import {
   afterKey,
   afterSubmit,
   applyChord,
+  entrySeverity,
   initialNav,
+  noticeExceptions,
+  noticesRead,
+  severityOf,
   isErrorToast,
   keyId,
   scrollBy,
@@ -56,13 +60,14 @@ describe("view state is a toast, never a message", () => {
     expect(toastAt(nav, T + TOAST_MS)).toBe("");
   });
 
-  it("a key of a later lane answers with a toast that names the lane", () => {
-    // Ctrl+T and Ctrl+G are the Tasks region's (lane UX-S4), Ctrl+K the
-    // Sessions inbox's (lane UX-S5): the app reads them before this store.
-    for (const [chord, word] of [["ctrl+p", "palette"], ["f1", "Help"]] as const) {
-      const result = applyChord(initialNav(), chord, ctx());
-      expect(toastAt(result.nav, T)).toContain(word);
-      expect(toastAt(result.nav, T)).toContain("not in this preview yet (lane UX-S");
+  // 2026-12-24 (chat audit C4, slash audit E): the two handlers that said
+  // "not in this preview yet (lane UX-S6c)" could never run (the command
+  // layer has Ctrl+P and F1) and named a lane to the user. They are gone.
+  it("Ctrl+P and F1 are not this store's: no toast, and never a lane's name", () => {
+    for (const chord of ["ctrl+p", "f1"]) {
+      const start = initialNav();
+      const result = applyChord(start, chord, ctx());
+      expect(result.nav).toBe(start);
       expect(result.effect).toBeUndefined();
     }
   });
@@ -97,7 +102,7 @@ describe("scrolling and restart", () => {
   it("Enter restarts a bridge that is down, and only then", () => {
     const down = applyChord(initialNav(), "return", ctx({ bridgeDown: true }));
     expect(down.effect).toBe("restart");
-    expect(toastAt(down.nav, T)).toBe("restarting the bridge");
+    expect(toastAt(down.nav, T)).toBe("starting the agent again");
     expect(applyChord(initialNav(), "return", ctx()).effect).toBeUndefined();
   });
 
@@ -259,13 +264,57 @@ describe("the composer's side of the seam", () => {
 // ── lane L4 2026-12-04: plans P8, P10, S16, M1 ──────────────────────────────
 
 describe("notice history (plan P10, seam I10)", () => {
+  it("a key hint is shown and not kept: `/log` is what happened (2026-12-25)", () => {
+    for (const hint of [QUIT_HINT, "press Ctrl+D again to quit", escArmedHint(1), escArmedHint(2)]) {
+      const nav = withToast(initialNav(), hint, 1_000);
+      expect(nav.toast).toBe(hint);
+      expect(nav.history).toEqual([]);
+    }
+  });
+
   it("keeps every toast with its time, the last 50, oldest first", () => {
     let nav = initialNav();
     expect(nav.history).toEqual([]);
     for (let n = 0; n < HISTORY_MAX + 5; n += 1) nav = withToast(nav, `toast ${n}`, T + n);
     expect(nav.history).toHaveLength(HISTORY_MAX);
-    expect(nav.history[0]).toEqual({ at: T + 5, text: "toast 5" });
-    expect(nav.history.at(-1)).toEqual({ at: T + HISTORY_MAX + 4, text: `toast ${HISTORY_MAX + 4}` });
+    expect(nav.history[0]).toEqual({ at: T + 5, text: "toast 5", severity: "info" });
+    expect(nav.history.at(-1)).toEqual({ at: T + HISTORY_MAX + 4, text: `toast ${HISTORY_MAX + 4}`, severity: "info" });
+  });
+
+  // 2026-12-24 (audit G12, IC-30): a notice keeps how loud it was.
+  it("a notice keeps its severity: the sayer's own, else what its text says", () => {
+    let nav = withToast(initialNav(), "Backend partly unreachable: fx-probe timed out", T, "warning");
+    nav = withToast(nav, "✗ no such file", T + 1);
+    nav = withToast(nav, "✓ job 468124 succeeded", T + 2);
+    nav = withToast(nav, "⚠ search server not started", T + 3);
+    nav = withToast(nav, "copied 12 chars", T + 4);
+    expect(nav.history.map(entrySeverity)).toEqual(["warning", "error", "success", "warning", "info"]);
+    expect(entrySeverity({ at: T, text: "teamup.cancel failed: unknown method" })).toBe("error");
+    expect(severityOf("detail off")).toBe("info");
+  });
+
+  it("warnings and errors are counted until /log is opened; the one still on screen is not counted twice", () => {
+    let nav = withToast(initialNav(), "copied", T);
+    expect(noticeExceptions(nav, true)).toEqual([]);
+    nav = withToast(nav, "✗ job j1 failed", T + 1);
+    // On screen as a sticky toast: the footer does not also count it.
+    expect(noticeExceptions(nav, true)).toEqual([]);
+    nav = afterKey(nav);
+    // 2026-12-30 (rubric-14): the count names the command that lists them.
+    expect(noticeExceptions(nav, false)).toEqual(["/log: 1 notice"]);
+    nav = afterKey(withToast(nav, "fx warning", T + 2, "warning"));
+    nav = withToast(nav, "✓ done", T + 3);
+    expect(noticeExceptions(nav, true)).toEqual(["/log: 2 notices"]);
+    const read = noticesRead(nav);
+    expect(noticeExceptions(read, false)).toEqual([]);
+    expect(read.history).toHaveLength(4);
+    expect(noticesRead(read)).toBe(read);
+  });
+
+  it("a warning stays until the next key, as an error does", () => {
+    const nav = withToast(initialNav(), "the agent entered worktree fx-fit", T, "warning");
+    expect(toastAt(nav, T + TOAST_MS * 10)).toBe("the agent entered worktree fx-fit");
+    expect(toastAt(afterKey(nav), T)).toBe("");
   });
 
   it("a key toast (Ctrl+O) is in the history too; an empty text is not", () => {

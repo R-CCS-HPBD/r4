@@ -43,7 +43,7 @@ describe("composer on short terminals", () => {
   it("a roomy terminal keeps the hint and the TTFT receipt", async () => {
     setWorkspace("lastTurnTtftMs", 32_600 as never);
     const frame = await frameAt(100, 30);
-    expect(frame).toContain("ttft");
+    expect(frame).toContain("first words after 32.6 s");
     expect(frame).toContain("newline");
     expect(frame).toContain("›");
   });

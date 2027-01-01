@@ -1,5 +1,5 @@
 /**
- * Assets view on the snapshot+patch wire rail (F4 follow-through consumer).
+ * Assets: what is registered for the caller's projects.
  * Reads `/gw/assets` once (snapshot), then polls the caller-held
  * `/gw/assets/patch` lane every `POLL_MS` ms — never a second request for
  * full rows until the hashes spin.
@@ -8,7 +8,11 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { describeFailure, type Failure } from "../companion/format";
+import { LoadError, Purpose } from "../components/LoadError";
 import { Shell } from "../components/Shell";
+import { useProjectChange } from "../components/useSelectedProject";
+import { Status } from "../components/Status";
 import {
   fetchAssetSnapshot,
   postAssetPatch,
@@ -40,30 +44,36 @@ async function callerBaseOf(rows: AssetRow[]): Promise<Record<string, string>> {
 
 function useAssetsStore(): {
   snap: AssetSnapshot | null;
-  error: string | null;
-  appliedDelta: number;
+  failure: Failure | null;
+  retry: () => void;
+  retrying: boolean;
 } {
   const [snap, setSnap] = useState<AssetSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [appliedDelta, setAppliedDelta] = useState(0);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [reload, setReload] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // The assets listed are the selected project's: another project, another list.
+  useProjectChange(() => setReload((count) => count + 1));
 
   useEffect(() => {
     let mounted = true;
+    setSnap(null);
+    // A retry keeps the failure, and its Retry button, until the answer is here.
+    if (!retrying) setFailure(null);
     (async () => {
       try {
         const initial = await fetchAssetSnapshot();
         if (!mounted) return;
         setSnap(initial);
+        setFailure(null);
+        setRetrying(false);
         const base = await callerBaseOf(initial.rows);
         const pollOnce = async () => {
           try {
             const patch = await postAssetPatch(base);
             if (!mounted) return;
             setSnap((cur) => (cur ? mergeIntoSnapshot(cur, patch) : cur));
-            setAppliedDelta(
-              (d) => d + patch.upserts.length + patch.tombstones.length,
-            );
           } catch (err) {
             void err;
           }
@@ -71,77 +81,80 @@ function useAssetsStore(): {
         await pollOnce();
         if (mounted) timer.current = setInterval(pollOnce, POLL_MS);
       } catch (err) {
-        if (mounted) setError(err instanceof Error ? err.message : String(err));
+        if (!mounted) return;
+        setFailure(describeFailure("The assets could not be loaded", err));
+        setRetrying(false);
       }
     })();
     return () => {
       mounted = false;
       if (timer.current) clearInterval(timer.current);
     };
-  }, []);
+  }, [reload]);
 
-  return { snap, error, appliedDelta };
+  const retry = () => {
+    setRetrying(true);
+    setReload((count) => count + 1);
+  };
+  return { snap, failure, retry, retrying };
 }
 
 function AssetTableRow({ row }: { row: AssetRow }) {
   return (
-    <tr style={{ borderTop: "1px solid #26262c" }}>
+    <tr>
       <td>
         <span style={{ color: KIND_COLOR[row.kind] ?? "#d4d4d8" }}>{row.kind}</span>
       </td>
-      <td
-        style={{
-          fontFamily: "ui-monospace, monospace",
-          fontSize: "0.8rem",
-        }}
-      >
-        {row.asset_id.slice(0, 18)}…
-      </td>
-      <td>{String(row.status ?? "")}</td>
+      <td className="r4-id" title={row.asset_id}>{row.asset_id}</td>
+      <td><Status value={typeof row.status === "string" ? row.status : ""} /></td>
       <td>{String((row as { scope?: string }).scope ?? "")}</td>
       <td>{row.title ?? ""}</td>
     </tr>
   );
 }
 
-export function Assets() {
-  const { snap, error, appliedDelta } = useAssetsStore();
-
+export function AssetsTable({ rows }: { rows: AssetRow[] }) {
   return (
-    <Shell title="Assets (snapshot + patch)">
-      <div style={{ padding: "1.25rem" }}>
-        {error ? (
-          <p style={{ color: "#f87171" }}>Failed: {error}</p>
-        ) : snap === null ? (
-          <p>Loading snapshot…</p>
-        ) : snap.rows.length === 0 ? (
-          <p style={{ opacity: 0.8 }}>
-            No assets in view right now (snapshot empty, never fabricated).
-          </p>
-        ) : (
-          <>
-            <p style={{ opacity: 0.75, marginBottom: "0.75rem" }}>
-              snapshot <code>{snap.snapshot_hash.slice(0, 12)}</code> · rows{" "}
-              {snap.rows.length} · patches applied <strong>{appliedDelta}</strong>
-            </p>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr style={{ textAlign: "left", opacity: 0.7 }}>
-                  <th>Kind</th>
-                  <th>Asset ID</th>
-                  <th>Status</th>
-                  <th>Scope</th>
-                  <th>Title</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snap.rows.map((row) => (
-                  <AssetTableRow key={`${row.kind}:${row.asset_id}`} row={row} />
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
+    <>
+      <p className="r4-muted">{rows.length === 1 ? "1 item" : `${rows.length} items`}</p>
+      <div className="r4-table-wrap">
+        <table className="r4-table">
+          <thead>
+            <tr>
+              <th>Kind</th>
+              <th>ID</th>
+              <th>Status</th>
+              <th>Scope</th>
+              <th>Title</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <AssetTableRow key={`${row.kind}:${row.asset_id}`} row={row} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function AssetsBody({ store }: { store: ReturnType<typeof useAssetsStore> }) {
+  if (store.failure) return <LoadError failure={store.failure} onRetry={store.retry} retrying={store.retrying} />;
+  if (store.snap === null) return <p role="status">Loading assets…</p>;
+  if (store.snap.rows.length === 0) {
+    return <p>Nothing is registered yet. Workflows, models and data appear here once a project registers them.</p>;
+  }
+  return <AssetsTable rows={store.snap.rows} />;
+}
+
+export function Assets() {
+  const store = useAssetsStore();
+  return (
+    <Shell title="Assets">
+      <div className="r4-page">
+        <Purpose>Workflows, models and data registered for your projects.</Purpose>
+        <AssetsBody store={store} />
       </div>
     </Shell>
   );

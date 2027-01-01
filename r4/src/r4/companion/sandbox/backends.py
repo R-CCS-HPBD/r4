@@ -100,8 +100,9 @@ _DEVICE_WRITES = (
 
 #: Successes only: a failure (a timeout under load, a sysctl the user then
 #: fixes) is probed again on the next check (2026-10-30, review LC-4).
-_PROBE_CACHE: dict[str, tuple[bool, str]] = {}
-_USERNS_FLAG_CACHE: dict[str, bool] = {}
+ExecutableCacheKey = tuple[str, tuple[int, int, int, int, int] | None]
+_PROBE_CACHE: dict[ExecutableCacheKey, tuple[bool, str]] = {}
+_USERNS_FLAG_CACHE: dict[ExecutableCacheKey, bool] = {}
 
 
 def exc_reason(exc: BaseException) -> str:
@@ -112,14 +113,30 @@ def exc_reason(exc: BaseException) -> str:
     return (lines[0] if lines else type(exc).__name__)[:200]
 
 
+def executable_cache_key(executable: str) -> ExecutableCacheKey:
+    """Key a probe by path and the executable's current filesystem identity.
+
+    ``stat`` can fail when a backend is removed or is unreadable. Keep the
+    path in that fallback key so separate backends never share a result; the
+    probe itself still reports the failure and is not cached.
+    """
+    try:
+        info = os.stat(executable)
+    except OSError:
+        return executable, None
+    identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return executable, identity
+
+
 def cached_probe(key: str, run: Callable[[], tuple[bool, str]]) -> tuple[bool, str]:
     """``run()`` once per ``key`` while it succeeds; a failure is not remembered."""
-    hit = _PROBE_CACHE.get(key)
+    cache_key = executable_cache_key(key)
+    hit = _PROBE_CACHE.get(cache_key)
     if hit is not None:
         return hit
     result = run()
     if result[0]:
-        _PROBE_CACHE[key] = result
+        _PROBE_CACHE[cache_key] = result
     return result
 
 
@@ -173,10 +190,11 @@ def bwrap_failure_reason(stderr: str) -> str:
 
 def _hidden(path: str, policy: SandboxPolicy) -> bool:
     """True for a path the /tmp replacement already hides (nothing to mask there)."""
-    if not within(path, "/tmp"):
+    candidate = os.path.realpath(path)
+    if not within(candidate, os.path.realpath("/tmp")):
         return False
     binds = (*policy.write_roots, policy.tmp_dir, *policy.read_paths)
-    return not any(bind and within(path, bind) for bind in binds)
+    return not any(bind and within(candidate, os.path.realpath(bind)) for bind in binds)
 
 
 def _tmp_args(policy: SandboxPolicy) -> list[str]:
@@ -280,8 +298,8 @@ class _BwrapPlan:
         if cwd is None:
             return self._default_dir()
         candidate = os.path.realpath(cwd)
-        if candidate == "/tmp":
-            return candidate
+        if candidate == os.path.realpath("/tmp"):
+            return "/tmp"
         if not os.path.isdir(candidate) or not self._visible(candidate):
             raise SandboxError(
                 REFUSED, f"the working directory {cwd} is not visible in the sandbox"
@@ -329,15 +347,16 @@ class BwrapBackend:
 
     def supports_disable_userns(self) -> bool:
         """``--disable-userns`` exists from bwrap 0.8; probed once from ``--help``."""
-        if self.executable not in _USERNS_FLAG_CACHE:
+        cache_key = executable_cache_key(self.executable)
+        if cache_key not in _USERNS_FLAG_CACHE:
             try:
                 out = subprocess.run(
                     [self.executable, "--help"], capture_output=True, text=True, timeout=10
                 )
             except (OSError, subprocess.TimeoutExpired):
                 return False  # not remembered: the next spawn asks again
-            _USERNS_FLAG_CACHE[self.executable] = "--disable-userns" in out.stdout + out.stderr
-        return _USERNS_FLAG_CACHE[self.executable]
+            _USERNS_FLAG_CACHE[cache_key] = "--disable-userns" in out.stdout + out.stderr
+        return _USERNS_FLAG_CACHE[cache_key]
 
     def namespace_args(self, policy: SandboxPolicy) -> list[str]:
         args = list(_NAMESPACES)

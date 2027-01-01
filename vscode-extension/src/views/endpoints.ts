@@ -6,6 +6,8 @@
 import * as vscode from "vscode";
 import { GatewayClient, type Endpoint, type Model } from "../gateway-client";
 import type { AuthManager } from "../auth";
+import { applyRow, loadFailed, namedErrorRow, serverNamer, type LoadListener, type ServerNamer } from "./row-item";
+import { emptyRow, errorRow, spokenRow, type RowSpec } from "./tree-rows";
 
 /**
  * Map UMRS readiness-probe detail strings to human-readable phase labels.
@@ -60,6 +62,8 @@ export class EndpointTreeProvider
     /** Optional callback invoked before each endpoint list refresh.
      *  Used for reconciliation (clearing stale workspaceState keys). */
     private readonly onBeforeRefresh?: () => Promise<void>,
+    /** Told how each load ended, so the status bar item follows the list. */
+    private readonly onLoad?: LoadListener,
   ) {}
 
   // ── TreeDataProvider ───────────────────────────────────────
@@ -71,25 +75,11 @@ export class EndpointTreeProvider
   async getChildren(): Promise<EndpointItem[]> {
     const client = this.getClient();
     if (!client) {
-      return [
-        new EndpointItem(
-          "Not connected",
-          "Login to R4 Gateway first",
-          "endpoint-offline",
-          vscode.TreeItemCollapsibleState.None,
-        ),
-      ];
+      // Signed out: no row; the view's welcome ("Sign in to R4", package.json
+      // viewsWelcome) is shown instead, with the button that signs in.
+      return [];
     }
-
-    // Retry stale-key reconciliation before each list when gateway was
-    // previously unreachable during initClient.
-    if (this.onBeforeRefresh) {
-      try {
-        await this.onBeforeRefresh();
-      } catch {
-        // Best-effort — reconciliation failures must not block listing
-      }
-    }
+    await this.reconcile();
 
     // Multi-source aggregation: when more than one LLM source is configured,
     // poll each source and tag every endpoint with the source it actually came
@@ -99,132 +89,30 @@ export class EndpointTreeProvider
     // OpenAI-compatible sources report each advertised model as a ready
     // endpoint.
     const sourceConfigs = this.auth?.listLlmSourceConfigs() ?? [];
-    const modelsBySource = new Map<string, Model[]>();
+    const loaded = sourceConfigs.length > 1
+      ? await loadFromSources(sourceConfigs)
+      : await loadFromClient(client, serverNamer(this.auth));
+    this.endpoints = loaded.endpoints;
+    if (loaded.errors.length > 0) {
+      this.onLoad?.(loadFailed(loaded.failure));
+      return loaded.errors.map(placeholderItem);
+    }
+    this.onLoad?.({ ok: true });
 
-    if (sourceConfigs.length > 1) {
-      const results = await Promise.allSettled(
-        sourceConfigs.map(async (cfg) => {
-          const srcClient = new GatewayClient({
-            baseUrl: cfg.url,
-            token: cfg.token,
-            kind: cfg.kind,
-          });
-          const found = await srcClient.listEndpoints();
-          return { cfg, endpoints: found.map((ep) => ({ ...ep, _source: cfg.name })) };
-        }),
-      );
-      this.endpoints = [];
-      const errors: string[] = [];
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        if (r.status === "fulfilled") {
-          this.endpoints.push(...r.value.endpoints);
-        } else {
-          const reason = r.reason instanceof Error ? r.reason.message : String(r.reason);
-          errors.push(`${sourceConfigs[i].name}: ${reason}`);
-        }
-      }
-      if (this.endpoints.length === 0 && errors.length > 0) {
-        return [
-          new EndpointItem(
-            "Error loading endpoints",
-            errors.join("; "),
-            "endpoint-error",
-            vscode.TreeItemCollapsibleState.None,
-          ),
-        ];
-      }
-    } else {
-      try {
-        this.endpoints = await client.listEndpoints();
-      } catch (err: unknown) {
-        const detail = err instanceof Error ? err.message : "Check Gateway connection";
-        return [
-          new EndpointItem(
-            "Error loading endpoints",
-            detail,
-            "endpoint-error",
-            vscode.TreeItemCollapsibleState.None,
-          ),
-        ];
-      }
+    if (this.endpoints.length === 0) {
+      return [placeholderItem(emptyRow("endpoint", "No active endpoints", "Use R4: Provision Endpoint to start one"))];
     }
 
-    if (!this.endpoints || this.endpoints.length === 0) {
-      return [
-        new EndpointItem(
-          "No active endpoints",
-          "Use R4: Provision Endpoint to start one",
-          "endpoint-empty",
-          vscode.TreeItemCollapsibleState.None,
-        ),
-      ];
-    }
-
-    // Resolve per-source URL and source name for display
-    const auth = this.auth;
-    let sourceName: string | undefined;
-    let sourceUrl: string | undefined;
-    let isAdminView = false;
-    if (auth) {
-      try {
-        sourceName = await auth.getActiveSourceName();
-        const src = await auth.getActiveCliSource();
-        sourceUrl = src?.url ?? src?.gateway_url;
-        isAdminView = await auth.isAdmin();
-      } catch {
-        // Degrade gracefully — keep source display empty
-      }
-    }
-
+    const { sourceName, sourceUrl, isAdminView } = await sourceDisplay(this.auth);
     // Hide terminal-state endpoints (stopped/terminated/failed/expired)
-    const terminalStates = new Set(["terminated", "failed", "expired", "stopped"]);
     const activeEndpoints = this.endpoints.filter(
-      (ep) => !terminalStates.has(ep.status?.toLowerCase() ?? ""),
+      (ep) => !TERMINAL_STATES.has(ep.status?.toLowerCase() ?? ""),
     );
-
-    // ── Cross-reference: detect endpoints whose model is missing/deprecated ──
-    // Fetch model catalog once per tree refresh. Build a set of known model
-    // names so we can flag endpoints that reference deleted or unavailable models.
-    // In the multi-source case, fetch per-source so an endpoint is only
-    // flagged "missing" against its OWN source's catalog, not a different one.
-    let modelNames: Set<string> = new Set();
-    let deprecatedModels: Set<string> = new Set();
-    try {
-      // Only fetch if there are active endpoints (avoid unnecessary HTTP call)
-      if (activeEndpoints.length > 0) {
-        if (sourceConfigs.length > 1) {
-          const results = await Promise.allSettled(
-            sourceConfigs.map(async (cfg) => {
-              const srcClient = new GatewayClient({
-                baseUrl: cfg.url,
-                token: cfg.token,
-                kind: cfg.kind,
-              });
-              return { name: cfg.name, models: await srcClient.listModels() };
-            }),
-          );
-          for (const r of results) {
-            if (r.status === "fulfilled") {
-              modelsBySource.set(r.value.name, r.value.models);
-            }
-          }
-        } else {
-          const models = await client.listModels();
-          for (const m of models) {
-            const id = m.id ?? m.model_id ?? m.name;
-            modelNames.add(m.name);
-            modelNames.add(id);
-            if (m.status?.toLowerCase() === "deprecated") {
-              deprecatedModels.add(m.name);
-              deprecatedModels.add(id);
-            }
-          }
-        }
-      }
-    } catch {
-      // Can't cross-reference — proceed without model status info
-    }
+    const { modelNames, deprecatedModels, modelsBySource } = await modelCatalogs(
+      client,
+      sourceConfigs,
+      activeEndpoints.length > 0,
+    );
 
     return activeEndpoints.map((ep) => {
       const statusLower = ep.status?.toLowerCase() ?? "";
@@ -363,7 +251,17 @@ export class EndpointTreeProvider
         };
       }
       return item;
-    });
+    }).map(spoken);
+  }
+
+  /** Stale-key reconciliation before each list, when the gateway was
+   * unreachable during initClient. Best-effort: it must not block listing. */
+  private async reconcile(): Promise<void> {
+    try {
+      await this.onBeforeRefresh?.();
+    } catch {
+      // Best-effort — reconciliation failures must not block listing
+    }
   }
 
   // ── Refresh / polling ──────────────────────────────────────
@@ -390,6 +288,129 @@ export class EndpointTreeProvider
     this.stopPolling();
     this._onDidChange.dispose();
   }
+}
+
+const TERMINAL_STATES = new Set(["terminated", "failed", "expired", "stopped"]);
+
+type SourceConfig = ReturnType<AuthManager["listLlmSourceConfigs"]>[number];
+
+function sourceClient(cfg: SourceConfig): GatewayClient {
+  return new GatewayClient({ baseUrl: cfg.url, token: cfg.token, kind: cfg.kind });
+}
+
+/** What a load gave: the endpoints, or one error row per source when none could be listed. */
+interface Loaded {
+  endpoints: Endpoint[];
+  errors: RowSpec[];
+  failure?: unknown;
+}
+
+/** Every source polled, each endpoint tagged with the source it came from.
+ * Error rows are returned only when no source listed an endpoint. */
+async function loadFromSources(sourceConfigs: SourceConfig[]): Promise<Loaded> {
+  const results = await Promise.allSettled(
+    sourceConfigs.map(async (cfg) => {
+      const found = await sourceClient(cfg).listEndpoints();
+      return found.map((ep) => ({ ...ep, _source: cfg.name }));
+    }),
+  );
+  const loaded: Loaded = { endpoints: [], errors: [] };
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") {
+      loaded.endpoints.push(...r.value);
+      return;
+    }
+    // One row per source that failed, named; the raw answer is in its hover.
+    loaded.errors.push(errorRow("endpoint", "endpoints", r.reason, sourceConfigs[i].name));
+    loaded.failure = r.reason;
+  });
+  return loaded.endpoints.length > 0 ? { endpoints: loaded.endpoints, errors: [] } : loaded;
+}
+
+async function loadFromClient(client: GatewayClient, where?: ServerNamer): Promise<Loaded> {
+  try {
+    return { endpoints: (await client.listEndpoints()) ?? [], errors: [] };
+  } catch (err: unknown) {
+    return { endpoints: [], errors: [await namedErrorRow("endpoint", "endpoints", err, where)], failure: err };
+  }
+}
+
+interface SourceDisplay {
+  sourceName?: string;
+  sourceUrl?: string;
+  isAdminView: boolean;
+}
+
+/** The active source's name and address for the rows, and whether this is an admin's view. */
+async function sourceDisplay(auth: AuthManager | undefined): Promise<SourceDisplay> {
+  if (!auth) return { isAdminView: false };
+  try {
+    const sourceName = await auth.getActiveSourceName();
+    const src = await auth.getActiveCliSource();
+    return { sourceName, sourceUrl: src?.url ?? src?.gateway_url, isAdminView: await auth.isAdmin() };
+  } catch {
+    // Degrade gracefully — keep source display empty
+    return { isAdminView: false };
+  }
+}
+
+interface Catalogs {
+  modelNames: Set<string>;
+  deprecatedModels: Set<string>;
+  modelsBySource: Map<string, Model[]>;
+}
+
+function noteModels(models: Model[], catalogs: Catalogs): void {
+  for (const m of models) {
+    const id = m.id ?? m.model_id ?? m.name;
+    catalogs.modelNames.add(m.name);
+    catalogs.modelNames.add(id);
+    if (m.status?.toLowerCase() === "deprecated") {
+      catalogs.deprecatedModels.add(m.name);
+      catalogs.deprecatedModels.add(id);
+    }
+  }
+}
+
+async function catalogsBySource(sourceConfigs: SourceConfig[], bySource: Map<string, Model[]>): Promise<void> {
+  const results = await Promise.allSettled(
+    sourceConfigs.map(async (cfg) => ({ name: cfg.name, models: await sourceClient(cfg).listModels() })),
+  );
+  for (const r of results) {
+    if (r.status === "fulfilled") bySource.set(r.value.name, r.value.models);
+  }
+}
+
+/**
+ * Cross-reference: the model catalog, fetched once per tree refresh (only
+ * when there are endpoints to check), so endpoints whose model was deleted
+ * or deprecated can be flagged. With several sources it is fetched per
+ * source, so an endpoint is only flagged against its OWN source's catalog.
+ */
+async function modelCatalogs(client: GatewayClient, sourceConfigs: SourceConfig[], wanted: boolean): Promise<Catalogs> {
+  const catalogs: Catalogs = { modelNames: new Set(), deprecatedModels: new Set(), modelsBySource: new Map() };
+  if (!wanted) return catalogs;
+  try {
+    if (sourceConfigs.length > 1) await catalogsBySource(sourceConfigs, catalogs.modelsBySource);
+    else noteModels(await client.listModels(), catalogs);
+  } catch {
+    // Can't cross-reference — proceed without model status info
+  }
+  return catalogs;
+}
+
+/** Announced by its name and status, not by a warning in the hover. */
+function spoken(item: EndpointItem): EndpointItem {
+  const status = String(item.contextValue ?? "").split("-")[1];
+  const where = String(item.description ?? "").split("  ").join(", ");
+  const hover = typeof item.tooltip === "string" ? item.tooltip.split("\n").filter((line) => !line.startsWith("LiteLLM: ")) : [];
+  item.accessibilityInformation = { label: spokenRow(String(item.label), "endpoint", status, where, ...hover) };
+  return item;
+}
+
+/** A row that is not an endpoint (could not load, nothing to list). */
+function placeholderItem(spec: RowSpec): EndpointItem {
+  return applyRow(new EndpointItem(spec.label, spec.description, spec.contextValue, vscode.TreeItemCollapsibleState.None), spec);
 }
 
 export class EndpointItem extends vscode.TreeItem {

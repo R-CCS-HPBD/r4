@@ -1,8 +1,9 @@
-"""D-12/A1: gateway and backend wording assigns the platform role to UMRS."""
+"""D-12/A1: user-facing wording assigns the platform role to UMRS."""
 
 from pathlib import Path
 
 from r4._cli import explain
+from r4.ui_brand import brand_banner_text
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SURFACES = {
@@ -27,3 +28,15 @@ def test_gateway_help_names_umrs(capsys) -> None:
         normalized_text = text.casefold()
         for stale_wording in _STALE_WORDING:
             assert stale_wording not in normalized_text, f"{relative_path}: {stale_wording}"
+
+
+def test_remaining_client_surfaces_do_not_call_r4_the_platform() -> None:
+    """The terminal wordmark and TUI guidance distinguish R4 from UMRS."""
+    banner = brand_banner_text("tui")
+    assert "R4 Console" in banner
+    assert "R4 Platform" not in banner
+
+    source_path = _ROOT / "packages/r4-tui-v3/src/stores/index.ts"
+    source = source_path.read_text(encoding="utf-8")
+    assert "Do not describe the UMRS platform unless the user asks." in source
+    assert "Do not describe the R4 platform unless the user asks." not in source

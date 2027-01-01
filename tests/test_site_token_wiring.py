@@ -36,6 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ANSIBLE_DIR = ROOT / "deploy/ansible"
 FRONT = ANSIBLE_DIR / "roles/front_end/tasks/umrs-front.yaml"
 SITE_TOKENS = FRONT.with_name("site-tokens.yaml")
+MCP_TOKENS = FRONT.with_name("default-mcp-tokens.yaml")
+ISSUER = FRONT.with_name("login-issuer.yaml")
 LOGIN = ANSIBLE_DIR / "roles/login_node"
 HPC = LOGIN / "tasks/hpc.yaml"
 SIDECAR = LOGIN / "tasks/nginx-sidecar.yaml"
@@ -50,6 +52,7 @@ GATEWAY_NAMES = (
     "JWT_IDP_CLIENT_IDS",
     "JWT_IDP_CLIENT_CHECK",
 )
+CONSOLE_NAMES = ("CONSOLE_LOGIN_ISSUER_URL", "CONSOLE_LOGIN_CALLBACK_URL")
 SERVER_NAMES = (*GATEWAY_NAMES, "UMRS_USER_WORK_REQUIRES_RECORD")
 WRITE = "Site tokens — write or remove each server's settings in .env"
 PIN = (
@@ -157,10 +160,14 @@ def test_unset_settings_render_the_files_of_before(site: str) -> None:
 
 
 def test_the_gateway_file_gets_the_set_values_only() -> None:
-    settings = dict.fromkeys(SERVER_NAMES, "value") | {"JWT_SITE_KEYS_DIR": "/srv/keys"}
+    settings = dict.fromkeys(SERVER_NAMES + CONSOLE_NAMES, "value") | {
+        "JWT_SITE_KEYS_DIR": "/srv/keys"
+    }
     lines = _render_gateway("bdrt", "gateway-sidecar.rccs.env.j2", settings).splitlines()
     before = SIDECAR_GOLDEN.format(site="bdrt", **_ports("bdrt")).splitlines()
-    assert [x for x in lines if x not in before] == [f"{name}=value" for name in GATEWAY_NAMES]
+    assert [x for x in lines if x not in before] == [
+        f"{name}=value" for name in GATEWAY_NAMES + CONSOLE_NAMES
+    ]
     assert [x for x in lines if x in before] == before
 
 
@@ -187,7 +194,7 @@ def test_a_changed_setting_restarts_the_servers() -> None:
 
 def test_the_settings_are_checked_before_anything_changes() -> None:
     plays = yaml.safe_load((ANSIBLE_DIR / "playbooks/umrs-front.yaml").read_text())
-    banner, check = plays[0]["pre_tasks"]
+    banner, _, check, _ = plays[0]["pre_tasks"]
     assert "ansible.builtin.debug" in banner
     assert check["ansible.builtin.import_role"] == {
         "name": "front_end",
@@ -254,7 +261,9 @@ def _template_error(env: jinja2.Environment, text: str) -> str:
     return ""
 
 
-@pytest.mark.parametrize("path", [FRONT, HPC, SITE_TOKENS, SIDECAR], ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path", [FRONT, HPC, SITE_TOKENS, MCP_TOKENS, SIDECAR, ISSUER], ids=lambda p: p.name
+)
 def test_every_template_parses_on_every_supported_ansible(path: Path) -> None:
     env = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])  # noqa: S701
     tasks = yaml.load(path.read_text(), Loader=_TemplateLoader)  # noqa: S506 - SafeLoader subclass
@@ -355,6 +364,8 @@ def _working_ansible() -> str | None:
 
 
 ANSIBLE = _working_ansible()
+if ANSIBLE is None and os.environ.get("R4_REQUIRE_ANSIBLE"):  # the CI step for these tests
+    raise RuntimeError("R4_REQUIRE_ANSIBLE is set, and there is no working ansible-playbook")
 needs_ansible = pytest.mark.skipif(ANSIBLE is None, reason="no working ansible-playbook")
 
 FAKE_PODMAN = """#!/bin/sh
@@ -480,6 +491,24 @@ def test_a_site_gets_its_own_lines_and_loses_them_when_unset(tmp_path: Path) -> 
     assert (tmp_path / "front.env").read_text() == "KEEP=1\n"
 
 
+CONSOLE = {
+    "console_login_issuer_url": "https://login.test/umrs-login",
+    "console_login_callback_url": "https://alpha.test/auth/web-login/callback",
+}
+NO_SITE = dict.fromkeys(("jwt_site_keys_file", "jwt_site_name", "jwt_site_issuer"))
+
+
+@needs_ansible
+def test_the_console_login_goes_to_the_gateway_and_not_to_the_server(tmp_path: Path) -> None:
+    """A line in .env would restart the servers, which do not know it."""
+    out = _ok(_resolve(tmp_path, _site(tmp_path, jwt_site_max_ttl_sec="0000000060", **CONSOLE)))
+    for name, value in zip(CONSOLE_NAMES, CONSOLE.values(), strict=True):
+        assert f'"{name}": "{value}"' in out
+    lines = (tmp_path / "front.env").read_text()
+    assert "CONSOLE_LOGIN" not in lines
+    assert "UMRS_ALPHA_JWT_SITE_NAME=alpha-site" in lines
+
+
 @needs_ansible
 @pytest.mark.parametrize(
     ("changes", "named"),
@@ -492,6 +521,19 @@ def test_a_site_gets_its_own_lines_and_loses_them_when_unset(tmp_path: Path) -> 
         ({"jwt_site_keys_file": "/srv/../site.json"}, "umrs_front_alpha_jwt_site_keys_file"),
         ({"jwt_site_name": "a b"}, "umrs_front_alpha_jwt_site_name"),
         ({"jwt_site_max_ttl_sec": "31d"}, "umrs_front_alpha_jwt_site_max_ttl_sec"),
+        ({"jwt_site_max_ttl_sec": "1" * 11}, "umrs_front_alpha_jwt_site_max_ttl_sec"),
+        ({"jwt_site_max_ttl_sec": "00"}, "umrs_front_alpha_jwt_site_max_ttl_sec"),
+        ({"console_login_issuer_url": CONSOLE["console_login_issuer_url"]}, "need each other"),
+        ({**CONSOLE, "jwt_site_name": "alpha-site,b"}, "one jwt_site_name"),
+        ({**CONSOLE, **NO_SITE}, "one jwt_site_name"),
+        (
+            {**CONSOLE, "console_login_issuer_url": "http://login.test/umrs"},
+            "umrs_front_alpha_console_login_issuer_url",
+        ),
+        (
+            {**CONSOLE, "console_login_callback_url": "https://a.test/x/auth/web-login/callback"},
+            "umrs_front_alpha_console_login_callback_url",
+        ),
         ({"jwt_legacy_hs256": "refused"}, "umrs_front_alpha_jwt_legacy_hs256"),
         ({"jwt_idp_direct": False}, "umrs_front_alpha_jwt_idp_direct"),
         ({"jwt_idp_client_check": "report"}, "needs"),

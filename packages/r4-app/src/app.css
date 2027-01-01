@@ -2,6 +2,25 @@
    packages/r4-design/tokens.css; component looks from console-ui's
    console.css. No inline style anywhere (strict CSP). */
 
+/* The dark scheme is the tokens' own; theme-light.css replaces the colours
+   where the system prefers light (web-next-rubric-35). `color-scheme`
+   makes the browser's own parts (scroll bars, the list of a select)
+   follow. The fill of a primary button is the accent darkened until white
+   text on it is above 4.5:1. */
+:root {
+  color-scheme: dark;
+  --r4-app-primary: color-mix(in srgb, var(--r4-accent) 80%, var(--r4-surface-base));
+}
+
+/* Light: the accent of theme-light.css is dark enough as it is. (Here,
+   after the rule above, so that it wins over it.) */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --r4-app-primary: var(--r4-accent);
+  }
+}
+
 html,
 body,
 #root {
@@ -48,6 +67,13 @@ body {
 
 .r4-app-brand {
   font-weight: bold;
+  white-space: nowrap;
+}
+
+/* The project's visible label (web-next-persona-15). */
+.r4-app-project-label {
+  color: var(--r4-text-secondary);
+  font-size: 0.85rem;
 }
 
 .r4-app-project[data-enabled="false"] {
@@ -55,17 +81,12 @@ body {
 }
 
 select.r4-app-project {
+  min-width: 0;
   max-width: 16rem;
-  border: 1px solid var(--r4-surface-border);
-  border-radius: 0.25rem;
-  padding: 0.2rem 0.35rem;
-  background: var(--r4-surface-base);
-  color: var(--r4-text-primary);
-  font: inherit;
 }
 
 .r4-app-membership {
-  color: var(--r4-text-muted);
+  color: var(--r4-text-secondary);
   font-size: 0.75rem;
 }
 
@@ -74,7 +95,7 @@ select.r4-app-project {
 }
 
 .r4-app-expiry {
-  color: var(--r4-text-muted);
+  color: var(--r4-text-secondary);
 }
 
 .r4-app-expiry.r4-expired {
@@ -120,6 +141,130 @@ select.r4-app-project {
   margin-bottom: 0.5rem;
 }
 
+/* A row never grows past the sidebar (UX review 2026-12-30,
+   web-next-rubric-14): the title, the counts and the pending question are
+   each one line, cut with an ellipsis (the whole text is the element's
+   title), and Archive keeps its own column at the right edge. */
+.r4-app-sidebar .r4-session-group {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.r4-app-sidebar .r4-session-group ul {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.r4-session-group li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 0.5rem;
+}
+
+.r4-session-group .r4-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.r4-session-group .r4-session > span {
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r4-session-archive {
+  border: 0;
+  padding: 0.4rem 0.3rem;
+  color: var(--r4-text-secondary);
+  background: transparent;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.r4-session-archive[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* The question of Archive, under its row, as wide as the row. */
+.r4-session-ask {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--r4-surface-border);
+  border-left: 3px solid var(--r4-error);
+  border-radius: var(--r4-radius-sm);
+  background: var(--r4-surface-raised);
+  font-size: 0.85rem;
+}
+
+.r4-session-ask p {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-session-ask-actions,
+.r4-app-list-failed,
+.r4-app-sidebar-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.r4-app-list-failed,
+.r4-app-sidebar-notice {
+  margin: 0.4rem 0;
+  padding: 0.5rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: var(--r4-radius-sm);
+  font-size: 0.85rem;
+}
+
+.r4-app-list-failed {
+  border-left: 3px solid var(--r4-error);
+}
+
+.r4-app-list-failed p,
+.r4-app-sidebar-notice p {
+  flex: 1 1 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.r4-app-list-detail {
+  flex: 1 1 100%;
+  color: var(--r4-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.r4-app-sidebar-error {
+  overflow-wrap: anywhere;
+}
+
+.r4-session-archived-toggle {
+  border: 0;
+  padding: 0.3rem 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.r4-session-archived-toggle::before {
+  content: "▸ ";
+}
+
+.r4-session-archived-toggle[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+
 .r4-app-centre {
   grid-area: centre;
   min-height: 0;
@@ -138,11 +283,88 @@ select.r4-app-project {
   flex: 1;
 }
 
+.r4-app-conversation,
+.r4-app-panel,
+.r4-app-task {
+  position: relative;
+}
+
+/* One character of the rows' font, measured to know how many columns fit
+   (lib/measure.ts). Same font as .r4-app-thread and console.css .r4-rows;
+   never seen, never in the layout. */
+.r4-app-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
 .r4-app-thread {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+/* The breadcrumb and the run line stay at the top of the Thread: the way
+   back to the session is never scrolled away, also when the Thread opens
+   at its end. */
+/* The run line shares the breadcrumb's row when both fit: on a narrow
+   screen the head must not take more of a short Thread than it needs. The
+   Thread's scroll-padding-top is the head's height (ThreadPane.tsx). */
+.r4-app-thread-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.75rem;
+  background: var(--r4-surface-base);
+}
+
+.r4-app-empty {
+  color: var(--r4-text-muted);
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-run-id {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--r4-text-secondary);
+}
+
+/* Read by a screen reader when an Ask opens; the card itself is what a
+   sighted user sees. */
+.r4-app-ask-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The Ask card did not take the focus from a message being typed: how to
+   answer it. */
+.r4-app-ask-away {
+  margin: var(--r4-space-xs);
+  color: var(--r4-text-secondary);
+  font-size: smaller;
 }
 
 .r4-app-live {
@@ -169,6 +391,12 @@ select.r4-app-project {
   margin-bottom: 0.3rem;
 }
 
+.r4-app-chips {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+/* A pill is a button (Activity, Keys). */
 .r4-app-chip {
   font-size: 0.85em;
   padding: 0.1rem 0.5rem;
@@ -176,14 +404,250 @@ select.r4-app-project {
   border-radius: 1rem;
   color: var(--r4-text-secondary);
   background: transparent;
+  cursor: pointer;
 }
 
+/* The model and the mode are facts, not controls: labelled text without
+   a border, so they do not look like the buttons beside them
+   (web-next-rubric-37). */
+.r4-app-fact {
+  font-size: 0.85em;
+  color: var(--r4-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.r4-app-fact-label {
+  color: var(--r4-text-muted);
+}
+
+/* The facts first, the buttons at the end of the line. */
+.r4-app-activity {
+  margin-inline-start: auto;
+}
+
+/* The command list of the message box (CommandMenu.tsx). */
+.r4-app-commands {
+  margin: 0 0 0.3rem;
+  padding: 0.2rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: 0.25rem;
+  background: var(--r4-surface-raised);
+  list-style: none;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-command {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.2rem;
+  cursor: pointer;
+}
+
+/* The marked command: not by colour alone (a pointer and bold text). */
+.r4-app-command::before {
+  content: "›";
+  visibility: hidden;
+}
+
+.r4-app-command.r4-selected {
+  background: var(--r4-accent);
+  color: var(--r4-text-on-accent);
+  font-weight: bold;
+}
+
+.r4-app-command.r4-selected::before {
+  visibility: visible;
+}
+
+.r4-app-command-name {
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-app-command-does {
+  color: var(--r4-text-secondary);
+}
+
+.r4-app-command.r4-selected .r4-app-command-does {
+  color: inherit;
+}
+
+/* The Keys overlay (KeysOverlay.tsx): over everything, never taller or
+   wider than the window; its list scrolls. */
+.r4-app-keys-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--r4-surface-base) 70%, transparent);
+}
+
+.r4-app-keys {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(40rem, 100%);
+  max-height: 100%;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: 0.4rem;
+  background: var(--r4-surface-raised);
+  color: var(--r4-text-primary);
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-keys-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--r4-surface-border);
+}
+
+.r4-app-keys-head h2 {
+  margin: 0;
+  font-size: 1.1em;
+}
+
+.r4-app-keys-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.r4-app-keys-body h3 {
+  margin: 0.75rem 0 0.3rem;
+  font-size: 1em;
+}
+
+.r4-app-keys-body p {
+  margin: 0 0 0.4rem;
+  color: var(--r4-text-secondary);
+}
+
+.r4-app-keys-list {
+  margin: 0;
+}
+
+.r4-app-keys-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  padding: 0.15rem 0;
+}
+
+.r4-app-keys-list dt {
+  flex: 0 0 11rem;
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-app-keys-list dd {
+  flex: 1 1 14rem;
+  margin: 0;
+  color: var(--r4-text-secondary);
+}
+
+/* The skip link: the first control of the page, drawn only while it has
+   the focus (web-next-rubric-36). */
+.r4-app-skip {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-start: 0.25rem;
+  z-index: 40;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.25rem;
+  background: var(--r4-surface-raised);
+  color: var(--r4-text-primary);
+  transform: translateY(-200%);
+}
+
+.r4-app-skip:focus {
+  transform: none;
+}
+
+/* The content the skip link went to is not a control: no ring around the
+   whole page. */
+#r4-app-main:focus {
+  outline: none;
+}
+
+/* The focus mark of every control of the shell: two pixels in a colour
+   that stands out from the dark and the raised surface, set off from the
+   control (the browser's own is one thin pixel; web-next-rubric-36).
+   Inside a list that scrolls the ring is drawn inward, so it is not cut.
+   `:where` keeps these rules weaker than a component's own focus rule
+   (the Ask card's, console.css). */
+:where(.r4-app, .r4-app-gate) :focus-visible {
+  outline: 2px solid var(--r4-accent-secondary);
+  outline-offset: 2px;
+}
+
+:where(.r4-app-sidebar, .r4-app-thread, .r4-app-panel) :focus-visible,
+:where(.r4-app-keys-body):focus-visible {
+  outline-offset: -2px;
+}
+
+/* The panel is a column: its head (never scrolled away, so Close is always
+   reachable), the Task tree and a Task's Thread, each scrolling on its own. */
 .r4-app-panel {
   grid-area: panel;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   border-left: 1px solid var(--r4-surface-border);
   padding: 0.5rem;
   font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-app-panel-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-panel-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.r4-app-panel .r4-tasks {
+  flex: 0 1 auto;
+  min-height: 3.5rem;
+  overflow-y: auto;
+}
+
+.r4-app-panel .r4-tasks > * {
+  flex: none;
+}
+
+/* The Task's Thread keeps at least two fifths of the panel; the tree
+   gives way (and scrolls) only when it is taller than the rest. */
+.r4-app-task {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 40%;
+  margin-top: 0.4rem;
+  border-top: 1px solid var(--r4-surface-border);
+}
+
+.r4-app-crumbs ol {
+  flex-wrap: wrap;
+  margin: 0.25rem 0;
 }
 
 .r4-app-crumbs ol {
@@ -194,12 +658,206 @@ select.r4-app-project {
 }
 
 .r4-app-gate {
-  max-width: 30rem;
-  margin: 15vh auto;
+  box-sizing: border-box;
+  max-width: 32rem;
+  margin: 15vh auto 0;
+  padding: 0 1rem;
   text-align: center;
 }
 
-/* Narrow screens: the sidebar is a drawer; the panel takes the centre. */
+.r4-app-gate-purpose,
+.r4-app-gate-account {
+  color: var(--r4-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The first screen (web-next-rubric-24): what R4 is for, then example
+   requests as buttons; it scrolls when the screen is short. */
+.r4-app-home {
+  box-sizing: border-box;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.r4-app-home-title {
+  margin: 0.5rem 0;
+  font-size: 1.4rem;
+}
+
+.r4-app-home-purpose,
+.r4-app-home-examples-title,
+.r4-app-home-way {
+  margin: 0 0 0.75rem;
+  color: var(--r4-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.r4-app-home-purpose {
+  color: var(--r4-text-primary);
+}
+
+.r4-app-home-examples {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.r4-app-example {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.r4-app-home .r4-app-new {
+  margin-bottom: 0.75rem;
+}
+
+.r4-app-example[aria-disabled="true"] {
+  color: var(--r4-text-secondary);
+  cursor: default;
+}
+
+/* One look per role, for every button and field of the app, Workflows,
+   Media review and Model Services included (web-next-rubric-38). `:where`
+   keeps the default role weaker than any component's own rule: a control
+   that is drawn as something else (a row of a list, a pill, an option of
+   an Ask card) keeps its look.
+
+   default  raised surface, one-pixel border
+   primary  the one main action of its place: filled
+   danger   ends or removes something: the error colour as edge and text */
+:where(.r4-app, .r4-app-gate) :where(button, input, select, textarea) {
+  color: var(--r4-text-primary);
+  font: inherit;
+}
+
+:where(.r4-app, .r4-app-gate) :where(button) {
+  box-sizing: border-box;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: var(--r4-radius-sm);
+  background: var(--r4-surface-raised);
+  cursor: pointer;
+}
+
+:where(.r4-app, .r4-app-gate) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  box-sizing: border-box;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: var(--r4-radius-sm);
+  background: var(--r4-surface-base);
+}
+
+/* (The Send button has its own disabled look, console.css.) */
+:where(.r4-app, .r4-app-gate) :where(button:disabled:not(.r4-composer-send)) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.r4-app-new,
+.r4-app-signin,
+.r4-app-alert-signin,
+.r4-app-list-signin,
+.r4-app .r4-composer-send:not(:disabled),
+.r4-app .r4-workflow-workbench button.r4-workflow-primary,
+.r4-app .r4-ms-primary {
+  border: 1px solid var(--r4-app-primary);
+  color: var(--r4-text-on-accent);
+  background: var(--r4-app-primary);
+  font-weight: 600;
+}
+
+/* What is marked in a list of choices has the same fill. */
+.r4-app .r4-ask-option.r4-selected,
+.r4-app .r4-app-command.r4-selected {
+  background: var(--r4-app-primary);
+}
+
+.r4-app-stop,
+.r4-session-ask-confirm,
+.r4-app .r4-workflow-workbench button.r4-workflow-danger {
+  border: 1px solid var(--r4-error);
+  color: var(--r4-error);
+  background: transparent;
+}
+
+/* The menu of the account (AccountBar.tsx, the narrow layout). */
+.r4-app-account {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.r4-app-account-name {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.r4-app-account-name::-webkit-details-marker {
+  display: none;
+}
+
+.r4-app-account-name::after {
+  flex: none;
+  content: "▾";
+  content: "▾" / "";
+}
+
+.r4-app-account[open] .r4-app-account-name::after {
+  content: "▴";
+  content: "▴" / "";
+}
+
+.r4-app-account-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r4-app-account-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
+  padding: 0.75rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: var(--r4-radius-md);
+  background: var(--r4-surface-raised);
+  box-shadow: var(--r4-shadow-md);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The menu holds the focus after a press on its text; it is no control. */
+.r4-app-account-menu:focus {
+  outline: none;
+}
+
+.r4-app-account-menu .r4-app-user {
+  font-weight: bold;
+}
+
+/* Narrow screens: the sidebar is a drawer; the panel takes the centre.
+   The bar is one row (web-next-persona-27): the brand is short, the
+   project's field gives way, and the account's facts are in the menu
+   under the user's name, which takes the room that is left and cuts the
+   name with an ellipsis. The open drawer lies in the page's place under
+   the bar, whatever the bar's height. */
 @media (max-width: 56rem) {
   .r4-app,
   .r4-app[data-panel="open"] {
@@ -211,10 +869,26 @@ select.r4-app-project {
 
   .r4-app-menu {
     display: inline-block;
+    flex: none;
+    min-height: 2.5rem;
   }
 
   .r4-app-bar {
-    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .r4-app-brand-rest,
+  .r4-app-bar[data-compact="true"] .r4-app-spacer {
+    display: none;
+  }
+
+  select.r4-app-project,
+  span.r4-app-project {
+    flex: 0 1 auto;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .r4-app-spacer {
@@ -225,13 +899,19 @@ select.r4-app-project {
     display: none;
   }
 
+  /* In the page's own place under the bar, over it. The rest of the page
+     is dimmed (a shadow, cut off at the bar), so it is seen to be behind. */
   .r4-app-sidebar[data-open="true"] {
     display: block;
-    position: fixed;
-    inset: 2.5rem auto 0 0;
-    width: min(20rem, 85vw);
+    grid-area: centre;
     z-index: 10;
+    box-sizing: border-box;
+    width: 22rem;
+    max-width: 100%;
+    border-right: 0;
     background: var(--r4-surface-raised);
+    box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--r4-surface-base) 70%, transparent);
+    clip-path: inset(0 -100vmax 0 0);
   }
 
   .r4-app[data-panel="open"] .r4-app-centre {
@@ -242,4 +922,221 @@ select.r4-app-project {
     grid-area: centre;
     border-left: 0;
   }
+
+  /* A finger's size for the control that stops a run. */
+  .r4-app-stop {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* A phone: the drawer takes the whole width. A drawer a little narrower
+   than the screen left a strip of the page with cut words beside it. */
+@media (max-width: 30rem) {
+  .r4-app-sidebar[data-open="true"] {
+    width: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .r4-app-stop {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* A Thread that is not on screen yet: loading, unreachable, refused, not
+   found (ThreadPane.tsx; UX review 2026-12-30, web-next-rubric-04). */
+.r4-app-loading,
+.r4-app-state {
+  padding: 0.5rem 0;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-loading {
+  color: var(--r4-text-muted);
+}
+
+.r4-app-state p {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-app-state button {
+  margin: 0 0.5rem 0.25rem 0;
+}
+
+/* Under a turn that failed at the model: send again, or look at the
+   models (web-next-rubric-25). */
+.r4-app-turn-retry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-turn-retry-send[aria-disabled="true"] {
+  color: var(--r4-text-muted);
+  cursor: default;
+}
+
+.r4-app-turn-retry-status {
+  align-self: center;
+  color: var(--r4-text-secondary);
+}
+
+/* New chat that did not go through, under the button on the home page. */
+.r4-app-home-alert {
+  margin-top: 0.6rem;
+}
+
+/* The notice of a command that did not go through (SendAlert.tsx). It
+   wraps: no control of it is clipped on a narrow screen. */
+.r4-app-alert {
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--r4-error);
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app-alert p {
+  margin: 0 0 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.r4-app-alert-unsent {
+  color: var(--r4-text-secondary);
+  white-space: pre-wrap;
+  max-height: 6rem;
+  overflow-y: auto;
+}
+
+.r4-app-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.r4-app-alert-detail {
+  margin-top: 0.3rem;
+  color: var(--r4-text-muted);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+/* The bar is one row at every width: its fixed parts keep their words on
+   one line, and the user's name is cut with an ellipsis before anything
+   would go to a second row (a long e-mail address, a long project name).
+   Only the end of the sign-in adds a line of its own under the row, for
+   its notice. */
+.r4-app-bar > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.r4-app-bar > .r4-app-spacer {
+  flex: 1 1 0;
+}
+
+.r4-app-bar > .r4-app-project {
+  flex: 0 1 auto;
+}
+
+.r4-app-bar > .r4-app-user {
+  flex: 0 1 auto;
+  min-width: 3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The account's menu keeps room for a few letters and its mark on the
+   smallest screens; the project's field gives way to it. */
+.r4-app-bar > .r4-app-account {
+  flex: 1 1 0;
+  min-width: 3.5rem;
+}
+
+.r4-app-bar[data-ended="true"] {
+  flex-wrap: wrap;
+}
+
+.r4-app-bar > .r4-app-auth-ended {
+  white-space: normal;
+}
+
+/* A bar of medium width has no room for the access phrase: it gives way
+   first (the project's field keeps it as its title, and the narrow
+   layout has it in the account's menu). */
+@media (max-width: 68rem) {
+  .r4-app-bar > .r4-app-membership {
+    display: none;
+  }
+}
+
+.r4-app-auth-ended {
+  flex: 0 0 100%;
+  margin: 0;
+  color: var(--r4-error);
+  overflow-wrap: anywhere;
+}
+
+/* What was typed while no message box could take it (lib/type-ahead.ts):
+ * over the page, under the account bar, at every width. It takes no
+ * pointer: it is a notice, not a control. */
+.r4-app-kept {
+  position: fixed;
+  top: 3.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(40rem, calc(100vw - 1.5rem));
+  max-height: 40vh;
+  overflow: hidden;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: 0.5rem;
+  background: var(--r4-surface-raised);
+  color: var(--r4-text-primary);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 25%);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+/* Text that waits for the next conversation (New chat or an example did
+ * not go through): a line of the page above its content, as wide as the
+ * home page's column. It covers no heading and stays as long as it
+ * waits; its words can be selected. */
+.r4-app-kept[data-held="true"] {
+  position: static;
+  flex: none;
+  align-self: center;
+  transform: none;
+  width: calc(100% - 2rem);
+  max-width: 46rem;
+  max-height: none;
+  margin: 1rem 0 0;
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+/* Nothing kept: out of sight, but still there for the announcement of
+ * the next text. */
+.r4-app-kept[data-shown="false"] {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  clip-path: inset(50%);
+}
+
+.r4-app-kept-text {
+  display: block;
+  margin-top: 0.25rem;
+  font-weight: bold;
+  white-space: pre-wrap;
 }

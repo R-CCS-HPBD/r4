@@ -13,8 +13,10 @@ import type { KeyEvent, PasteEvent, TextareaRenderable } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
-import { COMPOSER_MAX_ROWS, MARK, type Row, type Span } from "../../../../r4-console-core/src/render";
-import { palette } from "../../themes";
+import { COMPOSER_MAX_ROWS, type Row, type Span, asciiRow } from "../../../../r4-console-core/src/render";
+import { promptMark } from "../../../../r4-console-core/src/render/chrome";
+import { activeA11y, shownText } from "../settings/active";
+import { themed } from "../thread/styles";
 import { createComposerModel } from "./model";
 import { defaultComposerPorts } from "./ports";
 import { assistRows, promptRows, queuedComposerRows } from "./render";
@@ -34,14 +36,19 @@ export function pastedText(event: PasteEvent): string {
 }
 
 function spanColor(spanStyle: Span["style"]): string {
-  if (spanStyle === "dim") return palette.fgDim;
-  return spanStyle === "bold" ? palette.accent : palette.fg;
+  if (spanStyle === "dim") return themed("fgDim");
+  return spanStyle === "bold" ? themed("accent") : themed("fg");
+}
+
+/** The row in the ASCII set when that is on (`settings/active.ts`). */
+function asciiShown(row: Row): Row {
+  return activeA11y().ascii ? asciiRow(row) : row;
 }
 
 function RowLine(props: { row: Row }) {
   return (
     <box height={1} width="100%" flexDirection="row" overflow="hidden" flexShrink={0}>
-      <For each={props.row.spans}>{(part) => <text fg={spanColor(part.style)}>{part.text}</text>}</For>
+      <For each={asciiShown(props.row).spans}>{(part) => <text fg={spanColor(part.style)}>{part.text}</text>}</For>
     </box>
   );
 }
@@ -100,7 +107,8 @@ export function Composer(props: ComposerProps) {
       <For each={aboveRows()}>{(row) => <RowLine row={row} />}</For>
       <Show when={readOnly() === null} fallback={<RowLine row={promptRows(frameView(), "", width())[0] as Row} />}>
         <box flexDirection="row" width="100%" flexShrink={0}>
-          <text fg={palette.fg}>{` ${MARK.user} `}</text>
+          {/* ` › `, or ` $ ` while the draft is a `!command` (audit G35). */}
+          <text fg={view().shell ? themed("accent") : themed("fg")}>{shownText(promptMark(view().shell ? "!" : "").text)}</text>
           <textarea
             ref={(el: TextareaRenderable) => {
               input = el;
@@ -113,9 +121,9 @@ export function Composer(props: ComposerProps) {
             minHeight={1}
             maxHeight={COMPOSER_MAX_ROWS}
             wrapMode="word"
-            placeholder={view().placeholder}
-            placeholderColor={palette.fgDim}
-            textColor={palette.fgBright}
+            placeholder={props.invite === false ? "" : shownText(view().placeholder)}
+            placeholderColor={themed("fgDim")}
+            textColor={themed("fgBright")}
             onKeyDown={onKey}
             onPaste={onPaste}
             onContentChange={model.edited}

@@ -201,15 +201,18 @@ const DECISIONS = [
 function approvalAsk(row: Rec): Rec {
   const action = rec(row.action);
   const tool = text(action.tool) || "tool";
+  const description = text(action.description);
   const fenced = action.fenced === true;
   const ask: Rec = {
     id: `${REMOTE_APPROVAL}${text(row.approval_id)}`,
     kind: "approval",
-    prompt: text(action.description) || `remote tool approval: ${tool}`,
+    prompt: description || `remote tool approval: ${tool}`,
     // A fenced call is a per-call decision (venue-bridge.ts remoteApprovalCard).
     options: fenced ? DECISIONS.filter((one) => one.id !== "always") : DECISIONS,
     allowNote: false,
-    preview: tool,
+    // 2026-12-25: the row carries no arguments; what the worker wants to run
+    // is in the description, whole, so that the card can page it.
+    preview: description || tool,
   };
   if (fenced) ask.reason = text(action.fence_reason) || "a fence on this call's arguments";
   return ask;

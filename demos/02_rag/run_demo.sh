@@ -24,8 +24,8 @@ ensure_demo_endpoint
 demo_step "Review the mini-RiVault RAG mount inputs"
 describe_demo_endpoint_mounts
 
-demo_step "Upload a document into the active project"
-demo_try_cmd r4 rag upload "$DATA_FILE" --project "$DEMO_PROJECT_ID"
+demo_step "Upload a document into the active project and wait for its ingest"
+demo_run_and_wait job r4 rag upload "$DATA_FILE" --project "$DEMO_PROJECT_ID"
 
 demo_step "List indexed documents"
 demo_try_cmd r4 rag docs list --project "$DEMO_PROJECT_ID"

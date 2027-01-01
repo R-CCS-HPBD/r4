@@ -20,9 +20,9 @@ import time
 from collections import Counter
 from typing import Any
 
-from . import cleanup
+from . import cleanup, health
 from .config import Config
-from .tasks import CONTRADICTION
+from .tasks import CONTRADICTION, PREMISE
 
 LOG_NAME = "outcomes.jsonl"
 #: The same outcome this often on one task: the task is stuck, not unlucky.
@@ -31,6 +31,15 @@ STUCK_AT = 3
 #: sliver: it still costs a work turn, a review, a pull-request CI run and a
 #: merge (2026-12-21, maintainer: PR #3269 changed one line).
 SLIVER_LINES = 10
+#: A whole change larger than this multiple of its estimate is worth naming
+#: to the planner, including when the attempt did not publish.
+ESTIMATE_OVERRUN = 3
+#: The share of the worker-hours below which the review says the workers wait.
+IDLE_BELOW = 0.5
+#: Refused proposals for one task's files that the review names.
+HOLD_REFUSALS = 5
+#: Million tokens a task may use without publishing before the review names it.
+SINK_M_TOKENS = 50
 
 #: Who has to change something for a failure not to come back.
 PLANNING, WORK, LINE = "planning", "work", "line"
@@ -53,7 +62,7 @@ def layer(kind: str, code: str, detail: str = "", *, fix: bool = False) -> str:
         return ""
     if kind == "infra" or code in _LINE_CODES:
         return LINE
-    said_so = code == "review_rejected" and CONTRADICTION in detail
+    said_so = code == "review_rejected" and (CONTRADICTION in detail or PREMISE in detail)
     return PLANNING if said_so or (code == "no_change" and not fix) else WORK
 
 
@@ -153,6 +162,60 @@ def _layer_of(row: dict[str, Any]) -> str:
     return str(row.get("layer") or layer(str(row.get("kind")), str(row.get("code"))))
 
 
+def _overruns(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in found
+        if _number(row.get("estimate")) > 0
+        and _number(row.get("whole")) > ESTIMATE_OVERRUN * _number(row.get("estimate"))
+    ]
+
+
+def _held_counts(turns: list[dict[str, Any]]) -> Counter[int]:
+    pairs = [pair for row in turns for pair in (row.get("held") or {}).items()]
+    held: Counter[int] = Counter()
+    for number, count in pairs:
+        held[int(number)] += int(_number(count))
+    return held
+
+
+def _plan_sum(turns: list[dict[str, Any]], key: str) -> int:
+    return sum(int(_number(row.get(key))) for row in turns)
+
+
+def plan_facts(cfg: Config, hours: float, now: float | None = None) -> dict[str, Any]:
+    """What the planning turns of the last ``hours`` yielded, and which open
+    tasks' holds refused their proposals (``idle``: those in no lane)."""
+    turns = [row for row in health.events(cfg, hours, now) if row.get("kind") == "plan"]
+    return {
+        "turns": len(turns),
+        "filed": _plan_sum(turns, "filed"),
+        "refused": _plan_sum(turns, "refused"),
+        "held": _held_counts(turns),
+        "idle": {int(number) for row in turns for number in row.get("idle") or ()},
+    }
+
+
+def spent(cfg: Config, task: int, hours: float = 30 * 24) -> tuple[int, float]:
+    """The attempts a task has logged since its last pull request, and the
+    million tokens they used."""
+    mine = [row for row in rows(cfg, hours) if row.get("task") == task]
+    last = max((n for n, row in enumerate(mine) if row.get("kind") == "pr"), default=-1)
+    since = mine[last + 1 :]
+    return len(since), sum(_number(row.get("tokens")) for row in since) / 1e6
+
+
+def _sinks(found: list[dict[str, Any]]) -> list[tuple[Any, int, float]]:
+    """Tasks that used many tokens and published nothing: (task, attempts, M tokens)."""
+    done = {row.get("task") for row in found if row.get("kind") == "pr"}
+    spent: dict[Any, list[float]] = {}
+    for row in found:
+        if row.get("task") not in done:
+            spent.setdefault(row.get("task"), []).append(_number(row.get("tokens")))
+    sinks = [(task, len(used), round(sum(used) / 1e6)) for task, used in spent.items()]
+    return sorted((sink for sink in sinks if sink[2] >= SINK_M_TOKENS), key=lambda s: -s[2])
+
+
 def summarize(cfg: Config, hours: float = 24, now: float | None = None) -> dict[str, Any]:
     found = rows(cfg, hours, now)
     failed = [row for row in found if row.get("kind") != "pr"]
@@ -168,7 +231,65 @@ def summarize(cfg: Config, hours: float = 24, now: float | None = None) -> dict[
         "timeouts": _count(found, "status", "timeout"),
         "models": _by_model(found),
         "slivers": sum(map(_sliver, found)),
+        "estimates": _estimates(found),
+        "overruns": _overruns(found),
+        "busy": sum(_number(row.get("seconds")) for row in found) / 3600,
+        "capacity": cfg.limits.max_parallel * hours,
+        "planning": plan_facts(cfg, hours, now),
+        "sinks": _sinks(found),
     }
+
+
+def _estimates(found: list[dict[str, Any]]) -> list[float]:
+    """Changed lines of each published change over the planner's estimate."""
+    sizes = [(_number(row.get("whole")), _number(row.get("estimate"))) for row in found]
+    mine = [row.get("kind") == "pr" for row in found]
+    return sorted(
+        round(size / said, 1)
+        for (size, said), ok in zip(sizes, mine, strict=True)
+        if ok and size and said
+    )
+
+
+def _estimated(summary: dict[str, Any]) -> list[str]:
+    """Estimates that are often far too low, said to the planner."""
+    ratios = summary.get("estimates") or []
+    low = sum(ratio > 2 for ratio in ratios)
+    if low < 3 or low * 4 < len(ratios):
+        return []
+    return [
+        f"{low} of {len(ratios)} published changes were more than twice their estimated `lines`: "
+        "count the callers, the tests and the other components before you estimate."
+    ]
+
+
+def _overrun_finding(summary: dict[str, Any]) -> list[str]:
+    found = summary.get("overruns", [])
+    if not found:
+        return []
+    listed = []
+    for row in found:
+        estimate = _number(row.get("estimate"))
+        whole = _number(row.get("whole"))
+        listed.append(
+            f"#{row.get('task')}: whole {whole:g} lines vs estimate {estimate:g} "
+            f"({whole / estimate:.1f}x, `{row.get('code') or 'unknown'}`)"
+        )
+    return [
+        "Tasks whose whole change exceeded 3x the planner estimate: "
+        + "; ".join(listed)
+        + ". Size similar tasks from these measured whole changes."
+    ]
+
+
+def _estimate_line(summary: dict[str, Any]) -> str:
+    ratios = summary.get("estimates") or []
+    if not ratios:
+        return "Size against the planner's estimate: no published change had one."
+    return (
+        f"Size against the planner's estimate: median {statistics.median(ratios):g} times, "
+        f"largest {ratios[-1]:g} times ({len(ratios)} published changes)."
+    )
 
 
 def _sliver(row: dict[str, Any]) -> bool:
@@ -269,10 +390,60 @@ def findings(summary: dict[str, Any], cfg: Config) -> list[str]:
         *_dominant(summary),
         *_planning(summary),
         *_slivers(summary),
+        *_estimated(summary),
+        *_overrun_finding(summary),
         *_limits(summary, cfg),
         *_models(summary),
         *stuck,
     ]
+
+
+def _supply_line(summary: dict[str, Any]) -> str:
+    plans, capacity = summary["planning"], summary["capacity"]
+    share = f" ({summary['busy'] / capacity:.0%})" if capacity else ""
+    return (
+        f"Work turns ran {summary['busy']:.0f} of {capacity:.0f} worker-hours{share}. Planning: "
+        f"{plans['turns']} turn(s), {plans['filed']} task(s) filed, {plans['refused']} proposal(s) "
+        "refused."
+    )
+
+
+def _idle(summary: dict[str, Any]) -> list[str]:
+    """Workers without work. 2026-12-26 to 28: ten workers were about a fifth
+    busy, because one planning seat filed 36 to 74 tasks a day."""
+    active = summary["attempts"] or summary["planning"]["turns"]
+    if not active or summary["busy"] >= IDLE_BELOW * summary["capacity"]:
+        return []
+    return [
+        f"{_supply_line(summary)} The line waits for tasks, not for workers: look at what "
+        "planning was refused for, and at how many tasks a planning turn files."
+    ]
+
+
+def _holders(summary: dict[str, Any]) -> list[str]:
+    plans = summary["planning"]
+    idle = "it is in no lane, so nothing finishes it: name single files in it, or close it"
+    busy = "plan around its files until it is merged"
+    return [
+        f"#{number} held the files of {count} refused proposals: "
+        f"{idle if number in plans['idle'] else busy}."
+        for number, count in plans["held"].most_common()
+        if count >= HOLD_REFUSALS
+    ]
+
+
+def _sink_findings(summary: dict[str, Any]) -> list[str]:
+    return [
+        f"Task #{task} used {tokens} M tokens in {attempts} attempt(s) and published nothing: "
+        "split it, or take it off the line."
+        for task, attempts, tokens in summary["sinks"]
+    ]
+
+
+def line_findings(summary: dict[str, Any]) -> list[str]:
+    """Findings about the line's supply of work and what it loses, for the
+    review; the planning seat is told the holds themselves, before it plans."""
+    return [*_idle(summary), *_holders(summary), *_sink_findings(summary)]
 
 
 def _model_rows(summary: dict[str, Any]) -> list[str]:
@@ -302,7 +473,7 @@ def _settings(cfg: Config) -> str:
 
 def render(summary: dict[str, Any], cfg: Config) -> str:
     """The review as Markdown, for the standing issue and for a terminal."""
-    said = findings(summary, cfg) or ["Nothing crossed a threshold."]
+    said = [*line_findings(summary), *findings(summary, cfg)] or ["Nothing crossed a threshold."]
     codes = [f"- `{code}`: {count}" for code, count in summary["codes"]] or ["- none"]
     layers = [f"- {name} ({LAYERS[name]}): {summary['layers'][name]}" for name in LAYERS]
     return "\n".join(
@@ -326,6 +497,10 @@ def render(summary: dict[str, Any], cfg: Config) -> str:
             "### By model",
             "",
             *_model_rows(summary),
+            "",
+            _estimate_line(summary),
+            "",
+            _supply_line(summary),
             "",
             f"Settings now: {_settings(cfg)}",
         ]

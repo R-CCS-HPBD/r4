@@ -14,6 +14,9 @@ from r4.config import Config
 def isolate_xdg_config(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("R4_CONFIG", raising=False)
+    registry = tmp_path / "r4" / "sources.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text('{"sources": []}', encoding="utf-8")
 
 
 def _make_client() -> Client:

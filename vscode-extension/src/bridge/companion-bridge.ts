@@ -13,12 +13,13 @@
  *
  * Events: "event", "project_job_event", "team_event", "session_title",
  * "approval", "ask_user", "turn_stopped", "control_event" (bridge lines),
- * "init_state" (the initialize result), "stderr", "protocol_error",
- * "unmatched", "exit".
+ * "init_state" (the initialize result), "source_stale" (a changed source
+ * tree), "stderr", "protocol_error", "unmatched", "exit".
  */
 
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { readdirSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 
 import { terminalSafeReviver } from "../../../packages/r4-tui-v3/src/lib/terminal-safe";
@@ -33,6 +34,7 @@ import {
   routeBridgeLine,
   type ApprovalWireDecision,
 } from "../../../packages/r4-tui-v3/src/bridge/wire";
+import { identityMismatch, type SourceIdentity } from "../source-identity";
 
 export { BridgeRequestError, bridgeErrorHint } from "../../../packages/r4-tui-v3/src/bridge/wire";
 
@@ -145,6 +147,7 @@ export class CompanionBridge extends EventEmitter {
       );
       this.initResult = initResult;
       this.emit("init_state", initResult);
+      this.emitSourceStale(initResult);
     } catch (err) {
       this.killProcess();
       throw this.startError(err);
@@ -323,6 +326,33 @@ export class CompanionBridge extends EventEmitter {
       return;
     }
     this.dispatchResponse(message);
+  }
+
+  /** Match the console's post-initialize source check without making startup
+   * depend on a readable source tree. */
+  private emitSourceStale(initResult: unknown): void {
+    try {
+      const source = (initResult as { source?: SourceIdentity } | null)?.source;
+      if (source?.digest && source.source_dir && this.sourceDirectoryReadable(source.source_dir) && identityMismatch(source)) {
+        this.emit(
+          "source_stale",
+          "r4 source changed since this bridge started — restart `r4 console` for fresh code",
+        );
+      }
+    } catch {
+      // source check must never block startup
+    }
+  }
+
+  /** The digest walker skips unreadable directories; do not mistake that
+   * empty result for a changed source tree. */
+  private sourceDirectoryReadable(sourceDir: string): boolean {
+    try {
+      readdirSync(sourceDir);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private dispatchResponse(message: Record<string, unknown>): void {

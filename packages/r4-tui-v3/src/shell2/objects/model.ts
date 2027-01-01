@@ -223,6 +223,20 @@ export function discloseObject(selection: ObjectSelection, id?: string): ObjectA
   return { selection: selectionOf(state, selection.objects, selection.detail) };
 }
 
+/** A turn's `details` verb (2026-12-24; it only showed a toast): every
+ * object of the turn that has detail opens, its footer included; when all
+ * of them are open already, they close. Objects of other turns keep their
+ * state. */
+export function discloseTurn(selection: ObjectSelection, turnId: string): ObjectSelection {
+  const own = selection.objects.filter((object) => object.turn.id === turnId && object.expandable);
+  if (own.length === 0) return selection;
+  const level = own.every((object) => expansionLevel(selection, object.id) > 0) ? 0 : 1;
+  const ids = new Set(own.map((object) => object.id));
+  const kept = Object.entries(selection.state.expand).filter(([key]) => !ids.has(key));
+  const expand = Object.fromEntries([...kept, ...own.map((object) => [object.id, level] as const)]);
+  return selectionOf({ ...selection.state, expand }, selection.objects, selection.detail);
+}
+
 /** The id of the object a row on screen belongs to: the nearest row at or
  * above it that starts one (`Row.id`; an object's detail rows are under
  * its first row). Undefined when that first row is scrolled off. */

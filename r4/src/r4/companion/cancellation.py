@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
+from typing import Any
+
+from ..procgroup import signal_group
 
 STOPPED_MESSAGE = "(Generation stopped.)"
 
@@ -46,10 +52,37 @@ class TurnCancellation:
                 except Exception:  # pragma: no cover - best-effort teardown
                     pass
 
+    def unregister_close(self, close: Callable[[], None]) -> None:
+        with self._lock, contextlib.suppress(ValueError):
+            self._closers.remove(close)
+
     def clear(self) -> None:
         self._event.clear()
         with self._lock:
             self._closers.clear()
+
+
+#: The token of the turn a tool call runs in.
+TOOL_CANCEL: ContextVar[TurnCancellation | None] = ContextVar("r4_tool_cancel", default=None)
+
+
+@contextlib.contextmanager
+def killed_on_cancel(proc: subprocess.Popen[Any]) -> Iterator[None]:
+    """While open, a cancel of the tool call's turn kills ``proc``'s group."""
+    token = TOOL_CANCEL.get()
+    if token is None:
+        yield
+        return
+
+    def kill() -> None:
+        if proc.returncode is None:  # once reaped, the pid may be another's
+            signal_group(proc)
+
+    token.register_close(kill)
+    try:
+        yield
+    finally:
+        token.unregister_close(kill)
 
 
 def cancel_check_from(token: TurnCancellation | None) -> Callable[[], None] | None:

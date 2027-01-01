@@ -2,7 +2,10 @@
  * Console mode flags — demo/offline vs live CLI backend.
  */
 
+import type { DemoReason } from "./demo-label";
+
 let demoMode = false;
+let demoWhy: DemoReason | undefined;
 let demoVisuals = false;
 
 /** True when OfflineDataSource (or explicit offline) is active. */
@@ -10,8 +13,16 @@ export function isDemoMode(): boolean {
   return demoMode;
 }
 
-export function setDemoMode(enabled: boolean): void {
+/** `reason`: why the demo adapter was chosen at boot (its words differ for
+ * a user who asked for the demo and one whose r4 CLI was not found). */
+export function setDemoMode(enabled: boolean, reason?: DemoReason): void {
   demoMode = enabled;
+  demoWhy = enabled ? reason : undefined;
+}
+
+/** Why the demo is on (undefined: not on, or not said). */
+export function demoReason(): DemoReason | undefined {
+  return demoWhy;
 }
 
 /** Synthetic/demo panels (mascot, constellation, strategy/blackboard fixtures). */

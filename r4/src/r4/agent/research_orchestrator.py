@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
 
+from ..actor import acting_as_agent
 from .belief_state import BeliefState
 from .belief_updater import BeliefUpdater
 from .core import (
@@ -1288,8 +1289,6 @@ class ResearchOrchestrator:
         designed via LLM, submitted through the ExperimentRunner, and
         their results are evaluated against the parent hypothesis.
         """
-        from .experiment import ExperimentStatus
-
         runner = self._experiment_runner
         if runner is None:
             return
@@ -1299,37 +1298,64 @@ class ResearchOrchestrator:
         for exp in active:
             status = runner.check_status(exp)
             if status.is_terminal:
-                yield AgentEvent(
-                    AgentEventType.MESSAGE,
-                    f"Experiment {exp.name} completed ({status.value})",
-                    {"experiment_id": exp.experiment_id, "status": status.value},
-                )
-                if status == ExperimentStatus.COMPLETED:
-                    try:
-                        results = runner.collect_results(exp)
-                        if exp.hypothesis_id:
-                            runner.evaluate(results, exp.hypothesis_id)
-                            yield AgentEvent(
-                                AgentEventType.MESSAGE,
-                                f"Evaluated experiment against hypothesis {exp.hypothesis_id}",
-                                {"experiment_id": exp.experiment_id},
-                            )
-                        # Compute and persist reward if science domain is available
-                        reward = self._compute_and_persist_reward(exp, results)
-                        if reward:
-                            yield AgentEvent(
-                                AgentEventType.MESSAGE,
-                                f"Reward: {reward.total:.3f} "
-                                f"(perf={reward.performance:.3f}, cost={reward.cost:.3f})",
-                                {
-                                    "experiment_id": exp.experiment_id,
-                                    "reward": reward.to_dict(),
-                                },
-                            )
-                    except Exception as e:
-                        logger.warning("Result collection failed for %s: %s", exp.experiment_id, e)
+                yield from self._handle_terminal_experiment(exp, status, runner)
 
         # Design new experiments for hypotheses without existing experiments
+        yield from self._design_new_experiments(iteration, runner)
+
+        # Store experiments in session
+        if self._session:
+            self._session.experiments = [e.to_dict() for e in runner.get_all()]
+
+    def _handle_terminal_experiment(
+        self, exp: Any, status: Any, runner: "ExperimentRunner"
+    ) -> Iterator[AgentEvent]:
+        """Emit terminal status and collect successful experiment results."""
+        from .experiment import ExperimentStatus
+
+        yield AgentEvent(
+            AgentEventType.MESSAGE,
+            f"Experiment {exp.name} completed ({status.value})",
+            {"experiment_id": exp.experiment_id, "status": status.value},
+        )
+        if status == ExperimentStatus.COMPLETED:
+            try:
+                results = runner.collect_results(exp)
+                if exp.hypothesis_id:
+                    runner.evaluate(results, exp.hypothesis_id)
+                    yield AgentEvent(
+                        AgentEventType.MESSAGE,
+                        f"Evaluated experiment against hypothesis {exp.hypothesis_id}",
+                        {"experiment_id": exp.experiment_id},
+                    )
+                # Compute and persist reward if science domain is available
+                reward = self._compute_and_persist_reward(exp, results)
+                if reward:
+                    yield AgentEvent(
+                        AgentEventType.MESSAGE,
+                        f"Reward: {reward.total:.3f} "
+                        f"(perf={reward.performance:.3f}, cost={reward.cost:.3f})",
+                        {
+                            "experiment_id": exp.experiment_id,
+                            "reward": reward.to_dict(),
+                        },
+                    )
+            except Exception as e:
+                logger.warning("Result collection failed for %s: %s", exp.experiment_id, e)
+        elif status in (ExperimentStatus.FAILED, ExperimentStatus.CANCELLED):
+            error_message = f"Experiment {exp.experiment_id}: {status.value}"
+            if self._session:
+                self._session.errors.append(error_message)
+            yield AgentEvent(
+                AgentEventType.ERROR,
+                error_message,
+                {"experiment_id": exp.experiment_id, "status": status.value},
+            )
+
+    def _design_new_experiments(
+        self, iteration: int, runner: "ExperimentRunner"
+    ) -> Iterator[AgentEvent]:
+        """Design and submit experiments for hypotheses without one."""
         for h in self._hypothesis_manager.list_all():
             existing = runner.get_by_hypothesis(h.id)
             if not existing:
@@ -1347,7 +1373,8 @@ class ResearchOrchestrator:
                             {"experiment_id": exp.experiment_id, "hypothesis_id": h.id},
                         )
                         # Submit the experiment
-                        runner.submit(exp)
+                        with acting_as_agent():
+                            runner.submit(exp)
                         yield AgentEvent(
                             AgentEventType.MESSAGE,
                             f"Submitted experiment {exp.name} (job: {exp.job_id})",
@@ -1355,10 +1382,6 @@ class ResearchOrchestrator:
                         )
                 except Exception as e:
                     logger.warning("Experiment design/submit failed: %s", e)
-
-        # Store experiments in session
-        if self._session:
-            self._session.experiments = [e.to_dict() for e in runner.get_all()]
 
     def _compute_and_persist_reward(
         self,

@@ -10,13 +10,18 @@
 import { displayWidth, sliceColumns } from "./markdown-wrap";
 
 export interface MarqueeOptions {
-  /** Hold time at each end of the travel, in milliseconds. */
+  /** Hold time at the start of the travel (the rest state), in milliseconds. */
   dwellMs: number;
+  /** Hold time at the far end; `dwellMs` when absent. */
+  endDwellMs?: number;
   /** Scroll speed, columns per second. */
   pxPerSec: number;
 }
 
-export const MARQUEE_DEFAULTS: MarqueeOptions = { dwellMs: 1400, pxPerSec: 10 };
+/** The title rests at its start, where it reads as a title, for most of a
+ * cycle (UX review 2026-12-30, tui-classic-persona-22: a resumed session's
+ * tab read "2:riptive name for the pane" for seconds at a time). */
+export const MARQUEE_DEFAULTS: MarqueeOptions = { dwellMs: 3000, endDwellMs: 1000, pxPerSec: 12 };
 
 /** Scroll offset (columns) for one point in time; 0 when the text fits. */
 export function marqueeOffset(
@@ -30,14 +35,15 @@ export function marqueeOffset(
   const speed = Math.max(1, opts.pxPerSec);
   const travelMs = (travel / speed) * 1000;
   const dwell = Math.max(0, opts.dwellMs);
+  const endDwell = Math.max(0, opts.endDwellMs ?? opts.dwellMs);
   const leg = travelMs + dwell;
-  const period = leg * 2;
+  const period = leg + travelMs + endDwell;
   const t = ((tickMs % period) + period) % period;
   if (t < dwell) return 0;
   if (t < leg) return Math.min(travel, Math.floor(((t - dwell) / travelMs) * travel));
   const back = t - leg;
-  if (back < dwell) return travel;
-  return Math.max(0, travel - Math.floor(((back - dwell) / travelMs) * travel));
+  if (back < endDwell) return travel;
+  return Math.max(0, travel - Math.floor(((back - endDwell) / travelMs) * travel));
 }
 
 /** `text` without its first `cols` display columns (a wide glyph the cut
@@ -68,6 +74,24 @@ export function marqueeSlice(
   if (width <= cap) return text;
   const off = marqueeOffset(width, cap, tickMs, opts);
   return sliceColumns(dropColumns(text, off), cap);
+}
+
+/** marqueeSlice with the cut ends marked: "…" leads a window that does not
+ * start at the title's start and trails one that does not reach its end, so
+ * a scrolled title never reads as a different, whole title. */
+export function marqueeMarkedSlice(
+  text: string,
+  cap: number,
+  tickMs: number,
+  opts: MarqueeOptions = MARQUEE_DEFAULTS,
+): string {
+  const width = displayWidth(text);
+  if (cap < 3 || width <= cap) return ellipsisSlice(text, cap);
+  const off = marqueeOffset(width, cap, tickMs, opts);
+  if (off === 0) return ellipsisSlice(text, cap);
+  const atEnd = off >= width - cap;
+  const inner = cap - 1 - (atEnd ? 0 : 1);
+  return `…${sliceColumns(dropColumns(text, off + 1), inner)}${atEnd ? "" : "…"}`;
 }
 
 /** Static overflow marker for cells that must not animate (background tabs). */

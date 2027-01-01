@@ -11,6 +11,10 @@ import {
   saveMediaReview,
   type MediaReviewSaveInput,
 } from "./mediaReviewSave";
+import {
+  listMediaReviewHistory,
+  parseMediaReviewJsonl,
+} from "./mediaReviewHistory";
 
 const savedAt = new Date("2026-01-02T03:04:05.678Z");
 const input: MediaReviewSaveInput = {
@@ -31,6 +35,44 @@ function memoryStorage(): MediaReviewDraftStorage {
 }
 
 describe("media review server saves", () => {
+  it("normalizes execution id in the saved record and key", async () => {
+    let uploaded: FormData | undefined;
+    const saveFetch = mock(async (_path: string, init?: RequestInit) => {
+      uploaded = init?.body as FormData;
+      return new Response("{}", { status: 201 });
+    });
+    const result = await saveMediaReview(
+      { ...input, executionId: "  execution/1  " },
+      { fetch: saveFetch, now: () => savedAt },
+    );
+
+    expect(result).toEqual({
+      status: "saved",
+      key: buildMediaReviewKey({ ...input, executionId: "execution/1" }, savedAt),
+    });
+    const body = await (uploaded?.get("file") as Blob).text();
+    expect(parseMediaReviewJsonl(body).execution_id).toBe("execution/1");
+
+    const historyFetch = mock(async (path: string) => path.includes("/gw/files/list?")
+      ? new Response(JSON.stringify({
+        bucket: "project-output",
+        prefix: "reviews/",
+        objects: [{ key: result.key }],
+        next_token: null,
+      }), { status: 200 })
+      : new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/x-ndjson" },
+      }));
+    const entries = await listMediaReviewHistory("project-output", {
+      executionId: "execution/1",
+      fetch: historyFetch,
+    });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.record?.execution_id).toBe("execution/1");
+  });
+
   it("records the complete played-media identity for original and derivative candidates", async () => {
     const cases = [
       {

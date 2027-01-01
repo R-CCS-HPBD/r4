@@ -1,9 +1,11 @@
 /**
  * The texts of the ops slash verbs: `/loops`, `/traces`, `/provenance`,
- * `/sweep` (T5 topic-8/8b; sweep batch 3). Pure, so the VS Code host prints
- * them the same way (ADR-103 D-3); `commands/slash.ts` and
+ * `/sweep` (T5 topic-8/8b; sweep batch 3) and MCP toggles. Pure, so the VS
+ * Code host prints them the same way (ADR-103 D-3); `commands/slash.ts` and
  * `commands/sweep-command.ts` use them.
  */
+
+import { safeText } from "../../../r4-console-core/src/render/safe";
 
 type Row = Record<string, unknown>;
 
@@ -14,6 +16,34 @@ function strProp(raw: Row, key: string, fallback = ""): string {
 
 function tupleJoin(parts: string[]): string {
   return parts.filter(Boolean).join(" · ");
+}
+
+function replyRecord(value: unknown): Row {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
+}
+
+function replyText(value: unknown): string {
+  return typeof value === "string" ? safeText(value).replace(/\s+/gu, " ").trim() : "";
+}
+
+function exposureText(exposure: unknown): string {
+  const proxy = replyRecord(replyRecord(exposure).proxy);
+  const registration = replyRecord(replyRecord(exposure).registration);
+  const part = (label: string, block: Row): string => {
+    const state = replyText(block.state);
+    if (state === "") return "";
+    const reason = replyText(block.reason);
+    return reason === "" ? `${label} ${state}` : `${label} ${state} (${reason})`;
+  };
+  return tupleJoin([part("proxy", proxy), part("registration", registration)]);
+}
+
+/** The toast of a `set_mcp_server_enabled` reply: what was applied, why
+ * not, and how the server was exposed to the agent (never a bare "ok"). */
+export function mcpToggledText(name: string, on: boolean, reply: unknown): string {
+  const result = replyRecord(reply);
+  if (result.applied === false) return `${name} not changed: ${replyText(result.reason) || "the server refused"}`;
+  return tupleJoin([`${name} ${on ? "enabled" : "disabled"}`, exposureText(result.exposure)]);
 }
 
 function rows(value: unknown): Row[] {
@@ -114,7 +144,7 @@ export function loopControlText(loopId: string, sub: string, payload: unknown): 
 
 // ── /traces ─────────────────────────────────────────────────────────────
 
-export const TRACES_USAGE = "usage: /traces [get <trace-id>|<job-id>]";
+export const TRACES_USAGE = "usage: /traces [get <trace-id>|execution <execution-id>|<job-id>]";
 
 export function tracesRowLine(t: Row): string {
   const started = strProp(t, "started_at").slice(0, 19);
@@ -132,6 +162,13 @@ export function tracesJobText(jobId: string, payload: unknown): string {
   const list = rows((payload as Row | null)?.traces);
   if (list.length === 0) return `traces — none for job ${jobId}`;
   return `traces for job ${jobId} (${list.length}):\n${list.map(tracesRowLine).join("\n")}`;
+}
+
+/** `traces.execution` → the notice. */
+export function tracesExecutionText(executionId: string, payload: unknown): string {
+  const list = rows((payload as Row | null)?.traces);
+  if (list.length === 0) return `traces — none for execution ${executionId}`;
+  return `traces for execution ${executionId} (${list.length}):\n${list.map(tracesRowLine).join("\n")}`;
 }
 
 // ── /provenance ─────────────────────────────────────────────────────────

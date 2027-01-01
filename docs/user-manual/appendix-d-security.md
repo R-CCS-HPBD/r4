@@ -203,13 +203,32 @@ Custom MCP servers must declare a `config.json` manifest. Hard-fail validations:
 - Entry point script path must stay within the mounted directory
 - Missing `capabilities` or empty `tools` list causes rejection
 
+## Login and site tokens (ADR-137)
+
+Where the sites of an institution have a login issuer, one login serves all of
+them. How to use it: [Chapter 3](03-authentication.md#one-login-for-every-site);
+the decision: ADR-137.
+
+| Rule | What it means |
+|------|---------------|
+| A login is not a key to a site | The login gives r4 a grant. r4 sends it to the login service only, over https and never along a redirect. A site sees only its own site token |
+| A site token is good at one site | Each site has its own signing key, and the token names its site. The site holds only the public key, so it can check tokens and make none. A token lasts an hour at most |
+| The site's user record decides | It is read each time r4 gets a token. An absent, disabled or unlinked record gives none, and only a record with the admin role gives administrator rights, for eight hours at most after the login |
+| Only the service that was asked gets the code | The answer in the browser names the login service that gave it. r4 stops when it names another one, or none |
+| A second factor is checked, not only asked for | Where it is required, a login without proof of it is refused. A security key counts only with touch and PIN, both confirmed under the key's own signature |
+| Keys are the person's act | Logging in with a key, adding one and removing one need a terminal and are refused in the assistant's shell. Adding or removing one also needs a second factor proven at most 15 minutes ago |
+| Little is stored at the server | The database holds hashes of grants, never the grants. No token, code or signature is written to the audit rows |
+
+On your computer the login and the site tokens are in `~/.config/r4/tokens.json`,
+which only you can read. `r4 auth logout` ends the login at the service.
+
 ## Authentication & Authorization
 
 - Gateway validates JWT on every request
 - Per-user Slurm accounting for resource tracking
 - Project-scoped access control for data and models
 - Admin tokens for UMRS direct operations
-- OIDC support for enterprise identity providers
+- Login at an enterprise identity provider, through the login issuer or by OIDC
 
 ## Network Security
 

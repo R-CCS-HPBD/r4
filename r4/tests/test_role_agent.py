@@ -164,7 +164,8 @@ def test_default_factory_forwards_the_round_hooks(monkeypatch) -> None:
 
     captured: dict = {}
     monkeypatch.setattr(
-        "r4.companion.agent.ResearchCompanion", lambda *a, **kw: captured.update(kw) or "c"
+        "r4.companion.agent.ResearchCompanion",
+        lambda *a, **kw: captured.update(kw) or SimpleNamespace(),
     )
 
     def usage(_call_type, _payload):

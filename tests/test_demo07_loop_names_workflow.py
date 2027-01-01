@@ -18,7 +18,7 @@ def test_demo07_loop_start_names_demo06s_workflow() -> None:
     starts = [
         line
         for line in text.splitlines()
-        if "r4 project loop start" in line and "demo_try_cmd" in line
+        if "r4 project loop start" in line and "demo_run_and_wait loop" in line
     ]
     assert starts, "demo 07 no longer starts a loop"
     for line in starts:

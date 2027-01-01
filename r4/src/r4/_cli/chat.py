@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import sys
 from argparse import SUPPRESS, ArgumentParser, Namespace
+from functools import partial
+from typing import Any, Callable, Iterator
 
 from ._helpers import _die
 from .agent import _format_thinking
@@ -37,6 +39,12 @@ class ChatCommand(CommandHandler):
         p.add_argument("--stream", action="store_true", help="Stream response")
         p.add_argument("--temperature", "-t", type=float, default=0.7)
         p.add_argument("--max-tokens", type=int, help="Max tokens")
+        p.add_argument(
+            "--effort",
+            metavar="LEVEL",
+            help="The model's reasoning effort, as its catalog names it, for this message "
+            "('default' sends none); not for the console",
+        )
         p.add_argument("--interactive", "-i", action="store_true", help="Interactive mode")
         p.add_argument(
             "--companion",
@@ -269,6 +277,71 @@ def _resolve_secure_flag(args) -> bool:
         return False
 
 
+def _settle_effort(client: Any, args: Namespace) -> None:
+    """Put the effort the requests carry in ``args.effort`` ("" sends none), or
+    end with the reason it cannot be sent (ADR-129 D-3, D-5)."""
+    from ..model_effort import EffortRefused, effective
+
+    model = getattr(args, "model", None) or getattr(getattr(client, "config", None), "model", "")
+    try:
+        args.effort, notice = effective(client, model or "", getattr(args, "effort", None))
+    except EffortRefused as exc:
+        _die(str(exc), action="chat --effort")
+    if notice:
+        print(f"effort: {notice}", file=sys.stderr)
+
+
+def _effort_field(args: Namespace) -> dict[str, str]:
+    """The request field, only when set (D-2)."""
+    return {"reasoning_effort": args.effort} if getattr(args, "effort", None) else {}
+
+
+def _drop_rejected_effort(args: Namespace, exc: Exception) -> bool:
+    """D-6: whether the server rejected the effort sent; then the requests go
+    without it from here on, and the user is told."""
+    from ..model_effort import rejected_by_server
+
+    if not _effort_field(args) or not rejected_by_server(exc):
+        return False
+    print(
+        f"effort: the model backend rejected reasoning effort {args.effort!r}; sending none",
+        file=sys.stderr,
+    )
+    args.effort = ""
+    return True
+
+
+def _ask(args: Namespace, call: Callable[..., Any]) -> Any:
+    """``call`` with the effort; once more without it when the server rejects it."""
+    try:
+        return call(**_effort_field(args))
+    except Exception as exc:  # noqa: BLE001 - any other failure is raised again
+        if not _drop_rejected_effort(args, exc):
+            raise
+    return call()
+
+
+def _ask_stream(args: Namespace, call: Callable[..., Any]) -> Iterator[str]:
+    """:func:`_ask` for a stream, whose refusal comes on the first read."""
+    try:
+        yield from call(stream=True, **_effort_field(args))
+        return
+    except Exception as exc:  # noqa: BLE001 - any other failure is raised again
+        if not _drop_rejected_effort(args, exc):
+            raise
+    yield from call(stream=True)
+
+
+def _refuse_console_effort(args: Namespace) -> None:
+    """The console takes ``/effort``, no flag (ADR-129): say so, never drop it."""
+    if getattr(args, "effort", None) is not None:
+        _die(
+            "--effort sets one message (r4 chat MESSAGE --effort LEVEL); "
+            "in the console, use /effort LEVEL",
+            action="chat --effort",
+        )
+
+
 def _interactive_chat_loop(client, args) -> None:
     """Legacy input()/print() interactive REPL (R4_CHAT_LEGACY=1 path)."""
     from ..client import ChatMessage
@@ -293,26 +366,22 @@ def _interactive_chat_loop(client, args) -> None:
 
             print("\nAssistant: ", end="", flush=True)
 
+            call = partial(
+                client.chat_completion,
+                messages,
+                model=args.model,
+                temperature=args.temperature,
+                max_tokens=args.max_tokens,
+            )
             if args.stream:
                 response_text = ""
-                for chunk in client.chat_completion(
-                    messages,
-                    model=args.model,
-                    stream=True,
-                    temperature=args.temperature,
-                    max_tokens=args.max_tokens,
-                ):
+                for chunk in _ask_stream(args, call):
                     print(chunk, end="", flush=True)
                     response_text += chunk
                 print()
                 messages.append(ChatMessage.assistant(response_text))
             else:
-                response = client.chat_completion(
-                    messages,
-                    model=args.model,
-                    temperature=args.temperature,
-                    max_tokens=args.max_tokens,
-                )
+                response = _ask(args, call)
                 print(_format_thinking(response.content))
                 messages.append(ChatMessage.assistant(response.content))
 
@@ -329,31 +398,20 @@ def _one_shot_chat(client, args) -> None:
     if not args.message:
         _die("No message provided", action="chat")
 
+    call = partial(
+        client.chat,
+        args.message,
+        model=args.model,
+        system=args.system,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        task=getattr(args, "task", None),
+        agent=getattr(args, "agent", None),
+    )
     if args.stream:
-        collected = []
-        for chunk in client.chat(
-            args.message,
-            model=args.model,
-            system=args.system,
-            stream=True,
-            temperature=args.temperature,
-            max_tokens=args.max_tokens,
-            task=getattr(args, "task", None),
-            agent=getattr(args, "agent", None),
-        ):
-            collected.append(chunk)
-        print(_format_thinking("".join(collected)))
+        print(_format_thinking("".join(_ask_stream(args, call))))
     else:
-        response = client.chat(
-            args.message,
-            model=args.model,
-            system=args.system,
-            temperature=args.temperature,
-            max_tokens=args.max_tokens,
-            task=getattr(args, "task", None),
-            agent=getattr(args, "agent", None),
-        )
-        print(_format_thinking(response.content))
+        print(_format_thinking(_ask(args, call).content))
 
 
 def _is_interactive(args) -> bool:
@@ -386,6 +444,7 @@ def cmd_chat(args):
     _reject_retired_teamup(args)
 
     if getattr(args, "companion", False):
+        _refuse_console_effort(args)
         _launch_companion(args)
         return
 
@@ -398,9 +457,11 @@ def cmd_chat(args):
 
     interactive_mode = _is_interactive(args)
     if interactive_mode and not _use_legacy_repl():
+        _refuse_console_effort(args)
         _launch_companion(args, client)
         return
 
+    _settle_effort(client, args)
     if interactive_mode:
         _interactive_chat_loop(client, args)
     else:

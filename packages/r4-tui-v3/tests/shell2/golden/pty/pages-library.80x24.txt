@@ -1,11 +1,11 @@
  › Library
- WORKFLOWS (2)
- ▌ fit-residuals  fit a line to the picks · v1.2.0                       project
-   video-track    detect and track objects                               project
  SKILLS (1)
-   ✓ code           run and edit code                          builtin · 2 tools
+ ▌ ✓ code         run and edit code                            builtin · 2 tools
  MCP SERVERS (1)
-   ✓ docs-search    search the docs                                    connected
+   ✓ docs-search  search the docs                                      connected
+
+
+
 
 
 
@@ -21,4 +21,4 @@
 
 
  › type to filter
- fixture-model · chat · ctx 0%      enter open · f5 reload · esc close · f1 help
+ fixture-model · chat · ctx 0%      enter open · . actions · esc close · f1 help

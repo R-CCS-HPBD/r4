@@ -47,7 +47,7 @@ class _Projects:
 def _login(monkeypatch, connect_info: dict) -> None:
     monkeypatch.setattr(login_cli, "_resolve_jwt_token", lambda profile, api_key: "jwt")
     monkeypatch.setattr(
-        "urllib.request.urlopen",
+        "r4._no_redirect.open_without_redirect",
         lambda req, timeout=None: _Reply(json.dumps(connect_info).encode()),
     )
     monkeypatch.setattr("r4.source.sync_umrs_connection_profile", lambda source: None)

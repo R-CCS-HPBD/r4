@@ -39,7 +39,8 @@ describe("approval Ask wire evidence", () => {
       answer: "once",
       prompt: "Apply the reviewed change?",
       preview: COMMAND,
-      reason: "protected path: per-call policy approval required",
+      // 2026-12-24 (parity row G05): who asks, and why for this call only.
+      reason: "asked by reviewer · fenced: protected path: per-call policy approval required (this call only)",
       options: [
         { id: "once", label: "Yes, once" },
         { id: "reject", label: "No" },
@@ -66,5 +67,31 @@ describe("approval Ask wire evidence", () => {
       preview: COMMAND,
     });
     expect(ops.filter((op) => op.op === "ask.resolve")).toHaveLength(1);
+  });
+});
+
+describe("a question the user dismissed (UX review 2026-12-30, web-next-rubric-12)", () => {
+  function asked() {
+    const w = wire();
+    w.init();
+    w.turn("fx question");
+    w.out({ ask_user_request: { id: 1, question: "Which velocity model?", options: ["1-D ak135", "iasp91"] } });
+    return w;
+  }
+
+  test("a null answer ends the Ask expired and dismissed, not as one that ran out", () => {
+    const w = asked();
+    w.in({ ask_user_response: { id: 1, answer: null } });
+    const { view, ops } = replay(w.entries);
+    expect(ops.filter((op) => op.op === "ask.resolve")).toMatchObject([{ askId: "question:1", state: "expired", dismissed: true }]);
+    expect(view.asks.byId["question:1"]).toMatchObject({ state: "expired", dismissed: true });
+  });
+
+  test("an answer carries no dismissal", () => {
+    const w = asked();
+    w.in({ ask_user_response: { id: 1, answer: "iasp91" } });
+    const ask = replay(w.entries).view.asks.byId["question:1"];
+    expect(ask).toMatchObject({ state: "answered", answer: "iasp91" });
+    expect(ask?.dismissed).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -11,7 +12,8 @@ from r4.companion.model_resolution import (
     resolve_initial_model,
     session_model_info,
 )
-from r4.errors import R4Error
+from r4.errors import ModelRouteRefusedError, R4Error
+from r4.model_routing import ModelRoute
 
 
 def _client(
@@ -90,6 +92,109 @@ def test_model_is_provisioned_for_ready_endpoint() -> None:
     assert model_is_provisioned(client, "rivault-gpt-oss-static") is False
 
 
+@pytest.mark.parametrize(
+    ("ready_model", "requested_model", "expected"),
+    [
+        ("qwen-7b", "qwen", False),
+        ("qwen-7b-instruct", "qwen-7b", False),
+        ("qwen-7b", "qwen-7b", True),
+        (
+            "Qwen3.6-35B-A3B-NVFP4-qwen3.6-35b-a3b-nvfp4",
+            "Qwen3.6-35B-A3B-NVFP4",
+            True,
+        ),
+        (
+            "Qwen3.6-35B-A3B-NVFP4",
+            "Qwen3.6-35B-A3B-NVFP4-qwen3.6-35b-a3b-nvfp4",
+            True,
+        ),
+    ],
+)
+def test_model_is_provisioned_rejects_unrelated_prefix_models(
+    ready_model: str,
+    requested_model: str,
+    expected: bool,
+) -> None:
+    client = _client(
+        list_endpoints={
+            "endpoints": [
+                {"instance_id": "ep-1", "status": "ready", "model": ready_model},
+            ]
+        }
+    )
+
+    assert model_is_provisioned(client, requested_model) is expected
+
+
+def test_site_model_is_provisioned_through_the_clients_gated_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "r4.source.get_source_store",
+        lambda: pytest.fail("the gated route consulted the global source registry"),
+    )
+    client = _client(model="qwen3-8b@site")
+    client._resolve_gated_route = MagicMock(
+        return_value=ModelRoute(kind="public", base_url="http://rail.invalid/site")
+    )
+
+    assert model_is_provisioned(client, "qwen3-8b@site") is True
+    client._resolve_gated_route.assert_called_once_with("qwen3-8b@site")
+    client.list_endpoints.assert_not_called()
+
+    refused = _client(
+        model="qwen3-8b@site",
+        list_endpoints={
+            "endpoints": [{"instance_id": "ep-1", "status": "ready", "model": "qwen3-8b@site"}]
+        },
+    )
+    refused._resolve_gated_route = MagicMock(
+        side_effect=ModelRouteRefusedError("public route refused (ADR-062)")
+    )
+    with pytest.raises(ModelRouteRefusedError, match="ADR-062"):
+        model_is_provisioned(refused, "qwen3-8b@site")
+    refused.list_endpoints.assert_not_called()
+
+    monkeypatch.setattr(
+        "r4.source.get_source_store",
+        lambda: SimpleNamespace(list=lambda: []),
+    )
+    unknown = _client(
+        model="qwen3-8b@unknown",
+        endpoint_url="https://public.invalid/v1",
+    )
+    unknown.config.endpoint_provider = "openai"
+    unknown._resolve_gated_route = MagicMock(
+        return_value=ModelRoute(kind="public", base_url="http://public.invalid/v1")
+    )
+    assert model_is_provisioned(unknown, "qwen3-8b@unknown") is False
+
+    legacy = _client(endpoint_url="https://public.invalid/v1")
+    legacy.config.endpoint_provider = "openai"
+    assert model_is_provisioned(legacy, "legacy-model") is True
+    legacy.list_endpoints.assert_not_called()
+
+
+def test_dynamic_mock_helper_keeps_legacy_public_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "r4.source.get_source_store",
+        lambda: SimpleNamespace(list=lambda: []),
+    )
+    client = MagicMock()
+    client.config = SimpleNamespace(
+        model="legacy-model",
+        endpoint_url="https://public.invalid/v1",
+        endpoint_provider="openai",
+    )
+    client.list_endpoints = MagicMock(return_value={"endpoints": []})
+
+    assert model_is_provisioned(client, "legacy-model") is True
+    client._resolve_gated_route.assert_called_once_with("legacy-model")
+    client.list_endpoints.assert_not_called()
+
+
 def test_model_is_provisioned_keeps_explicit_source_qualifier() -> None:
     client = _client(
         list_endpoints={
@@ -102,6 +207,28 @@ def test_model_is_provisioned_keeps_explicit_source_qualifier() -> None:
     assert model_is_provisioned(client, "qwen@source-a") is False
     assert model_is_provisioned(client, "qwen@source-b") is True
     assert model_is_provisioned(client, "qwen") is True
+
+
+def test_model_is_provisioned_accepts_bare_ready_model_for_explicit_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = SimpleNamespace(name="source-a", kind="platform", url="http://source-a.invalid")
+    store = SimpleNamespace(
+        get=lambda name: source if name == source.name else None,
+        list=lambda: [source],
+    )
+    monkeypatch.setattr("r4.source.get_source_store", lambda: store)
+    monkeypatch.setattr("r4._http.probe_api_prefix", lambda _url: "/gw")
+    client = _client(
+        list_endpoints={
+            "endpoints": [
+                {"instance_id": "ep-1", "status": "ready", "model": "qwen"},
+            ]
+        }
+    )
+
+    assert model_is_provisioned(client, "qwen@source-a") is True
+    client.list_endpoints.assert_called_once_with(include_stopped=False)
 
 
 def test_model_is_provisioned_route_map_platform_source_does_not_match_other_source(
@@ -227,6 +354,55 @@ def test_ensure_model_ready_blocks_unprovisioned_model() -> None:
         ensure_model_ready(session)
 
     assert "/endpoint up rivault-gpt-oss-static" in exc.value.details["hint"]
+
+
+def test_aggregated_ready_models_cache_is_scoped_to_source_registry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from r4.companion import model_resolution
+    from r4.model_routing import SourceModel
+
+    sources_file = tmp_path / "sources.json"
+    data = {
+        "sources": [
+            {"name": "source-a", "kind": "public", "url": "https://source-a.example"},
+            {"name": "source-b", "kind": "public", "url": "https://source-b.example"},
+        ],
+        "active": "source-a",
+    }
+    sources_file.write_text(json.dumps(data))
+    monkeypatch.setattr("r4.source._resolve_sources_path", lambda: sources_file)
+    monkeypatch.setattr(model_resolution, "_AGG_CACHE", None)
+    current_models = [SourceModel(model="qwen", source_name="source-a", kind="public")]
+    calls = []
+
+    def list_models():
+        calls.append(1)
+        return current_models
+
+    monkeypatch.setattr("r4.model_routing.list_models_across_sources", list_models)
+
+    assert (
+        model_resolution._aggregated_ready_models(),
+        model_resolution._aggregated_ready_models(),
+        len(calls),
+    ) == (["qwen@source-a"], ["qwen@source-a"], 1)
+
+    data["sources"] = [
+        {"name": "source-b", "kind": "public", "url": "https://source-b.example"},
+        {"name": "source-c", "kind": "public", "url": "https://source-c.example"},
+    ]
+    data["active"] = "source-b"
+    sources_file.write_text(json.dumps(data))
+    current_models = [SourceModel(model="qwen", source_name="source-b", kind="public")]
+
+    assert (model_resolution._aggregated_ready_models(), len(calls)) == (["qwen@source-b"], 2)
+
+    data["active"] = "source-c"
+    sources_file.write_text(json.dumps(data))
+    assert (model_resolution._aggregated_ready_models(), len(calls)) == (["qwen@source-b"], 3)
+
+    assert (model_resolution._aggregated_ready_models(), len(calls)) == (["qwen@source-b"], 3)
 
 
 def test_resolve_initial_model_honors_provisioned_saved_model() -> None:

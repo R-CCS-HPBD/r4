@@ -32,9 +32,15 @@ test("the frozen dispatcher's first bridge call is shell2's bridge", async () =>
     return loaded.backend;
   };
   const port = createCommandPort({ host: { route: () => true, prose: () => true }, output, load });
-  void port.dispatch("/teamup list");
+  void port.dispatch("/skills list");
   for (let wait = 0; wait < 100 && made.length === 0; wait += 1) await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(made).toEqual(["list_slash_commands"]);
+  // 2026-12-24: alone, the first call is the catalog's. In one process with
+  // the other suites the catalog is cached already (this file cannot reset
+  // it without importing the classic store first), and the first call is
+  // the command's: either way it is made on shell2's bridge. Before, this
+  // failed in `bun test tests/shell2` and passed alone.
+  expect(made).toHaveLength(1);
+  expect(["list_slash_commands", "dispatch_slash_command"]).toContain(made[0] as string);
   const { getCompanionBridge } = await import("../../src/bridge/jsonl-client");
   expect(getCompanionBridge() as unknown).toBe(rail);
 });

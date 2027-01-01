@@ -38,7 +38,7 @@ describe("title screen (c)", () => {
       await setup.renderOnce();
       const frame = setup.captureCharFrame();
       expect(frame).toContain("Ask anything");
-      expect(frame).toContain("enter to begin");
+      expect(frame).toContain("enter to send or begin");
       expect(frame).toContain("██████╗");
       setup.renderer.destroy();
     });

@@ -114,8 +114,77 @@ describe("durable status polling and the manual review route", () => {
 });
 
 describe("results → declared outputs → checked owner download references", () => {
+  it("reads native result manifests alongside legacy results", async () => {
+    const manifest = {
+      schema_version: 1,
+      execution_id: EXECUTION_ID,
+      status: "succeeded",
+      outputs: [{ bucket: OUTPUT_BUCKET, key: `runs/${EXECUTION_ID}/produce/produced.txt` }],
+    };
+    const nativeTransport = new FakeTransport([
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, payload: manifest },
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    ]);
+    const native = await client(nativeTransport).results(EXECUTION_ID);
+
+    expect(native.manifest).toEqual(manifest);
+    expect(native.durableJobId).toBe(JOB_ID);
+    expect(Object.keys(native.steps)).toEqual(["produce", "consume"]);
+    expect(nativeTransport.remaining).toBe(0);
+
+    const stringVersionTransport = new FakeTransport([
+      {
+        method: "GET",
+        path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`,
+        payload: { ...manifest, schema_version: "1.0" },
+      },
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    ]);
+    const stringVersion = await client(stringVersionTransport).results(EXECUTION_ID);
+    expect(stringVersion.manifest?.schema_version).toBe("1.0");
+
+    const legacyTransport = new FakeTransport([
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
+    ]);
+    const legacy = await client(legacyTransport).results(EXECUTION_ID);
+
+    expect(legacy.manifest).toBeNull();
+    expect(legacy.durableJobId).toBe(JOB_ID);
+    expect(legacyTransport.remaining).toBe(0);
+  });
+
+  it("rejects unsupported or mismatched native manifests without hiding the failure", async () => {
+    for (const manifest of [
+      { schema_version: 2, execution_id: EXECUTION_ID },
+      { schema_version: 1, execution_id: "wf-other-execution" },
+    ]) {
+      const transport = new FakeTransport([
+        { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, payload: manifest },
+      ]);
+      await expect(client(transport).results(EXECUTION_ID)).rejects.toMatchObject({
+        name: "WorkflowClientError",
+        code: "invalid_owner_response",
+      });
+      expect(transport.remaining).toBe(0);
+    }
+  });
+
+  it("surfaces a non-404 manifest refusal without reading legacy results", async () => {
+    const transport = new FakeTransport([
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 401, code: "auth.required" },
+    ]);
+    await expect(client(transport).results(EXECUTION_ID)).rejects.toMatchObject({
+      name: "WorkflowOwnerRefusal",
+      status: 401,
+      code: "auth.required",
+    });
+    expect(transport.remaining).toBe(0);
+  });
+
   it("uses only the owner /outputs bucket+key and its verified step_output provenance", async () => {
     const transport = new FakeTransport([
+      { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/manifest`, status: 404, code: "not_found" },
       { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/results`, payload: resultsBody() },
       { method: "GET", path: `/gw/workflows/executions/${EXECUTION_ID}/outputs`, payload: declaredOutputsBody() },
     ]);

@@ -14,6 +14,7 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
+from ..actor import COMPANION_SHELL_ENV, acting_as_agent, agent_environment
 from .egress import EgressDecision, EgressGuard, EgressRequest
 from .models import (
     StepResult,
@@ -594,6 +595,7 @@ class WorkflowExecutor:
             execution.status = WorkflowStatus.FAILED
             return False
 
+    @acting_as_agent()  # ADR-118 D-7: the agent planned the step, whoever approved it
     def _execute_step(self, step: WorkflowStep, inputs: dict[str, Any]) -> StepResult:
         """Execute a single workflow step."""
         # Resolve inputs from previous steps
@@ -974,7 +976,8 @@ class WorkflowExecutor:
         try:
             # Execute in isolated namespace
             namespace = {"__builtins__": __builtins__, "inputs": inputs}
-            exec(code, namespace)
+            with agent_environment():
+                exec(code, namespace)
             result = namespace.get("result", None)
             return StepResult(step_id=step.id, status=StepStatus.COMPLETED, output=result)
         except Exception as e:
@@ -986,7 +989,7 @@ def _run_shell_step(command: Any) -> Any:
 
     ``wrap_spawn`` returns the arguments unchanged while the sandbox is off;
     on, a :class:`~r4.companion.sandbox.SandboxError` fails the step and
-    nothing runs unconfined.
+    nothing runs unconfined. The child is marked as the agent's shell.
     """
     import os
     import shlex
@@ -995,7 +998,8 @@ def _run_shell_step(command: Any) -> Any:
     from r4.companion.sandbox import wrap_spawn
 
     command_args = command if isinstance(command, list) else shlex.split(command)
-    spec = wrap_spawn(command_args, shell=False, cwd=None, env=dict(os.environ))
+    env = {**os.environ, COMPANION_SHELL_ENV: "1"}
+    spec = wrap_spawn(command_args, shell=False, cwd=None, env=env)
     return subprocess.run(
         spec.argv,
         shell=spec.shell,

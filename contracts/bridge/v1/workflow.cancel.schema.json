@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://r4.dev/contracts/bridge/v1/workflow.cancel.schema.json",
   "title": "workflow.cancel",
-  "description": "workflow.cancel / workflow.approve_gate: the new status, acknowledged.",
+  "description": "workflow.cancel: the status, and how far the cancel got.",
   "x-bridge-protocol": 1,
-  "$ref": "#/$defs/WorkflowStatusAck",
+  "$ref": "#/$defs/WorkflowCancelAck",
   "$defs": {
-    "WorkflowStatusAck": {
+    "WorkflowCancelAck": {
       "type": "object",
-      "description": "workflow.cancel / workflow.approve_gate: the new status, acknowledged.",
+      "description": "workflow.cancel: the status, and how far the cancel got.",
       "properties": {
         "execution_id": {
           "type": "string"
@@ -54,6 +54,9 @@
         },
         "ok": {
           "type": "boolean"
+        },
+        "cancel_state": {
+          "type": "string"
         }
       },
       "required": [

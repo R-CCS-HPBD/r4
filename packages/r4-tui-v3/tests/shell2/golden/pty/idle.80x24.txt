@@ -5,12 +5,12 @@
    ██╔══██╗╚════██║
    ██║  ██║     ██║
    ╚═╝  ╚═╝     ╚═╝
-   Research Companion Console · v0.3.4
+   Research Companion Console · v0.3.5
 
    R4 · fixture-model via local
+   signed in with an API key
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys
    New here? /tour
-
 
 
 

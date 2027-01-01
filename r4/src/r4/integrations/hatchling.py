@@ -40,6 +40,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
@@ -82,14 +83,24 @@ def _is_loopback_host(host: str) -> bool:
     return host in _LOOPBACK_HOSTS or host.startswith("127.")
 
 
+#: ``R4_GATEWAY_TOKEN`` of a runtime that gets no credential; every gateway refuses
+#: it. Not empty: every version of the default packages, the installed copies of
+#: old ones too, then looks for a key in sources.json, whatever R4_SOURCE says.
+_NO_CREDENTIAL = "r4-sends-no-credential"
+
+
 def _runtime_gateway_env(client: Any) -> dict[str, str]:
-    """R4_GATEWAY_URL/R4_GATEWAY_TOKEN for a runtime, from the connecting client."""
+    """R4_GATEWAY_URL/R4_GATEWAY_TOKEN for a runtime, from the connecting client:
+    the credential the client sends now, not the one it started with. When it
+    sends none there, neither does the runtime: the token is a word that is no
+    credential, whatever this process's environment holds (ADR-137)."""
+    from ..source_context import sent_credential
+
     cfg = getattr(client, "config", None)
     url = (getattr(cfg, "gateway_url", "") or "").rstrip("/")
-    key = getattr(cfg, "api_key", None) or ""
-    if not (url and key):
+    if not url:
         return {}
-    return {"R4_GATEWAY_URL": url, "R4_GATEWAY_TOKEN": key}
+    return {"R4_GATEWAY_URL": url, "R4_GATEWAY_TOKEN": sent_credential(cfg) or _NO_CREDENTIAL}
 
 
 def _bearer_headers(token: str | None) -> dict[str, str]:
@@ -849,9 +860,13 @@ class HatchlingBridge:
         raise RuntimeError(f"Timed out waiting for Hatch bridge health at {url}")
 
     async def _runtime_health(self, runtime_state: dict[str, Any]) -> bool:
-        """Return whether a recorded runtime answers its authenticated probe."""
+        """Return whether a recorded runtime answers its authenticated probe, and
+        the site token it started with (ADR-137) has not ended."""
         import httpx
 
+        ends = runtime_state.get("credential_ends_at")
+        if ends is not None and time.time() > ends - 60:
+            return False
         url = runtime_state.get("probe_url") or runtime_state.get("url")
         if not url:
             return False
@@ -897,6 +912,8 @@ class HatchlingBridge:
         package_name: str,
         entry_point: Path,
     ) -> dict[str, Any]:
+        from ..source_context import sent_until
+
         host = _hatch_bind_host()
         port = self._find_free_port()
         probe_host = "127.0.0.1" if host in _WILDCARD_HOSTS else host
@@ -907,6 +924,7 @@ class HatchlingBridge:
         log_path = package_dir / ".r4_hatch_runtime.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         env = _runtime_env(self.client, token)
+        credential_ends_at = sent_until(getattr(self.client, "config", None))
         command, cwd = _sandboxed_runtime(
             _runtime_command(entry_point, package_name, host, port), package_dir
         )
@@ -940,6 +958,7 @@ class HatchlingBridge:
             "entry_point": str(entry_point),
             "tools": tools,
             "log_path": str(log_path),
+            "credential_ends_at": credential_ends_at,
             # ADR-101 D-9: lets the sandbox status name runtimes left unconfined.
             "sandboxed": cwd is not None,
         }

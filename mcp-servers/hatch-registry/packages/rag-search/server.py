@@ -54,13 +54,17 @@ def _gateway_from_sources() -> tuple[str, str]:
 
 
 def _resolve_gateway() -> tuple[str, str]:
-    """Resolve (gateway_url, token) from env or r4 sources.json."""
+    """Resolve (gateway_url, token) from env or r4 sources.json.
+
+    A source's key goes only to that source's own URL, never to another
+    ``R4_GATEWAY_URL`` (ADR-137).
+    """
     url = os.environ.get("R4_GATEWAY_URL", "").rstrip("/")
     token = os.environ.get("R4_GATEWAY_TOKEN", "")
     if not (url and token):
         src_url, src_key = _gateway_from_sources()
-        url = url or src_url
-        token = token or src_key
+        if not url or url == src_url:
+            url, token = src_url, token or src_key
     if not url:
         raise RuntimeError(
             "No Gateway configured: set R4_GATEWAY_URL/R4_GATEWAY_TOKEN or run 'r4 auth login'"

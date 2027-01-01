@@ -316,6 +316,10 @@ elif args[:2] == ["user", "add"]:
     save(role=args[args.index("--role") + 1], projects=[args[args.index("--project") + 1]])
 elif args[:2] == ["user", "set-role"]:
     save(role=args[3])
+    if (ROOT / f"{{front}}.nodb").exists():
+        print("warning: users row not updated", file=sys.stderr)
+        sys.exit(1)
+    (ROOT / f"{{front}}.row").write_text(args[3])
 elif args[:2] == ["user", "add-to-project"]:
     save(projects=save()["projects"] + [args[3]])
 elif args[:2] == ["token", "generate-jwt"]:
@@ -444,6 +448,20 @@ def test_live_apply_repairs_role_and_project_and_leaves_a_disabled_account_disab
         "projects": ["default", "demo-commons"],
         "disabled": True,
     }
+
+
+def test_live_a_role_the_database_missed_is_written_by_the_next_apply(site: _Site):
+    """`set-role` that ends with 1 changed the account file, not the record."""
+    assert site.run().returncode == 0
+    account, row = site.store / f"{PRIMARY}.json", site.store / f"{PRIMARY}.row"
+    account.write_text(json.dumps(site.records()[PRIMARY] | {"role": "admin"}))
+    row.write_text("admin")
+    (site.store / f"{PRIMARY}.nodb").touch()
+    assert site.run().returncode != 0
+    assert (site.records()[PRIMARY]["role"], row.read_text()) == ("user", "admin")
+    (site.store / f"{PRIMARY}.nodb").unlink()
+    assert site.run().returncode == 0
+    assert row.read_text() == "user"
 
 
 def test_live_apply_fails_by_name_when_a_user_store_does_not_answer(site: _Site):

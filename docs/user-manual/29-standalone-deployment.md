@@ -409,6 +409,112 @@ Remove the line to turn the model back on.
 - **Images are built on your machine**, which needs about 30 GB free the
   first time. Prebuilt images are not published yet.
 
+## Offline model staging before disconnecting
+
+Use this checklist to stage all five optional model planes—chat, multilingual
+embeddings, reranking, Docling, and GLiNER—before disconnecting a stand-alone
+host. It consolidates the commands in the feature sections above; it does not
+add a new staging mechanism or change the live-acceptance caveats.
+
+**Keep staging and runtime separate.** Run every pull below while the host still
+has network access. The pulls use an egress-capable, throwaway container (or the
+native Ollama command) to write the shared `umrs_models` volume. After the pulls
+and configuration are complete, disconnect the host and start the stack. Runtime
+loads use the staged local paths with `HF_HUB_OFFLINE=1` and
+`TRANSFORMERS_OFFLINE=1`; they do not download from a model hub. The runtime
+Ollama network has no egress either. This is a consolidation of current behavior,
+not a claim that a fresh air-gapped install has been live-tested: the service
+images and the rest of the installation must already be available as described
+above.
+
+### 1. Chat
+
+Choose the model in `STANDALONE_CHAT_MODEL` and stage that exact name before
+disconnecting:
+
+```bash
+./standalone.sh model pull <model>
+```
+
+Replace `<model>` with the configured name. With `STANDALONE_MODEL_HOST=container`,
+the command writes Ollama's store at `/models/ollama` in `umrs_models`; with
+`STANDALONE_MODEL_HOST=native`, it uses the host's existing Ollama store through
+`ollama pull`. `up` checks that `STANDALONE_CHAT_MODEL` is staged and refuses to
+start a missing container model rather than pulling it at runtime.
+
+### 2. Multilingual embeddings
+
+For the opt-in multilingual plane, stage the existing multilingual E5 model into
+`/models/me5b`:
+
+```bash
+./standalone.sh embedder pull intfloat/multilingual-e5-base me5b
+```
+
+Set `UMRS_KNOWLEDGE_EMBED_MODEL=/models/me5b` in `env/local.env`, or use
+`STANDALONE_MULTILINGUAL=1` to select that path when no explicit embedder is set.
+The `me5b` embedding space is separate from the default e5 space; ingest the
+documents into that space before querying them. Newer images may already carry
+this pinned model, but the explicit pull is the pre-disconnect staging procedure
+and older images use their documented network fallback.
+
+### 3. Reranking
+
+Stage the default MiniLM cross-encoder with the existing no-argument command:
+
+```bash
+./standalone.sh reranker pull
+```
+
+This stages `cross-encoder/ms-marco-MiniLM-L6-v2` at
+`/models/ms-marco-MiniLM-L6-v2`. Set
+`UMRS_RAG_RERANKER_MODEL=/models/ms-marco-MiniLM-L6-v2` in `env/local.env`.
+Explicit `rerank=on` requests can then use it. Automatic reranking stays off by
+default; after its acceptance gate, enable it with `UMRS_RAG_RERANK_DEFAULT=on`.
+The image does not bake in this reranker: without the staged directory,
+reranking stays off rather than fetching weights during a query.
+
+### 4. Docling
+
+The full image bundles Docling's default layout and table weights. When staging
+an explicit copy into the shared volume instead, run:
+
+```bash
+./standalone.sh docling pull docling
+```
+
+The staged directory is `/models/docling`; select it with
+`UMRS_KNOWLEDGE_DOCLING_ARTIFACTS=/models/docling` and keep
+`UMRS_KNOWLEDGE_DOC_PARSER=docling`. The default bundled location is
+`/opt/umrs/models/docling`, so this pull is not needed when that bundle is used.
+
+### 5. GLiNER
+
+The full image also bundles the default GLiNER tagger. To stage that same model
+explicitly in the shared volume, run:
+
+```bash
+./standalone.sh gliner pull urchade/gliner_medium-v2.1 gliner_medium-v2.1
+```
+
+The staged directory is `/models/gliner_medium-v2.1`; select it with
+`UMRS_KNOWLEDGE_GLINER_MODEL=/models/gliner_medium-v2.1`. The bundled fallback is
+`/opt/umrs/models/gliner_medium-v2.1`.
+
+Both document planes use the default `umrs-docmodels` sidecar.
+`STANDALONE_DOCMODELS=0` drops only the sidecar: Docling and GLiNER run in
+`umrs` and read these same staged paths. The separate minimal profile still
+selects `pypdf` and disables GLiNER as described above.
+
+### 6. Disconnect and run
+
+Confirm the configured paths and model names, then disconnect only after all
+needed pulls have finished. Start the already-installed stack with
+`./r4-local up` (or `./standalone.sh up`). The model services mount
+`umrs_models` read-only where appropriate and load the staged paths offline;
+there is no runtime hub-download fallback. These steps do not make connectors or
+other features marked unavailable in this manual work offline.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -37,6 +37,15 @@ def _line(entry: Any) -> str:
     )
 
 
+def _send_receipt(sent: Any) -> dict[str, str]:
+    return {
+        "sent": sent.message_id,
+        "from": sent.sender_id,
+        "to": sent.recipient_id,
+        "body": sent.body,
+    }
+
+
 def handle_live(args: Namespace) -> int:
     from r4.companion.session_bus import SessionBusError
 
@@ -65,6 +74,8 @@ def handle_send(args: Namespace) -> int:
     if not target or not text:
         print("usage: r4 session send <session id|prefix|name> <message…>", file=sys.stderr)
         return 2
+    if getattr(args, "remote", False):
+        return _handle_remote_send(args, target, text)
     bus = _bus()
     try:
         entry = bus.resolve(target)
@@ -79,7 +90,42 @@ def handle_send(args: Namespace) -> int:
         print(f"not sent: {exc}", file=sys.stderr)
         return 1
     if getattr(args, "as_json", False):
-        print(_json.dumps({"sent": sent.message_id, "to": entry.session_id}))
+        print(_json.dumps(_send_receipt(sent)))
     else:
         print(f"sent {sent.message_id} to {entry.session_id} ({entry.name or 'unnamed'})")
+    return 0
+
+
+def _handle_remote_send(args: Namespace, target: str, text: str) -> int:
+    from r4.client import Client
+    from r4.companion.session_bus import LiveSession, SessionBusError
+    from r4.companion.session_bus_remote import for_owner_client, offline_address
+    from r4.errors import R4Error
+
+    sender_id = str(getattr(args, "sender_id", "") or "").strip()
+    if not sender_id:
+        print("remote send requires --sender-id", file=sys.stderr)
+        return 2
+    sender_name = str(getattr(args, "sender_name", "") or sender_id).strip()
+    try:
+        sender = LiveSession(session_id=sender_id, name=sender_name)
+        recipient = offline_address(target)
+        remote = for_owner_client(
+            type("OwnerSession", (), {"client": Client(), "session_id": sender_id})(),
+            sender,
+        )
+        sent = remote.send(
+            sender_id=sender_id,
+            sender_name=sender_name,
+            recipient_id=recipient.session_id,
+            body=text,
+            sender_kind="user",
+        )
+    except (SessionBusError, OSError, R4Error) as exc:
+        print(f"not sent: {exc}", file=sys.stderr)
+        return 1
+    if getattr(args, "as_json", False):
+        print(_json.dumps(_send_receipt(sent)))
+    else:
+        print(f"sent {sent.message_id} to {sent.recipient_id} ({recipient.name or 'unnamed'})")
     return 0

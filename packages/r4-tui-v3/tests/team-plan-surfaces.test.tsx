@@ -12,6 +12,7 @@
  * - the Work pane lists plan runs with status, agents and cost; Enter reads
  *   the result, `c` cancels.
  */
+import { answerConfirm, pendingConfirm } from "../src/lib/confirm-action";
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { actions, resetWorkspace, setWorkspace, workspace } from "../src/stores";
@@ -334,6 +335,9 @@ describe("Work pane plan rows", () => {
       "teamup.list": { sessions: [], count: 0 },
     });
     setCompanionBridgeForTests(bridge as never);
+    // The Work pane is the open, focused pane (as when its route is on
+    // screen): a question is answered only where the keys are.
+    actions.openPane("work");
     setWorkspace("paneFocus", true);
     const setup = await testRender(() => <WorkRoute />, { width: 140, height: 30 });
     await new Promise((r) => setTimeout(r, 40));
@@ -346,7 +350,12 @@ describe("Work pane plan rows", () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(bridge.calls.some((c) => c.method === "team.plan_result" && c.params.run_id === "run-7")).toBe(true);
 
+    // D5 (UX review 2026-12-30): c asks, naming the run; y cancels it.
     setup.mockInput.pressKey("c");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(bridge.calls.some((c) => c.method === "team.plan_cancel")).toBe(false);
+    expect(pendingConfirm()?.question).toContain("Cancel plan run run-7");
+    answerConfirm({ name: "y" });
     await new Promise((r) => setTimeout(r, 40));
     const cancel = bridge.calls.find((c) => c.method === "team.plan_cancel");
     expect(cancel?.params.run_id).toBe("run-7");

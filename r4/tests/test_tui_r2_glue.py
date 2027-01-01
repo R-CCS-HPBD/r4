@@ -127,13 +127,16 @@ def _emitted_types(server) -> list[str]:
 
 
 def test_response_done_after_a_streamed_round_is_not_resent():
-    # review: done carries the post-processed answer (tool scaffold stripped),
-    # not a suffix of the stream; v3 rendered the reply twice.
+    # The UI gets no duplicate, while replay gets one full-answer record and
+    # never a SQLite transaction for each streamed token.
     server = _bare_server()
     _forward(server, CompanionEventType.RESPONSE_START, "")
     _forward(server, CompanionEventType.RESPONSE_CHUNK, "Answer <tool_call>x</tool_call>")
     _forward(server, CompanionEventType.RESPONSE_DONE, "Answer")
     assert _emitted_types(server) == ["response_start", "response_chunk"]
+    logged = [call.kwargs["event_type"] for call in server._event_log.append.call_args_list]
+    assert logged == ["response_start", "response_done"]
+    assert server._event_log.append.call_args_list[-1].kwargs["message"] == "Answer"
 
 
 def test_response_done_of_a_streamless_slice_is_forwarded():

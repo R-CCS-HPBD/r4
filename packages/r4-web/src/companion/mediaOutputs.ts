@@ -5,12 +5,33 @@
  * boundary; storage locations and playback candidates remain server-supplied.
  */
 
+import { HttpFailure } from "./format";
 import { gatewayFetch } from "./gateway";
 
 export interface ExecutionRun {
   execution_id: string;
   execution_status: string | null;
   [key: string]: unknown;
+}
+
+export interface RecentExecution {
+  execution_id: string;
+  status?: string | null;
+  [key: string]: unknown;
+}
+
+export const RECENT_EXECUTIONS_PAGE_LIMIT = 50;
+
+export interface RecentExecutionPageOptions {
+  /** Maximum rows requested from the server (the route accepts 1–500). */
+  limit?: number;
+  /** Opaque cursor returned by the preceding page. */
+  cursor?: string | null;
+}
+
+export interface RecentExecutionPage {
+  executions: RecentExecution[];
+  nextCursor: string | null;
 }
 
 export interface PlaybackCandidate {
@@ -116,6 +137,79 @@ function parseManifest(value: unknown): ExecutionOutputsManifest {
   return value as ExecutionOutputsManifest;
 }
 
+function malformedExecutionList(detail: string): Error {
+  return new Error(`Malformed workflow execution list: ${detail}`);
+}
+
+function parseRecentExecution(value: unknown, index: number): RecentExecution {
+  if (!isRecord(value)) throw malformedExecutionList("execution rows must be objects");
+  if (typeof value.execution_id !== "string") {
+    throw malformedExecutionList(`execution ${index} 'execution_id' must be a string`);
+  }
+  if (value.status !== undefined && value.status !== null && typeof value.status !== "string") {
+    throw malformedExecutionList(`execution ${index} 'status' must be a string or null`);
+  }
+  return value as RecentExecution;
+}
+
+function parseExecutionList(value: unknown): RecentExecution[] {
+  if (!isRecord(value)) throw malformedExecutionList("expected an object");
+  if (!Array.isArray(value.executions)) {
+    throw malformedExecutionList("'executions' must be a list");
+  }
+  return value.executions.map((execution, index) => parseRecentExecution(execution, index));
+}
+
+function parseExecutionPage(value: unknown): RecentExecutionPage {
+  const executions = parseExecutionList(value);
+  if (!isRecord(value)) throw malformedExecutionList("expected an object");
+  const cursor = value.next_cursor;
+  if (cursor !== null && (typeof cursor !== "string" || cursor.length === 0)) {
+    throw malformedExecutionList("'next_cursor' must be a non-empty string or null");
+  }
+  return { executions, nextCursor: cursor };
+}
+
+function executionListPath(options?: RecentExecutionPageOptions): string {
+  if (options === undefined) return "/gw/workflows/executions";
+  const limit = options.limit ?? RECENT_EXECUTIONS_PAGE_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error("Workflow execution list limit must be an integer between 1 and 500.");
+  }
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (options.cursor !== undefined && options.cursor !== null) {
+    if (typeof options.cursor !== "string" || options.cursor.length === 0) {
+      throw new Error("Workflow execution list cursor must be a non-empty string.");
+    }
+    query.set("cursor", options.cursor);
+  }
+  return `/gw/workflows/executions?${query.toString()}`;
+}
+
+export function fetchRecentExecutions(): Promise<RecentExecution[]>;
+export function fetchRecentExecutions(
+  options: RecentExecutionPageOptions,
+): Promise<RecentExecutionPage>;
+/** Fetch recent executions, retaining the server cursor when paging. */
+export async function fetchRecentExecutions(
+  options?: RecentExecutionPageOptions,
+): Promise<RecentExecution[] | RecentExecutionPage> {
+  const response = await gatewayFetch(executionListPath(options));
+  if (!response.ok) {
+    throw new HttpFailure(
+      `Workflow execution list request failed: ${response.status} ${response.statusText}`,
+      response.status,
+    );
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new Error("Malformed workflow execution list: invalid JSON", { cause: error });
+  }
+  return options === undefined ? parseExecutionList(payload) : parseExecutionPage(payload);
+}
+
 /** Fetch one execution's outputs manifest; throws on HTTP or payload errors. */
 export async function fetchExecutionOutputs(
   executionId: string,
@@ -123,7 +217,9 @@ export async function fetchExecutionOutputs(
   const path = `/gw/workflows/executions/${encodeURIComponent(executionId)}/outputs`;
   const response = await gatewayFetch(path);
   if (!response.ok) {
-    throw new Error(`Workflow outputs request failed: ${response.status} ${response.statusText}`);
+    throw new HttpFailure(
+      `Workflow outputs request failed: ${response.status} ${response.statusText}`, response.status,
+    );
   }
   let payload: unknown;
   try {

@@ -625,6 +625,7 @@ exist today.
 | `/code on\|off` (`/coding`) | Toggle the builtin agentic code skill |
 | `/acquisition [open \| off \| extend <graph>[,…]]` (`/acquire`) | Session knowledge-write mode (see §8) |
 | `/models` (`/model`) · `/endpoint up\|down\|status\|list` · `/up` · `/down` | Model picker · endpoint lifecycle (bare `/endpoint` opens Work) |
+| `/effort [LEVEL \| default \| unset]` | The model's reasoning effort for this session (2026-12-25): bare opens a picker of the levels the model's catalog entry lists; `default` sends none; `unset` follows the model's own default, then the environment. Saved with the session; a remote session is asked for it (one started with an older R4 ignores it; a failed delivery is reported); shown in the footer as `model · level` when there is room; refused while an answer streams. A model switch keeps the level only when the new model takes it |
 | `/decision-model [on [model] \| off \| status]` (`/decision`) | Decision model (ADR-076): `decision_evaluate` — fast choice / score / yes-no judgments with `Bespoke-Nimble-9B`. **On by default since 2026-10-03** wherever the platform serves it; `off` is saved in the profile and applies from the next message. While on, the session also uses it to read unclear replies to a plan, to ask before an auto-approved risky tool call that looks off-task, and to drop false lessons. It only ever adds caution (2026-10-02) |
 | `/skills` (`/skill`) · `/mcp` · `/changes` · `/governance` (`/gov`) · `/connect` | Selectable overlays: skills, MCP inventory, session file changes (Enter diff, r/R revert), governance, connection menu. `/connect`'s login / add-public-endpoint rows open a guided Q&A form (one masked prompt per value, e.g. the JWT) that builds and runs the `/login` / `/source add` line for you (2026-10-19) |
 | `/source` | Active-source overlay: Enter switches (`r4 source use`), `h` refresh, `p` push / `u` unpush a sealed source. Health glyphs ✓ ok / ✗ down / ? unknown; platform sources probe `/ready`, and a public source with a key is not probed (2026-10-15) |
@@ -651,7 +652,7 @@ exist today.
 | `/sandbox [on \| off \| status \| default on\|off]` | The local tool sandbox for this session (see §7; 2026-10-30, ADR-101): `on`/`off` apply from the agent's next command and are refused while an answer streams (wait for it, or stop it, then run `/sandbox` again); `status` shows backend, write roots and network; `default on\|off` also saves it as the profile default (same as `r4 config sandbox on\|off`). A frontend session answers that it already runs in the server's sandbox |
 | `/project <list \| current \| create \| switch \| import \| init \| verify \| readiness \| plan \| run \| cancel \| status \| findings \| ingest \| session>` | Project lifecycle via typed `project_*` RPCs |
 | `/workflow` | Bare: opens Work; `graph [id\|latest]` opens the live execution DAG overlay (2026-10-24; local, see Work above); `list \| trigger \| upload \| delete \| status \| cancel` ride the bridge (`delete`, 2026-10-19: the typed name is the confirmation; owner/admin server-side) |
-| `/context` | Graphical context-window popup: the turn-initial request's estimated window gauge and token composition, then cumulative session totals (later tool rounds are not re-measured). The read-only snapshot also answers while the model or a tool is running; `r` refreshes and `Esc`/`q` closes only the popup (2026-11-29) |
+| `/context` | Graphical context-window popup: the latest completed model round's measured prompt usage and effective limit (the same numbers as the bottom `Ctx` chip), followed by the separate turn-initial request estimate/composition and cumulative session totals. The read-only snapshot also answers while the model or a tool is running; `r` refreshes and `Esc`/`q` closes only the popup (updated 2026-12-27) |
 
 **Companion registry verbs** (dispatched over the bridge; a representative
 set — `F12` lists them all): `/trust` (`/yolo`, = `/mode autopilot`),
@@ -701,6 +702,11 @@ policy, compute thresholds, HPC signing, tool availability and sandbox
 restrictions still decide whether the action may execute. A refused tool
 disappears only while its deny is tool-wide; your "no" on one call never
 hides it.
+
+On a remote session, switching modes pushes the same policy to the worker. A
+failed push is reported, and the next turn retries it before entering the queue;
+it never runs under stale chat-mode permissions while the footer says autopilot
+(2026-12-27).
 
 **Autopilot deletion always asks** (*2026-11-09, amendment 3*). Recognised
 user-file deletion (`apply_patch` Delete File or a rename's old path,
@@ -752,8 +758,25 @@ are still local bridge runs, even while chat uses a frontend venue. This is
 not a cross-process lock or remote durable-team guarantee. Validation and
 remaining live checks are in the function sweep.
 
-Sessions persist server-side and are listed in the Sessions pane. The venue
-is chosen when a session starts (`n` in the pane or `/sessions new`):
+Sessions persist server-side and are listed in the Sessions pane. **Several
+classic-shell sessions can run concurrently:** `Ctrl+N` or `/tab new` creates a
+tab with its own session and bridge process. Switch with `Alt+←`/`Alt+→` or
+`/tab prev|next|<n>`; switching does not stop the other session. `/sessions new`
+replaces the current tab's session instead. If creation or resume fails, the
+bridge rolls back to the previous live session and its interaction mode rather
+than leaving the visible tab attached to a fresh chat-mode session (2026-12-27).
+The experimental `--shell next` still has one runtime and refuses switching
+while a turn or queued message is active. For long sessions the classic shell
+mounts only the latest 40 messages; `older messages · show all` expands or folds
+history, while a selected older message is brought into view. Stored history,
+model context, copy, retry and edit indexes are not truncated. Incremental
+Markdown keeps completed blocks mounted instead of re-highlighting them on
+every token, and background deltas are coalesced without changing their order.
+Bridge initialization creates the local session first; journal mirroring, MCP
+discovery and model readiness move off the initialize response path so an
+unresponsive gateway cannot consume its 30-second deadline (2026-12-27).
+
+The venue is chosen when a session starts (`n` in the pane or `/sessions new`):
 
 | Option | Meaning |
 |---|---|
@@ -1111,13 +1134,15 @@ request answers `{"id": …, "ok": false, "error": {"type", "message", "hint"?, 
 keeps `hint`, `type` and `data`). `message` and `hint` are prose for people and
 may change; clients branch on `error.data.code` only. Two codes exist, both
 from the session store (*2026-10-30:* plus the four `sandbox.*` codes of
-`session.sandbox_set`, last row):
+`session.sandbox_set`; *2026-12-31:* plus `workflows.plan_required`, last
+row):
 
 | `error.data.code` | `error.type` | Other `data` keys | Meaning |
 |---|---|---|---|
 | `session_conflict` | `SessionConflictError` | `session_id`; `copy_id` (`""` when this console had nothing unsaved); `stage` | Another console saved the session first; the compare-and-swap save wrote nothing over it. When this console had unsaved conversation, it was kept as a new session, `copy_id`. |
 | `session_corrupt` | `SessionCorruptError` | `session_id`, `column` | The stored row's `column` does not decode; the row was left untouched (`/sessions export <id>` saves it raw). |
 | `sandbox.unavailable`, `sandbox.self_test_failed`, `sandbox.refused`, `sandbox.remote` | `SandboxBridgeError` | `reason` | *2026-10-30 (ADR-101):* a refused `session.sandbox_set`. No usable backend; the self-test failed (this includes a write root at or above `$HOME` or a temp directory, which fails the self-test at `/sandbox on`); an unknown mode, or a profile default that could not be written; a frontend session. The session's setting is unchanged. A root refused when a tool spawns comes back as the tool result `Error: sandbox.refused: <reason>`, not as a bridge error. |
+| `workflows.plan_required` | `WorkflowPlanRequired` | none | *2026-12-31 (ADR-139):* `workflow.run` in a project that starts a workflow only from a plan. Nothing was started; `hint` names the `r4 workflow plan` and `r4 workflow commit` commands. |
 
 `stage` (`CONFLICT_STAGES` in `r4/src/r4/companion/session_models.py`) says
 whether the turn ran:

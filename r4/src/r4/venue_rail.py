@@ -13,11 +13,14 @@ rail bypasses the web proxy the worker uses for public egress).
 
 from __future__ import annotations
 
-from typing import Any
+import time
+from typing import Any, cast
 
 import httpx
 
+from .client import _MODEL_ENTRIES_TTL_SEC, Client, _model_ids
 from .errors import R4Error
+from .model_routing import gateway_llm_endpoint, public_endpoint
 
 #: The reserved venue source standing for the site's own EndpointRegistry
 #: rows (ADR-092 slice 8b; UMRS ``umrs.shared.site_source``): ``--source
@@ -70,6 +73,8 @@ class VenueRailClient:
         if not base_url or not session_id or not token:
             raise R4Error("venue rail requires base_url, session_id and a session token")
         self.session_id = session_id
+        # Saves without an answer, as (marker, the revision they would have made).
+        self._unanswered_saves: set[tuple[str, int]] = set()
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             timeout=timeout,
@@ -120,7 +125,9 @@ class VenueRailClient:
         key: marker last-writer-wins). An int is sent as ``base_revision``:
         the journal applies it only on that revision, else answers the typed
         409 ``companionsessions.revision_conflict`` (a :class:`VenueRailError`
-        with ``status`` 409 and ``current_revision`` from the header).
+        with ``status`` 409 and ``current_revision`` from the header). A save
+        without an answer is sent once more, and a 409 that only this client's
+        own unanswered save caused moves to that revision.
         """
         del venue  # the rail pins venue=frontend server-side; never body-chosen
         body: dict[str, Any] = {
@@ -129,9 +136,50 @@ class VenueRailClient:
             "payload": payload,
             "state": state,
         }
-        if base_revision is not None:
-            body["base_revision"] = base_revision
-        return self._call("POST", "snapshot", json=body)
+        if base_revision is None:
+            return self._call("POST", "snapshot", json=body)
+        try:
+            return self._put_on_base(body, base_revision)
+        except VenueRailError as exc:
+            if not _unanswered(exc):
+                raise
+        # Ask again: the answer tells whether the first request was applied.
+        return self._put_on_base(body, base_revision)
+
+    def _put_on_base(self, body: dict[str, Any], base: int) -> dict[str, Any]:
+        """Save on ``base``, or on this client's own newer save of it."""
+        from .companion.journal_revision import is_revision_conflict
+
+        try:
+            return self._put_once(body, base)
+        except VenueRailError as exc:
+            own = self._own_saved_revision() if is_revision_conflict(exc) else None
+            if own is None:
+                raise
+        return self._put_once(body, own)
+
+    def _put_once(self, body: dict[str, Any], base: int) -> dict[str, Any]:
+        try:
+            reply = self._call("POST", "snapshot", json={**body, "base_revision": base})
+        except VenueRailError as exc:
+            if _unanswered(exc):
+                self._unanswered_saves.add((body["updated_at"], base + 1))
+            raise
+        self._unanswered_saves.clear()
+        return reply
+
+    def _own_saved_revision(self) -> int | None:
+        """The journal's revision when its row is a save of this client whose
+        answer was lost; None when another client wrote it.
+
+        The marker alone does not tell: a client that adopted the row can save
+        it again under the same marker, one revision later.
+        """
+        if not self._unanswered_saves:
+            return None
+        row = self.get_snapshot()
+        saved = (str(row.get("updated_at") or ""), row.get("revision"))
+        return row["revision"] if saved in self._unanswered_saves else None
 
     def put_subagent_snapshot(self, child_session_id: str, *, payload: str) -> dict[str, Any]:
         """Create/advance a server-bound child through this parent's lease rail."""
@@ -268,6 +316,11 @@ def claim_unsupported(exc: VenueRailError) -> bool:
     return exc.status in (404, 405) and not exc.code
 
 
+def _unanswered(exc: VenueRailError) -> bool:
+    """The rail gave no verdict: the server may have applied the request."""
+    return exc.status == 0 or exc.status >= 500
+
+
 def _rail_error(response: httpx.Response) -> VenueRailError:
     """Named refusal from a 4xx/5xx rail answer (detail/error field, then text)."""
     try:
@@ -299,6 +352,58 @@ def _conflict_revision(response: httpx.Response) -> int | None:
         return None
 
 
+class _RailMetadataMixin(Client):
+    """Active-route model metadata for the venue rail adapter."""
+
+    def list_models(self) -> list[str]:
+        """List models through the active route's governed rail path."""
+        route = self._resolve_gated_route(self._config.model)
+        if route.kind == "public":
+            return self.list_public_models()
+        return self.list_gateway_models()
+
+    def _public_models_get(self, route: Any, *, timeout: float) -> tuple[str, dict[str, Any]]:
+        """Read site metadata through the rail, never a source registry."""
+        if route.kind == "public" and route.base_url == f"{public_endpoint(self._config)}/site":
+            url = f"{route.base_url}/v1/models"
+            data = self._http_for_route(route).get(
+                url,
+                headers=self._headers_for_route(route),
+                timeout=timeout,
+                provider_request=True,
+            )
+            return url, data
+        return super()._public_models_get(route, timeout=timeout)
+
+    def model_entries(self, *, timeout: float = 10) -> list[dict[str, Any]]:
+        """Raw model entries for the active route, using the venue gate."""
+        route = self._resolve_gated_route(self._config.model)
+        key = (route.kind, self._config.model, route.source_name, route.base_url)
+        cached = getattr(self, "_model_entries_cache", None)
+        if cached and cached[0] == key and time.monotonic() - cached[1] < _MODEL_ENTRIES_TTL_SEC:
+            return cast(list[dict[str, Any]], cached[2])
+        if route.kind == "public":
+            if not self._public_models_available(route):
+                return []
+            _url, data = self._public_models_get(route, timeout=timeout)
+        else:
+            data = self.platform_http.get(
+                f"{gateway_llm_endpoint(self._config)}/v1/models", timeout=timeout
+            )
+        entries = data.get("data", []) if isinstance(data, dict) else []
+        result = [entry for entry in entries if isinstance(entry, dict)]
+        self._model_entries_cache = (key, time.monotonic(), result)
+        return result
+
+    def list_public_models(self, *, timeout: float = 30) -> list[str]:
+        """List models through the active route's governed public path."""
+        route = self._resolve_gated_route(self._config.model)
+        if not self._public_models_available(route):
+            return []
+        url, data = self._public_models_get(route, timeout=timeout)
+        return _model_ids(url, data)
+
+
 def build_rail_platform_client(
     *, rail_url: str, session_id: str, token: str, endpoint_url: str, model: str
 ):
@@ -312,11 +417,10 @@ def build_rail_platform_client(
     - the ``/gw``/``/umrs`` prefix probe is short-circuited to ``""`` because the
       rail base already carries the full prefix.
     """
-    from .client import Client
     from .config import Config, TransportMode
-    from .model_routing import ModelRoute, parse_model_ref, public_endpoint
+    from .model_routing import ModelRoute, parse_model_ref
 
-    class RailClient(Client):
+    class RailClient(_RailMetadataMixin):
         @property
         def _api_prefix(self) -> str:  # type: ignore[override]
             return ""

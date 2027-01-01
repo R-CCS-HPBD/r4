@@ -1,7 +1,7 @@
 /** Lane UX-S6b, task ux-s6b-03: a run's step graph from the bridge's replies. */
 
 import { describe, expect, test } from "bun:test";
-import { dagModel, stepState } from "../../src/shell2/viewers/dag-model";
+import { NO_DEFINITION, NO_WORKFLOW_NAME, costText, dagModel, stepState } from "../../src/shell2/viewers/dag-model";
 
 /** The fixture bridge's run (tests/pty-live/fixture-bridge/server.ts). */
 const DETAIL = {
@@ -69,15 +69,16 @@ describe("dagModel", () => {
       workflow: "fx-pipeline",
       status: "running",
       steps: [
-        { name: "fetch", dependsOn: [], state: "done" },
-        { name: "prep", dependsOn: ["fetch"], state: "done" },
-        { name: "train", dependsOn: ["prep"], state: "running" },
+        // 2026-12-24: the record's status word is kept (the list says it).
+        { name: "fetch", dependsOn: [], state: "done", status: "succeeded" },
+        { name: "prep", dependsOn: ["fetch"], state: "done", status: "succeeded" },
+        { name: "train", dependsOn: ["prep"], state: "running", status: "running" },
         { name: "report", dependsOn: ["prep"], state: "waiting" },
         { name: "eval", dependsOn: ["train"], state: "waiting" },
       ],
       linear: false,
       topology: "definition",
-      cost: "cost: 2 completed step(s) unmeasured (sacct stamp absent — never approximated)",
+      cost: "cost not measured for 2 steps",
     });
   });
 
@@ -85,9 +86,9 @@ describe("dagModel", () => {
     const model = dagModel(DETAIL);
     expect(model).toMatchObject({ topology: "record", linear: true, workflow: "fx-pipeline" });
     expect("steps" in model ? model.steps : []).toEqual([
-      { name: "fetch", dependsOn: [], state: "done" },
-      { name: "prep", dependsOn: ["fetch"], state: "done" },
-      { name: "train", dependsOn: ["prep"], state: "running" },
+      { name: "fetch", dependsOn: [], state: "done", status: "succeeded" },
+      { name: "prep", dependsOn: ["fetch"], state: "done", status: "succeeded" },
+      { name: "train", dependsOn: ["prep"], state: "running", status: "running" },
     ]);
   });
 
@@ -115,21 +116,21 @@ describe("dagModel", () => {
     const detail = { execution: { execution_id: "r", steps: [{ name: "extra", status: "failed" }, { name: "a", status: "ok" }] } };
     const model = dagModel(detail, { steps: [{ name: "a" }, { name: "b", depends_on: ["a"] }] });
     expect("steps" in model ? model.steps : []).toEqual([
-      { name: "a", dependsOn: [], state: "done" },
+      { name: "a", dependsOn: [], state: "done", status: "ok" },
       { name: "b", dependsOn: ["a"], state: "waiting" },
-      { name: "extra", dependsOn: [], state: "failed" },
+      { name: "extra", dependsOn: [], state: "failed", status: "failed" },
     ]);
   });
 
   test("results.steps as an array or a map; the later row of a name wins", () => {
     const asArray = { execution: { execution_id: "r", results: { steps: [{ name: "a", status: "running" }, { name: "a", status: "succeeded" }, { status: "x" }] } } };
     const fromArray = dagModel(asArray);
-    expect("steps" in fromArray ? fromArray.steps : []).toEqual([{ name: "a", dependsOn: [], state: "done" }]);
+    expect("steps" in fromArray ? fromArray.steps : []).toEqual([{ name: "a", dependsOn: [], state: "done", status: "succeeded" }]);
     const asMap = { execution: { execution_id: "r", results: { steps: { fetch: { status: "succeeded" }, bad: 3, train: { status: "failed" } } } } };
     const fromMap = dagModel(asMap);
     expect("steps" in fromMap ? fromMap.steps : []).toEqual([
-      { name: "fetch", dependsOn: [], state: "done" },
-      { name: "train", dependsOn: ["fetch"], state: "failed" },
+      { name: "fetch", dependsOn: [], state: "done", status: "succeeded" },
+      { name: "train", dependsOn: ["fetch"], state: "failed", status: "failed" },
     ]);
   });
 
@@ -144,6 +145,7 @@ describe("dagModel", () => {
       steps: [],
       linear: true,
       topology: "record",
+      note: NO_WORKFLOW_NAME,
     });
   });
 
@@ -163,6 +165,14 @@ describe("dagModel", () => {
     for (const pkg of [undefined, null, {}, { steps: [] }, { steps: "x" }]) {
       expect(dagModel(DETAIL, pkg)).toMatchObject({ topology: "record" });
     }
+  });
+});
+
+describe("costText (2026-12-25)", () => {
+  test("plain words: no accounting tool, no field name", () => {
+    expect(costText({ measuredGpuSeconds: 0, unmeasured: 0 })).toBe("");
+    expect(costText({ measuredGpuSeconds: 0, unmeasured: 1 })).toBe("cost not measured for 1 step");
+    expect(costText({ measuredGpuSeconds: 12, unmeasured: 2 })).toBe("gpu time 12.0s · not measured for 2 steps");
   });
 });
 
@@ -192,15 +202,21 @@ describe("dagModel: run detail (shell2 parity D7, 2026-12-04)", () => {
     if ("error" in model) throw new Error(model.error);
     expect(model.steps.map((step) => [step.name, step.detail])).toEqual([
       ["pick", "12s · gpu 3.0s · job 4711"],
-      ["fit", "job 4712 · OOM killed"],
+      ["fit", "job 4712"],
     ]);
-    expect(model.label).toBe("fit@1.2.0 · 3f2a9c1d0b7e");
-    expect(model.cost).toBe("cost (sacct-measured): gpu 3.0s");
+    // 2026-12-24: the error is a field of its own (rows of its own under
+    // the step), the digest a fact of the run (the label is `name@version`).
+    expect(model.steps.map((step) => step.error)).toEqual([undefined, "OOM\nkilled"]);
+    expect(model.label).toBe("fit@1.2.0");
+    expect(model.facts?.digest).toBe("3f2a9c1d0b7e");
+    // The run itself still runs: no state row yet.
+    expect(model.attention).toBeUndefined();
+    expect(model.cost).toBe("gpu time 3.0s");
   });
 
   test("a record with no detail adds no key", () => {
     const model = dagModel({ execution: { execution_id: "e", status: "running", steps: [{ name: "a", status: "running" }] } });
-    expect(model).toEqual({ runId: "e", workflow: "", status: "running", steps: [{ name: "a", dependsOn: [], state: "running" }], linear: true, topology: "record" });
+    expect(model).toEqual({ runId: "e", workflow: "", status: "running", steps: [{ name: "a", dependsOn: [], state: "running", status: "running" }], linear: true, topology: "record", note: NO_WORKFLOW_NAME });
   });
 });
 
@@ -268,5 +284,76 @@ describe("dagModel: serving (ADR-123 slice 5e, 2026-12-05)", () => {
     const ended = dagModel(withServing(stopped));
     if ("error" in ended) throw new Error(ended.error);
     expect(ended.serving).toMatchObject({ asOfRunEnd: true, live: false });
+  });
+});
+
+describe("dagModel: the run's identity, state and clock (lane runs, 2026-12-24)", () => {
+  const RECORD = {
+    execution_id: "ex-1",
+    workflow_name: "fit",
+    workflow_version: "2.0.0",
+    source_sha256: "ab".repeat(32),
+    status: "running",
+    user_id: "fx-user",
+    submitted_at: 90,
+    started_at: 100,
+    progress: 0.2,
+    steps_total: 5,
+    steps_done: 1,
+    durable_job_id: "fx-job-1",
+    params: { project_id: "fx" },
+    artifacts: ["a", "b"],
+    steps: [
+      { name: "a", status: "succeeded", started_at: 100, finished_at: 130.4 },
+      { name: "b", status: "running", started_at: 130 },
+    ],
+  };
+  const model = (execution: object, pkg?: unknown, pkgError = "") => {
+    const built = dagModel({ execution }, pkg, pkgError);
+    if ("error" in built) throw new Error(built.error);
+    return built;
+  };
+
+  test("WJ-09: who, when, where, what code, the record's own totals, its job and its artifacts", () => {
+    const built = model(RECORD);
+    expect(built.label).toBe("fit@2.0.0");
+    expect(built.facts).toEqual({ startedAt: 100_000, user: "fx-user", project: "fx", percent: 20, done: 1, total: 5, digest: "abababababab", jobId: "fx-job-1" });
+    expect(built.outputs).toBe(2);
+    // The durable job's project wins over the parameter; a finished run has its end.
+    const ended = model({ ...RECORD, status: "succeeded", finished_at: 400, durable_job: { project_id: "fx-other" } });
+    expect(ended.facts).toMatchObject({ finishedAt: 400_000, project: "fx-other" });
+    // A record that has not started yet counts from when it was submitted.
+    expect(model({ ...RECORD, started_at: null }).facts?.startedAt).toBe(90_000);
+  });
+
+  test("a step's time is the record's own clock: seconds once it ended, its start while it runs", () => {
+    const [a, b] = model(RECORD).steps;
+    expect(a).toEqual({ name: "a", dependsOn: [], state: "done", status: "succeeded", seconds: 30 });
+    expect(b).toEqual({ name: "b", dependsOn: ["a"], state: "running", status: "running", startedAt: 130_000 });
+    // The scheduler's measured time, when the record has it, is in `detail` and wins.
+    const measured = model({ ...RECORD, results: { steps: { a: { status: "succeeded", extra: { slurm: { elapsed_seconds: 28 } } } } } });
+    expect(measured.steps[0]).toEqual({ name: "a", dependsOn: [], state: "done", status: "succeeded", detail: "28s" });
+  });
+
+  test("WJ-04: a step at a manual gate is what the run needs; a failure names its step and its error's first line", () => {
+    const gate = model({ ...RECORD, status: "waiting_approval", steps: [RECORD.steps[0], { name: "b", status: "waiting_approval" }] });
+    expect(gate.attention).toEqual({ kind: "gate", step: "b" });
+    expect(gate.steps[1]).toMatchObject({ state: "needsYou", status: "waiting_approval" });
+    const failed = model({ ...RECORD, status: "failed", error: "\nstep b failed: OOM\ntraceback", steps: [RECORD.steps[0], { name: "b", status: "failed", error: "OOM killed" }] });
+    expect(failed.attention).toEqual({ kind: "failed", step: "b", error: "step b failed: OOM" });
+    // Without a run error the step's own is used.
+    const bare = model({ ...RECORD, status: "failed", steps: [{ name: "b", status: "failed", error: "OOM killed\nmore" }] });
+    expect(bare.attention).toEqual({ kind: "failed", step: "b", error: "OOM killed" });
+    // A stop that was asked for, while the run still lives; not once it ended.
+    expect(model({ ...RECORD, cancel_requested: true }).attention).toEqual({ kind: "stopping" });
+    expect(model({ ...RECORD, status: "cancelled", cancel_requested: true }).attention).toBeUndefined();
+    expect(model(RECORD).attention).toBeUndefined();
+  });
+
+  test("WJ-21: a graph drawn without a definition says so, and why", () => {
+    expect(model(RECORD).note).toBe(NO_DEFINITION);
+    expect(model(RECORD, undefined, "workflow.not_found").note).toBe(`${NO_DEFINITION} (workflow.not_found)`);
+    expect(model({ ...RECORD, workflow_name: "" }).note).toBe(NO_WORKFLOW_NAME);
+    expect(model(RECORD, { steps: [{ name: "a" }, { name: "b", depends_on: ["a"] }] }).note).toBeUndefined();
   });
 });

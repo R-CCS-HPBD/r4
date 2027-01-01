@@ -40,6 +40,16 @@ const AUTH_STATUS = [
   `    printf '%s\\n' "OK Profile 'default' has credentials and Gateway accepts them" "    Username: probe-user" "    Expires in: 719h 12m"; exit 0 ;;`,
 ];
 
+/** `R4_PTY_FIXTURE_INFRA_OK=1` (UX review 2026-12-30, classic lane): the
+ * three Infrastructure-pane calls succeed, so a journey can see the outcome
+ * of a confirmed stop / cancel and a job's details. Unset, they stay "not
+ * scripted" (exit 1) as before. */
+const INFRA_OK = [
+  `  "endpoint down fx-ep-1") if [ -n "$R4_PTY_FIXTURE_INFRA_OK" ]; then echo "Stopped endpoint fx-ep-1"; exit 0; fi; echo "pty fixture: 'r4 $*' is not scripted" >&2; exit 1 ;;`,
+  `  "job cancel fx-job-1") if [ -n "$R4_PTY_FIXTURE_INFRA_OK" ]; then echo "Cancelled job fx-job-1"; exit 0; fi; echo "pty fixture: 'r4 $*' is not scripted" >&2; exit 1 ;;`,
+  `  "job describe fx-job-1") if [ -n "$R4_PTY_FIXTURE_INFRA_OK" ]; then printf '%s\\n' "job_id: fx-job-1" "job_type: fx-train-job" "status: running" "queue: fx-queue"; exit 0; fi; echo "pty fixture: 'r4 $*' is not scripted" >&2; exit 1 ;;`,
+];
+
 /** r4 CLI answers: `--version`, the infra listings, auth and sources (plan
  * 2026-12-04, lane L1), other JSON listings empty; the rest fail honestly.
  * Every call is appended to `$R4_PTY_FIXTURE_CLI_LOG` when it is set, so a
@@ -58,6 +68,7 @@ const CLI_CASES = [
   `  "source add-ollama") echo "OK Added source 'ollama' (http://127.0.0.1:9/v1)"; exit 0 ;;`,
   `  "endpoint list --json --all") echo '${JSON.stringify(ENDPOINTS)}'; exit 0 ;;`,
   `  "job list --json --limit 20") echo '${JSON.stringify(JOBS)}'; exit 0 ;;`,
+  ...INFRA_OK,
   `  *--json*) echo "[]"; exit 0 ;;`,
   `  *) echo "pty fixture: 'r4 $*' is not scripted" >&2; exit 1 ;;`,
   `esac`,

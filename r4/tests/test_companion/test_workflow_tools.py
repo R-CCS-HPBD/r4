@@ -15,6 +15,7 @@ from r4_contracts.workflows import (
 )
 
 from r4.companion.workflow_tools import build_workflow_tools
+from r4.errors import APIError, R4Error
 
 
 def _executors(client) -> dict[str, object]:
@@ -25,6 +26,7 @@ def _executors(client) -> dict[str, object]:
 def mock_client():
     client = MagicMock()
     client.config = SimpleNamespace(project_id="project-alpha")
+    client.workflows.complete_result_manifest.side_effect = lambda _execution_id, manifest: manifest
     client.workflows.list_workflows.return_value = [
         WorkflowCatalogItem(
             workflow_name="alpha",
@@ -108,6 +110,38 @@ def test_workflow_trigger_alias_delegates_to_run(mock_client):
         )
     )
     assert payload["execution_id"] == "exec-42"
+    mock_client.workflows.trigger.assert_called_once_with(
+        "alpha",
+        parameters={"bucket": "demo"},
+        input_files=None,
+        wait=False,
+        version=None,
+    )
+
+
+def test_workflow_trigger_alias_forwards_version(mock_client):
+    trigger = next(
+        tool for tool in build_workflow_tools(mock_client) if tool["name"] == "workflow_trigger"
+    )
+    assert "version" in trigger["parameters"]["properties"]
+    assert "version" not in trigger["parameters"]["required"]
+
+    payload = json.loads(
+        trigger["execute"](
+            workflow_name="alpha",
+            parameters='{"bucket": "demo"}',
+            version="2.3.4",
+        )
+    )
+
+    assert payload["execution_id"] == "exec-42"
+    mock_client.workflows.trigger.assert_called_once_with(
+        "alpha",
+        parameters={"bucket": "demo"},
+        input_files=None,
+        wait=False,
+        version="2.3.4",
+    )
 
 
 def test_workflow_status_wait_results_and_cancel(mock_client):
@@ -154,6 +188,40 @@ def test_workflow_wait_returns_native_result_manifest(mock_client):
 
     assert "result_manifest" not in failed
     mock_client.workflows.get_result_manifest.assert_not_called()
+
+
+def test_workflow_wait_completes_paginated_native_result_manifest(mock_client):
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [{"bucket": "project-output", "key": "native/first.csv"}],
+        "next_cursor": "page-2",
+    }
+    second_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [{"bucket": "project-output", "key": "native/second.csv"}],
+        "next_cursor": None,
+    }
+    complete_manifest = {
+        **first_page,
+        "outputs": first_page["outputs"] + second_page["outputs"],
+        "next_cursor": second_page["next_cursor"],
+    }
+    mock_client.workflows.get_result_manifest.return_value = first_page
+    mock_client.workflows.complete_result_manifest.side_effect = None
+    mock_client.workflows.complete_result_manifest.return_value = complete_manifest
+
+    payload = json.loads(_executors(mock_client)["workflow_wait"](execution_id="exec-42"))
+
+    assert payload["result_manifest"] == complete_manifest
+    assert [item["key"] for item in payload["result_manifest"]["outputs"]] == [
+        "native/first.csv",
+        "native/second.csv",
+    ]
+    assert payload["result_manifest"]["next_cursor"] is None
+    mock_client.workflows.complete_result_manifest.assert_called_once_with("exec-42", first_page)
+    mock_client.workflows.get_results.assert_not_called()
 
 
 def test_workflow_results_defaults_to_native_manifest(mock_client):
@@ -244,6 +312,43 @@ def test_workflow_native_reads_preserve_results_when_manifest_route_is_unknown(m
     mock_client.workflows.get_results.assert_called_once_with("exec-42")
 
 
+@pytest.mark.parametrize("tool_name", ["workflow_wait", "workflow_results"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            APIError("later manifest page missing", status_code=404),
+            id="404",
+        ),
+        pytest.param(
+            R4Error("Unknown gateway route: /gw/workflows/executions/exec-42/result-manifest"),
+            id="unknown-route",
+        ),
+    ],
+)
+def test_absent_later_manifest_page_returns_structured_failure(mock_client, tool_name, error):
+    first_page = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [],
+        "next_cursor": "page-2",
+    }
+    mock_client.workflows.get_result_manifest.return_value = first_page
+    mock_client.workflows.complete_result_manifest.side_effect = error
+    tools = _executors(mock_client)
+    kwargs = {"execution_id": "exec-42"}
+    if tool_name == "workflow_results":
+        kwargs["native"] = True
+
+    payload = json.loads(tools[tool_name](**kwargs))
+
+    assert payload["error"] == "workflow_error"
+    assert payload["code"] == f"{tool_name}_failed"
+    assert payload["message"] == str(error)
+    mock_client.workflows.complete_result_manifest.assert_called_once_with("exec-42", first_page)
+    mock_client.workflows.get_results.assert_not_called()
+
+
 def test_status_extras_carry_serving(mock_client):
     """Slice 5c: the status card gets the run's serving block as sent and
     its one-line summary; an older server's payload gains no key."""
@@ -269,6 +374,61 @@ def test_status_extras_carry_serving(mock_client):
     mock_client.workflows.get_execution_detail.return_value = {"status": "running"}
     status = json.loads(_executors(mock_client)["workflow_status"](execution_id="exec-42"))
     assert "serving" not in status and "serving_summary" not in status
+
+
+class TestWorkflowTools:
+    def test_workflow_status_includes_selection_chunks(self, mock_client):
+        serving = {"v": 1, "unavailable": "not_requested"}
+        chunks = [
+            {
+                "index": 0,
+                "execution_id": "exec-42-chunk-0",
+                "durable_job_id": "job-100",
+                "status": "succeeded",
+                "items": 2,
+                "input_manifest_digest": "sha256:chunk-0",
+            },
+            {
+                "index": 1,
+                "execution_id": "exec-42-chunk-1",
+                "durable_job_id": "job-101",
+                "status": "running",
+                "items": 1,
+                "input_manifest_digest": "sha256:chunk-1",
+            },
+        ]
+        mock_client.workflows.get_execution_detail.return_value = {
+            "chunks": chunks,
+            "serving": serving,
+        }
+        status_tool = _executors(mock_client)["workflow_status"]
+
+        payload = json.loads(status_tool(execution_id="exec-42"))
+
+        assert payload["execution_id"] == "exec-42"
+        assert payload["status"] == "running"
+        assert payload["serving"] == serving
+        assert payload["serving_summary"] == "serving: detail unavailable (not_requested)"
+        assert payload["chunks"] == chunks
+        mock_client.workflows.get_execution_detail.assert_called_once_with("exec-42")
+
+        mock_client.workflows.get_execution_detail.reset_mock()
+        mock_client.workflows.get_execution_detail.side_effect = RuntimeError("detail unavailable")
+
+        degraded = json.loads(status_tool(execution_id="exec-42"))
+
+        assert degraded == {
+            "execution_id": "exec-42",
+            "workflow_name": "alpha",
+            "status": "running",
+            "progress": 0.5,
+            "error": None,
+            "workflow_version": "",
+            "source_sha256": "",
+            "site": "home",
+            "handle": "exec-42@home",
+        }
+        mock_client.workflows.get_execution_detail.assert_called_once_with("exec-42")
 
 
 def test_workflow_upload_returns_acceptance(mock_client, monkeypatch, tmp_path):
@@ -335,3 +495,33 @@ def test_workflow_run_policy_denied_when_mutations_disabled(mock_client, monkeyp
     payload = json.loads(_executors(mock_client)["workflow_run"](workflow_name="alpha"))
     assert payload["error"] == "policy_denied"
     assert payload["code"] == "workflow_operation_disabled"
+
+
+@pytest.mark.parametrize(
+    ("state", "sentence"),
+    [
+        ("cancel_requested", "Cancel requested; the work may still be running."),
+        (
+            "cancel_acknowledged",
+            "The scheduler accepted the cancel; the end of the work is not confirmed yet, "
+            "so it may still be running.",
+        ),
+        ("cancelled", "Cancelled."),
+        (None, "Cancel requested."),
+        ("absent", "Cancel requested."),
+    ],
+)
+def test_workflow_cancel_says_how_far_the_cancel_got(mock_client, state, sentence):
+    """ADR-139 D-5: the answer means requested. The model reads the state as
+    the server sent it and one sentence that claims no more; an older server
+    names no state."""
+    answer = SimpleNamespace(execution_id="exec-42", status="cancelled", error=None)
+    if state != "absent":
+        answer.cancel_state = state
+    mock_client.workflows.cancel.return_value = answer
+    cancel = json.loads(_executors(mock_client)["workflow_cancel"](execution_id="exec-42"))
+    assert (cancel["status"], cancel["cancel_state"], cancel["message"]) == (
+        "cancelled",
+        None if state == "absent" else state,
+        sentence,
+    )

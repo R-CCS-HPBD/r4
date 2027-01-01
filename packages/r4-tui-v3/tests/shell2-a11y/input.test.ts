@@ -38,7 +38,16 @@ describe("parsePlainLine (ux-s7-06)", () => {
 
   test("any other command is refused, never sent as prose", () => {
     expect(parsePlainLine("/model x")).toEqual({ kind: "refused", why: NOT_IN_PLAIN });
-    expect(parsePlainLine("/help", APPROVAL)).toEqual({ kind: "refused", why: NOT_IN_PLAIN });
+    expect(parsePlainLine("/status", APPROVAL)).toEqual({ kind: "refused", why: NOT_IN_PLAIN });
+  });
+
+  test("UX review 2026-12-30 (rubric-18): /help is answered, and the refusal names only what plain mode has", () => {
+    expect(parsePlainLine("/help")).toEqual({ kind: "help" });
+    expect(parsePlainLine(" /? ", APPROVAL)).toEqual({ kind: "help" });
+    for (const name of NOT_IN_PLAIN.match(/\/[a-z?]+/gu) ?? []) {
+      expect(parsePlainLine(name, APPROVAL).kind).not.toBe("refused");
+    }
+    expect(NOT_IN_PLAIN).toContain("/help");
   });
 
   test("no Ask: the line is a message, as typed", () => {

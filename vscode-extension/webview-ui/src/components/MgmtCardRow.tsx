@@ -1,9 +1,10 @@
 /**
  * Management card row (M5) — Transcript renderer for mgmt-card.v1 query
  * answers arriving from the bridge. Same card kinds and same row content
- * as the v3/tui-js TUIs; one component per kind, all read-only.
+ * as the v3/tui-js TUIs; one component per kind. Cards stay read-only except
+ * for wf-show navigation to the existing Studio run form (never execution).
  *
- * Card kinds: wf-list, wf-show, wf-run, wf-results, loop-list, loop-status,
+ * Card kinds: wf-list, wf-show, wf-run, wf-results, wf-export, loop-list, loop-status,
  * session-view, knowledge-status, knowledge-detail, knowledge-graph,
  * request-op.
  */
@@ -16,17 +17,46 @@ import {
   loopStatusRows,
   sessionViewRows,
   statusIcon,
+  wfDefinitionRows,
   wfDetailSteps,
   wfListRows,
   wfResultsRows,
 } from '@/lib/mgmt-card-format';
-import type { MgmtCardMessage, MgmtRow } from '@/types/protocol';
+import type { UiEvent } from '@/state/store';
+import type { MgmtCardMessage, MgmtRow, WfExportResponse } from '@/types/protocol';
+
+type WorkflowOpenHandler = (workflowName: string) => void;
+
+/** Return the described workflow name, including the nested describe shape. */
+export function workflowDefinitionName(payload: unknown): string | undefined {
+  const outer = (payload !== null && typeof payload === 'object' ? payload : {}) as {
+    workflow_name?: unknown;
+    describe?: unknown;
+  };
+  const describe = (outer.describe !== null && typeof outer.describe === 'object' ? outer.describe : {}) as {
+    workflow_name?: unknown;
+  };
+  const name = describe.workflow_name ?? outer.workflow_name;
+  if (typeof name !== 'string' || name.trim().length === 0) return undefined;
+  return name.trim();
+}
+
+/** Navigate to the existing Studio run form without starting a workflow. */
+export function openWorkflowDefinition(
+  dispatch: (event: UiEvent) => void,
+  workflowName: string,
+): void {
+  dispatch({ type: 'ui/tab', tab: 'studio' });
+  dispatch({ type: 'ui/studioPanel', panel: 'executions' });
+  dispatch({ type: 'ui/selectWorkflow', workflowName });
+}
 
 const KIND_TITLES: Record<MgmtCardMessage['kind'], string> = {
   'wf-list': 'UMRS workflows',
   'wf-show': 'workflow describe',
   'wf-run': 'workflow run',
   'wf-results': 'workflow results',
+  'wf-export': 'workflow export',
   'loop-list': 'research loops',
   'loop-status': 'loop detail',
   'session-view': 'research session view',
@@ -34,6 +64,21 @@ const KIND_TITLES: Record<MgmtCardMessage['kind'], string> = {
   'knowledge-detail': 'knowledge inventory',
   'knowledge-graph': 'registered knowledge graphs',
   'request-op': 'approval event',
+};
+
+const KIND_BODIES: Record<MgmtCardMessage['kind'], React.ComponentType<{ payload: unknown }>> = {
+  'wf-list': WfListBody,
+  'wf-show': WfShowBody,
+  'wf-run': WfRunBody,
+  'wf-results': WfResultsBody,
+  'wf-export': WfExportBody,
+  'loop-list': LoopListBody,
+  'loop-status': LoopStatusBody,
+  'session-view': SessionViewBody,
+  'knowledge-status': KnowledgeStatusBody,
+  'knowledge-detail': KnowledgeDetailBody,
+  'knowledge-graph': KnowledgeGraphBody,
+  'request-op': RequestOpBody,
 };
 
 /** Column pair table row. */
@@ -49,18 +94,18 @@ function KvRow({ row }: { row: MgmtRow }) {
 /** Status badge chip, paralleling the tool-card badges. */
 function StatusBadge({ status }: { status?: string }) {
   const s = (status ?? '').toLowerCase();
-  const variant =
-    s === 'failed' || s === 'error'
-      ? 'r4-badge-error'
-      : s === 'running'
-        ? 'r4-badge-warn'
-        : s.startsWith('succ') || s === 'ok' || s === 'done' || s === 'completed'
-          ? 'r4-badge-ok'
-          : 'r4-badge-warn';
+  const ok = s.startsWith('succ') || ['ok', 'done', 'completed'].includes(s);
+  const variant = ['failed', 'error'].includes(s) ? 'r4-badge-error' : ok ? 'r4-badge-ok' : 'r4-badge-warn';
   return <span className={`r4-chip ${variant}`}>{statusIcon(status)} {status ?? 'unknown'}</span>;
 }
 
-export default function MgmtCardRow({ card }: { card: MgmtCardMessage }) {
+export default function MgmtCardRow({
+  card,
+  onOpenWorkflow,
+}: {
+  card: MgmtCardMessage;
+  onOpenWorkflow?: WorkflowOpenHandler;
+}) {
   const title = KIND_TITLES[card.kind];
 
   if (card.status === 'pending') {
@@ -86,23 +131,39 @@ export default function MgmtCardRow({ card }: { card: MgmtCardMessage }) {
   }
 
   const payload = card.payload;
+  const Body = KIND_BODIES[card.kind];
 
   return (
     <div className="r4-mgmt-card r4-anim-enter">
       <div className="r4-mgmt-header">
         <span className="r4-mgmt-title">{title}</span>
       </div>
-      {card.kind === 'wf-list' && <WfListBody payload={payload} />}
-      {card.kind === 'wf-show' && <WfShowBody payload={payload} />}
-      {card.kind === 'wf-run' && <WfRunBody payload={payload} />}
-      {card.kind === 'wf-results' && <WfResultsBody payload={payload} />}
-      {card.kind === 'loop-list' && <LoopListBody payload={payload} />}
-      {card.kind === 'loop-status' && <LoopStatusBody payload={payload} />}
-      {card.kind === 'session-view' && <SessionViewBody payload={payload} />}
-      {card.kind === 'knowledge-status' && <KnowledgeStatusBody payload={payload} />}
-      {card.kind === 'knowledge-detail' && <KnowledgeDetailBody payload={payload} />}
-      {card.kind === 'knowledge-graph' && <KnowledgeGraphBody payload={payload} />}
-      {card.kind === 'request-op' && <RequestOpBody payload={payload} />}
+      <Body payload={payload} />
+      {card.kind === 'wf-show' && (
+        <WfShowOpenButton payload={payload} onOpenWorkflow={onOpenWorkflow} />
+      )}
+    </div>
+  );
+}
+
+function WfShowOpenButton({
+  payload,
+  onOpenWorkflow,
+}: {
+  payload: unknown;
+  onOpenWorkflow?: WorkflowOpenHandler;
+}) {
+  const workflowName = workflowDefinitionName(payload);
+  if (!workflowName || !onOpenWorkflow) return null;
+  return (
+    <div className="r4-mgmt-foot">
+      <button
+        type="button"
+        className="r4-btn"
+        onClick={() => onOpenWorkflow(workflowName)}
+      >
+        Open in Studio
+      </button>
     </div>
   );
 }
@@ -123,15 +184,20 @@ function WfListBody({ payload }: { payload: unknown }) {
 }
 
 function WfShowBody({ payload }: { payload: unknown }) {
-  const p = (payload ?? {}) as { workflow_name?: string; describe?: Record<string, unknown> };
-  const d = (p.describe ?? {}) as { version?: string; description?: string; steps?: Array<string | Record<string, unknown>> };
-  const steps = Array.isArray(d.steps) ? d.steps : [];
+  const { header, run, runHint, parameters, graph, graphNote } = wfDefinitionRows(payload);
   return (
     <>
-      <KvRow row={{ key: 'workflow', value: p.workflow_name ?? '' }} />
-      {d.version != null && <KvRow row={{ key: 'version', value: String(d.version) }} />}
-      {d.description != null && <KvRow row={{ key: 'description', value: String(d.description) }} />}
-      {steps.length > 0 && <div className="r4-mgmt-dim">steps: {steps.length}</div>}
+      {header.map((row) => <KvRow key={row.key} row={row} />)}
+      <div className="r4-mgmt-dim">run</div>
+      <div className="r4-mgmt-row"><span className="r4-mgmt-v">{run.command}</span></div>
+      <div className="r4-mgmt-dim">{runHint}</div>
+      <div className="r4-mgmt-dim">parameters ({parameters.length})</div>
+      {parameters.length === 0 ? (
+        <div className="r4-mgmt-dim">no parameters declared</div>
+      ) : parameters.map((row) => <KvRow key={row.key} row={row} />)}
+      <div className="r4-mgmt-dim">graph ({graph.length} steps)</div>
+      {graph.map((row, index) => <KvRow key={`${row.key}-${index}`} row={row} />)}
+      {graphNote && <div className="r4-mgmt-dim">{graphNote}</div>}
     </>
   );
 }
@@ -153,6 +219,19 @@ function WfRunBody({ payload }: { payload: unknown }) {
           <span className="r4-mgmt-dim">{step.duration ?? ''}</span>
         </div>
       ))}
+    </>
+  );
+}
+
+function WfExportBody({ payload }: { payload: unknown }) {
+  const p = (payload ?? {}) as WfExportResponse;
+  return (
+    <>
+      <KvRow row={{ key: 'workflow', value: p.workflow_name ?? '?' }} />
+      <KvRow row={{ key: 'saved', value: p.path ?? '?' }} />
+      {typeof p.files === 'number' && <KvRow row={{ key: 'files', value: String(p.files) }} />}
+      {typeof p.excluded === 'number' && <KvRow row={{ key: 'excluded', value: String(p.excluded) }} />}
+      <div className="r4-mgmt-dim">container images not included</div>
     </>
   );
 }

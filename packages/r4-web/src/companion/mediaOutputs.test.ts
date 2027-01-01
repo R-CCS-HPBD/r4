@@ -1,6 +1,11 @@
 // @ts-expect-error -- the production tsconfig does not include Bun's test types.
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { fetchExecutionOutputs, type ExecutionOutputsManifest } from "./mediaOutputs";
+import {
+  fetchExecutionOutputs,
+  fetchRecentExecutions,
+  type ExecutionOutputsManifest,
+  type RecentExecution,
+} from "./mediaOutputs";
 
 const gatewayFetchMock = mock(async (_path: string) => jsonResponse({}));
 mock.module("./gateway", () => ({ gatewayFetch: gatewayFetchMock }));
@@ -155,6 +160,76 @@ describe("workflow execution outputs", () => {
 
     await expect(fetchExecutionOutputs("wf-1")).rejects.toThrow(
       "Workflow outputs request failed: 404",
+    );
+  });
+});
+
+describe("recent execution list", () => {
+  test("fetches the no-filter list and preserves server-provided execution rows", async () => {
+    const executions: RecentExecution[] = [
+      {
+        execution_id: "execution-2",
+        status: "running",
+        workflow_name: "server-workflow",
+        submitted_at: 123.5,
+      },
+      { execution_id: "execution-1", status: null },
+      { execution_id: "execution-3" },
+    ];
+    gatewayFetchMock.mockImplementation(async () => jsonResponse({
+      status: "ok",
+      count: executions.length,
+      executions,
+      next_cursor: null,
+    }));
+
+    await expect(fetchRecentExecutions()).resolves.toEqual(executions);
+    expect(gatewayFetchMock).toHaveBeenCalledWith("/gw/workflows/executions");
+  });
+
+  test("returns an empty recent execution list", async () => {
+    gatewayFetchMock.mockImplementation(async () => jsonResponse({
+      status: "ok",
+      count: 0,
+      executions: [],
+    }));
+
+    await expect(fetchRecentExecutions()).resolves.toEqual([]);
+  });
+
+  test("rejects a bare array and malformed recent execution rows", async () => {
+    const invalidPayloads: unknown[] = [
+      [],
+      null,
+      {},
+      { executions: {} },
+      { executions: [null] },
+      { executions: [{}] },
+      { executions: [{ execution_id: 1, status: "running" }] },
+      { executions: [{ execution_id: "execution-1", status: 1 }] },
+    ];
+    for (const payload of invalidPayloads) {
+      gatewayFetchMock.mockImplementation(async () => jsonResponse(payload));
+
+      await expect(fetchRecentExecutions()).rejects.toThrow(
+        "Malformed workflow execution list:",
+      );
+    }
+  });
+
+  test("rejects invalid recent execution list JSON", async () => {
+    gatewayFetchMock.mockImplementation(async () => new Response("{", { status: 200 }));
+
+    await expect(fetchRecentExecutions()).rejects.toThrow(
+      "Malformed workflow execution list: invalid JSON",
+    );
+  });
+
+  test("surfaces recent execution list HTTP errors", async () => {
+    gatewayFetchMock.mockImplementation(async () => jsonResponse({ detail: "unavailable" }, 503));
+
+    await expect(fetchRecentExecutions()).rejects.toThrow(
+      "Workflow execution list request failed: 503",
     );
   });
 });

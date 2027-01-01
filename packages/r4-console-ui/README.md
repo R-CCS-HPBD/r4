@@ -41,11 +41,11 @@ derives none of its own.
 | `src/hooks.ts` | design | `useConsoleState(store, sid)` |
 | `src/transport/routes.ts`, `sse.ts` | w1-01 | SSE for ops, POST for commands (gateway and `r4 web`) |
 | `src/transport/post-message.ts` | w1-02 | The webview channel (VS Code host) |
-| `src/model/ask-card.ts`, `components/AskCard.tsx` | w1-03 | Digits, arrows + Enter, `y a n`, Tab note, Esc asks before reject |
-| `src/model/composer.ts`, `components/Composer.tsx` | w1-04 | Enter sends or queues, Up takes back, history, Esc Esc stops |
+| `src/model/ask-card.ts`, `components/AskCard.tsx` | w1-03 | Digits, arrows + Enter (no letter answers); no option is marked until the user marks one, so Enter on a fresh card answers nothing and says so (task D-25); a standing grant (always, autopilot, auto-approve) is marked, then confirmed; a note is a labelled field opened by a button, and is sent only with an answer the user marked (Tab only moves the focus, never the mark: the options are one Tab stop); Esc asks before reject, with buttons (a numbered, labelled `No` option refuses at once by its digit or a click: the label is its own confirmation; Esc is an unlabelled key, so it asks); in the note stage Enter sends from a choice as from the field; a key just after the card appeared is not an answer; the card names its keys; the focus never falls to the page when a focused button of the card goes away |
+| `src/model/composer.ts`, `components/Composer.tsx` | w1-04 | Enter sends or queues, Up takes back, history, Esc Esc stops (2 s window; the first Esc says that one more stops; with `pageEscape` an Escape on the page counts too); a Send / Queue / Run button and a line that say what Enter does with the text now (`composerIntent`); queued messages under a "Queued" heading, each with Edit and Remove; with `commands`, a text that is one `/word` is the mount's command (`command` effect) or is not sent and stays in the input (`no-command` effect), never the nearest match; the input is as high as its text, up to eight lines (`field-sizing: content` in `styles/console.css`) |
 | `src/model/sessions.ts`, `components/SessionList.tsx` | w1-05 | Needs you / Working / Recent with counts and the pending question |
-| `src/model/tasks.ts`, `components/TaskTree.tsx` | w1-06 | The core's task rows as a tree; digits answer, Enter enters |
-| `src/model/rows.ts`, `components/RowsView.tsx`, `styles/console.css` | w1-07 | Core rows in the DOM; safe links; the stylesheet |
+| `src/model/tasks.ts`, `components/TaskTree.tsx` | w1-06 | The core's task rows as a tree; Enter or a digit on a Needs you row opens the Ask's card (the tree never answers), Enter enters; Esc clears a filter (and a clear button), then leaves |
+| `src/model/rows.ts`, `components/RowsView.tsx`, `styles/console.css` | w1-07 | Core rows in the DOM; safe links; a row is a button only when the mount can act on it (`canActivate`); the stylesheet |
 | `src/model/store.ts` | w1-08 | Ops folded by the core reducer; resync on a gap |
 
 ## Transport

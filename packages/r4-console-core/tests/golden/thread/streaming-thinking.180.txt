@@ -1,6 +1,6 @@
  example · fit residuals                                                                                                                                                   1 running
  › fit the residuals
-   · context: 3 passages · skills code, residual-report · 31/125 tools
+   · context: 3 passages · skills code, residual-report
    ∴ thinking 4s  Then a linear fit per station, and a table of the parameters.
  ⠋ thinking · 4s · esc esc stop
  › Message R4…

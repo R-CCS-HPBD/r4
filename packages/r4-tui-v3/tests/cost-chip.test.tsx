@@ -39,7 +39,19 @@ test("cost chip formats the shared contract text", () => {
     price_known: false,
     context_used_tokens: 800,
     context_limit_tokens: 128000,
-  })).toBe("⚡ 800 (1% ctx) · free");
+  })).toBe("⚡ 800 (1% ctx)");
+
+  expect(formatCostChip({
+    session_id: "s1",
+    model: "local",
+    turn_tokens: 800,
+    total_tokens: 800,
+    cost_usd_turn: 0,
+    cost_usd_total: 0,
+    price_known: true,
+    context_used_tokens: 800,
+    context_limit_tokens: 128000,
+  })).toBe("⚡ 800 (1% ctx)");
 });
 
 test("cost chip appears in the chat frame when a cost state lands", async () => {

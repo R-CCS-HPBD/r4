@@ -89,7 +89,9 @@ d("shell2: a region beside the composer has the keys only while focused (plan P2
         tui.send("hello");
         const frame = await until(tui, (now) => composerRow(now).includes("› hello"));
         expect(composerRow(frame)).toMatch(/^ › hello/u);
-        expect(rowsOf(frame)[1]).toMatch(/│ Tasks\s+type to filter$/u);
+        // 2026-12-30 (rubric-27): the filter has its own row, as on a page.
+        expect(rowsOf(frame)[1]).toMatch(/│ Tasks$/u);
+        expect(rowsOf(frame)[2]).toMatch(/│ › type to filter$/u);
         expect(frame).not.toContain("Tasks / hello");
       } finally {
         await tui.kill();
@@ -175,7 +177,10 @@ d("shell2: pages beside the chat (plan P1)", () => {
           await send(tui, "/log");
           const frame = await expectScreen(tui, "session started");
           const lines = rowsOf(frame);
-          const border = cols - Math.floor(cols * (cols >= 140 ? 0.45 : 0.38));
+          // 2026-12-30 (UX review rubric-06): a page beside the chat is never
+          // under 60 columns or half the terminal (`tasks/aside.ts` `ASIDE_MIN`);
+          // at 120 it was 45, and showed less than a page at 80.
+          const border = cols - Math.max(Math.floor(cols * (cols >= 140 ? 0.45 : 0.38)), Math.min(60, Math.floor(cols / 2)));
           const reply = lines.find((line) => line.includes("FIXTURE-REPLY"));
           expect(reply).toBeDefined();
           expect(reply?.indexOf("FIXTURE-REPLY")).toBeLessThan(border);

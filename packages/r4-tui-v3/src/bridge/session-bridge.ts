@@ -15,6 +15,7 @@ import { applyOnTab } from "../tabs/registry";
 import { ulid } from "ulid";
 import type { ChatMessage, SessionRecord, SessionSyncBadge, VenueChoice } from "../types";
 import { buildListSessionsParams } from "../lib/session-filters";
+import { plainErrorCard } from "../lib/error-words";
 import {
   mapWebAccess,
   webAccessLabel,
@@ -452,7 +453,7 @@ export async function renameSession(sessionId: string, name: string): Promise<bo
     void fetchSessions();
     return true;
   } catch (err) {
-    actions.sendErrorCard({ what: "rename failed", action: "dropped", detail: err instanceof Error ? err.message : String(err) });
+    actions.sendErrorCard(plainErrorCard(err, "Renaming the session"));
     return false;
   }
 }
@@ -465,7 +466,7 @@ export async function archiveSession(sessionId: string): Promise<boolean> {
     void fetchSessions();
     return true;
   } catch (err) {
-    actions.sendErrorCard({ what: "archive failed", action: "dropped", detail: err instanceof Error ? err.message : String(err) });
+    actions.sendErrorCard(plainErrorCard(err, "Archiving the session"));
     return false;
   }
 }
@@ -478,7 +479,7 @@ export async function pinSession(sessionId: string, pinned: boolean): Promise<bo
     void fetchSessions();
     return true;
   } catch (err) {
-    actions.sendErrorCard({ what: "pin failed", action: "dropped", detail: err instanceof Error ? err.message : String(err) });
+    actions.sendErrorCard(plainErrorCard(err, pinned ? "Pinning the session" : "Unpinning the session"));
     return false;
   }
 }

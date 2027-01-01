@@ -430,7 +430,7 @@ Gap row **D-66** (new) is **Partial**. Slices, in order:
 | S5 | D-2 MCP regeneration + `platform.py` retirement | open |
 | S6 | D-6 code mode | open |
 | S7 | D-10 receipts + step-level ingest | open |
-| S8 | D-9 `workflow` step kind in the ADR-092 IR | open |
+| S8 | D-9 `workflow` step kind in the ADR-092 IR | landed 2026-12-31; on-base evidence in the dated S8 rollout note below |
 
 S0 contents: the lint test `r4/tests/test_skill_lint.py` (D-7); 31 drift
 fixes over 17 builtin skills; `hpc_job_status` accepts durable `job-<hex>`
@@ -732,6 +732,32 @@ the MCP adapter. Amendments to D-2 as written:
 *2026-11-24 (A105-S7 review fix, umrs `d7b520a4`):* the note above said the selection matches each step's `output_keys` against `path_or_ref` and the stored blob key; as committed, two kinds of key never matched. A staged step (the HPC step lane) returns physical keys under `runs/<run>/<step>/` (`step_staging.physical_prefix`, `rewrite_output_keys`), so `path_or_ref: "results/"` selected nothing; and a key returned as `s3://<bucket>/<key>` never equalled the stored blob key, which drops the bucket, so it was marked `ingest: false`. Either way an `ingest: true` output silently lost its ingest. Now `s3://<bucket>/` is cut to the stored key, and `path_or_ref` also matches the key below a staged `runs/<run>/<step>/` prefix; the selection records the stored key. Tests: `test_a_staged_steps_path_or_ref_admits_its_stored_key`, `test_uri_form_output_keys_select_the_stored_blob` (both fail on the slice's `step_ingest.py`).
 
 *2026-11-27 (slice A105-S6a, D-6 read shaping, umrs branch `a105-s6a`, not merged):* `GET /umrs/jobs` (`job_list`) takes `fields=` (projected rows in a new `items`; an unknown name is a typed 400 listing the allowed names), `cursor=` (an opaque keyset position; answers carry `next_cursor`; not combined with `offset`) and `summary=true` (`total`, `by_status`, `by_type`, `oldest`, `newest` over every matching row). Jobs are now ordered `created_at DESC, job_id DESC` (a tie-break only), so a cursor never repeats or skips a row (a 1001-job walk with ten-way `created_at` ties is a Postgres test). *Review fix (2026-11-27):* a UMRS from before S6a ignores the three inputs and answers its plain first page without a `next_cursor` key; the r4 `job_list` and `workflow_executions` tools now refuse that answer by name (`read_shaping_unsupported`) instead of passing it off as the shaped read. A new `GET /umrs/workflows/executions` (operation `workflow_executions`, `umrs/src/umrs/api/workflow_execution_reads.py`) is the HTTP twin of the ZMQ `WORKFLOW_EXECUTIONS` list (in-process registry records only) with the same shaping; each record passes `can_access_execution` before shaping. Scope never widens: the route derives the caller's scope from the verified identity; a cursor carries a position only and is bound to a key of the caller and the effective filters, so a cursor from another caller or filter set is a 400. **Correction to the decision record's lane row:** `api/workflows.py` had no HTTP executions list to extend (only the ZMQ command), so the slice adds one. The manifest gains `workflow_executions` (`safe`, `mcp-eligible`, `site`); its admin-only `user_id` owner filter is withheld from agents (`tools/umrs_agent_manifest.py`), as every agent surface treats `user_id` as an identity name. r4: `job_list` passes `cursor`/`fields`/`summary` through (its plain answer is unchanged), a new native `workflow_executions` tool (`r4/src/r4/companion/read_shaping_tools.py`, `SAFE_TOOLS`, `workflow_ops` skill), and the generated MCP server maps it to the `status` policy operation. No migration.
+
+## Rollout-status (2026-12-25, script jobs)
+
+**D-4 covers script jobs too.** UMRS (`src/umrs/api/job_plans.py`): `POST /umrs/jobs/plan` (`job_plan`) and `POST /umrs/jobs/commit` (`job_commit`) sign, check and start one `hpc_script` job; in a project with `require_plan`, `POST /umrs/jobs` refuses a script job with `jobs.plan_required`. The manifest gains both rows: `job_plan` safe and `mcp-eligible`, `job_commit` elevated and `companion-only`.
+
+r4, and where it differs from D-4 as written:
+
+- **One commit tool.** The name `job_commit` already belonged to the workflow commit, so the r4 tool serves both operations and chooses the route from what UMRS signed (`workflow_name`, or `job_type`); a plan with neither or both is refused before a request.
+- `job_plan` is SAFE (chat and plan mode). Unlike `hpc_submit` it also works off-cluster: the path is one at the site and nothing is read or copied locally. Script staging stays open.
+- The approval record (by digest) and the `auto` rule are the workflow plan's. The yes is now taken before the plan is checked, so a refused call leaves none behind.
+- The card and `r4 job plan` print the same lines (`r4/src/r4/script_plan.py`), from signed values only.
+- `r4 job commit` counts as a person's approval (`auto: false`), so it shows the signed plan, asks (or takes `--yes`), and refuses in the assistant's shell.
+- A commit whose answer was lost (the gateway stops waiting after 30 s) says that the job may have started and to commit the same plan again; only the plan id deduplicates.
+- 401, 403 and 429 answers now carry their typed code to the caller; `hpc_submit` needed it to tell `jobs.plan_required` from an unreachable UMRS.
+
+Open: a live receipt. `r4 sweep submit` starts script jobs without a plan, so a project with `require_plan` refuses it. The human CLI of `umrs-mcp` commits workflow plans only.
+
+## Rollout-status (2026-12-31, S8)
+
+**S8 landed on this base.** This corrects only the S8 `open` entries above, including the 2026-11-24 residual-work and ordering statements; their original wording remains as historical narrative.
+
+- **Schema:** `r4-contracts/src/r4_contracts/team_engine/plan.py` includes `workflow` in `TOP_KINDS`; `_workflow_problems` requires a non-empty workflow name and a parameter object and validates parameter references. The runner's `_workflow_name_version` checks the optional `@version` in the workflow reference.
+- **Deterministic runner:** `r4/src/r4/teams/plan/run.py` dispatches `workflow` to `_workflow_step`; `_run_workflow` plans and commits through the existing workflow client with the signed plan and its approval, without an agent turn.
+- **Dry-run, resume and failure evidence:** `r4/tests/test_team_plan_workflow_dry_run.py` discloses the workflow name, version, parameters and input files without a client call or agent broker; `r4/tests/test_plan_workflow_resume.py` replays a committed journal record on resume without planning or committing it again; `r4/tests/test_plan_workflow_step.py` covers deterministic plan/commit and plan/commit failures with no agent calls. All three focused suites passed on this base (6 tests).
+
+D-66 remains **Partial**. This note does not close or promote the live MCP receipt, the S7 receipt/step-level-ingest qualifications, deferred S6b code mode, or live deployment/parity acceptance; those qualifications remain as their own entries record them.
 
 ## Related
 

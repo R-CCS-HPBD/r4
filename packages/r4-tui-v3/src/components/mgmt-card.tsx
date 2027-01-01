@@ -27,19 +27,12 @@ import {
   wfResultsRows,
   wfStatusRows,
   type MgmtRow,
+  requestOpLine,
 } from "../lib/mgmt-card-format";
 import { describeWithSharing } from "../lib/workflow-sharing";
 import { umrsWorkflowStore } from "../stores/umrs-workflow";
 import type { MgmtCard } from "../types";
 import { Panel } from "../ui/Panel";
-
-/** request-op card line per approval answer (ADR-104 D-3 words; yes/no are
- * older cards' words). */
-const REQUEST_OP_STATUS: Record<string, string> = {
-  once: "gate approved (once)",
-  yes: "gate approved",
-  always: "gate approved (always this session)",
-};
 
 function CardTitle({ title, icon }: { title: string; icon: string }) {
   return (
@@ -218,8 +211,8 @@ export function MgmtCardView({ card }: { card: MgmtCard }) {
 
       <Show when={kind() === "request-op"}>
         {(() => {
-          const p = (card.payload ?? {}) as { tool?: string; decision?: string; at?: string };
-          const status = REQUEST_OP_STATUS[p.decision ?? ""] ?? "gate rejected";
+          const line = requestOpLine((card.payload ?? {}) as { tool?: string; decision?: string; subject?: string });
+          const tone = line.approved ? palette.statusOk : palette.statusErr;
           return (
             <Panel
               flexDirection="row"
@@ -230,7 +223,7 @@ export function MgmtCardView({ card }: { card: MgmtCard }) {
               overflow="hidden"
             >
               <text
-                children={t`${fg(palette.accent)("◔ ")}${fg(palette.fg)(`${status} `)}${fg(palette.fgDim)(`· ${truncate(p.tool ?? "workflow gate", chatContentWidth(18))}`)}`}
+                children={t`${fg(tone)(`${line.glyph} ${line.status} `)}${fg(palette.fgDim)(`· ${truncate(line.subject, chatContentWidth(line.status.length + 12))}`)}`}
               />
             </Panel>
           );

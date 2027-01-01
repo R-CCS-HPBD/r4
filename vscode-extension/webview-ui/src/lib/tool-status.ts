@@ -5,13 +5,15 @@
  * through to the green "Done" badge. It now reads "Stopped" with the warn
  * badge, beside "Running…" (pending), "Failed" (error) and "Done".
  */
-export type ToolCardStatus = 'pending' | 'completed' | 'error' | 'cancelled';
+export type ToolCardStatus = 'pending' | 'completed' | 'error' | 'cancelled' | 'declined';
 
 const BADGES: Record<ToolCardStatus, { label: string; badge: string }> = {
   pending: { label: 'Running…', badge: 'r4-badge-warn' },
   completed: { label: 'Done', badge: 'r4-badge-ok' },
   error: { label: 'Failed', badge: 'r4-badge-error' },
   cancelled: { label: 'Stopped', badge: 'r4-badge-warn' },
+  /** A question the user declined to answer (review 2026-12-30): not "Done". */
+  declined: { label: 'Declined', badge: 'r4-badge-warn' },
 };
 
 export function toolStatusBadge(status: string): { label: string; className: string } {
@@ -24,7 +26,7 @@ export function toolGroupCounts(statuses: string[]): { done: number; failed: num
   const count = (status: string) => statuses.filter((s) => s === status).length;
   const done = count('completed');
   const failed = count('error');
-  const stopped = count('cancelled');
+  const stopped = count('cancelled') + count('declined');
   return { done, failed, stopped, pending: statuses.length - done - failed - stopped };
 }
 

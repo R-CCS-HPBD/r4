@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import http.server
 import logging
 import os
@@ -39,7 +40,7 @@ import time
 import webbrowser
 from dataclasses import dataclass
 from typing import Callable, Optional
-from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, urlparse
 
 import httpx
 
@@ -53,6 +54,9 @@ DEFAULT_AUTH_TIMEOUT = 300
 
 # Default localhost port for the code-relay callback server
 DEFAULT_CALLBACK_PORT = 18338
+
+#: The error of an answer that another login service gave than the one asked.
+OTHER_SERVICE = "other_service"
 
 
 @dataclass
@@ -124,11 +128,23 @@ def _build_redirect_uri(gateway_url: str) -> str:
     return gateway_url.rstrip("/") + "/auth/cli-callback"
 
 
+def _names(query: str, login_service: str) -> bool:
+    """Whether an answer names ``login_service`` as its one ``iss`` (RFC 9207)."""
+    from .source_context import same_deployment
+
+    named = [value for name, value in parse_qsl(query, keep_blank_values=True) if name == "iss"]
+    try:
+        return len(named) == 1 and same_deployment(named[0], login_service)
+    except ValueError:  # no address at all
+        return False
+
+
 class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     """Receives the authorization code relayed from the gateway trampoline."""
 
     # Populated by the server before starting
     expected_state: str = ""
+    login_service: Optional[str] = None
     result: dict = {}  # noqa: RUF012
     server_ready: threading.Event  # set when result is captured
 
@@ -157,6 +173,13 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
             self.server_ready.set()
             return
 
+        if self.login_service and not _names(parsed.query, self.login_service):
+            self._respond_error("Another login service gave this answer. r4 does not use it.")
+            reason = f"The answer does not come from the login service at {self.login_service}"
+            self.result.update({"error": OTHER_SERVICE, "error_description": reason})
+            self.server_ready.set()
+            return
+
         code = params.get("code", [None])[0]
         if not code:
             self._respond_error("No authorization code received.")
@@ -168,9 +191,9 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         self._respond_success()
         self.server_ready.set()
 
-    # Suppress access logs to avoid noisy output
+    # No access log: the address of a request holds the code.
     def log_message(self, fmt: str, *args: object) -> None:
-        logger.debug(fmt, *args)
+        logger.debug("a request came to the login's local address")
 
     def _respond_success(self) -> None:
         body = (
@@ -184,11 +207,57 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
     def _respond_error(self, message: str) -> None:
-        body = f"<html><body><h2>Login failed</h2><p>{message}</p></body></html>"
+        body = f"<html><body><h2>Login failed</h2><p>{html.escape(message)}</p></body></html>"
         self.send_response(400)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(body.encode())
+
+
+def await_callback(
+    callback_port: int,
+    state: str,
+    auth_url: str,
+    timeout: int,
+    login_service: Optional[str] = None,
+) -> tuple[dict[str, str], Optional[OIDCLoginResult]]:
+    """Open ``auth_url`` in the browser and wait for its answer on localhost. A login
+    at a ``login_service`` takes a code only from an answer that names that service."""
+    server_ready, result = threading.Event(), {}
+    handler_cls = type(
+        "_H",
+        (_CallbackHandler,),
+        {
+            "expected_state": state,
+            "login_service": login_service,
+            "result": result,
+            "server_ready": server_ready,
+        },
+    )
+    try:
+        httpd = http.server.HTTPServer(("127.0.0.1", callback_port), handler_cls)
+    except OSError as e:
+        msg = f"Cannot bind localhost:{callback_port}: {e}. Set R4_OIDC_CALLBACK_PORT."
+        return {}, OIDCLoginResult(success=False, error="port_in_use", error_description=msg)
+
+    threading.Thread(target=httpd.handle_request, daemon=True).start()
+    webbrowser.open(auth_url)
+    server_ready.wait(timeout=timeout)
+    httpd.server_close()
+
+    if not server_ready.is_set():
+        return {}, OIDCLoginResult(
+            success=False,
+            error="timeout",
+            error_description="Authorization timed out. Please try again.",
+        )
+    if "error" in result:
+        return {}, OIDCLoginResult(
+            success=False,
+            error=result["error"],
+            error_description=result.get("error_description", "Unknown error"),
+        )
+    return result, None
 
 
 class OIDCAuthCodeFlow:
@@ -304,40 +373,7 @@ class OIDCAuthCodeFlow:
         timeout: int,
     ) -> tuple[dict, Optional[OIDCLoginResult]]:
         """Start localhost server, open browser, wait for code relay."""
-        server_ready, result = threading.Event(), {}
-        handler_cls = type(
-            "_H",
-            (_CallbackHandler,),
-            {
-                "expected_state": state,
-                "result": result,
-                "server_ready": server_ready,
-            },
-        )
-        try:
-            httpd = http.server.HTTPServer(("127.0.0.1", callback_port), handler_cls)
-        except OSError as e:
-            msg = f"Cannot bind localhost:{callback_port}: {e}. Set R4_OIDC_CALLBACK_PORT."
-            return {}, OIDCLoginResult(success=False, error="port_in_use", error_description=msg)
-
-        threading.Thread(target=httpd.handle_request, daemon=True).start()
-        webbrowser.open(auth_url)
-        server_ready.wait(timeout=timeout)
-        httpd.server_close()
-
-        if not server_ready.is_set():
-            return {}, OIDCLoginResult(
-                success=False,
-                error="timeout",
-                error_description="Authorization timed out. Please try again.",
-            )
-        if "error" in result:
-            return {}, OIDCLoginResult(
-                success=False,
-                error=result["error"],
-                error_description=result.get("error_description", "Unknown error"),
-            )
-        return result, None
+        return await_callback(callback_port, state, auth_url, timeout)
 
     @staticmethod
     def _token_from_response(data: dict) -> TokenInfo:

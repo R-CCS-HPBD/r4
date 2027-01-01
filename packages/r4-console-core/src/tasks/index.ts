@@ -10,20 +10,30 @@
 
 export type * from "./sources";
 export {
+  type PlanCounts,
   type TaskUpsert,
+  PLAN_AGENT_PREFIX,
+  PLAN_STEP_PREFIX,
+  projectRecord,
   agentsBySession,
   changedUpserts,
+  plainStatus,
+  planCounts,
   projectAgent,
   projectJob,
   projectLoop,
+  projectPlanRun,
   projectTasks,
   projectTeam,
   projectTeamRun,
   projectWorkflow,
+  isPartial,
   taskEnded,
   taskIds,
   taskUpsertOps,
+  tokensLabel,
 } from "./project";
+export { LIVE_LINE_MAX, PLAN_AGENTS_MAX, foldTeamEvent, isPlanEvent, liveLine } from "./live";
 export {
   type TaskNode,
   type TreeOptions,
@@ -33,6 +43,7 @@ export {
   askOwners,
   flattenNodes,
   nodePath,
+  needsUser,
   planTaskId,
   taskTree,
 } from "./tree";
@@ -42,6 +53,7 @@ export {
   askQueue,
   attention,
   attentionLabel,
+  gatedRuns,
   headerAttention,
   nextAsk,
   oldestAsk,
@@ -49,6 +61,8 @@ export {
 } from "./attention";
 export {
   type AskRowRef,
+  type GateRowRef,
+  type NeedsRowRef,
   type SectionId,
   type SectionOptions,
   type TaskRowRef,
@@ -82,4 +96,4 @@ export {
   taskRowText,
 } from "./row";
 export { type TaskListOptions, emptyTasksLine, renderTaskLines, sectionLines } from "./render";
-export { type Phase, type Verb, type VerbId, type VerbTask, VERB_IDS, taskVerbIds, taskVerbs, verbLine, verbPhase } from "./verbs";
+export { type Phase, type Verb, type VerbId, type VerbTask, GATE_ACTIVITY, VERB_IDS, gateActivity, runAtGate, runGateStep, taskVerbIds, taskVerbs, verbLine, verbPhase } from "./verbs";

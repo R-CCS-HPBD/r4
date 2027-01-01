@@ -42,7 +42,7 @@ export function AgentActivityStrip() {
   const visible = () => active().slice(0, 3);
 
   const idleHint = () =>
-    workspace.activityOpen ? "F9 close Activity" : "No active agents · F9 Activity";
+    workspace.activityOpen ? "F9 close Activity log" : "No active agents · F9 Activity log";
 
   return (
     <box

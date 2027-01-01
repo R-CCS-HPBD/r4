@@ -8,6 +8,7 @@
 
 import { type Row, safeText, truncateSpans } from "../../../../r4-console-core/src/render/index";
 import { KEY, escKey } from "../keys-vocab";
+import { TOAST_MS } from "../state/nav";
 import type { DocEffect, DocLine, DocState } from "./types";
 
 export function initialDoc(): DocState {
@@ -39,6 +40,19 @@ export function applyDocKey(state: DocState, chord: string, total: number, room:
   return scroll === state.scroll ? { state } : { state: { scroll } };
 }
 
+/** What a letter typed on a read-only document gets: the keys that work. */
+export const DOC_KEYS_HINT = "this page scrolls with ↑↓ PgUp PgDn · esc closes";
+
+/** How long the hint is on screen (`state/nav.ts` `TOAST_MS`): a letter
+ * typed after that gets it again. */
+export const DOC_HINT_MS = TOAST_MS;
+
+/** `chord` is a key that types one character (`j`, `G`, `?`, a blank): on
+ * a document it moves nothing. */
+export function typesOnDoc(chord: string): boolean {
+  return chord === "space" || [...chord].length === 1;
+}
+
 function cleanLine(line: DocLine, width: number): Row {
   const spans = line.map((one) => ({ ...one, text: safeText(one.text) }));
   return { region: "thread", spans: truncateSpans(spans, width) };
@@ -55,10 +69,14 @@ export function docRows(lines: readonly DocLine[], state: DocState, width: numbe
 }
 
 /** The keys a document page names in the footer (`keys-vocab.ts`): `esc`
- * is `back` when a page is under this one, and F5 is `retry` after a read
- * that failed. */
-export function docFooterKeys(context: { depth?: number; failed?: boolean } = {}): string[] {
-  return [KEY.scroll, context.failed ? KEY.retry : KEY.reload, escKey({ depth: context.depth })];
+ * is `back` when a page is under this one and `clear` over a typed filter
+ * (`/log`), and F5 is `retry` after a read that failed. A page with verbs
+ * names `. actions` in F5's place (2026-12-24; F5 still asks again: a
+ * footer has three keys, as on a picker row with actions). */
+export function docFooterKeys(context: { depth?: number; failed?: boolean; filter?: string; actions?: boolean } = {}): string[] {
+  const esc = escKey({ depth: context.depth, filter: context.filter });
+  if (context.actions === true && !context.failed) return [KEY.scroll, KEY.actions, esc];
+  return [KEY.scroll, context.failed ? KEY.retry : KEY.reload, esc];
 }
 
 /** The first line shown for `state` (the scroll clamped to the end). */

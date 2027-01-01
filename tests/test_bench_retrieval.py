@@ -1620,8 +1620,14 @@ def test_without_a_reader_the_stack_reads_with_its_own_model():
     assert run.verdict_reader(stack, "m") == (stack.client, "m")
 
 
-def _r4_dir(path: Path, gateway: str, key: str | None = None) -> Path:
-    profile = {"gateway_url": gateway, **({"api_key": key} if key else {})}
+def _r4_dir(
+    path: Path, gateway: str, key: str | None = None, model_routes: dict[str, str] | None = None
+) -> Path:
+    profile = {
+        "gateway_url": gateway,
+        **({"api_key": key} if key else {}),
+        **({"model_routes": model_routes} if model_routes else {}),
+    }
     (path / "r4").mkdir(parents=True)
     (path / "r4" / "config.json").write_text(json.dumps({"profiles": {"default": profile}}))
     return path
@@ -1712,7 +1718,9 @@ def test_the_verdict_goes_to_the_reader_gateway_with_the_reader_key(
 
     gateway = _ChatGateway()
     monkeypatch.setattr(HTTPCore, "_client", lambda _self, _timeout=None: gateway)
-    reader_dir = _r4_dir(tmp_path / "rikyu", READER_GW, "sk-reader")
+    reader_dir = _r4_dir(
+        tmp_path / "rikyu", READER_GW, "sk-reader", model_routes={"glm-5.3": "platform"}
+    )
     reader = backends.ReaderClient(reader_dir, "glm-5.3", stack_gateway=STACK_GW)
     stack, rag, own = _large_stack(reader)
     row = run._claim_row(stack, arms.ARMS["retrieve:large"], _CLAIM, do_infer=True, opts=_OPTS)

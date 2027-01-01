@@ -9,8 +9,9 @@ Runs a small probe INSIDE the real backend with the policy about to be used:
   namespace; macOS: a loopback connect to a closed port is denied by the
   profile instead of refused by the kernel, which also holds offline).
 
-Results are cached per process by backend name, executable (when exposed),
-and policy digest. Backends without an executable retain the name-based key.
+Results are cached per process by backend name, executable path and current
+filesystem identity (when exposed), and policy digest. Backends without an
+executable retain the name-based key.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .backends import exc_reason, extra_write_roots
+from .backends import exc_reason, executable_cache_key, extra_write_roots
 from .policy import SandboxPolicy, scrub_env, within
 from .setting import SANDBOXED_ENV
 
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from .backends import Backend
     from .context import SandboxContext
 
-_CACHE: dict[tuple[str, ...], tuple[bool, str]] = {}
+_CACHE: dict[tuple[object, ...], tuple[bool, str]] = {}
 _EXPECTED_PROBE_RESULTS = (("write", "blocked"), ("read", "blocked"), ("net", "isolated"))
 _TIMEOUT = 30
 
@@ -72,7 +73,7 @@ print(json.dumps(res))
 
 
 def clear_cache() -> None:
-    """Forget cached results (tests; a backend that changed under a long process)."""
+    """Forget cached results (tests and an explicit reset)."""
     _CACHE.clear()
 
 
@@ -207,7 +208,7 @@ def self_test_backend(backend: Backend, policy: SandboxPolicy) -> tuple[bool, st
     key = (
         (backend.name, policy.digest())
         if executable is None
-        else (backend.name, executable, policy.digest())
+        else (backend.name, executable_cache_key(executable), policy.digest())
     )
     hit = _CACHE.get(key)
     if hit is not None:

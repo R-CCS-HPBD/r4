@@ -33,6 +33,8 @@ import threading
 import time
 from typing import Any, Callable
 
+from ..cancel_state import NOT_THE_END, cancel_sentence, cancel_state_of, cancel_unconfirmed
+
 logger = logging.getLogger(__name__)
 
 # Tools whose results name durable jobs or workflow runs.
@@ -96,9 +98,34 @@ def event_ids(event: dict[str, Any]) -> set[str]:
     return {str(detail[k]) for k in ("job_id", "execution_id") if detail.get(k)}
 
 
+def cancel_pending(event: dict[str, Any]) -> bool:
+    """A ``job.cancelled`` event whose cancel the scheduler has not confirmed
+    (ADR-139 D-5): the work may still run, so it is not the job's end."""
+    return cancel_unconfirmed(cancel_state_of(_detail(event)))
+
+
+def _cancel_words(event: dict[str, Any]) -> str:
+    return f"{cancel_sentence(cancel_state_of(_detail(event)))} {NOT_THE_END}"
+
+
+def _shown_detail(event: dict[str, Any]) -> dict[str, Any]:
+    """The detail a note shows. The event of an unconfirmed cancel still says
+    ``status: cancelled``; the note names the cancel state there instead, so
+    the model does not read a request as the end."""
+    detail = _detail(event)
+    if not cancel_pending(event):
+        return detail
+    return {**detail, "status": detail["cancel_state"]}
+
+
+def _summary(event: dict[str, Any]) -> str:
+    title = str(event.get("title") or event.get("kind") or "")[:300]
+    return f"{title}. {_cancel_words(event)}" if cancel_pending(event) else title
+
+
 def render_note(event: dict[str, Any]) -> str:
     """One bounded ``<job-notification>`` block."""
-    detail = _detail(event)
+    detail = _shown_detail(event)
     lines = ["<job-notification>"]
     for tag, key in (
         ("job-id", "job_id"),
@@ -109,8 +136,7 @@ def render_note(event: dict[str, Any]) -> str:
     ):
         if detail.get(key):
             lines.append(f"  <{tag}>{str(detail[key])[:200]}</{tag}>")
-    summary = str(event.get("title") or event.get("kind") or "")[:300]
-    lines.append(f"  <summary>{summary}</summary>")
+    lines.append(f"  <summary>{_summary(event)}</summary>")
     lines.append("</job-notification>")
     return "\n".join(lines) + "\n" + NOTE_FOOTER
 
@@ -434,11 +460,25 @@ def job_watch_for(client: Any) -> JobWatch | None:
     return watch
 
 
+def _found_result(found: list[dict[str, Any]]) -> dict[str, Any]:
+    """What ``job_wait_any`` answers for the events it found. An unconfirmed
+    cancel is named as such, never as an end (ADR-139 D-5)."""
+    pending = [e for e in found if cancel_pending(e)]
+    if not pending:
+        return {"status": "ended", "events": found}
+    notes = [f"{', '.join(sorted(event_ids(e)))}: {_cancel_words(e)}" for e in pending]
+    return {
+        "status": "ended" if len(pending) < len(found) else "cancel_pending",
+        "events": found,
+        "message": " ".join(notes),
+    }
+
+
 def _wait_tool_result(
     watch: JobWatch, found: list[dict[str, Any]], handles: set[str], timeout: float
 ) -> str:
     if found:
-        return json.dumps({"status": "ended", "events": found}, default=str)
+        return json.dumps(_found_result(found), default=str)
     if watch._cancelled():
         return json.dumps({"status": "cancelled", "message": "the turn was cancelled"})
     if not watch.available():

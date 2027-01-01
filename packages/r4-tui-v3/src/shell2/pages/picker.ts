@@ -19,6 +19,8 @@
  * ## Selection (`selectedItem`)
  *
  * `selectedItem(state, rows)` is the row whose id is `state.selectedId`,
+ * else the row whose title is the whole filter (2026-12-25: `mode` in
+ * Settings picked `Model`), else the first row that is not a `lead` row,
  * else the first row, else `undefined` (no rows).
  *
  * ## Keys (`applyPickerKey(state, chord, items)`)
@@ -120,9 +122,24 @@ export function pickerRows(items: readonly PickerItem[], filter: string): Picker
   return items.filter((item) => pickerMatches(item, filter));
 }
 
-/** The selected row of `rows` (already filtered), or undefined. */
+/** The selected row of `rows` (already filtered), or undefined. With none
+ * selected it is the first of the page's things: a `lead` row only when
+ * there is nothing else. */
 export function selectedItem(state: PickerState, rows: readonly PickerItem[]): PickerItem | undefined {
-  return rows.find((row) => row.id === state.selectedId) ?? rows[0];
+  const picked = rows.find((row) => row.id === state.selectedId);
+  if (picked !== undefined) return picked;
+  const whole = state.filter.trim().toLowerCase();
+  return rows.find((row) => row.title.trim().toLowerCase() === whole) ?? rows.find((row) => row.lead !== true) ?? rows[0];
+}
+
+/** `state` after the page's rows were read again: when the row it was on is
+ * gone (a stopped endpoint), the row now in its place, not the first one of
+ * the page (2026-12-25). */
+export function keepPlace(state: PickerState, before: readonly PickerItem[], after: readonly PickerItem[]): PickerState {
+  const at = pickerRows(before, state.filter).findIndex((row) => row.id === state.selectedId);
+  const rows = pickerRows(after, state.filter);
+  if (at < 0 || rows.length === 0 || rows.some((row) => row.id === state.selectedId)) return state;
+  return { ...state, selectedId: rows[Math.min(at, rows.length - 1)]?.id ?? "" };
 }
 
 /** One key. See "Keys" above. */

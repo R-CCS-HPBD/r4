@@ -1,0 +1,50 @@
+/* The light scheme of the web app (UX review 2026-12-30, web-next-rubric-35).
+   The app follows the system: `prefers-color-scheme: light` replaces the
+   colour tokens of packages/r4-design/tokens.css (one dark palette) with
+   the values below; every page of the app takes its colours from these
+   tokens, so no page mixes the two schemes. Text colours are at least
+   4.5:1 on the three surfaces, and white on the accent is too (checked in
+   tests/theme.test.ts).
+
+   These values belong in packages/r4-design/tokens.json, so that every
+   host of the tokens shares them; they are here until that package has a
+   light palette. Imported after tokens.css (main.tsx). No inline style
+   anywhere (strict CSP): the scheme is chosen by this media query alone
+   (app.css sets `color-scheme` and the fill of a primary button with it). */
+
+@media (prefers-color-scheme: light) {
+  :root {
+    /* Accent */
+    --r4-accent: #5847d6;
+    --r4-accent-hover: #4a3ac0;
+    --r4-accent-secondary: #0b6475;
+    --r4-accent-tertiary: #a61e69;
+
+    /* Semantic */
+    --r4-success: #136c45;
+    --r4-warning: #7d5200;
+    --r4-error: #b3261e;
+    --r4-info: #0b5c9e;
+
+    /* Surface */
+    --r4-surface-base: #f7f7fb;
+    --r4-surface-raised: #ffffff;
+    --r4-surface-overlay: #ececf5;
+    --r4-surface-border: #b9b7cf;
+
+    /* Text */
+    --r4-text-primary: #1b1a2b;
+    --r4-text-secondary: #4c4a68;
+    --r4-text-muted: #5d5b7a;
+    --r4-text-on-accent: #ffffff;
+
+    /* Gradients */
+    --r4-gradient-aurora-soft: linear-gradient(135deg, rgba(88,71,214,0.12) 0%, rgba(11,100,117,0.12) 100%);
+
+    /* Shadow */
+    --r4-shadow-sm: 0 1px 2px rgba(27,26,43,0.12);
+    --r4-shadow-md: 0 4px 12px rgba(27,26,43,0.16);
+    --r4-shadow-glow: 0 0 12px rgba(88,71,214,0.3);
+    --r4-shadow-glow-cyan: 0 0 12px rgba(11,100,117,0.25);
+  }
+}

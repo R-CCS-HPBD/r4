@@ -164,6 +164,14 @@ class TestLocalRuntime:
         with pytest.raises(LookupError):
             LocalRuntime(tmp_path / "rt.db").get_loop("local-nope")
 
+    def test_catalog_pin_is_retained_in_metadata(self, tmp_path):
+        from dataclasses import replace
+
+        runtime = LocalRuntime(tmp_path / "rt.db")
+        state = runtime.start_loop(replace(SPEC, catalog="sc-v1@0.2.0"))
+        assert state.metadata["catalog"] == "sc-v1@0.2.0"
+        assert runtime.get_loop(state.loop_id).metadata["catalog"] == "sc-v1@0.2.0"
+
 
 class TestUmrsRuntime:
     def _client(self):
@@ -207,6 +215,16 @@ class TestUmrsRuntime:
         runtime.stop_loop("loop-1")
         client.stop_loop.assert_called_once_with("loop-1")
 
+    def test_list_iterations_matches_local_newest_first(self):
+        client = self._client()
+        client.list_loop_iterations.return_value = [
+            {"iteration_id": f"it-{number}", "loop_id": "loop-1", "iteration_number": number}
+            for number in (1, 2, 3)
+        ]
+        runtime = UmrsRuntime(client)
+        iterations = runtime.list_iterations("loop-1")
+        assert [iteration.iteration_number for iteration in iterations] == [3, 2, 1]
+
     def test_rejects_inprocess_executor(self):
         runtime = UmrsRuntime(self._client())
         with pytest.raises(ValueError, match="executor"):
@@ -242,6 +260,14 @@ class TestUmrsRuntime:
         assert "max_tracks" not in client.start_loop.call_args.kwargs
         runtime.start_loop(replace(SPEC, max_tracks=2))
         assert client.start_loop.call_args.kwargs["max_tracks"] == 2
+
+    def test_start_loop_forwards_catalog_pin(self):
+        from dataclasses import replace
+
+        client = self._client()
+        runtime = UmrsRuntime(client)
+        runtime.start_loop(replace(SPEC, catalog="sc-v1@0.2.0"))
+        assert client.start_loop.call_args.kwargs["catalog"] == "sc-v1@0.2.0"
 
     def test_approval_inbox_maps_to_client(self):
         client = self._client()

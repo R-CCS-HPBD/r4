@@ -14,10 +14,10 @@
 
 import { type JSX, Show } from "solid-js";
 import type { Row } from "../../../r4-console-core/src/render/index";
-import { palette } from "../themes";
 import { PANE_PROMPT, type Screen } from "./state/screen";
 import type { SideMode } from "./tasks/types";
 import { RowsView } from "./thread/row-view";
+import { themed } from "./thread/styles";
 
 interface Sized {
   height: number;
@@ -72,7 +72,7 @@ export function ShellLayout(props: ShellLayoutProps) {
     if (direction !== "") to(direction);
   };
   return (
-    <box flexDirection="column" width={props.width} height={props.height} backgroundColor={palette.bg}>
+    <box flexDirection="column" width={props.width} height={props.height} backgroundColor={themed("bg")}>
       <RowsView rows={props.screen.header} />
       <box flexDirection="row" flexGrow={1} flexShrink={1} width="100%">
         <box

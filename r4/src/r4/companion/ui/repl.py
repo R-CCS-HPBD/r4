@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from rich.markdown import Markdown
 from rich.panel import Panel
 
+from r4.companion.session_effort import restore
 from r4.ui_theme import make_console, rotating_status
 
 if TYPE_CHECKING:
@@ -125,6 +126,8 @@ def open_cli_session(
         raise ValueError(f"unknown skill: {skill}")
     if system:
         session.metadata["system_prompt_override"] = system
+    if notice := restore(session):  # the session's /effort (ADR-129)
+        logger.warning("%s", notice)
     return session
 
 

@@ -1134,3 +1134,13 @@ def test_exported_client_tests_read_no_unpublished_document() -> None:
     exported = [p for p in suites if not export.is_excluded(str(p.relative_to(ROOT)), rules)]
     found = [str(p.relative_to(ROOT)) for p in exported if _reads_unpublished_doc(p, rules)]
     assert found == [], "add these to scripts/public_export/exclude.txt"
+
+
+def test_exported_standalone_packaging_tests_read_no_unpublished_file() -> None:
+    """2026-12-24: a comparison with the Ansible role could only fail in the public checkout."""
+    rules = export.load_list(CONFIG / "exclude.txt")
+    name = "tests/test_standalone_workspace_packaging.py"
+    assert not export.is_excluded(name, rules)
+    source = (ROOT / name).read_text(encoding="utf-8")
+    paths = {_path_text(node) for node in ast.walk(ast.parse(source))}
+    assert [path for path in sorted(paths) if path and export.is_excluded(path, rules)] == []

@@ -24,7 +24,10 @@ import { statusForStep } from "../lib/workflow-graph-projection";
 import { runDefinitionKey, runLabelWithDigest, type VersionedRun } from "../lib/workflow-versions";
 import { endpointLine, stepBadge, type ServingView } from "../lib/workflow-serving";
 import { fitCells, servingAscii, servingHeader, servingNotice, shownServing } from "../lib/workflow-serving-tui";
+import { confirmText, pendingConfirmOf } from "../lib/confirm-action";
+import { wrapText } from "../lib/text";
 import { Floating } from "../ui/Floating";
+import type { WorkflowChunk } from "../bridge/rpc-types.gen";
 
 interface StepRow {
   name: string;
@@ -37,6 +40,8 @@ interface StepRow {
    * serving block does not name the step. */
   serve?: string;
 }
+
+const MAX_CHUNK_ROWS = 8;
 
 function _asRecord(v: unknown): Record<string, unknown> | undefined {
   return v && typeof v === "object" ? (v as Record<string, unknown>) : undefined;
@@ -142,6 +147,16 @@ function StepLine(props: { row: StepRow }) {
   );
 }
 
+function ChunkLine(props: { chunk: WorkflowChunk }) {
+  return (
+    <box height={1} overflow="hidden">
+      <text fg={palette.fg}>
+        {`  #${props.chunk.index} · ${props.chunk.execution_id} · ${props.chunk.status} · ${props.chunk.items} item(s)`}
+      </text>
+    </box>
+  );
+}
+
 export function WorkflowExecOverlay() {
   const dims = useTerminalDims();
   const execId = () => workspace.execDetailId;
@@ -167,6 +182,11 @@ export function WorkflowExecOverlay() {
   const rows = createMemo(() =>
     withServe(recordRows(), serving(), ascii, definitionSteps()?.map((step) => step.name)),
   );
+  const execution = createMemo(() => {
+    const id = execId();
+    return id ? umrsWorkflowStore.activeExecutions[id] : undefined;
+  });
+  const chunks = createMemo(() => execution()?.chunks ?? []);
   const innerWidth = () => Math.max(30, Math.floor(dims().width * 0.72) - 4);
   const servingText = createMemo(() => servingLines(serving(), innerWidth(), ascii));
   const cost = createMemo(() => costSummary(rows()));
@@ -177,6 +197,13 @@ export function WorkflowExecOverlay() {
     buildExecDag({ rows: recordRows(), definitionSteps: definitionSteps(), width: innerWidth(), serving: serving() }),
   );
 
+
+  /** The pending "Cancel workflow run …?" of this overlay (D5), wrapped:
+   * `x` asks here, as `c` does in the run list. */
+  const confirmRows = createMemo(() => {
+    const pending = pendingConfirmOf("overlay:exec");
+    return pending ? wrapText(confirmText(pending), innerWidth(), 4) : [];
+  });
 
   const header = createMemo(() => {
     const e = exec();
@@ -202,7 +229,17 @@ export function WorkflowExecOverlay() {
         padding={2}
       >
         <text fg={palette.accent}>workflow execution — Esc closes · T traces · x cancel</text>
-        <box height={1} marginTop={1} />
+        <Show when={confirmRows().length > 0} fallback={<box height={1} marginTop={1} />}>
+          <box flexDirection="column" flexShrink={0} marginTop={1}>
+            <For each={confirmRows()}>
+              {(row) => (
+                <box height={1} overflow="hidden">
+                  <text fg={palette.accent}>{row}</text>
+                </box>
+              )}
+            </For>
+          </box>
+        </Show>
         <Show when={header()} fallback={<text fg={palette.fgDim}>loading execution…</text>}>
           <box height={1} overflow="hidden">
             <text fg={palette.fg}>{header()!.title}</text>
@@ -239,6 +276,19 @@ export function WorkflowExecOverlay() {
                 </box>
               )}
             </For>
+          </Show>
+          <Show when={chunks().length > 0}>
+            <box height={1} marginTop={1}>
+              <text fg={palette.accent2}>chunks (child runs)</text>
+            </box>
+            <For each={chunks().slice(0, MAX_CHUNK_ROWS)}>
+              {(chunk) => <ChunkLine chunk={chunk} />}
+            </For>
+            <Show when={chunks().length > MAX_CHUNK_ROWS}>
+              <text fg={palette.fgDim}>
+                {`  … ${chunks().length - MAX_CHUNK_ROWS} more chunk(s)`}
+              </text>
+            </Show>
           </Show>
           <box height={1} marginTop={1}>
             <text fg={palette.accent2}>steps</text>

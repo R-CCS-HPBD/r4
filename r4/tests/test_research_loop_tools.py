@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -26,8 +27,18 @@ def _client_with_loops():
     client.list_loops = MagicMock(
         return_value={
             "loops": [
-                {"loop_id": "loop-9", "status": "running", "current_iteration": 0},
-                {"loop_id": "loop-7", "status": "completed", "current_iteration": 10},
+                {
+                    "loop_id": "loop-9",
+                    "project_id": "proj-1",
+                    "status": "running",
+                    "current_iteration": 0,
+                },
+                {
+                    "loop_id": "loop-7",
+                    "project_id": "proj-1",
+                    "status": "completed",
+                    "current_iteration": 10,
+                },
             ]
         }
     )
@@ -97,6 +108,7 @@ def test_registry_exposes_research_loop_crud():
         "research_loop_start",
         "research_loop_list",
         "research_loop_status",
+        "research_loop_publication",
         "research_loop_stop",
         "research_loop_approvals",
         "research_loop_decide",
@@ -157,6 +169,25 @@ def test_list_loops_marks_active_count_and_handoff():
     assert len(payload["loops"]) == 2
 
 
+def test_list_loops_scopes_to_requested_project():
+    client = _client_with_loops()
+    client.list_loops.return_value["loops"].append(
+        {
+            "loop_id": "loop-other",
+            "project_id": "proj-2",
+            "status": "running",
+            "current_iteration": 1,
+        }
+    )
+    tools = {t["name"]: t for t in build_research_loop_tools(client)}
+
+    payload = json.loads(tools["research_loop_list"]["execute"](project_id="proj-1"))
+
+    client.list_loops.assert_called_once_with()
+    assert [loop["loop_id"] for loop in payload["loops"]] == ["loop-9", "loop-7"]
+    assert payload["active_count"] == 1
+
+
 def test_status_includes_recent_iterations():
     tool = _tool_map()["research_loop_status"]
     payload = json.loads(tool["execute"](loop_id="loop-9"))
@@ -173,6 +204,118 @@ def test_approvals_tool_lists_durable_inbox_and_hands_off_to_human():
     assert payload["pending"][0]["id"] == "appr-1"
     assert payload["runtime"] == "umrs"
     assert "research_loop_decide" in payload["next"]
+
+
+def test_research_loop_publication_returns_stored_round(monkeypatch):
+    from r4.companion.tools import get_builtin_tools
+
+    stored = {
+        "id": "pub-round-2",
+        "project_id": "proj-1",
+        "title": "Stored round two",
+        "status": "draft",
+        "body_md": "# Round two\n\nA claim linked to its evidence.\n",
+        "content_uri": "r4-artifacts://proj-1/publications/pub-round-2.md",
+        "claims": [{"id": "claim-1", "evidence": [{"id": "evidence-1"}]}],
+    }
+    iterations = [
+        SimpleNamespace(
+            iteration_number=1,
+            summary={"publication": {"id": "pub-round-1"}},
+        ),
+        SimpleNamespace(iteration_number=2, summary={"publication": stored}),
+    ]
+    runtime = SimpleNamespace(list_iterations=MagicMock(return_value=iterations))
+    monkeypatch.setattr(
+        "r4.companion.research_loop_tools._runtime_for", lambda _client, _project_id: runtime
+    )
+
+    tools = {tool["name"]: tool for tool in get_builtin_tools(_client_with_loops())}
+
+    assert {
+        "research_loop_list",
+        "research_loop_status",
+        "research_loop_publication",
+    } <= tools.keys()
+    assert PermissionManager(PermissionMode.AUTO_SAFE).is_safe("research_loop_publication") is True
+    result = json.loads(
+        tools["research_loop_publication"]["execute"](loop_id="loop-9", iteration=2)
+    )
+
+    assert result == {
+        "type": "research_loop_publication",
+        "project_id": "proj-1",
+        "loop_id": "loop-9",
+        "iteration": 2,
+        "publication": stored,
+        "body_md": stored["body_md"],
+        "content_uri": stored["content_uri"],
+    }
+    runtime.list_iterations.assert_called_once_with("loop-9", limit=sys.maxsize)
+
+
+def test_research_loop_publication_renders_record_without_stored_body(monkeypatch):
+    publication = {
+        "id": "pub-round-1",
+        "title": "A stored round",
+        "abstract": "An abstract",
+        "claims": [],
+        "provenance": {"nodes": []},
+        "content_uri": "r4-artifacts://proj-1/publications/pub-round-1.md",
+    }
+    runtime = SimpleNamespace(
+        list_iterations=MagicMock(
+            return_value=[SimpleNamespace(iteration_number=1, summary={"publication": publication})]
+        )
+    )
+    monkeypatch.setattr(
+        "r4.companion.research_loop_tools._runtime_for", lambda _client, _project_id: runtime
+    )
+    tool = {item["name"]: item for item in build_research_loop_tools(_client_with_loops())}[
+        "research_loop_publication"
+    ]
+
+    result = json.loads(tool["execute"](loop_id="loop-9", iteration=1))
+
+    assert result["body_md"] == (
+        "# A stored round\n\n## Abstract\n\nAn abstract\n\n## Claims\n\n## Provenance\n\n"
+    )
+    assert result["content_uri"] == publication["content_uri"]
+
+
+def test_research_loop_publication_errors_never_export_or_upload(monkeypatch):
+    client = _client_with_loops()
+    forbidden = MagicMock(side_effect=AssertionError("publication write path called"))
+    client.upload_file_bytes = forbidden
+    client.artifacts = SimpleNamespace(register=forbidden)
+    monkeypatch.setattr("r4.research_loop.publish.build_publication", forbidden)
+    monkeypatch.setattr("r4.research_loop.publish.store_publication_body", forbidden)
+    monkeypatch.setattr("r4.research_loop.publish.store_publication_record", forbidden)
+    monkeypatch.setattr("r4.research_loop.round_publication.build_round_publication", forbidden)
+    runtime = SimpleNamespace(
+        list_iterations=MagicMock(
+            return_value=[SimpleNamespace(iteration_number=2, summary={"publication": None})]
+        )
+    )
+    monkeypatch.setattr(
+        "r4.companion.research_loop_tools._runtime_for", lambda _client, _project_id: runtime
+    )
+    tools = {tool["name"]: tool for tool in build_research_loop_tools(client)}
+
+    missing = json.loads(
+        tools["research_loop_publication"]["execute"](loop_id="loop-9", iteration=99)
+    )
+    unpublished = json.loads(
+        tools["research_loop_publication"]["execute"](loop_id="loop-9", iteration=2)
+    )
+
+    assert missing["type"] == "research_loop_error"
+    assert missing["code"] == "iteration_not_found"
+    assert missing["details"] == {"loop_id": "loop-9", "iteration": 99}
+    assert unpublished["type"] == "research_loop_error"
+    assert unpublished["code"] == "publication_unpublished"
+    assert unpublished["details"] == {"loop_id": "loop-9", "iteration": 2}
+    assert forbidden.call_count == 0
 
 
 def test_decide_tool_records_decision_and_rejects_bad_vocabulary():

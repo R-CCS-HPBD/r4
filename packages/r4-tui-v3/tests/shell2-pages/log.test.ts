@@ -1,13 +1,29 @@
 /** `/log`: the event log as a document (task ux-s6a-08, src/shell2/pages/log.ts). */
 
 import { describe, expect, it } from "bun:test";
-import { clockOf, isFailure, logLine, logLines, parseEventLog } from "../../src/shell2/pages/log";
+import {
+  LOG_LIMIT,
+  LOG_LIMIT_MAX,
+  clockOf,
+  filterEvents,
+  isFailure,
+  logFilterKey,
+  logLine,
+  logLines,
+  noticeLines,
+  noticeSeverity,
+  olderLimit,
+  olderRow,
+  parseEventLog,
+} from "../../src/shell2/pages/log";
 import type { LogEvent } from "../../src/shell2/pages/types";
 
 
 function event(over: Partial<LogEvent> = {}): LogEvent {
   return { id: 1, at: "2026-11-27T12:00:03.120Z", type: "", message: "", tool: "", toolStatus: "", durationMs: null, ...over };
 }
+
+const T = Date.UTC(2026, 10, 27, 12, 0, 0);
 
 const lineText = (line: readonly { text: string }[]): string => line.map((one) => one.text).join("");
 
@@ -23,10 +39,13 @@ describe("parseEventLog", () => {
         null,
       ],
     };
+    // 2026-12-24 (IC-29): the agent, the task and the progress are kept; "" / null when the event names none.
     expect(parseEventLog(reply)).toEqual([
-      { id: 7, at: "2026-11-27T12:00:03Z", type: "tool_call", message: "", tool: "read_file", toolStatus: "ok", durationMs: 940 },
-      { id: 1, at: "", type: "notice", message: "resumed from checkpoint 3", tool: "", toolStatus: "", durationMs: null },
+      { id: 7, at: "2026-11-27T12:00:03Z", type: "tool_call", message: "", tool: "read_file", toolStatus: "ok", durationMs: 940, agent: "", task: "", progress: null },
+      { id: 1, at: "", type: "notice", message: "resumed from checkpoint 3", tool: "", toolStatus: "", durationMs: null, agent: "", task: "", progress: null },
     ]);
+    const [owned] = parseEventLog({ events: [{ event_type: "task_progress", message: "fit", agent_id: "fx-agent-a", task_id: "fx-task-7", progress_pct: 40 }] });
+    expect(owned).toMatchObject({ agent: "fx-agent-a", task: "fx-task-7", progress: 40 });
   });
 
   it("wrong shapes give no events", () => {
@@ -126,5 +145,69 @@ describe("logLines", () => {
     expect(logLines([], "") as unknown).toEqual([[{ text: " " }, { text: "· ", style: "dim" }, { text: "no events yet", style: "dim" }]]);
     expect(logLines([], "   ").map(lineText)).toEqual([" · no events yet"]);
     expect(logLines(events, " zzz ").map(lineText)).toEqual([' · no event matches "zzz"']);
+  });
+});
+
+describe("the next-shell parity wave (2026-12-24; IC-29, IC-30, C-8, slash A31)", () => {
+  const events = [
+    event({ id: 1, type: "session_start", message: "session started" }),
+    event({ id: 2, type: "tool_call", tool: "file_read", toolStatus: "ok", durationMs: 1200, agent: "fx-agent-a" }),
+    event({ id: 3, type: "tool_error", tool: "shell_run", toolStatus: "error", message: "no such file", agent: "fx-agent-b", task: "fx-task-7" }),
+    event({ id: 4, type: "task_progress", message: "fitting", agent: "fx-agent-a", task: "fx-task-7", progress: 40.4 }),
+  ];
+
+  it("a line names the agent, the task and the progress when the event has them: the page dropped all three", () => {
+    expect(lineText(logLine(events[3]!))).toBe(" 12:00:03  task_progress  fitting · agent fx-agent-a · task fx-task-7 · 40%");
+    expect(lineText(logLine(events[1]!))).toBe(" 12:00:03  tool_call  file_read ok 1.2s · agent fx-agent-a");
+    expect(lineText(logLine(events[0]!))).toBe(" 12:00:03  session_start  session started");
+  });
+
+  it("the filter: words, `failed`, `tool:` and `tool:<name>`; every word must match", () => {
+    const ids = (filter: string): number[] => filterEvents(events, filter).map((one) => one.id);
+    expect(ids("")).toEqual([1, 2, 3, 4]);
+    expect(ids("failed")).toEqual([3]);
+    expect(ids("tool:")).toEqual([2, 3]);
+    expect(ids("tool:shell")).toEqual([3]);
+    expect(ids("fx-agent-a")).toEqual([2, 4]);
+    expect(ids("fx-task-7 failed")).toEqual([3]);
+    expect(ids("  FITTING ")).toEqual([4]);
+    expect(lineText(logLines(events, "nothing-here")[0]!)).toContain('no event matches "nothing-here"');
+  });
+
+  it("the prompt row takes typed text; Backspace, Ctrl+U and Esc edit a filter; with none they are the page's", () => {
+    expect(logFilterKey("", "f")).toBe("f");
+    expect(logFilterKey("tool", ":")).toBe("tool:");
+    expect(logFilterKey("a", "space")).toBe("a ");
+    expect(logFilterKey("", "space")).toBeNull();
+    expect(logFilterKey("ab", "backspace")).toBe("a");
+    expect(logFilterKey("ab", "ctrl+u")).toBe("");
+    expect(logFilterKey("ab", "escape")).toBe("");
+    for (const chord of ["escape", "backspace", "down", "pageup", "f5", "home"]) expect(logFilterKey("", chord)).toBeNull();
+    expect(logFilterKey("ab", "down")).toBeNull();
+  });
+
+  it("older events: a full answer may have more, so the next read asks for more, up to the cap", () => {
+    expect(olderLimit(LOG_LIMIT, LOG_LIMIT)).toBe(LOG_LIMIT * 2);
+    expect(olderLimit(LOG_LIMIT - 1, LOG_LIMIT)).toBeNull();
+    expect(olderLimit(LOG_LIMIT_MAX, LOG_LIMIT_MAX)).toBeNull();
+    expect(olderRow(3, LOG_LIMIT)).toEqual([]);
+    expect(lineText(olderRow(LOG_LIMIT, LOG_LIMIT)[0]!)).toBe(`   the newest ${LOG_LIMIT} events · home at the top loads older ones`);
+  });
+
+  it("a notice is drawn in the colour of its severity; one that names none is an error when its words say so", () => {
+    const notices = [
+      { at: T, text: "saved", severity: "info" },
+      { at: T, text: "lease ends soon", severity: "warning" },
+      { at: T, text: "endpoint failed: fx-ep-1", severity: "error" },
+      { at: T, text: "compute: connection refused" },
+      { at: T, text: "odd", severity: 7 },
+    ];
+    expect(notices.map(noticeSeverity)).toEqual(["info", "warning", "error", noticeSeverity({ at: T, text: "compute: connection refused" }), "info"]);
+    const rows = noticeLines(notices).slice(2);
+    expect(rows.map((row) => row.at(-1)?.style)).toEqual([undefined, "blocked", "failed", rows[3]?.at(-1)?.style, undefined]);
+    // The filter narrows the notices too; `failed` keeps the errors.
+    expect(noticeLines(notices, 0, "lease").slice(2).map((row) => row.at(-1)?.text)).toEqual(["lease ends soon"]);
+    expect(noticeLines(notices, 0, "failed").slice(2).map((row) => row.at(-1)?.text)).toContain("endpoint failed: fx-ep-1");
+    expect(noticeLines(notices, 0, "tool:")).toEqual([]);
   });
 });

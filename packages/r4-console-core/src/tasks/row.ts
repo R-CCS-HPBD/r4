@@ -13,12 +13,14 @@
  * itself and of its ancestors. Titles and activity end in an ellipsis.
  */
 
+import { asciiText } from "../render/ascii";
 import { displayWidth, sliceColumns } from "../lib/markdown-wrap";
 import { taskDisplayKind } from "../view/selectors";
 import type { Task, TaskState } from "../view/types";
 import { type GlyphOptions, type Tone, glyphSet, kindGlyph, toneGlyph, toneOf } from "./glyphs";
-import type { AskRowRef, TaskRowRef, TreeRowRef } from "./sections";
-import { PLAN_KIND, type TaskNode } from "./tree";
+import { isPartial } from "./project";
+import { type NeedsRowRef, type TaskRowRef, type TreeRowRef, needsSince } from "./sections";
+import { PLAN_KIND, type TaskNode, needsUser } from "./tree";
 
 export interface RowOptions extends GlyphOptions {
   /** Epoch milliseconds: the client's clock. */
@@ -37,6 +39,11 @@ export interface TaskRowParts {
   title: string;
   /** The title a narrow row uses (`paper-review`). */
   shortTitle: string;
+  /** A workflow run's title without its version (`wf video-ai` of
+   * `wf video-ai@1.2.0`): what a row shows when the whole title does not
+   * fit, so the cut never falls inside the name (2026-12-24, audit WJ-09).
+   * Absent when the title names no version. */
+  plainTitle?: string;
   /** The state glyph; empty when `glyph` already is the state. */
   state: string;
   /** Progress and activity, or the Ask's prompt under Needs you. */
@@ -107,12 +114,19 @@ const KIND_WORDS: Readonly<Record<string, { word: string; narrow: boolean }>> = 
   job: { word: "job", narrow: true },
 };
 
-function titles(task: Task): { title: string; shortTitle: string } {
+function titles(task: Task): { title: string; shortTitle: string; plainTitle?: string } {
   const name = oneLine(task.title);
   const entry = Object.hasOwn(KIND_WORDS, task.kind) ? KIND_WORDS[task.kind] : undefined;
   if (!entry || name.startsWith(`${entry.word} `)) return { title: name, shortTitle: name };
   const title = `${entry.word} ${name}`;
-  return { title, shortTitle: entry.narrow ? title : name };
+  const at = task.kind === "workflow" ? name.lastIndexOf("@") : -1;
+  return { title, shortTitle: entry.narrow ? title : name, ...(at > 0 ? { plainTitle: `${entry.word} ${name.slice(0, at)}` } : {}) };
+}
+
+/** `whole` when it fits `cols` columns, else `plain` (the same text with the
+ * title without its version) when the row has one. */
+function fitting(whole: string, plain: string | undefined, cols: number): string {
+  return plain === undefined || displayWidth(whole) <= cols ? whole : plain;
 }
 
 function sleepingText(task: Task, activity: string, options: RowOptions): string {
@@ -164,19 +178,20 @@ function knownKind(task: Task): boolean {
   return task.kind === PLAN_KIND || taskDisplayKind(task) !== null;
 }
 
-/** A row under Needs you: who asks, the question, and its age. */
-function needsParts(ref: AskRowRef, options: RowOptions): TaskRowParts {
+/** A row under Needs you: who asks, the question (or the gate), and its age. */
+function needsParts(ref: NeedsRowRef, options: RowOptions): TaskRowParts {
   const title = oneLine(ref.title);
+  const since = needsSince(ref);
   return {
     indent: ref.depth,
     glyph: toneGlyph("needs", options),
     ...(ref.node ? titles(ref.node.task) : { title, shortTitle: title }),
     state: "",
-    what: oneLine(ref.ask.prompt),
+    what: oneLine(ref.ask?.prompt ?? ref.node?.task.activity ?? ""),
     badge: "",
     needsYou: false,
     origin: ref.origin,
-    elapsed: elapsedLabel(options.now - ref.ask.openedAt),
+    elapsed: since === undefined ? "" : elapsedLabel(options.now - since),
     tone: "needs",
     dim: false,
   };
@@ -184,7 +199,7 @@ function needsParts(ref: AskRowRef, options: RowOptions): TaskRowParts {
 
 function treeParts(ref: TreeRowRef, options: RowOptions): TaskRowParts {
   const node = ref.node;
-  const tone = toneOf(node.task.state, node.ask !== undefined);
+  const tone = isPartial(node.task) ? "partial" : toneOf(node.task.state, needsUser(node));
   const state = toneGlyph(tone, options);
   const lead = kindGlyph(node.task.kind, options);
   const dim = !knownKind(node.task);
@@ -195,7 +210,7 @@ function treeParts(ref: TreeRowRef, options: RowOptions): TaskRowParts {
     state: lead === undefined && !dim ? "" : state,
     what: whatText(node, options),
     badge: badgeOf(node),
-    needsYou: node.ask !== undefined,
+    needsYou: needsUser(node),
     origin: ref.origin,
     elapsed: elapsedOf(node.task, options.now, node.live),
     tone,
@@ -240,7 +255,9 @@ function narrowRow(parts: TaskRowParts, layout: Layout): string {
   const time = parts.elapsed === "" ? "" : ` ${parts.elapsed}`;
   const room = body - displayWidth(time);
   const indent = clamp(2 * parts.indent, 0, Math.max(0, room - 20));
-  const text = joined([parts.glyph, parts.shortTitle, parts.state, parts.what], " ");
+  const rest = [parts.state, parts.what];
+  const plain = parts.plainTitle === undefined ? undefined : joined([parts.glyph, parts.plainTitle, ...rest], " ");
+  const text = fitting(joined([parts.glyph, parts.shortTitle, ...rest], " "), plain, room - indent);
   const cell = withTail(text, mark(parts, layout, true), room - indent, layout);
   return `${" ".repeat(indent)}${pad(cell, room - indent)}${time}`;
 }
@@ -252,7 +269,8 @@ function wideRow(parts: TaskRowParts, layout: Layout): string {
   const spare = parts.origin === "" ? originCols : 0;
   const midCols = body - leftCols - originCols - ELAPSED_COLS + spare;
   const indent = clamp(2 * parts.indent, 0, leftCols - 12);
-  const left = fit(joined([parts.glyph, parts.title], " "), leftCols - indent - 1, layout.set.ellipsis);
+  const plain = parts.plainTitle === undefined ? undefined : joined([parts.glyph, parts.plainTitle], " ");
+  const left = fit(fitting(joined([parts.glyph, parts.title], " "), plain, leftCols - indent - 1), leftCols - indent - 1, layout.set.ellipsis);
   const mid = withTail(joined([parts.state, parts.what], " "), mark(parts, layout, false), midCols - 1, layout);
   const origin = fit(parts.origin, originCols - spare - 1, layout.set.ellipsis);
   const cells = [" ".repeat(indent), pad(left, leftCols - indent), pad(mid, midCols), pad(origin, originCols - spare)];
@@ -269,7 +287,10 @@ export function taskRowText(parts: TaskRowParts, width: number, options: RowText
   const layout: Layout = { width, set: glyphSet(options) };
   const lead = ` ${options.focused ? layout.set.focusBar : " "} `;
   const row = width < NARROW_BELOW ? narrowRow(parts, layout) : wideRow(parts, layout);
-  return sliceColumns(`${lead}${row}`, Math.max(0, width)).trimEnd();
+  const text = sliceColumns(`${lead}${row}`, Math.max(0, width)).trimEnd();
+  // The joints of an activity (`round 2 · 1.2k tokens`) and its cut mark; a
+  // title keeps every other character it was given (2026-12-25).
+  return options.ascii ? text.replace(/ · |…/gu, asciiText) : text;
 }
 
 /** One row of the Tasks list as text. */

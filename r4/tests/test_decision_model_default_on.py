@@ -111,6 +111,58 @@ def test_could_not_tell_counts_as_available():
     assert decision_model_available(client, DEFAULT_DECISION_MODEL) is True
 
 
+def test_site_decision_model_availability_uses_the_gated_rail_route():
+    from r4.venue_rail import build_rail_platform_client
+
+    client = build_rail_platform_client(
+        rail_url="http://rail.example",
+        session_id="session",
+        token="test-token",
+        endpoint_url="http://infer.example",
+        model=DEFAULT_DECISION_MODEL,
+    )
+    model = f"{DEFAULT_DECISION_MODEL}@site"
+    replies = []
+    gateway_listings = []
+
+    def get(url, **kwargs):
+        replies.append((url, kwargs))
+        return {"data": [{"id": DEFAULT_DECISION_MODEL}]}
+
+    client._http_for_route = lambda route: SimpleNamespace(get=get)
+    client.list_gateway_models = lambda **kwargs: gateway_listings.append(kwargs) or []
+
+    assert decision_model_available(client, model) is True
+    assert [url for url, _kwargs in replies] == ["http://infer.example/site/v1/models"]
+    assert replies[0][1]["timeout"] == 5
+    assert replies[0][1]["provider_request"] is True
+    assert gateway_listings == []
+
+
+def test_lease_relay_decision_model_availability_uses_the_relay_probe():
+    from r4.infer_lease import LeaseRelayRoute
+
+    route = LeaseRelayRoute(
+        kind="public",
+        base_url="http://relay.example",
+        source_name="public",
+        lease_token="lease-token",
+    )
+    calls = []
+
+    def public_models_get(resolved, *, timeout):
+        calls.append((resolved, timeout))
+        return "http://relay.example/v1/models", {"data": [{"id": DEFAULT_DECISION_MODEL}]}
+
+    client = SimpleNamespace(
+        _resolve_gated_route=lambda model: route,
+        _public_models_get=public_models_get,
+    )
+
+    assert decision_model_available(client, f"{DEFAULT_DECISION_MODEL}@public") is True
+    assert calls == [(route, 5)]
+
+
 def test_the_availability_answer_expires(monkeypatch):
     client = _Client(served=())
     assert decision_model_available(client, DEFAULT_DECISION_MODEL) is False

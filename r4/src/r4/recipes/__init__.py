@@ -43,12 +43,19 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
 
 logger = logging.getLogger(__name__)
+
+
+def builtin_recipe_dir() -> Path:
+    """Return the package-relative directory containing the starter recipes."""
+    return Path(str(resources.files(__package__).joinpath("builtin")))
+
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -121,16 +128,22 @@ class RecipeDefinition:
     max_iterations: int = 20
     yolo_mode: bool = False  # auto-approve all tools
     source_path: Optional[Path] = None  # where this was loaded from
+    # Distinguish an omitted tools field from an explicit empty declaration.
+    tools_declared: bool = False
 
     def resolve_prompt(self, param_values: Dict[str, Any]) -> str:
-        """Substitute declared placeholders, allowing optional surrounding whitespace."""
-        result = self.prompt
-        for param in self.parameters:
-            value = param_values.get(param.key, param.default)
-            placeholder = re.compile(r"\{\{\s*" + re.escape(param.key) + r"\s*\}\}")
-            replacement = str(value)
-            result = placeholder.sub(lambda _: replacement, result)
-        return result
+        """Substitute declared placeholders in one pass, keeping values literal."""
+        values = {
+            param.key: str(
+                param_values.get(param.key, "" if param.default is None else param.default)
+            )
+            for param in self.parameters
+        }
+        placeholder = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+        return placeholder.sub(
+            lambda match: values.get(match.group(1).strip(), match.group(0)),
+            self.prompt,
+        )
 
     def validate_params(self, param_values: Dict[str, Any]) -> List[str]:
         """Validate provided parameter values against the recipe definition."""
@@ -332,10 +345,17 @@ def _parse_yolo_mode(raw: Dict[str, Any]) -> bool:
     return value
 
 
+def _parse_text_field(raw: Dict[str, Any], field_name: str, default: str) -> str:
+    value = raw.get(field_name, default)
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string, got {type(value).__name__}")
+    return value
+
+
 def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> RecipeDefinition:
     """Parse a raw YAML dict into a RecipeDefinition."""
     version = str(raw.get("version", "1.0.0"))
-    title = str(raw.get("title", ""))
+    title = _parse_text_field(raw, "title", "")
     if not title:
         raise ValueError("Recipe must have a 'title' field")
 
@@ -352,16 +372,16 @@ def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> Recipe
             raise ValueError(
                 f"Recipe 'parameters' entry {index} must be an object, got {type(p).__name__}"
             )
-        key = str(p.get("key", ""))
+        key = _parse_text_field(p, "key", "")
         if key in seen_keys:
             raise ValueError(f"Duplicate parameter key: '{key}'")
         seen_keys.add(key)
         parameter = RecipeParameter(
             key=key,
-            input_type=str(p.get("input_type", "string")),
-            requirement=str(p.get("requirement", "optional")),
+            input_type=_parse_text_field(p, "input_type", "string"),
+            requirement=_parse_text_field(p, "requirement", "optional"),
             default=p.get("default"),
-            description=str(p.get("description", "")),
+            description=_parse_text_field(p, "description", ""),
         )
         _validate_parameter_declaration(parameter, has_default="default" in p)
         params.append(parameter)
@@ -369,14 +389,15 @@ def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> Recipe
     return RecipeDefinition(
         version=version,
         title=title,
-        description=str(raw.get("description", "")),
-        instructions=str(raw.get("instructions", "")),
-        model=str(raw.get("model", "rivault-gpt-oss-static")),
+        description=_parse_text_field(raw, "description", ""),
+        instructions=_parse_text_field(raw, "instructions", ""),
+        model=_parse_text_field(raw, "model", "rivault-gpt-oss-static"),
         parameters=params,
         tools=_parse_tools(raw.get("tools", [])),
-        prompt=str(raw.get("prompt", "")),
+        prompt=_parse_text_field(raw, "prompt", ""),
         min_r4_version=_parse_min_r4_version(raw),
         max_iterations=_parse_max_iterations(raw),
         yolo_mode=_parse_yolo_mode(raw),
         source_path=source_path,
+        tools_declared="tools" in raw,
     )

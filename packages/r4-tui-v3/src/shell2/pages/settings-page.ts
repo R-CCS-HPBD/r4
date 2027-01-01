@@ -3,9 +3,10 @@
  * throws.
  *
  * The page lists what this session runs with. It changes the model and the
- * project (through their pickers) and nothing else: mode, web access and
- * the sandbox are security settings with their own commands and notices
- * (ADR-104, ADR-101), so Enter on them names that command in a toast.
+ * project (through their pickers), the bell and the mouse; mode, web access
+ * and the sandbox are security settings with their own commands and notices
+ * (ADR-104, ADR-101), so Enter on them opens that surface and the page
+ * itself never changes one. (2026-12-24: Enter named the command in a toast.)
  *
  * `text(value)` below is `oneLine(value)` (../sessions/entry.ts) for a
  * string, else "". "A plain object" is an object that is not null and not
@@ -37,7 +38,7 @@
  * | `settings:mode` | `Mode` | `snap.mode`, or `unknown` | `shift+tab cycles` |
  * | `settings:web` | `Web access` | `snap.webAccess`, or `unknown` | `/web changes` |
  * | `settings:sandbox` | `Local sandbox` | `snap.sandbox`, or `unknown` | `/sandbox changes` |
- * | `settings:venue` | `Venue` | `snap.venue`, or `unknown` | "" |
+ * | `settings:venue` | `Runs on` | `snap.venue`, or `unknown` | "" |
  * | `settings:project` | `Project` | `snap.project`, or `none` | `enter picks` |
  * | `settings:accessibility:plain` | `Plain` | `r4 console --plain` | `enter shows` |
  * | `settings:accessibility:no-color` | `No colour` | `NO_COLOR=1 r4 console --shell next` | `enter shows` |
@@ -74,11 +75,47 @@
  *
  * `projectOf(id)`: the rest of an id that starts with `projects:` and has
  * more after it; else `null`.
+ *
+ * ## 2026-12-24 (next-shell parity wave; audit rows IC-13, IC-14, IC-15,
+ * IC-18, IC-28, slash A16, A22, keys C32)
+ *
+ * The tables above describe the first page. What a row is now:
+ * **`detail` is the current value, `right` is the scope** (`this session`,
+ * `saved`, `project`, `this run`, `at launch`), and Enter acts wherever a
+ * row can act; a row that cannot is not enterable, so the footer never
+ * names a dead key (the hint toasts of mode, web, sandbox, venue and the
+ * accessibility rows are gone).
+ *
+ * | Row | Value | Enter |
+ * |---|---|---|
+ * | Model | the model, or `auto (<default>)` | the model list |
+ * | Mode | the mode with its trust source, `writes need a plan` | what each mode runs (a page) |
+ * | Web access | the mode and its domains | `/web` |
+ * | Search server | `up`, `down (…)`, `none (…)`; only once `search_server.status` answered | `/search-server` |
+ * | Local sandbox | the mode and its backend | the sandbox page (`.` turns it on or off) |
+ * | Runs on | where the session runs (its venue) | `/status` (the remote runtime, its lease, its sources) |
+ * | Project | the project | the project list |
+ * | Theme | the theme's name | `/theme` |
+ * | Completion bell | `on` / `off` | toggles (`/settings bell on|off`) |
+ * | Rules | the project whose rules they are | `/settings rules` |
+ * | Status line | the command, or `off` | `/statusline` |
+ * | Mouse | `on` / `off` | toggles (as Ctrl+Alt+M) |
+ * | Tasks column | `auto`, `docked` or `off`, in words | none (only the program that starts the console sets it) |
+ * | Plain, No colour, ASCII glyphs, Reduced motion, Start without the mouse | `on` / `off` and the whole invocation that starts a console with it; no scope word (the invocation is it) | none: read once at start |
+ * | High contrast | `on` / `off` | `/theme high-contrast` |
+ *
+ * The Console rows need the console's preferences (`ConsolePrefs`,
+ * `../settings/prefs.ts`); without them the value column falls back to the
+ * command. A project row's detail also names its gateway, and `.` offers
+ * status, register and delete (`./row-actions.ts`).
  */
 
 import type { PickerGroup, PickerItem, SettingAction, SettingsSnapshot } from "./types";
+import { modeBadge } from "../../lib/mode-badge";
 import { oneLine } from "../sessions/entry";
-import { ACCESSIBILITY_OPTIONS } from "../settings/discovery";
+import { ACCESSIBILITY_OPTIONS, type AccessibilityOption, optionOn } from "../settings/discovery";
+import type { ConsolePrefs } from "../settings/prefs";
+import { DOCK_FROM } from "../tasks/types";
 import { SEP } from "../../../../r4-console-core/src/render/index";
 
 type Obj = Record<string, unknown>;
@@ -112,15 +149,25 @@ function sandboxOf(session: Obj): string {
   return mode !== "" && mode !== "off" && backend !== "" ? `${mode} (${backend})` : mode;
 }
 
-/** One Settings row: the value as detail, the hint on the right. */
-function settingRow(id: string, title: string, detail: string, right: string, group = "session"): PickerItem {
-  const item: PickerItem = { id: `settings:${id}`, group, title, detail, right };
-  // A row whose Enter only names a command is not enterable (2026-12-04, PG1).
-  return HINT_ROWS.has(id) ? { ...item, enterable: false } : item;
+/** The scopes a row's right column names. */
+export const SCOPE = { session: "this session", saved: "saved", project: "project", run: "this run", launch: "at launch" } as const;
+// `launch` marks the Tasks column when the program that starts the console set it.
+
+interface RowSpec {
+  id: string;
+  title: string;
+  detail: string;
+  right: string;
+  group?: string;
+  /** false: the row only informs. */
+  enterable?: boolean;
 }
 
-/** The session rows whose Enter only names a command (a hint toast). */
-const HINT_ROWS: ReadonlySet<string> = new Set(["mode", "web", "sandbox", "venue"]);
+/** One Settings row: the value as detail, the scope on the right. */
+function settingRow(spec: RowSpec): PickerItem {
+  const item: PickerItem = { id: `settings:${spec.id}`, group: spec.group ?? "session", title: spec.title, detail: spec.detail, right: spec.right };
+  return spec.enterable === false ? { ...item, enterable: false } : item;
+}
 
 /** The rows that open another surface of the console through its command
  * (2026-12-04, O5: the classic Settings dialog had theme, rules and the
@@ -131,10 +178,53 @@ export const CONSOLE_COMMANDS: readonly { id: string; title: string; line: strin
   { id: "statusline", title: "Status line", line: "/statusline" },
 ];
 
-/** No rows when the host cannot run a line: a row that does nothing is not offered. */
-function consoleRows(runnable: boolean): PickerItem[] {
+/** `on` / `off`. */
+export function onOff(value: boolean): string {
+  return value ? "on" : "off";
+}
+
+/** Where Tasks sits for each setting, in words short enough for 80 columns. */
+const TASKS_WORDS: Readonly<Record<string, string>> = {
+  auto: `auto${SEP}by width (docked from ${DOCK_FROM} columns)`,
+  docked: `docked${SEP}beside the chat when it fits`,
+  off: `off${SEP}^T opens it`,
+};
+
+/** The value and the scope of each command row, from the preferences. */
+function commandValue(id: string, prefs: ConsolePrefs, project: string): { detail: string; right: string } {
+  if (id === "theme") return { detail: prefs.theme || "unknown", right: SCOPE.saved };
+  if (id === "statusline") return { detail: prefs.statusline || "off", right: SCOPE.saved };
+  return { detail: project === "" ? "no project" : `of ${project}`, right: SCOPE.project };
+}
+
+/** The Console rows with their values; without the preferences, the first
+ * page's rows (the command as the detail). */
+function consoleRows(runnable: boolean, prefs: ConsolePrefs | undefined, project: string): PickerItem[] {
   if (!runnable) return [];
-  return CONSOLE_COMMANDS.map((one) => ({ id: `settings:console:${one.id}`, group: "console", title: one.title, detail: one.line, right: "enter opens" }));
+  if (prefs === undefined) return CONSOLE_COMMANDS.map((one) => settingRow({ id: `console:${one.id}`, group: "console", title: one.title, detail: one.line, right: "enter opens" }));
+  const commands = CONSOLE_COMMANDS.map((one) => settingRow({ id: `console:${one.id}`, group: "console", title: one.title, ...commandValue(one.id, prefs, project) }));
+  const [theme, ...rest] = commands as [PickerItem, ...PickerItem[]];
+  return [
+    theme,
+    settingRow({ id: "console:bell", group: "console", title: "Completion bell", detail: onOff(prefs.bell), right: SCOPE.session }),
+    ...rest,
+    settingRow({ id: "console:mouse", group: "console", title: "Mouse", detail: onOff(prefs.mouse), right: SCOPE.run }),
+    // Nothing sets it but the program that starts the console: the row says what holds.
+    settingRow({ id: "console:tasks", group: "console", title: "Tasks column", detail: TASKS_WORDS[prefs.tasks] ?? prefs.tasks, right: prefs.tasks === "auto" ? "" : SCOPE.launch, enterable: false }),
+  ];
+}
+
+/** An accessibility row: whether it is on, and how a console is started
+ * with it. A launch setting is read once at start, so its row only informs;
+ * the high-contrast theme can be applied from here. */
+function accessibilityRow(option: AccessibilityOption, prefs: ConsolePrefs | undefined): PickerItem {
+  const id = `accessibility:${option.id}`;
+  if (prefs === undefined) return settingRow({ id, group: "accessibility", title: option.title, detail: option.invocation, right: "", enterable: option.setting === undefined });
+  const on = optionOn(option, prefs.a11y);
+  if (on === undefined) return settingRow({ id, group: "accessibility", title: option.title, detail: `${onOff(prefs.theme === "high-contrast")}${SEP}${option.invocation}`, right: SCOPE.saved });
+  // The whole invocation stays visible (the a11y review's rule), so the row
+  // has no room for a scope word at 80 columns: the invocation is the scope.
+  return settingRow({ id, group: "accessibility", title: option.title, detail: `${onOff(on)}${SEP}${option.invocation}`, right: "", enterable: false });
 }
 
 /** The model row's detail: the model, or `auto` with the profile default. */
@@ -143,15 +233,30 @@ function modelDetail(snap: SettingsSnapshot): string {
   return snap.profileDefault === "" ? "auto" : `auto (${snap.profileDefault})`;
 }
 
+/** The mode with its trust source (`autopilot(policy)`) and the write rule. */
+export function modeDetail(snap: SettingsSnapshot): string {
+  if (snap.mode === "") return "unknown";
+  const mode = modeBadge(snap.mode, snap.trustSource ?? "").replace(/^mode:/u, "");
+  return snap.writeNeedsPlan === true ? `${mode}${SEP}writes need a plan` : mode;
+}
+
 /** The value of a row, or its empty wording. */
 function orWord(value: string, empty: string): string {
   return value === "" ? empty : value;
 }
 
-/** One project row; the caller has already checked the id is new. */
+/** The search server under Web access (IC-10), once its state is read:
+ * what `web_search` would use; Enter opens `/search-server`. */
+function searchRows(snap: SettingsSnapshot, runnable: boolean): PickerItem[] {
+  if (snap.searchServer === undefined) return [];
+  return [settingRow({ id: "search", title: "Search server", detail: snap.searchServer, right: "this machine", enterable: runnable })];
+}
+
+/** One project row; the caller has already checked the id is new. The
+ * detail names the gateway the project is on (IC-28); `.` offers its verbs. */
 function projectItem(entry: Obj, id: string, current: string): PickerItem {
   const name = text(entry.name);
-  const parts = name === "" ? [text(entry.model)] : [id, text(entry.model)];
+  const parts = [name === "" ? "" : id, text(entry.model), gatewayWords(text(entry.gateway_url))];
   return {
     id: `projects:${id}`,
     group: "projects",
@@ -159,7 +264,19 @@ function projectItem(entry: Obj, id: string, current: string): PickerItem {
     state: id === current || entry.active === true ? "done" : "waiting",
     detail: parts.filter((part) => part !== "").join(SEP),
     right: id === current ? "current" : "",
+    actions: PROJECT_VERBS,
   };
+}
+
+/** What `.` offers on a project. */
+export const PROJECT_VERBS: readonly string[] = ["status", "register", "delete"];
+
+/** `on gw.example.org`: the gateway's host, never a path or a query (an
+ * address may carry a token); "" when the project names no gateway. */
+export function gatewayWords(url: string): string {
+  if (url === "") return "";
+  const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#@]*@)?([^/?#]+)/iu.exec(url)?.[2] ?? "";
+  return host === "" ? "" : `on ${host}`;
 }
 
 export const SETTINGS_GROUPS: readonly PickerGroup[] = [
@@ -170,18 +287,21 @@ export const SETTINGS_GROUPS: readonly PickerGroup[] = [
 export const PROJECT_GROUPS: readonly PickerGroup[] = [{ key: "projects", title: "Projects" }];
 export const PROJECTS_EMPTY = "no projects yet (r4 project create)";
 
-export const MODE_HINT = "Shift+Tab cycles the mode (chat, plan, autopilot); /mode names one";
-export const WEB_HINT = "/web shows and changes web access for this session";
-export const SANDBOX_HINT = "/sandbox shows and changes the local tool sandbox";
-export const VENUE_HINT = "the venue is chosen when a session starts (^K, new session)";
 export const UNKNOWN_SETTING = "this row has no action";
 
-const SETTING_TOASTS: Readonly<Record<string, string>> = {
-  "settings:mode": MODE_HINT,
-  "settings:web": WEB_HINT,
-  "settings:sandbox": SANDBOX_HINT,
-  "settings:venue": VENUE_HINT,
-  ...Object.fromEntries(ACCESSIBILITY_OPTIONS.map((option) => [`settings:accessibility:${option.id}`, option.invocation])),
+/** What Enter does on each row that acts (a row not here does nothing). */
+const SETTING_ACTIONS: Readonly<Record<string, SettingAction>> = {
+  "settings:model": { kind: "page", page: "models" },
+  "settings:project": { kind: "page", page: "projects" },
+  "settings:venue": { kind: "page", page: "status" },
+  "settings:mode": { kind: "detail", detail: "mode" },
+  "settings:sandbox": { kind: "detail", detail: "sandbox" },
+  "settings:web": { kind: "command", line: "/web" },
+  "settings:search": { kind: "command", line: "/search-server" },
+  "settings:console:bell": { kind: "toggle", what: "bell" },
+  "settings:console:mouse": { kind: "toggle", what: "mouse" },
+  "settings:accessibility:high-contrast": { kind: "command", line: "/theme high-contrast" },
+  ...Object.fromEntries(CONSOLE_COMMANDS.map((one): [string, SettingAction] => [`settings:console:${one.id}`, { kind: "command", line: one.line }])),
 };
 
 export function parseSettings(reply: unknown): SettingsSnapshot {
@@ -195,32 +315,30 @@ export function parseSettings(reply: unknown): SettingsSnapshot {
     project: text(obj(root.config).project_id),
     webAccess: webAccessOf(session),
     sandbox: sandboxOf(session),
+    trustSource: text(session.trust_source),
+    writeNeedsPlan: session.write_requires_plan === true,
   };
 }
 
-/** `runnable`: the host can run a typed line (the Console rows are enterable). */
-export function settingsItems(snap: SettingsSnapshot, runnable = false): PickerItem[] {
+/** `runnable`: the host can run a typed line (the rows that open another
+ * surface are enterable). `prefs`: the console's preferences; absent: the
+ * Console and Accessibility rows cannot show a value. */
+export function settingsItems(snap: SettingsSnapshot, runnable = false, prefs?: ConsolePrefs): PickerItem[] {
   return [
-    settingRow("model", "Model", modelDetail(snap), "enter picks"),
-    settingRow("mode", "Mode", orWord(snap.mode, "unknown"), "shift+tab cycles"),
-    settingRow("web", "Web access", orWord(snap.webAccess, "unknown"), "/web changes"),
-    settingRow("sandbox", "Local sandbox", orWord(snap.sandbox, "unknown"), "/sandbox changes"),
-    settingRow("venue", "Venue", orWord(snap.venue, "unknown"), ""),
-    settingRow("project", "Project", orWord(snap.project, "none"), "enter picks"),
-    ...consoleRows(runnable),
-    ...ACCESSIBILITY_OPTIONS.map((option) =>
-      settingRow(`accessibility:${option.id}`, option.title, option.invocation, "enter shows", "accessibility"),
-    ),
+    settingRow({ id: "model", title: "Model", detail: modelDetail(snap), right: SCOPE.session }),
+    settingRow({ id: "mode", title: "Mode", detail: modeDetail(snap), right: SCOPE.session }),
+    settingRow({ id: "web", title: "Web access", detail: orWord(snap.webAccess, "unknown"), right: SCOPE.session, enterable: runnable }),
+    ...searchRows(snap, runnable),
+    settingRow({ id: "sandbox", title: "Local sandbox", detail: orWord(snap.sandbox, "unknown"), right: SCOPE.session }),
+    settingRow({ id: "venue", title: "Runs on", detail: orWord(snap.venue, "unknown"), right: "set when a session starts" }),
+    settingRow({ id: "project", title: "Project", detail: orWord(snap.project, "none"), right: SCOPE.session }),
+    ...consoleRows(runnable, prefs, snap.project),
+    ...ACCESSIBILITY_OPTIONS.map((option) => accessibilityRow(option, prefs)),
   ];
 }
 
 export function settingAction(id: string): SettingAction {
-  if (id === "settings:model") return { kind: "page", page: "models" };
-  if (id === "settings:project") return { kind: "page", page: "projects" };
-  const command = CONSOLE_COMMANDS.find((one) => id === `settings:console:${one.id}`);
-  if (command !== undefined) return { kind: "command", line: command.line };
-  const hint = Object.hasOwn(SETTING_TOASTS, id) ? (SETTING_TOASTS[id] as string) : UNKNOWN_SETTING;
-  return { kind: "toast", text: hint };
+  return Object.hasOwn(SETTING_ACTIONS, id) ? (SETTING_ACTIONS[id] as SettingAction) : { kind: "toast", text: UNKNOWN_SETTING };
 }
 
 export function projectItems(reply: unknown): PickerItem[] {

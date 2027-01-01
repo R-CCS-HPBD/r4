@@ -30,7 +30,7 @@ async function boot(): Promise<TuiProcess> {
   if (first.includes("esc to skip")) {
     tui.send(KEYS.esc);
   }
-  await tui.waitFor("Chat with R4", 20_000);
+  await tui.waitFor("F12 help", 20_000);
   return tui;
 }
 
@@ -78,7 +78,7 @@ async function waitGone(tui: TuiProcess, text: string, timeoutMs = 10_000): Prom
 }
 
 suite("pty-live terminal pane (offline-safe)", () => {
-  it("click-only focus, measured alignment, border drag-resize, reattach, kill", async () => {
+  it("focus by F8 or a click, measured alignment, border drag-resize, reattach, kill", async () => {
     const tui = await boot();
     try {
       // ── Open via the slash verb. Pane opens UNFOCUSED: typing must reach
@@ -86,9 +86,9 @@ suite("pty-live terminal pane (offline-safe)", () => {
       tui.send("/term");
       await tui.pump(400);
       tui.send(KEYS.enter);
-      const open = await tui.waitFor("Terminal · click to focus", 10_000);
+      const open = await tui.waitFor("Terminal · F8 to focus", 10_000);
       await tui.snap("pty-term-open-unfocused");
-      expect(open).toContain("Terminal · click to focus");
+      expect(open).toContain("Terminal · F8 to focus");
       tui.send("probe-unfocused");
       const typed = await tui.waitFor("probe-unfocused", 5_000);
       expect(typed).toContain("probe-unfocused");
@@ -99,9 +99,9 @@ suite("pty-live terminal pane (offline-safe)", () => {
       // ── Click into the pane: focus flips, the hint disappears.
       const coords = paneCoords(await tui.snap("pty-term-before-click"));
       for (const s of click(coords.innerX, coords.rowY)) tui.send(s);
-      const focused = await waitGone(tui, "Terminal · click", 8_000);
+      const focused = await waitGone(tui, "Terminal · F8", 8_000);
       await tui.snap("pty-term-clicked-focused");
-      expect(focused).not.toContain("Terminal · click");
+      expect(focused).not.toContain("Terminal · F8");
 
       // ── Output alignment (the measured-width fix): 25 numbered rows must
       // each occupy their own dump row — the old formula/CSS mismatch
@@ -135,9 +135,9 @@ suite("pty-live terminal pane (offline-safe)", () => {
 
       // ── Click in the chat column: focus releases, typing reaches chat.
       for (const s of click(6, 6)) tui.send(s);
-      const released = await tui.waitFor("Terminal · click to focus", 8_000);
+      const released = await tui.waitFor("Terminal · F8 to focus", 8_000);
       await tui.snap("pty-term-chat-click-released");
-      expect(released).toContain("Terminal · click to focus");
+      expect(released).toContain("Terminal · F8 to focus");
       tui.send("probe-after-release");
       const typed2 = await tui.waitFor("probe-after-release", 5_000);
       expect(typed2).toContain("probe-after-release");
@@ -148,7 +148,7 @@ suite("pty-live terminal pane (offline-safe)", () => {
       // the shell keeps running behind it.
       tui.send(KEYS.esc);
       await tui.pump(500);
-      expect(await tui.snap("pty-term-pane-closed")).not.toContain("Terminal · click to focus");
+      expect(await tui.snap("pty-term-pane-closed")).not.toContain("Terminal · F8 to focus");
       tui.send("/term");
       await tui.pump(400);
       tui.send(KEYS.enter);
@@ -160,7 +160,7 @@ suite("pty-live terminal pane (offline-safe)", () => {
       // columns left: pane grows, shell follows.
       const preDrag = paneCoords(await tui.snap("pty-term-before-drag"));
       for (const s of click(preDrag.innerX, preDrag.rowY)) tui.send(s);
-      await waitGone(tui, "Terminal · click", 8_000);
+      await waitGone(tui, "Terminal · F8", 8_000);
       for (const s of drag(preDrag.barX, 20, preDrag.barX - 12)) tui.send(s);
       await tui.pump(800);
       const after = paneCoords(await tui.snap("pty-term-after-drag"));
@@ -187,7 +187,7 @@ suite("pty-live terminal pane (offline-safe)", () => {
       tui.send(KEYS.enter);
       await tui.waitFor("SHAREND_144", 8_000);
       for (const s of click(6, 6)) tui.send(s);
-      await tui.waitFor("Terminal · click to focus", 8_000);
+      await tui.waitFor("Terminal · F8 to focus", 8_000);
       tui.send("/term share 8");
       await tui.pump(400);
       tui.send(KEYS.enter);
@@ -198,7 +198,7 @@ suite("pty-live terminal pane (offline-safe)", () => {
       expect(shared).toContain("SHAREND_144");
 
       // ── Kill closes pane + shell; composer keeps focus for typing.
-      // Release focus first (click chat, the click-only contract), then
+      // Release focus first (a click on the chat; F8 does it too), then
       // the slash verb reaches the composer.
       tui.send("/term kill");
       await tui.pump(400);

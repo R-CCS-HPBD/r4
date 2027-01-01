@@ -277,8 +277,8 @@ describe("Thread objects mounted in Shell2App", () => {
       app.setup.mockInput.pressArrow("up");
       app.setup.mockInput.pressKey(".");
       expect((await app.frame()).join("\n")).toContain("stop");
-      // open Thread is 1; the workflow's actual stop verb is 2.
-      app.setup.mockInput.pressKey("2");
+      // 2026-12-25: what reads comes first; the workflow's stop is by its letter.
+      app.setup.mockInput.pressKey("s");
       await app.frame();
       const cancellations = app.bridge.requests.filter((request) => request.method === "workflow.cancel");
       expect(cancellations.map((request) => request.params)).toEqual([{ execution_id: "run-1" }]);

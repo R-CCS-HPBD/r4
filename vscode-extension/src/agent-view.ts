@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { AcpRequestError, type AcpClient, type AcpNotification, type AcpRequestOptions } from "./acp-client";
 import { AcpProcessSupervisor } from "./acp-process";
 import { configHome } from "./config-home";
+import { ComposerFocus } from "./focus-agent";
 import { identityMismatch } from "./source-identity";
 import type { AgentToolBridge, AgentToolRequest } from "./agent-tools";
 import type { EditSessionController } from "./edit-session";
@@ -19,14 +20,21 @@ import {
 import { appendPromptHistory, promptHistory } from "./prompt-history";
 import { BridgeAgentHost, type HostBridge } from "./bridge/bridge-agent-host";
 import { routeBridgeViewMessage } from "./bridge/bridge-view-router";
+import { openComposerDraftEditor, parseComposerEditorRequest, type ComposerEditorRequest } from "./bridge/editor-hooks";
 import { createHostHooks } from "./bridge/host-hooks";
 import { buildWebviewHtml } from "./webview-html";
+import { isAuthRejection, platformAnswered, platformStateOf, reauthSources, type SourceAnswers } from "./platform-state";
+import { cancelAnswerText, paneErrorText, paneFailure, paneOfMessage, planRequiredFailure, projectFailure, runViewHostAction, type ViewPane } from "./view-requests";
 import {
   showCompanionAskUser,
   showCompanionToolApproval,
   type CompanionAskUserParams,
   type CompanionToolApprovalParams,
 } from "./vscode-companion-approval";
+
+const SYSTEM_LOG_LIMIT = 200;
+const SYSTEM_LOG_TIMEOUT_MS = 30_000;
+const SYSTEM_OVERVIEW_TIMEOUT_MS = 30_000;
 
 interface AgentSessionSummary {
   id: string;
@@ -128,6 +136,11 @@ const STUDIO_MODES = new Set(["ask", "chat", "plan", "agent", "auto", "autopilot
 /** Rolling user-text window per session feeding satellite topic ranking. */
 const TOPIC_WINDOW_SIZE = 6;
 
+/** The setting r4.agent.backend as it reads now. */
+function configuredBackend(): string {
+  return vscode.workspace.getConfiguration("r4").get<string>("agent.backend", "bridge");
+}
+
 export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewType = "r4.agent";
 
@@ -187,21 +200,49 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.bridgeFactory = factory;
   }
 
+  /** The program this view's chat runs on, taken from the setting when the
+   * view opens and at each Restart, and kept until the next one. Read on
+   * every message, a change of r4.agent.backend sent the very next message
+   * to the other program under the first one's name (review 2026-12-30,
+   * D4): the setting says it takes effect at Restart, and now it does. */
+  private latchedBackend: string | undefined;
+
   private bridgeBackendOn(): boolean {
-    const backend = vscode.workspace.getConfiguration("r4").get<string>("agent.backend", "acp");
+    const backend = this.latchedBackend ?? configuredBackend();
     return backend === "bridge" && this.bridgeFactory !== undefined;
+  }
+
+  /** `ready` and `restart` of this view choose the program again. */
+  private latchBackend(value: unknown): void {
+    if (!isRecord(value) || value.messageToken !== this.messageToken) return;
+    if (value.type === "ready" || value.type === "restart") this.latchedBackend = configuredBackend();
   }
 
   private getBridgeHost(): BridgeAgentHost {
     if (this.bridgeHost) return this.bridgeHost;
     const bridge = this.makeBridge();
     this.bridge = bridge;
+    // One forwarding listener per bridge; reconnects reuse it, and a
+    // replacement is wired only after the old host is disposed.
+    bridge.on("source_stale", (text: string) => this.post({ type: "sourceStale", text }));
     const hooks = createHostHooks((text) => {
       appendPromptHistory(text);
       this.postHistory();
     });
     this.bridgeHost = new BridgeAgentHost(bridge, (message) => this.post(message as never), hooks);
     return this.bridgeHost;
+  }
+
+  /** Use the already-owned companion bridge for read-only session events. */
+  private getSessionLogBridge(): HostBridge {
+    if (!this.bridge) {
+      if (!this.bridgeBackendOn()) {
+        throw new Error('Session logs are kept by the bridge program only. To use it, run "R4: Choose Agent Backend".');
+      }
+      this.getBridgeHost();
+    }
+    if (!this.bridge) throw new Error("The companion bridge is unavailable.");
+    return this.bridge;
   }
 
   private makeBridge(): HostBridge & { shutdown(): Promise<void> } {
@@ -216,12 +257,14 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
 
   /** Bridge backend first (chat core), then the ACP path for everything else. */
   private async dispatchMessage(value: unknown): Promise<void> {
+    if (await this.hostAction(value)) return;
+    this.latchBackend(value);
     if (!this.bridgeBackendOn() || !isRecord(value) || value.messageToken !== this.messageToken) {
+      this.leaveBridge(value);
       await this.handleMessage(value);
       return;
     }
-    const opening = value.type === "ready" || value.type === "restart";
-    if (opening) this.bridgeFailure = "";
+    const opening = this.openingBridge(value.type);
     try {
       const routed = await routeBridgeViewMessage(this.getBridgeHost(), value, {
         afterReady: () => this.afterBridgeReady(),
@@ -235,14 +278,174 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
+  /** `ready` and `restart` on the bridge backend. The view is told which
+   * program answers on both: Restart is also how a change of the setting
+   * r4.agent.backend takes effect, and the status line went on naming the
+   * program that was left (review 2026-12-30, D4). */
+  private openingBridge(type: unknown): boolean {
+    if (type !== "ready" && type !== "restart") return false;
+    this.bridgeFailure = "";
+    this.post({ type: "backendInfo", backend: "bridge" });
+    return true;
+  }
+
+  /** The setting now says acp and the view starts again: the bridge that
+   * ran the chat before is stopped, so nothing of it is said under the
+   * other program's name. */
+  private leaveBridge(value: unknown): void {
+    if (!this.bridgeHost || !isRecord(value) || value.messageToken !== this.messageToken) return;
+    if (value.type !== "ready" && value.type !== "restart") return;
+    this.bridgeHost.dispose();
+    void this.bridge?.shutdown();
+    this.bridge = undefined;
+    this.bridgeHost = undefined;
+  }
+
+  /** What the view asks the editor itself to do (open a setting or edit a
+   * composer draft): answered here, before either backend, for this view's token. */
+  private async hostAction(value: unknown): Promise<boolean> {
+    if (!isRecord(value) || value.messageToken !== this.messageToken) return false;
+    if (value.type === "openExternalEditor") {
+      const request = parseComposerEditorRequest(value);
+      if (request) await this.openExternalEditor(request);
+      return true;
+    }
+    return runViewHostAction(value, (command, ...args) => vscode.commands.executeCommand(command, ...args));
+  }
+
+  /** A composer draft is edited locally; it never becomes an agent turn. */
+  private async openExternalEditor(request: ComposerEditorRequest): Promise<void> {
+    const session = request.sessionId === undefined ? {} : { sessionId: request.sessionId };
+    try {
+      await openComposerDraftEditor(request, (result) => {
+        const outcome = result.status === "saved"
+          ? { text: result.text }
+          : result.status === "cancelled"
+            ? { cancelled: true }
+            : { error: result.message };
+        this.post({ type: "externalEditorResult", requestId: request.requestId, ...session, ...outcome });
+      });
+    } catch (error) {
+      this.post({
+        type: "externalEditorResult",
+        requestId: request.requestId,
+        ...session,
+        error: safeErrorMessage(error),
+      });
+    }
+  }
+
+  /** "R4: Restart Agent" from the palette: the same path as the view's own
+   * Restart button. False when the view was never opened (nothing to restart). */
+  async restartFromCommand(): Promise<boolean> {
+    if (!this.view) return false;
+    await this.dispatchMessage({ type: "restart", messageToken: this.messageToken });
+    return true;
+  }
+
+  /** "R4: Show Help": the view's Help, also while the webview is loading. */
+  showHelp(): void {
+    this.helpAsk.request();
+  }
+
+  private readonly helpAsk = new ComposerFocus(() => this.post({ type: "showHelp" }));
+
+  /** The models a chat can use now, as the view's own "Chat model" list has
+   * them ("R4: Choose Default Model" offers the same list). */
+  async modelChoices(): Promise<Array<{ id: string; label: string }>> {
+    await this.computeInventory();
+    return this.lastEndpoints.map(({ id, label }) => ({ id, label }));
+  }
+
   /** The error, the typed text back, and an honest status (it stayed on
    * "connecting" when no Python could import r4). */
   private bridgeMessageFailed(message: Record<string, unknown>, error: unknown, opening: boolean): void {
-    this.post({ type: "error", message: safeErrorMessage(error) });
-    if (message.type === "send" && typeof message.sessionId === "string") {
-      this.post({ type: "restoreDraft", sessionId: message.sessionId, text: String(message.text ?? "") } as never);
-    }
+    this.post({ type: "error", message: this.projectFailed(message, error, false) });
+    this.restoreSendDraft(message);
     if (opening || !this.bridgeHost) this.post({ type: "status", status: "disconnected" });
+    if (opening) this.announceWithoutAgent("bridge");
+  }
+
+  /** The agent did not start: the view still says which program it tried
+   * and shows the models there are (D4; one model list everywhere). */
+  private announceWithoutAgent(backend: string): void {
+    this.post({ type: "backendInfo", backend });
+    void this.refreshInventory().catch(() => undefined);
+  }
+
+  /** Nothing typed is lost (review 2026-12-30, D3): a `send` that failed
+   * before its turn began goes back to the composer, also when no session
+   * existed yet (the first message of a chat names none). */
+  private restoreSendDraft(message: { type?: unknown; text?: unknown; sessionId?: unknown }): void {
+    if (message.type !== "send") return;
+    const text = typeof message.text === "string" ? message.text : "";
+    if (!text.trim()) return;
+    const sessionId = typeof message.sessionId === "string" && message.sessionId ? { sessionId: message.sessionId } : {};
+    this.post({ type: "restoreDraft", ...sessionId, text } as never);
+  }
+
+  /** A view request over `r4 acp` failed. One sentence, the cause, and the
+   * next step that exists here (D6); a broken transport is torn down so
+   * Restart starts a clean process. */
+  private acpMessageFailed(message: { type?: unknown; text?: unknown; sessionId?: unknown }, error: unknown): void {
+    if (error instanceof Error && error.name === "AbortError") {
+      this.post({ type: "cancelled", sessionId: this.viewedSessionId });
+      return;
+    }
+    const down = this.isTransportFailure(error);
+    const pane = paneOfMessage(message.type);
+    // A pane's failure is said in the pane, with its Retry (D4, D6).
+    // A start refused for want of a plan is said as the server said it.
+    const refused = planRequiredFailure(error);
+    if (pane) this.post({ type: "paneError", pane, ...(refused ?? paneFailure(pane, message.type, safeErrorMessage(error), down)) });
+    const said = refused?.message ?? this.projectFailed(message, error, down);
+    if (this.bridgeBackendOn()) {
+      this.sideChannelFailed(pane, said, down);
+      return;
+    }
+    const sent = message.type === "send";
+    this.post({ type: "error", message: down ? agentDownText(error, sent) : said });
+    this.restoreSendDraft(message);
+    // Application-level errors (AcpRequestError — e.g. a failed session
+    // rename/delete, "Session already has an active request") must not kill
+    // the whole agent: the webview stays usable and the user can keep
+    // working in unaffected sessions.
+    if (!down) {
+      this.settleOpeningStatus(message.type);
+      return;
+    }
+    this.resetTransport();
+    this.post({ type: "status", status: "disconnected" });
+  }
+
+  /** On the bridge backend the chat does not run on `r4 acp`: only Studio,
+   * Knowledge and System read it. Its failure is theirs, never the chat's
+   * status (review 2026-12-30: one click on Studio turned a working chat's
+   * footer to "Disconnected"). The dead helper is dropped so Retry starts a
+   * fresh one. */
+  private sideChannelFailed(pane: ViewPane | undefined, said: string, down: boolean): void {
+    if (down) this.resetTransport();
+    if (!pane) this.post({ type: "error", message: said });
+  }
+
+  /** The sentence for a failed request. A project that was not created or
+   * switched is also told to the view as such, so the id goes back where it
+   * was typed, beside the reason (D3): the request is made from the Chat top
+   * bar too, where a line in the Studio pane would not be seen. */
+  private projectFailed(message: { type?: unknown; projectId?: unknown }, error: unknown, down: boolean): string {
+    const failure = projectFailure(message, safeErrorMessage(error), down);
+    if (!failure) return safeErrorMessage(error);
+    this.post({ type: "projectFailed", ...failure });
+    return failure.message;
+  }
+
+  /** `ready` and `restart` post "connecting" first. When one of them ends in
+   * an application error the status must not stay there (the composer does
+   * not send while it reads "connecting"): it says whether the agent process
+   * is up (review 2026-12-30, D4). */
+  private settleOpeningStatus(type: unknown): void {
+    if (type !== "ready" && type !== "restart") return;
+    this.post({ type: "status", status: this.client ? "ready" : "disconnected" });
   }
 
   /** Studio and Knowledge still read `r4 acp`: they follow the bridge's verbs. */
@@ -302,6 +505,8 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     this.messageToken = createNonce();
+    this.composerFocus.viewCreated();
+    this.helpAsk.viewCreated();
 
     // Priority: vite dev server > bundled React build > inline HTML fallback.
     if (process.env.R4_WEBVIEW_DEV === "1") {
@@ -318,6 +523,7 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
 
     view.webview.onDidReceiveMessage((message: unknown) => {
+      this.noteViewReady(message);
       void this.dispatchMessage(message);
     });
     // D5: editor-context chip — live file#L-range chip following the cursor.
@@ -341,7 +547,8 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
   private editorContextChip(): string | null {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return null;
-    const file = vscode.workspace.asRelativePath(editor.document.uri, false);
+    const file = workspaceFileLabel(editor.document.uri);
+    if (!file) return null;
     const sel = editor.selection;
     if (sel.isEmpty) return `${file}`;
     const start = sel.start.line + 1;
@@ -469,7 +676,7 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
     const message = parseViewMessage(value);
     if (!message) {
-      this.post({ type: "error", message: "Agent view sent an invalid request." });
+      this.invalidRequest(value);
       return;
     }
     try {
@@ -595,30 +802,36 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
           break;
       }
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        this.post({ type: "cancelled", sessionId: this.viewedSessionId });
-      } else {
-        this.post({ type: "error", message: safeErrorMessage(error) });
-        // Only tear down the agent process when the transport itself is
-        // broken. Application-level errors (AcpRequestError — e.g. a failed
-        // session rename/delete, "Session already has an active request")
-        // must not kill the whole agent: the webview stays usable and the
-        // user can keep working in unaffected sessions.
-        if (this.isTransportFailure(error)) {
-          this.resetTransport();
-          this.post({ type: "status", status: "disconnected" });
-        }
-      }
+      this.acpMessageFailed(message, error);
     }
+  }
+
+  /** A view message this host cannot read is a fault of the extension, not
+   * something the user did: it goes to the log, and the footer keeps the
+   * connection's real cause (review 2026-12-30, D6). Only a message the user
+   * wrote is answered, and handed back. */
+  private invalidRequest(value: Record<string, unknown>): void {
+    console.warn(`[r4] Agent view: unreadable request "${String(value.type)}"`);
+    if (value.type !== "send") return;
+    this.post({ type: "error", message: "That message could not be sent: it is empty or longer than 100,000 characters. Your text is back in the box." });
+    this.restoreSendDraft(value);
   }
 
   private async initialize(): Promise<void> {
     this.post({ type: "status", status: "connecting" });
+    // Which program runs the chat is said where the status is (D4), and the
+    // model list does not wait for the agent process: a view whose agent did
+    // not start still shows the models there are (one list everywhere).
+    this.post({ type: "backendInfo", backend: "acp" });
+    const inventory = this.refreshInventory().catch(() => undefined);
     const client = await this.getClient();
-    await this.refreshSessions(client);
-    await this.refreshInventory();
-    this.postHistory();
+    // The agent process is up: say so now. The sessions list and the model
+    // inventory (one gateway timeout per unreachable source) follow, and a
+    // failure there must not leave the composer waiting on "connecting".
     this.post({ type: "status", status: "ready" });
+    await this.refreshSessions(client);
+    this.postHistory();
+    await inventory;
     // Fetch the studio snapshot (projects + active project id) at view-open
     // even when the user only uses the chat tab: the chat-side project
     // picker needs the list, and live knowledge refreshes during agent
@@ -627,15 +840,25 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     void this.refreshStudio().catch(() => undefined);
   }
 
-  private async refreshAll(): Promise<void> {
+  /** The client, and an honest status: a request that started the agent
+   * again after a failure (Refresh, New chat) says "ready" as Restart does,
+   * so the composer does not stay off for a process that is back (D4). */
+  private async getClientAnnounced(): Promise<AcpClient> {
+    const wasDown = !this.client;
     const client = await this.getClient();
+    if (wasDown) this.post({ type: "status", status: "ready" });
+    return client;
+  }
+
+  private async refreshAll(): Promise<void> {
+    const client = await this.getClientAnnounced();
     await this.refreshSessions(client);
     await this.refreshInventory();
     void this.refreshStudio().catch(() => undefined);
   }
 
   private async createSession(model?: string): Promise<void> {
-    const client = await this.getClient();
+    const client = await this.getClientAnnounced();
     const session = await this.createSessionOnServer(client, model);
     this.viewedSessionId = session.id;
     this.post({ type: "sessionSelected", session, fresh: true, messages: [] });
@@ -986,17 +1209,15 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
-  // ── System tab: skills + MCP servers + command catalog ──────────────────
+  // ── System tab: overview + skills + MCP servers + command catalog ───────
 
   /**
-   * Skills (loaded/not), MCP servers + tools, slash-command catalog.
+   * Backend overview, skills (loaded/not), MCP servers + tools, slash-command catalog.
    * Each slice fails independently so one broken surface never blanks the tab.
    */
   private async refreshSystem(): Promise<void> {
-    const client = await this.getClient();
     const errors: Record<string, string> = {};
-
-    const slice = async <T>(key: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    const slice: SystemSlice = async (key, fn) => {
       try {
         return await fn();
       } catch (error) {
@@ -1004,52 +1225,41 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
         return undefined;
       }
     };
-
-    const skillsPayload = await slice("skills", () =>
-      client.request<Record<string, unknown>>("skills/list", {
-        session_id: this.viewedSessionId,
-      }),
-    );
-    const commandsPayload = await slice("commands", () =>
-      client.request<Record<string, unknown>>("commands/list", {}),
-    );
-    const serversPayload = await slice("mcpServers", () =>
-      client.request<Record<string, unknown>>("mcp/servers", {}),
-    );
-
-    // Tools are listed per server; per-server failures degrade to an empty
-    // tool list for that server rather than blanking the whole tab.
-    let mcpTools: unknown[] = [];
-    if (serversPayload && Array.isArray(serversPayload.servers)) {
-      const servers = serversPayload.servers as Array<Record<string, unknown>>;
-      const toolsNested = await Promise.all(
-        servers.map(async (server) => {
-          const name = typeof server.name === "string" ? server.name : "";
-          if (!name) return [];
-          try {
-            const res = await client.request<Record<string, unknown>>("mcp/tools", {
-              server: name,
-            });
-            return Array.isArray(res.tools) ? res.tools : [];
-          } catch {
-            return [];
-          }
-        }),
-      );
-      mcpTools = toolsNested.flat();
-    }
+    const client = await this.systemClient(errors);
+    const acp = client ? await readAcpSystem(client, this.viewedSessionId, slice) : undefined;
+    const logsPayload = await slice("logs", async () => {
+      const bridge = this.getSessionLogBridge();
+      return await bridge.request("get_event_log", { limit: SYSTEM_LOG_LIMIT }, SYSTEM_LOG_TIMEOUT_MS) as Record<string, unknown>;
+    });
+    const overviewPayload = await slice("overview", async () => {
+      const bridge = this.getSessionLogBridge();
+      return await bridge.request("get_backend_dashboard", {}, SYSTEM_OVERVIEW_TIMEOUT_MS) as Record<string, unknown>;
+    });
 
     this.post({
       type: "systemState",
-      skills: skillsPayload?.skills ?? [],
-      sessionBound: skillsPayload?.session_bound === true,
-      skillsSessionId:
-        typeof skillsPayload?.session_id === "string" ? skillsPayload.session_id : undefined,
-      commands: commandsPayload?.commands ?? [],
-      mcpServers: serversPayload?.servers ?? [],
-      mcpTools,
+      ...acpSystemFields(acp),
+      logs: sessionLogRows(logsPayload),
+      overview: overviewPayload,
       errors,
     });
+  }
+
+  /** The `r4 acp` client the System tab's skills, MCP servers and command
+   * list come from. On the bridge backend the chat does not need it: when it
+   * does not start, the cards that read it say so and the rest of the tab
+   * (overview, logs) still loads. On the acp backend it is the agent itself,
+   * so its failure is the view's. */
+  private async systemClient(errors: Record<string, string>): Promise<AcpClient | undefined> {
+    if (!this.bridgeBackendOn()) return this.getClient();
+    try {
+      return await this.getClient();
+    } catch (error) {
+      this.resetTransport();
+      const text = `Not loaded: the r4 program this list reads (r4 acp) did not start (${safeErrorMessage(error).replace(/[.\s]+$/, "")}). Check the setting r4.cliPath.`;
+      for (const key of ["skills", "commands", "mcpServers"]) errors[key] = text;
+      return undefined;
+    }
   }
 
   /** Toggle one skill (load/unload) on the viewed companion session. */
@@ -1081,7 +1291,7 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
         server_id: serverId,
       });
     } catch (error) {
-      this.post({ type: "error", message: safeErrorMessage(error) });
+      this.post({ type: "paneError", pane: "system", message: paneErrorText("system", safeErrorMessage(error), false) });
       return;
     }
     await this.refreshSystem();
@@ -1370,9 +1580,13 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
 
   private async cancelStudioExecution(executionId: string): Promise<void> {
     const client = await this.getClient();
-    await client.request<Record<string, unknown>>("workflows/cancel", {
+    const result = await client.request<Record<string, unknown>>("workflows/cancel", {
       execution_id: executionId,
     });
+    // The run's status reads "cancelled" as soon as the cancel is requested;
+    // the answer's sentence says whether the work has ended (ADR-139 D-5).
+    const said = cancelAnswerText(result);
+    if (said) void vscode.window.showInformationMessage(`R4: Run ${executionId}: ${said}`);
     await this.refreshStudio();
   }
 
@@ -1496,34 +1710,7 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     const client = await this.getClient();
     // Resolve to a concrete session id up front so concurrent sends route and
     // gate correctly, and so the endpoint binding is applied before the turn.
-    let resolvedId = targetId;
-    if (!resolvedId) {
-      try {
-        const session = await this.createSessionOnServer(client, model);
-        resolvedId = session.id;
-        this.viewedSessionId = resolvedId;
-        this.post({ type: "sessionSelected", session, fresh: true, messages: [] });
-      } finally {
-        this.newChatInFlight = false;
-      }
-    } else if (model) {
-      await client.request<SessionResult>("sessions/set_model", {
-        session_id: resolvedId,
-        model,
-      });
-    }
-    // The picker left on "Default model" must still leave the session with a
-    // usable model bound — resolved from the session itself or the first
-    // ready endpoint — so the agent never starts a turn with no model.
-    if (!model) {
-      const fallback = await this.resolveDefaultModel(client, resolvedId);
-      if (fallback) {
-        await client.request<SessionResult>("sessions/set_model", {
-          session_id: resolvedId,
-          model: fallback,
-        });
-      }
-    }
+    const resolvedId = await this.resolveSendSession(client, targetId, model);
 
     const AbortControllerClass = (
       globalThis as unknown as { AbortController: new () => AbortControllerLike }
@@ -1572,24 +1759,63 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
       // refreshStudio fires refreshKnowledge itself, which re-ranks satellites
       // against the now-longer topic window (recorded at send time).
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        this.post({ type: "cancelled", sessionId: resolvedId });
-        this.post({ type: "sessionState", sessionId: resolvedId, state: "idle" });
-      } else {
-        this.post({ type: "error", message: safeErrorMessage(error), sessionId: resolvedId });
-        this.post({ type: "sessionState", sessionId: resolvedId, state: "error" });
-        // Only tear down the agent process when the transport itself is
-        // broken. An app-level chat error (AcpRequestError) leaves other
-        // sessions intact and the webview connected.
-        if (this.isTransportFailure(error)) {
-          this.resetTransport();
-          this.post({ type: "status", status: "disconnected" });
-        }
-      }
+      this.failSend(resolvedId, text, error);
     } finally {
       this.activeRequests.delete(resolvedId);
       this.requestOwners.delete(requestId);
     }
+  }
+
+  /** The session a send goes to, with its model bound: the given one, or a new chat. */
+  private async resolveSendSession(client: AcpClient, targetId: string | undefined, model: string | undefined): Promise<string> {
+    const resolvedId = targetId || (await this.openSendSession(client, model));
+    if (targetId && model) {
+      await client.request<SessionResult>("sessions/set_model", { session_id: resolvedId, model });
+    }
+    // The picker left on "Default model" must still leave the session with a
+    // usable model bound — resolved from the session itself or the first
+    // ready endpoint — so the agent never starts a turn with no model.
+    const fallback = model ? undefined : await this.resolveDefaultModel(client, resolvedId);
+    if (fallback) {
+      await client.request<SessionResult>("sessions/set_model", { session_id: resolvedId, model: fallback });
+    }
+    return resolvedId;
+  }
+
+  /** A new chat for an id-less send; the new-chat slot is released either way. */
+  private async openSendSession(client: AcpClient, model: string | undefined): Promise<string> {
+    try {
+      const session = await this.createSessionOnServer(client, model);
+      this.viewedSessionId = session.id;
+      this.post({ type: "sessionSelected", session, fresh: true, messages: [] });
+      return session.id;
+    } finally {
+      this.newChatInFlight = false;
+    }
+  }
+
+  /** A send that did not finish: stopped by the user, or failed. */
+  private failSend(sessionId: string, text: string, error: unknown): void {
+    if (error instanceof Error && error.name === "AbortError") {
+      this.post({ type: "cancelled", sessionId });
+      this.post({ type: "sessionState", sessionId, state: "idle" });
+      return;
+    }
+    // `turn`: the failed turn is marked in the transcript as on the bridge backend.
+    this.post({ type: "error", message: this.chatErrorText(error), sessionId, turn: true });
+    this.post({ type: "sessionState", sessionId, state: "error" });
+    // Only tear down the agent process when the transport itself is
+    // broken. An app-level chat error (AcpRequestError) leaves other
+    // sessions intact and the webview connected.
+    if (!this.isTransportFailure(error)) return;
+    this.resetTransport();
+    this.post({ type: "status", status: "disconnected" });
+    // The agent went away under the message: hand it back (D3).
+    this.restoreSendDraft({ type: "send", text, sessionId });
+  }
+
+  private chatErrorText(error: unknown): string {
+    return this.isTransportFailure(error) ? agentDownText(error, true) : safeErrorMessage(error);
   }
 
   /** Whether an error means the ACP transport is broken (not an app error). */
@@ -1924,33 +2150,18 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     // the platform gateway and surface as "Authentication failed" /
     // "Non-JSON response" because the r4 config only overlays platform
     // sources (see r4/src/r4/config.py from_env).
-    if (configs.length > 0) {
-      const endpoints = await collectSourceEndpoints(configs);
-      const options = dedupeEndpointOptions(endpoints);
-      this.lastEndpoints = options;
-      return { type: "inventory", endpoints: options, connected: endpoints.length > 0 };
-    }
-
-    // Fallback for setups with no sources.json (env-only / r4.gatewayUrl
-    // setting). Models carry no @source suffix; the r4 agent routes them
-    // through its own config (R4_GATEWAY_URL / R4_ENDPOINT_URL).
-    const gateway = this.getGatewayClient();
-    if (!gateway) {
-      this.lastEndpoints = [];
-      return { type: "inventory", endpoints: [], connected: false };
-    }
-    try {
-      const endpoints = await gateway.listEndpoints();
-      const readyEndpoints = endpoints.filter(
-        (endpoint) => endpoint.status.toLowerCase() === "ready",
-      );
-      const options = dedupeEndpointOptions(readyEndpoints.map((ep) => toEndpointOption(ep)));
-      this.lastEndpoints = options;
-      return { type: "inventory", endpoints: options, connected: true };
-    } catch {
-      this.lastEndpoints = [];
-      return { type: "inventory", endpoints: [], connected: false };
-    }
+    //
+    // With no sources.json (env-only / r4.gatewayUrl setting) the models
+    // carry no @source suffix; the r4 agent routes them through its own
+    // config (R4_GATEWAY_URL / R4_ENDPOINT_URL).
+    const found = configs.length > 0 ? await collectSourceEndpoints(configs) : await collectGatewayEndpoints(this.getGatewayClient());
+    const options = dedupeEndpointOptions(found.options);
+    this.lastEndpoints = options;
+    // What the platform answered, not one boolean: signed in with no ready
+    // model, or with a platform that did not answer, is not "signed out".
+    const answers = { ...found.answers, ready: found.options.length };
+    const platform = platformStateOf(answers);
+    return { type: "inventory", endpoints: options, connected: platformAnswered(platform), platform, reauth: reauthSources(answers) };
   }
 
   /** What a chat tab needs at start: the model inventory and the prompt tape. */
@@ -2027,6 +2238,26 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     void this.view?.webview.postMessage(message);
   }
 
+  /** R4: Focus Agent / Cmd+Escape: the caret goes to the composer, also
+   * when the webview is still loading (held until its "ready"). */
+  focusComposer(draft?: string): void {
+    this.composerFocus.request(draft);
+  }
+
+  /** A starting line (a Research Companion row) goes into an empty composer
+   * only, never over a draft (D3); then the caret. */
+  private readonly composerFocus = new ComposerFocus((draft) => {
+    if (draft) this.post({ type: "restoreDraft", text: draft });
+    this.post({ type: "focusComposer" });
+  });
+
+  /** The webview's "ready" (with this view's token) releases a held focus. */
+  private noteViewReady(message: unknown): void {
+    if (!isRecord(message) || message.type !== "ready" || message.messageToken !== this.messageToken) return;
+    this.composerFocus.viewReady();
+    this.helpAsk.viewReady();
+  }
+
   /**
    * Build the HTML document for the bundled React webview.
    *
@@ -2043,6 +2274,61 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
   }
 }
 
+type SystemSlice = <T>(key: string, fn: () => Promise<T>) => Promise<T | undefined>;
+
+interface AcpSystem {
+  skills?: Record<string, unknown>;
+  commands?: Record<string, unknown>;
+  servers?: Record<string, unknown>;
+  mcpTools: unknown[];
+}
+
+/** One MCP server's tools; a server that fails lists none (the tab stays). */
+async function mcpServerTools(client: AcpClient, server: Record<string, unknown>): Promise<unknown[]> {
+  const name = typeof server.name === "string" ? server.name : "";
+  if (!name) return [];
+  try {
+    const res = await client.request<Record<string, unknown>>("mcp/tools", { server: name });
+    return Array.isArray(res.tools) ? res.tools : [];
+  } catch {
+    return [];
+  }
+}
+
+async function mcpToolsOf(client: AcpClient, serversPayload: Record<string, unknown> | undefined): Promise<unknown[]> {
+  if (!serversPayload || !Array.isArray(serversPayload.servers)) return [];
+  const servers = serversPayload.servers as Array<Record<string, unknown>>;
+  return (await Promise.all(servers.map((server) => mcpServerTools(client, server)))).flat();
+}
+
+/** Skills, the command list and the MCP servers, each failing on its own. */
+async function readAcpSystem(client: AcpClient, sessionId: string | undefined, slice: SystemSlice): Promise<AcpSystem> {
+  const skills = await slice("skills", () =>
+    client.request<Record<string, unknown>>("skills/list", { session_id: sessionId }),
+  );
+  const commands = await slice("commands", () => client.request<Record<string, unknown>>("commands/list", {}));
+  const servers = await slice("mcpServers", () => client.request<Record<string, unknown>>("mcp/servers", {}));
+  return { skills, commands, servers, mcpTools: await mcpToolsOf(client, servers) };
+}
+
+function acpSystemFields(acp: AcpSystem | undefined): Record<string, unknown> {
+  const skills = acp?.skills;
+  return {
+    skills: skills?.skills ?? [],
+    sessionBound: skills?.session_bound === true,
+    skillsSessionId: typeof skills?.session_id === "string" ? skills.session_id : undefined,
+    commands: acp?.commands?.commands ?? [],
+    mcpServers: acp?.servers?.servers ?? [],
+    mcpTools: acp?.mcpTools ?? [],
+  };
+}
+
+/** Keep the companion's latest event rows and their oldest-first order intact. */
+function sessionLogRows(payload: Record<string, unknown> | undefined): unknown[] | undefined {
+  if (!payload) return undefined;
+  return Array.isArray(payload.events) ? payload.events.slice(-SYSTEM_LOG_LIMIT) : [];
+}
+
 function parseViewMessage(value: unknown): ViewMessage | undefined {
   if (!isRecord(value) || typeof value.type !== "string") return undefined;
   const parser = viewMessageParsers[value.type];
@@ -2053,7 +2339,7 @@ type ViewMessageParser = (value: Record<string, unknown>) => ViewMessage | undef
 
 type SimpleViewMessageType = Extract<
   ViewMessage["type"],
-  "ready" | "refresh" | "login" | "restart" | "refreshStudio" | "refreshKnowledge" | "pickKnowledgeFiles"
+  "ready" | "refresh" | "login" | "restart" | "refreshStudio" | "refreshKnowledge" | "pickKnowledgeFiles" | "refreshSystem"
 >;
 
 function parseSimpleMessage(type: SimpleViewMessageType): () => ViewMessage {
@@ -2327,7 +2613,34 @@ const viewMessageParsers: Record<string, ViewMessageParser> = {
   approveGateStep: parseApproveGateMessage,
   mgmtCardQuery: parseMgmtCardQueryMessage,
   toolResultRequest: parseToolResultRequestMessage,
+  // The System tab and Help (review 2026-12-30: these four had a handler and
+  // no parser, so opening Help answered "invalid request").
+  refreshSystem: parseSimpleMessage("refreshSystem"),
+  setSkillActive: parseSetSkillActiveMessage,
+  checkMcpHealth: parseCheckMcpHealthMessage,
+  describeWorkflow: parseDescribeWorkflowMessage,
 };
+
+/** setSkillActive needs the session, the skill and the wanted state. */
+function parseSetSkillActiveMessage(value: Record<string, unknown>): ViewMessage | undefined {
+  if (!isNonEmptyString(value.sessionId) || !isNonEmptyString(value.name)) return undefined;
+  if (typeof value.active !== "boolean") return undefined;
+  return { type: "setSkillActive", sessionId: value.sessionId.trim(), name: value.name.trim(), active: value.active };
+}
+
+/** checkMcpHealth needs the server id. */
+function parseCheckMcpHealthMessage(value: Record<string, unknown>): ViewMessage | undefined {
+  return isNonEmptyString(value.serverId)
+    ? { type: "checkMcpHealth", serverId: value.serverId.trim() }
+    : undefined;
+}
+
+/** describeWorkflow needs the workflow's name. */
+function parseDescribeWorkflowMessage(value: Record<string, unknown>): ViewMessage | undefined {
+  return isNonEmptyString(value.workflowName)
+    ? { type: "describeWorkflow", workflowName: value.workflowName.trim() }
+    : undefined;
+}
 
 /** toolResultRequest requires session + call id (expand fetch for task 2). */
 function parseToolResultRequestMessage(value: Record<string, unknown>): ViewMessage | undefined {
@@ -2539,6 +2852,26 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/** The workspace-relative path of a file in the workspace, or null: VS
+ * Code's own documents (Default Keybindings, output, untitled) and files
+ * outside the workspace are not the user's work context (review
+ * 2026-12-30, H8). */
+function workspaceFileLabel(uri: vscode.Uri): string | null {
+  if (uri.scheme !== "file") return null;
+  const relative = vscode.workspace.asRelativePath(uri, false);
+  return relative && relative !== uri.fsPath && relative !== uri.path ? relative : null;
+}
+
+/** The agent process is gone: what happened, the cause, the next step. */
+function agentDownText(error: unknown, sent: boolean): string {
+  const cause = safeErrorMessage(error).replace(/[.\s]+$/, "");
+  // The control is named by the words on it and by where it is at every
+  // width: the footer shows "Restart agent" beside "Disconnected".
+  const where = "Press Restart agent in the status line at the bottom";
+  const next = sent ? `${where}, then send again.` : `${where}.`;
+  return `The R4 agent is not running (${cause}). ${next}`;
+}
+
 function safeErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "R4 Agent request failed.";
   return error.message.replace(/[\r\n]+/g, " ").slice(0, 500);
@@ -2572,9 +2905,15 @@ function toEndpointOption(endpoint: Endpoint, sourceName?: string): EndpointOpti
 }
 
 /** Probe every configured source for its ready models (best-effort). */
+/** The ready models found, and how the sources answered (see platform-state). */
+interface FoundEndpoints {
+  options: EndpointOption[];
+  answers: Omit<SourceAnswers, "ready">;
+}
+
 async function collectSourceEndpoints(
   configs: LlmSourceConfig[],
-): Promise<EndpointOption[]> {
+): Promise<FoundEndpoints> {
   const results = await Promise.allSettled(
     configs.map(async (cfg) => {
       const client = new GatewayClient({
@@ -2589,12 +2928,28 @@ async function collectSourceEndpoints(
     }),
   );
   const options: EndpointOption[] = [];
+  const answers = { sources: configs.length, answered: 0, rejected: 0 };
   for (const result of results) {
     if (result.status === "fulfilled") {
       options.push(...result.value);
+      answers.answered += 1;
+    } else if (isAuthRejection(result.reason)) {
+      answers.rejected += 1;
     }
   }
-  return options;
+  return { options, answers };
+}
+
+/** The same for the one gateway of an env-only setup (no gateway: no source). */
+async function collectGatewayEndpoints(gateway: GatewayClient | undefined): Promise<FoundEndpoints> {
+  if (!gateway) return { options: [], answers: { sources: 0, answered: 0, rejected: 0 } };
+  try {
+    const endpoints = await gateway.listEndpoints();
+    const ready = endpoints.filter((endpoint) => endpoint.status.toLowerCase() === "ready");
+    return { options: ready.map((ep) => toEndpointOption(ep)), answers: { sources: 1, answered: 1, rejected: 0 } };
+  } catch (error) {
+    return { options: [], answers: { sources: 1, answered: 0, rejected: isAuthRejection(error) ? 1 : 0 } };
+  }
 }
 
 function dedupeEndpointOptions(options: EndpointOption[]): EndpointOption[] {

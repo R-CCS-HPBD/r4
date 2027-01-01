@@ -155,7 +155,10 @@ describe("SessionsController", () => {
     answer(bridge, "export_session", { markdown: "# older fit\n" });
     await settle();
     await settle();
-    expect(written).toEqual([["r4-session-fx-2abcd.md", "# older fit\n"]]);
+    // 2026-12-24 (IC-27): under the classic front-matter; `parity.test.ts` has its fields.
+    expect(written.map(([file]) => file)).toEqual(["r4-session-fx-2abcd.md"]);
+    expect(written[0]?.[1].startsWith("---\nsession_id: fx-2abcdefg\n")).toBe(true);
+    expect(written[0]?.[1].endsWith("---\n# older fit\n")).toBe(true);
     expect(toasts.at(-1)).toBe("exported → r4-session-fx-2abcd.md");
   });
 
@@ -196,7 +199,7 @@ describe("SessionsController", () => {
     await sessions.refresh(false, true);
     expect(toasts).toEqual([]);
     await sessions.refresh(true);
-    expect(toasts).toEqual(["sessions: no bridge (offline)"]);
+    expect(toasts).toEqual(["sessions: not available offline"]);
   });
 
   it("the title follows the session's attention", async () => {

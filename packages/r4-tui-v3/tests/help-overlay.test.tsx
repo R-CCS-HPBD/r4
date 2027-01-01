@@ -3,7 +3,7 @@ import { testRender } from "@opentui/solid";
 import { workspace, actions } from "../src/stores";
 import { HelpOverlay } from "../src/components/help-overlay";
 import { getRegisteredBindings } from "../src/keymap";
-import { buildHelpRows } from "../src/lib/help-rows";
+import { COMMAND_HELP, buildHelpRows } from "../src/lib/help-rows";
 import {
   localSlashCommands,
   PROJECT_SUBCOMMANDS,
@@ -25,7 +25,7 @@ describe("F12 help overlay", () => {
     await setup.renderOnce();
     const frame = setup.captureCharFrame();
     expect(frame).toContain("help — F12 opens it");
-    expect(frame).toContain("Slash catalog");
+    expect(frame).toContain("On this screen");
     actions.toggleHelp();
     expect(workspace.helpOpen).toBe(false);
   });
@@ -43,16 +43,19 @@ describe("F12 help overlay", () => {
 describe("help rows — FULL catalog, nothing truncated", () => {
   const entries = localSlashCommands();
   const keyRows = ["◇ misc", "  f12 → help.toggle", "  ctrl+p → palette.open"];
+  // No width: one row per entry, unwrapped (the overlay passes its width).
   const rows = buildHelpRows({ entries, keyRows, projectSubs: PROJECT_SUBCOMMANDS });
   const text = rows.map((r) => r.text).join("\n");
 
-  it("every catalog command appears with its help text (no 86-char slice)", () => {
+  it("every catalog command appears with a help text (no 86-char slice)", () => {
     for (const entry of entries) {
-      const row = rows.find(
-        (r) => r.text.includes(`/${entry.name}`) && r.text.includes(`— ${entry.help}`),
-      );
+      // Its own help text, or the plain sentence help gives the worst ones.
+      const help = COMMAND_HELP[entry.name] ?? entry.help;
+      const row = rows.find((r) => r.text.startsWith(`  /${entry.name}`) && r.text.includes(`— ${help}`));
       expect(row, `missing help row for /${entry.name}`).toBeDefined();
     }
+    const plain = entries.find((e) => e.name === "clear")!;
+    expect(text).toContain(`/clear — ${plain.help}`);
     // The verbs the old slice(0, 86) hid — regression pins.
     for (const name of ["usage", "workflows", "loops", "rag", "source", "traces", "models", "mcp"]) {
       expect(text).toContain(`/${name}`);
@@ -71,15 +74,16 @@ describe("help rows — FULL catalog, nothing truncated", () => {
     }
   });
 
-  it("every keymap row passes through (no 14-row cap)", () => {
-    for (const row of keyRows) {
-      expect(text).toContain(row);
-    }
+  it("every keymap row is found by a search (no 14-row cap)", () => {
+    const found = buildHelpRows({ entries, keyRows, projectSubs: PROJECT_SUBCOMMANDS, filter: "→" })
+      .map((r) => r.text.trim());
+    for (const row of keyRows) expect(found).toContain(row.trim());
   });
 
-  it("category headers carry live counts", () => {
-    expect(text).toContain(`◇ endpoint (${entries.filter((e) => e.category === "endpoint").length})`);
-    expect(text).toContain(`Slash catalog (${entries.length} verbs`);
+  it("group headings carry plain names and live counts", () => {
+    const count = entries.filter((e) => e.category === "endpoint").length;
+    expect(text).toContain(`Commands: Models, jobs and the platform (${count})`);
+    expect(text).toContain("Commands: Projects (");
   });
 });
 
@@ -95,12 +99,12 @@ describe("help overlay scrolling", () => {
     const top = setup.captureCharFrame();
     expect(top).toContain("help — F12 opens it");
     // The footer row sits far below the 40-row viewport — invisible at top…
-    expect(top).not.toContain("errors here NEVER stand in for input");
+    expect(top).not.toContain("All key bindings (advanced)");
     setup.mockInput.pressKey("END");
     await setup.renderOnce();
     const bottom = setup.captureCharFrame();
     // …and reachable via End (scrollbox), along with trailing catalog verbs.
-    expect(bottom).toContain("errors here NEVER stand in for input");
+    expect(bottom).toContain("All key bindings (advanced)");
     setup.mockInput.pressKey("HOME");
     await setup.renderOnce();
     expect(setup.captureCharFrame()).toContain("help — F12 opens it");

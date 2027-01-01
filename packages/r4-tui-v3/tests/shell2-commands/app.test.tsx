@@ -27,13 +27,15 @@ interface Stand {
   dispatched: string[];
   closes: number;
   palette: () => boolean;
+  /** The open overlay holds Esc for a step of its own (a pending confirm). */
+  staged: boolean;
 }
 
 /** The classic machinery as a stand-in: `/echo` prints two lines through
  * the sinks (as the frozen dispatcher would), the palette is one row. */
 function standIn(): { stand: Stand; load: (host: ClassicHost) => Promise<Classic>; overlays: () => Promise<readonly OverlayEntry[]> } {
   const [palette, setPalette] = createSignal(false);
-  const stand: Stand = { dispatched: [], closes: 0, palette };
+  const stand: Stand = { dispatched: [], closes: 0, palette, staged: false };
   const load = async (host: ClassicHost): Promise<Classic> => {
     const backend: SlashBackend = {
       loadCatalog: async () => [{ name: "echo", help: "two lines", takesArgs: false }],
@@ -55,6 +57,7 @@ function standIn(): { stand: Stand; load: (host: ClassicHost) => Promise<Classic
         setPalette(false);
       },
       openPalette: () => setPalette(true),
+      ownsEscape: () => stand.staged,
       release: () => undefined,
     };
   };
@@ -133,7 +136,7 @@ describe("commands in Shell2App", () => {
     await app.setup.mockInput.typeText("/tasks");
     app.setup.mockInput.pressEnter();
     const rows = await app.frame();
-    expect(rows[22]).toBe(" › type to filter");
+    expect(rows[22]).toMatch(/^ › type to filter +this project$/u);
     expect(rows[23]).toContain("esc close");
     expect(sends(app.bridge)).toHaveLength(0);
     expect(app.stand.dispatched).toEqual([]);
@@ -189,7 +192,7 @@ describe("commands in Shell2App", () => {
     const help = await app.until((rows) => (rows[0] ?? "").includes("Help"));
     expect(help[0]).toBe(" example › Help");
     expect(help[21]).not.toBe("");
-    expect(help[22]).toMatch(/^ {3}read-only · 1–21 of \d+$/u);
+    expect(help[22]).toMatch(/^ › type to filter +1–21 of \d+$/u);
     expect(help[23]).toContain("esc close");
     expect(help.join("\n")).not.toContain("word word");
     // The draft is still there when the page closes.
@@ -230,7 +233,7 @@ describe("commands in Shell2App", () => {
   it("a removed key answers with a toast naming its replacement", async () => {
     const app = await mount();
     app.setup.mockInput.pressKey("F2");
-    expect((await app.frame())[23]).toContain("F2 (Research) is removed: research loops are Tasks (^T)");
+    expect((await app.frame())[23]).toContain("F2 (Research) is removed: /research opens it, its loops are Tasks (^T)");
     app.done();
   });
 
@@ -246,10 +249,40 @@ describe("commands in Shell2App", () => {
     app.setup.mockInput.pressKey("p", { ctrl: true });
     const open = await app.frame();
     expect(open.join("\n")).toContain("STAND-IN PALETTE");
+    // UX review 2026-12-30 (rubric-07): under an overlay the composer does
+    // not invite (`Message R4…`), and the footer names Esc alone, not the
+    // chat's keys (`^K sessions · ? help`), which the overlay does not pass.
+    expect(open[22]).toBe(" ›");
+    expect(open[23]).toMatch(/ {2}esc close$/u);
+    expect(open[23]).not.toContain("help");
+    expect(open[23]).not.toContain("sessions");
     await app.setup.mockInput.typeText("abc");
-    expect((await app.frame())[22]).toBe(" › Message R4…");
+    expect((await app.frame())[22]).toBe(" ›");
     app.setup.mockInput.pressEscape();
-    const closed = await app.frame();
+    const closed = await app.until(composerBack);
+    expect(app.stand.closes).toBe(1);
+    expect(closed.join("\n")).not.toContain("STAND-IN PALETTE");
+    expect(closed[22]).toBe(" › Message R4…");
+    expect(closed[23]).toMatch(/\? help$/u);
+    app.done();
+  });
+
+  // 2026-12-24 (audit slash.md E): Esc always ran the modal sweep, so an
+  // overlay's pending confirm closed the whole overlay.
+  it("Esc on an overlay in a step of its own is the overlay's; the next Esc is the sweep", async () => {
+    const app = await mount();
+    app.setup.mockInput.pressKey("p", { ctrl: true });
+    expect((await app.frame()).join("\n")).toContain("STAND-IN PALETTE");
+    app.stand.staged = true;
+    // The overlay holds a step of its own: Esc goes back there (rubric-07).
+    expect((await app.until((rows) => (rows[23] ?? "").includes("esc back")))[23]).toMatch(/ {2}esc back$/u);
+    app.setup.mockInput.pressEscape();
+    const kept = await app.frame();
+    expect(app.stand.closes).toBe(0);
+    expect(kept.join("\n")).toContain("STAND-IN PALETTE");
+    app.stand.staged = false;
+    app.setup.mockInput.pressEscape();
+    const closed = await app.until((rows) => !rows.join("\n").includes("STAND-IN PALETTE"));
     expect(app.stand.closes).toBe(1);
     expect(closed.join("\n")).not.toContain("STAND-IN PALETTE");
     app.done();
@@ -300,9 +333,13 @@ describe("commands in Shell2App", () => {
     const first = await app.frame();
     expect(first[1]).toMatch(/^ r4 console v\d+\.\d+\.\d+$/u);
     app.setup.mockInput.pressKey("END");
-    const end = await app.until((rows) => rows.join("\n").includes("ALL COMMANDS"));
-    expect(end.join("\n")).toContain("ALL COMMANDS");
-    expect(end.join("\n")).toMatch(/\/echo +two lines/u);
+    // 2026-12-30 (rubric-20): what changed from the previous console is the
+    // page's last section; the catalog is the one before it.
+    const end = await app.until((rows) => rows.join("\n").includes("CHANGES FROM THE PREVIOUS CONSOLE"));
+    expect(end.join("\n")).toContain("the activity tabs are gone");
+    await app.setup.mockInput.typeText("echo");
+    const found = await app.until((rows) => rows.join("\n").includes("ALL COMMANDS"));
+    expect(found.join("\n")).toMatch(/\/echo +two lines/u);
     app.done();
   });
 
@@ -312,6 +349,45 @@ describe("commands in Shell2App", () => {
     const rows = await app.frame();
     expect(rows[0]).toContain("Sessions");
     expect(rows.join("\n")).toContain(NEW_SESSION_HINT);
+    app.done();
+  });
+
+  // 2026-12-24 (audit slash A13): `/bg` answered "no background work" after a `!cmd`.
+  it("A13: /bg lists the `!cmd` this console ran", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("!printf fake");
+    app.setup.mockInput.pressEnter();
+    await settle();
+    await app.frame();
+    await app.setup.mockInput.typeText("/bg");
+    app.setup.mockInput.pressEnter();
+    // 2026-12-30 (persona-12): `/bg` reads the session's jobs too.
+    await settle();
+    app.bridge.requests.findLast((made) => made.method === "list_jobs")?.resolve({ jobs: [] });
+    const rows = await app.until((frame) => frame.join("\n").includes("background work (1)"));
+    expect(rows.join("\n")).toContain("background work (1)");
+    expect(rows.join("\n")).toMatch(/done\s+shell \d+s {2}\$ printf fake/u);
+    expect(app.stand.dispatched).toEqual([]);
+    app.done();
+  });
+
+  // 2026-12-24 (audit slash A5; compute IC-24): the tab verbs and ^E were toasts.
+  it("A5, IC-24: /tab 2 switches to the inbox's second session; ^E in the inbox opens the project list", async () => {
+    const app = await mount();
+    await settle();
+    app.bridge.requests.findLast((made) => made.method === "list_sessions")?.resolve({ sessions: [{ id: "fx-1", name: "fixture session" }, { id: "fx-2", name: "older fit" }] });
+    await settle();
+    await app.setup.mockInput.typeText("/tab 2");
+    app.setup.mockInput.pressEnter();
+    await app.frame();
+    expect(app.bridge.requests.findLast((made) => made.method === "load_session")?.params).toEqual({ session_id: "fx-2" });
+    app.bridge.requests.findLast((made) => made.method === "load_session")?.resolve(initResult({ id: "fx-2", name: "older fit" }));
+    await settle();
+    app.setup.mockInput.pressKey("k", { ctrl: true });
+    expect((await app.frame())[0]).toContain("Sessions");
+    app.setup.mockInput.pressKey("e", { ctrl: true });
+    await app.frame();
+    expect(app.bridge.requests.some((made) => made.method === "project_list")).toBe(true);
     app.done();
   });
 
@@ -359,7 +435,7 @@ describe("commands in Shell2App", () => {
   it("review: F1 while the Tasks list has the keys is help, with the Tasks keys first", async () => {
     const app = await mount();
     app.setup.mockInput.pressKey("t", { ctrl: true });
-    expect((await app.frame())[22]).toBe(" › type to filter");
+    expect((await app.frame())[22]).toMatch(/^ › type to filter +this project$/u);
     app.setup.mockInput.pressKey("F1");
     const help = await app.frame();
     expect(help[0]).toBe(" example › Help");
@@ -381,7 +457,7 @@ describe("commands in Shell2App", () => {
     const help = await app.frame();
     // Lane ux (2026-12-04): the help page is a pane; its header has the summary.
     expect(help[0]).toMatch(/^ example › Help +1 running$/u);
-    expect(help[2]).toBe(" THREAD OBJECTS");
+    expect(help[2]).toBe(" AN ITEM IN THE CONVERSATION (A MESSAGE, A TOOL CALL, A RESULT)");
     expect(app.stand.dispatched).toEqual([]);
     expect(sends(app.bridge)).toHaveLength(0);
     app.done();

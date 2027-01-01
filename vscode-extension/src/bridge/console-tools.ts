@@ -22,6 +22,7 @@ import type { SearchServerStatusResult, WorktreeListResult } from "../../../pack
 import {
   WORKTREE_USAGE,
   parseWorktreeArgs,
+  worktreeExitParams,
   worktreeListText,
   worktreeModeText,
   type WorktreeArgs,
@@ -33,12 +34,14 @@ export interface CatalogEntry {
   name: string;
   help: string;
   category: string;
-  subcommands?: string[];
+  subcommands?: readonly string[];
 }
 
 /** The verbs the host answers itself (the console intercepts the same ones). */
 export const HOST_VERBS: readonly CatalogEntry[] = [
   { name: "help", help: "Commands by category; /help <command> for one", category: "help" },
+  { name: "new", help: "Start a new session with the native session picker (no agent turn)", category: "session" },
+  { name: "stop", help: "Cancel the active turn with the native control and restore queued input (works mid-turn)", category: "session" },
   { name: "btw", help: "Side question about this conversation — no tools, not added to history (works mid-turn)", category: "session" },
   { name: "rewind", help: "Roll the conversation back to an earlier prompt; /rewind cancel keeps it", category: "session" },
   { name: "fork", help: "Fork this session into a new one", category: "session" },
@@ -57,6 +60,9 @@ export const HOST_VERBS: readonly CatalogEntry[] = [
   { name: "source", help: "Source inventory and sealed-remote badges (read-only)", category: "endpoint" },
   { name: "usage", help: "Owner-scoped LLM token usage rows — grouped by model by default", category: "endpoint" },
   { name: "grants", help: "Live grants the caller received (read-only inventory)", category: "endpoint" },
+  { name: "governance", help: "read-only ownership, quotas, and recent audit overview", category: "endpoint" },
+  { name: "admin", help: "read-only governance overview and corpus reports: rag-stats [project-id] | corpus-attrition <project-id>; admin mutations (including security label) remain unsupported", category: "endpoint", subcommands: ["rag-stats", "corpus-attrition"] },
+  { name: "circles", help: "Circle rosters and membership writes — /circles [PROJECT] · /circles PROJECT CIRCLE · /circles members PROJECT CIRCLE · enter/create/add/remove/retire", category: "endpoint" },
   { name: "logs", help: "Session event log — newest 200 events, oldest first", category: "session" },
   { name: "palette", help: "Open the command palette", category: "ui" },
   { name: "teamup", help: "Teams: list | create <name> [roles=…] [goal] | status|logs|report|run|pause|resume|cancel|tailor <sid> | engines | crews | hardware | plans", category: "companion", subcommands: ["list", "create", "status", "logs", "report", "run", "pause", "resume", "cancel", "tailor", "engines", "crews", "hardware", "plans"] },
@@ -64,6 +70,7 @@ export const HOST_VERBS: readonly CatalogEntry[] = [
   { name: "workflows", help: "The Work pane (as /work)", category: "companion" },
   { name: "infra", help: "Infrastructure: backend readiness, endpoints, jobs", category: "companion" },
   { name: "loops", help: "Research loops: list | status|stop|pause|resume <id> | detail <id>", category: "endpoint", subcommands: ["list", "status", "stop", "pause", "resume", "detail"] },
+  { name: "research", help: "Research loops — native list|ls, status|show <loop_id>, start <goal> [--project <id>] [--max-iterations <n>] [--session <id>], publication <loop_id> <iteration>, stop/pause/resume", category: "endpoint", subcommands: ["list", "ls", "status", "show", "start", "publication", "stop", "pause", "resume"] },
   { name: "traces", help: "Execution traces: get <trace-id> | <job-id> | list|show|lineage|children", category: "endpoint", subcommands: ["get", "list", "show", "lineage", "children"] },
   { name: "provenance", help: "Provenance of a job: <job-id> [lineage]", category: "endpoint" },
   { name: "sweep", help: "HPC sweep templates: list | preview <name>", category: "endpoint", subcommands: ["list", "preview"] },
@@ -117,7 +124,7 @@ function helpOne(catalog: CatalogEntry[], want: string): OutputLine[] {
 }
 
 const HELP_KEYS =
-  "Keys: Enter sends, Shift+Enter newline, Esc stops a turn, Esc Esc on an empty composer rewinds; editor keybindings: R4 commands in Keyboard Shortcuts.";
+  "Keys: Enter sends, Shift+Enter newline, Esc stops a turn, Esc Esc on an empty composer asks whether to rewind (Enter confirms); editor keybindings: R4 commands in Keyboard Shortcuts.";
 
 function helpAll(catalog: CatalogEntry[]): OutputLine[] {
   const groups = new Map<string, CatalogEntry[]>();
@@ -143,6 +150,19 @@ export class ConsoleTools {
       this.catalog = mergeCatalog([]);
     }
     this.deps.post({ type: "slashCatalog", commands: this.catalog.map((e) => ({ name: e.name, hint: e.help })) });
+  }
+
+  /** Every command name the popup offers (the bridge's and the host's). */
+  commandNames(): string[] {
+    return this.catalog.map((entry) => entry.name);
+  }
+
+  /** A read-only point-in-time view for native renderers such as `/tour`. */
+  catalogSnapshot(): readonly CatalogEntry[] {
+    return Object.freeze(this.catalog.map((entry) => Object.freeze({
+      ...entry,
+      ...(entry.subcommands ? { subcommands: Object.freeze([...entry.subcommands]) } : {}),
+    })));
   }
 
   help(args: string): void {
@@ -211,7 +231,7 @@ function replyText(reply: unknown): string {
 async function worktreeVerb(deps: ConsoleToolsDeps, parsed: WorktreeArgs): Promise<string> {
   if (parsed.verb === "usage") throw new Error(WORKTREE_USAGE);
   if (parsed.verb === "enter") return replyText(await deps.request("worktree.enter", { name: parsed.name, base: parsed.base }, 120_000));
-  if (parsed.verb === "exit") return replyText(await deps.request("worktree.exit", { action: parsed.action, discard: parsed.discard }, 60_000));
+  if (parsed.verb === "exit") return replyText(await deps.request("worktree.exit", worktreeExitParams(parsed), 60_000));
   if (parsed.verb === "mode") {
     const reply = (await deps.request("worktree.mode", parsed.mode ? { mode: parsed.mode } : {}, 15_000)) as Reply & { mode: string; mode_source: string };
     replyText(reply);

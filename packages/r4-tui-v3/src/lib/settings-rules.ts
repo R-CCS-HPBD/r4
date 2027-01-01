@@ -66,7 +66,7 @@ export function parseRulesListing(raw: unknown): PermissionRulesListing {
 export function formatRulesListing(listing: PermissionRulesListing): string {
   const head = `permission rules${listing.projectId ? ` (project ${listing.projectId})` : ""} — deny first, evaluated by the companion:`;
   if (listing.rules.length === 0) {
-    return `${head}\n  (none — add standing rules in ~/.config/r4/permissions.json; an approval card's "a" lasts this session)`;
+    return `${head}\n  (none — add standing rules in ~/.config/r4/permissions.json; on an approval card, a then Enter lasts this session)`;
   }
   const lines = listing.rules.map((r) => {
     const fixed = r.removable ? "" : " · not removable here";

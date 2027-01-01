@@ -6,7 +6,7 @@ Lane UX-S7 of the console overhaul plan, started 2026-11-27. Plan section 1, rul
 |---|---|---|---|
 | plain | `--plain` | `R4_TUI_PLAIN=1` | plain mode (`../plain/`), implies reduced motion |
 | no colour | `--no-color` | `NO_COLOR` (any non-empty value) | the Thread rows carry attributes only; implies ASCII |
-| ASCII | `--ascii` | `R4_TUI_ASCII=1` | the state set `* ? + x ! # o` |
+| ASCII | `--ascii` | `R4_TUI_ASCII=1` | the state set `* ? + x ! # o`; since 2026-12-25 also every mark, separator, arrow and line the console draws (the core's `render/ascii.ts`, applied where a row is painted: `../thread/styles.ts`, `../composer/composer.tsx`, `../plain/`). Code, links, quotes and prose stay as written |
 | reduced motion | `--reduced-motion` | `R4_TUI_REDUCED_MOTION=1` | the static `●` (`*` in ASCII) in place of the spinner |
 | mouse off | `--no-mouse` | `R4_TUI_MOUSE=off` | the renderer does not take the mouse: native selection works |
 
@@ -25,7 +25,7 @@ The R4 logo honours the settings: ASCII (and no colour, which implies it) draws 
 
 ## Not here yet
 
-- A saved `mouse: off` and the rest as settings: the Settings page (lane UX-S6a) has no store for them; today they are switches and variables.
+- A saved `mouse: off` and the rest as settings: there is no store for them; they are switches and variables, read once at start. *2026-12-24 (parity wave, lane pages): the Settings page now lists each of them with its current value (`discovery.ts` `optionOn`, `prefs.ts`) and what to start the console with; the Mouse row flips the running console's mouse (as Ctrl+Alt+M), which is not saved.*
 - Under no colour the composer (`composer/composer.tsx`) and the frame background (`layout.tsx`) still use the theme palette.
 - The glyph-width check runs in a terminal emulator (`@xterm/headless`, `tests/shell2-a11y/glyph-width.test.ts`), not a real PTY.
 

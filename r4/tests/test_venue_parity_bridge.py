@@ -150,6 +150,28 @@ class TestPush:
         assert sent[2]["write_requires_plan"] is True
         assert sent[3]["workflow_armed"] is True
 
+    def test_failed_mode_delivery_is_visible_and_retries_before_queueing(
+        self, tmp_path, monkeypatch
+    ):
+        server, client, session = _server(tmp_path, monkeypatch, venue="frontend")
+        session.metadata["venue_runtime"] = {"state": "running"}
+        client.put_error = APIError("API error: 503", status_code=503)
+        switched = server.set_interaction_mode({"mode": "autopilot"})
+        assert any("503" in line["text"] for line in switched["output"])
+        posts_before = list(client.posts)
+        with pytest.raises(ValueError, match="venue.settings_push_failed"):
+            server._send_remote("printf ok", {})
+        assert client.posts == posts_before
+
+        client.put_error = None
+        client.post_answers["/queue"] = {"applied": True, "queue": []}
+        server._send_remote("printf ok", {})
+        sent = _settings_puts(client, session.session_id)
+        assert sent[-1]["interaction_mode"] == "autopilot"
+        assert sent[-1]["permission_mode"] == "trust"
+        server._send_remote("printf ok again", {})
+        assert len(_settings_puts(client, session.session_id)) == len(sent)
+
     def test_local_session_changes_send_nothing(self, tmp_path, monkeypatch):
         server, client, _ = _server(tmp_path, monkeypatch, venue="local")
         server.set_interaction_mode({"mode": "autopilot"})

@@ -11,6 +11,7 @@ import queue
 import select
 import sys
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
@@ -19,7 +20,10 @@ from r4.errors import APIError, AuthenticationError, R4Error, RateLimitError
 from r4.tui.commands import SUBCOMMANDS, get_slash_registry
 from r4.tui.dashboard import collect_backend_snapshot
 
+from ...cancel_state import cancel_state_of
 from ...runtime.science_tracker import ScienceLoop
+from ...workflow_plan_required import WorkflowPlanRequired, plan_required_named
+from .. import session_effort
 from ..agent import note_user_rejection
 from ..agent_mode import session_mode
 from ..agent_registry import AgentRegistry
@@ -49,7 +53,7 @@ from ..event_log import EventLog
 from ..job_manager import JobManager
 from ..knowledge_base import KnowledgeBase
 from ..knowledge_write_gate import sanitize_acquisition
-from ..model_resolution import ensure_model_ready, resolve_initial_model, session_model_info
+from ..model_resolution import ensure_model_ready, session_model_info
 from ..permission_rules import remove_project_rule, rule_rows
 from ..permissions import NEVER_AUTO_APPROVE, approval_fence, approving_agent
 from ..quota_notice import RATE_LIMIT_HINT
@@ -70,11 +74,13 @@ from ..workflow_policy import load_workflow_policy, policy_denied_error
 from .citation_bridge import CitationBridgeMixin
 from .command_bridge import command_specs, dispatch_shared_command
 from .context_status import context_status
+from .effort_bridge import EffortBridgeMixin, join_notices, unsent_notice
 from .job_watch_bridge import (
     attach_job_watch_session,
     detach_job_watch_bridge,
     start_job_watch_bridge,
 )
+from .knowledge_bridge import KnowledgeBridgeMixin
 from .project_bridge import ProjectBridgeMixin
 from .rpc_concurrency import (
     ReadPool,
@@ -215,6 +221,27 @@ def _done_already_streamed(server: Any, event_type: Any, message: str) -> bool:
     return False
 
 
+def _persist_forward_event(
+    server: Any, event_type: str, data: dict[str, Any], message: str
+) -> None:
+    """Append an event without requiring helper attributes on lightweight test bridges."""
+    try:
+        is_tool_event = event_type in {"tool_call", "tool_result"}
+        server._event_log.append(
+            session_id=server.session.session_id,
+            event_type=event_type,
+            message=message,
+            data=data,
+            agent_id=data.get("agent_id"),
+            parent_agent_id=data.get("parent_agent_id"),
+            tool_name=data.get("name") if is_tool_event else None,
+            tool_status=data.get("status") if is_tool_event else None,
+            tool_duration_ms=(data.get("duration_ms") if is_tool_event else None),
+        )
+    except Exception:  # pragma: no cover - never let logging crash a turn
+        pass
+
+
 def _exported_aliases(catalog_names: set[str]) -> dict[str, list[str]]:
     """Registry aliases per canonical name, minus the ones that resolve to a
     v3 row (or ride a row v3 runs locally) and the ones that are already
@@ -273,6 +300,15 @@ def _loop_not_found(loop_id: str, project_id: str) -> dict[str, Any]:
         "status": "not found",
         "message": "no such loop, or not yours (loops are owner-scoped)",
     }
+
+
+def _add_research_publication_title(result: dict[str, Any]) -> None:
+    """Expose the stored Publication title alongside the tool's original fields."""
+    if result.get("type") != "research_loop_publication":
+        return
+    publication = result.get("publication")
+    title = publication.get("title", "") if isinstance(publication, dict) else ""
+    result["title"] = title if isinstance(title, str) else ""
 
 
 class StdinMultiplexer:
@@ -467,6 +503,12 @@ def _thread_host_usage_hooks(host: Any, team: Any) -> None:
     web_access = getattr(host, "web_access", None)
     if callable(web_access):
         team._web_access = web_access
+    from ...model_effort import lead_effort
+
+    # ADR-129 D-4: the roles inherit the effort the host session was asked for.
+    team._lead_effort = lead_effort(
+        lambda: getattr(getattr(host, "agent", None), "reasoning_effort", None)
+    )
 
 
 class CompanionBridgeServer(
@@ -476,8 +518,10 @@ class CompanionBridgeServer(
     SearchServerBridgeMixin,
     WorktreeBridgeMixin,
     SandboxBridgeMixin,
+    EffortBridgeMixin,
     CitationBridgeMixin,
     TurnSaveBridgeMixin,
+    KnowledgeBridgeMixin,
 ):
     """Small request dispatcher used by the JavaScript terminal UI."""
 
@@ -649,6 +693,27 @@ class CompanionBridgeServer(
             raise RuntimeError("companion session is not initialized")
         return self._session
 
+    @contextlib.contextmanager
+    def _session_activation(self) -> Iterator[None]:
+        """Keep the old live session and its process globals when activation fails."""
+        previous = getattr(self, "_session", None)
+        subscribed_agent_id = getattr(self, "_subscribed_agent_id", None)
+        unconfirmed_settings = getattr(self, "_venue_settings_unconfirmed", "")
+        try:
+            yield
+        except Exception:
+            self._session = previous
+            self._subscribed_agent_id = subscribed_agent_id
+            self._venue_settings_unconfirmed = unconfirmed_settings
+            if previous is not None:
+                try:
+                    self._configure_session(previous, launch=False)
+                except Exception:
+                    logger.exception(
+                        "failed to restore the previous session after activation failed"
+                    )
+            raise
+
     def _open_session(
         self,
         *,
@@ -668,10 +733,6 @@ class CompanionBridgeServer(
 
         if explicit_model:
             session.agent.model = str(explicit_model)
-        elif not getattr(session.agent, "model", None):
-            resolved = resolve_initial_model(self.client, explicit=None, saved=None)
-            if resolved:
-                session.agent.model = resolved
         if skill:
             session.skills.activate(str(skill))
         if system_prompt:
@@ -709,34 +770,30 @@ class CompanionBridgeServer(
         )
         self._apply_initial_web_access(session, params.get("web_access"))
         self._apply_initial_sandbox(session)
+        with self._session_activation():
+            return self._finish_initialize(session, params)
+
+    def _finish_initialize(
+        self, session: CompanionSession, params: dict[str, Any]
+    ) -> dict[str, Any]:
         self._session = session
         self._configure_session(session)
         notice = self._attach_push(session, params)
         session = self._session  # a rejoin may have adopted the journal's copy
         # F12: register mirror poster/client so state-change hooks ride the
-        # mirror immediately instead of waiting for the next save(). Test
-        # harnesses may own a lighter store that lacks set_mirror_poster; it's
-        # never compatible-with-harness-conditional to require it.
+        # mirror immediately instead of waiting for the next save().
         setter = getattr(self._store, "set_mirror_poster", None)
         if callable(setter):
             setter(getattr(session.client, "post", None), session.client)
         snapshot = self.snapshot()
-        # Workspace root is the launch cwd (--fs-root chdir ran first); the TUI
-        # greets with it so users see the agent's operating directory at boot.
         snapshot["workspace_root"] = os.getcwd()
 
-        # F19 audit fix (2026-09-21): background-threaded save failures will
-        # currently die silently — record them against the last_sync lane so
-        # sync_status reads them honestly (`mode: degraded`, never silent).
         def _safe_init_save() -> None:
             try:
                 self._store.save(session)
             except Exception as exc:
-                logger.exception("init save failed (silently lost before)")
-                try:
-                    self._last_sync = {"mode": "degraded", "error": str(exc)[:120]}
-                except Exception:
-                    pass
+                logger.exception("init save failed")
+                self._last_sync = {"mode": "degraded", "error": str(exc)[:120]}
 
         threading.Thread(
             target=_safe_init_save,
@@ -745,8 +802,6 @@ class CompanionBridgeServer(
         ).start()
         snapshot["bridge_protocol"] = BRIDGE_PROTOCOL_VERSION
         snapshot.update(_notice_field(notice))
-        # Round-3 task 7: source identity for stale-process detection —
-        # the TUI recomputes client-side and warns on mismatch.
         try:
             from r4.source_identity import current_source_identity
 
@@ -778,19 +833,19 @@ class CompanionBridgeServer(
         """Create branch — venue kwarg only when declared (pre-venue store
         doubles stay signature-safe; store default is 'local')."""
         venue_kwargs: dict[str, str] = {"venue": venue} if venue else {}
-        return self._store.create_session(
-            self.client,
-            model=str(explicit_model) if explicit_model else None,
-            **venue_kwargs,
-        )
+        model = str(explicit_model) if explicit_model else None
+        local_create = getattr(self._store, "create_session_local", None)
+        if callable(local_create):
+            return cast(CompanionSession, local_create(self.client, model=model, **venue_kwargs))
+        return self._store.create_session(self.client, model=model, **venue_kwargs)
 
-    def _configure_session(self, session: CompanionSession) -> None:
+    def _configure_session(self, session: CompanionSession, *, launch: bool = True) -> None:
         """Apply launch flags and wire approval/event plumbing to a session."""
-        mode = self._interaction_mode
+        mode = self._interaction_mode if launch else None
         if mode:
             session.metadata["interaction_mode"] = mode
 
-        self._apply_permission_mode(session)
+        self._apply_permission_mode(session, launch=launch)
         reload_rules = getattr(session, "reload_permission_rules", None)
         if callable(reload_rules):  # ADR-104 D-3: this session's project
             reload_rules()
@@ -894,13 +949,19 @@ class CompanionBridgeServer(
         )
 
     def _push_venue_settings(
-        self, session: Any = None, *, force: bool = False, timeout: float | None = None
+        self,
+        session: Any = None,
+        *,
+        force: bool = False,
+        whole: bool = False,
+        timeout: float | None = None,
     ) -> str:
         """Send this session's agent settings to its remote worker (ADR-099
         D-8): before a remote start (``force``) and after every change while
         the session is remote. "" when sent or not remote, else the reason
         (best-effort: the worker keeps the same rule's defaults). No
-        ``session`` means the live one."""
+        ``session`` means the live one. ``whole`` (an attach) and ``force``
+        send the effort too when this client did not set one (ADR-129)."""
         from ...venue_settings import try_push_venue_agent_settings
 
         session = session if session is not None else getattr(self, "_session", None)
@@ -908,8 +969,12 @@ class CompanionBridgeServer(
             return ""
         sid = str(getattr(session, "session_id", "") or "")
         reason = try_push_venue_agent_settings(
-            self._client, sid, self._agent_settings(session), timeout=timeout
+            self._client,
+            sid,
+            self._settings_to_push(session, whole=whole or force),
+            timeout=timeout,
         )
+        self._venue_settings_unconfirmed = sid if reason else ""
         if reason:
             logger.warning("agent settings not sent to the remote session %s: %s", sid, reason)
         return reason
@@ -1011,31 +1076,18 @@ class CompanionBridgeServer(
             pass
 
     def _forward_event(self, event: Any) -> None:
-        """Forward companion tool events to the JS UI as live notifications."""
+        """Forward companion events; never commit SQLite once per response token."""
         event_type = getattr(getattr(event, "event_type", None), "value", None)
         data = getattr(event, "data", None) or {}
-        if not _is_surfaced(event_type, data):
+        if event_type is None or not _is_surfaced(event_type, data):
             return
-        if _handled_before_forward(self, event_type, str(getattr(event, "message", ""))):
+        message = str(getattr(event, "message", ""))
+        if _handled_before_forward(self, event_type, message):
+            if event_type == "response_done":
+                _persist_forward_event(self, event_type, data, message)
             return
-        agent_id = data.get("agent_id")
-        parent_agent_id = data.get("parent_agent_id")
-        # Persist to event log for replay/recovery/audit
-        try:
-            is_tool_event = event_type in {"tool_call", "tool_result"}
-            self._event_log.append(
-                session_id=self.session.session_id,
-                event_type=event_type,
-                message=str(getattr(event, "message", "")),
-                data=data,
-                agent_id=agent_id,
-                parent_agent_id=parent_agent_id,
-                tool_name=data.get("name") if is_tool_event else None,
-                tool_status=data.get("status") if is_tool_event else None,
-                tool_duration_ms=(data.get("duration_ms") if is_tool_event else None),
-            )
-        except Exception:  # pragma: no cover - never let logging crash a turn
-            pass
+        if event_type != "response_chunk":
+            _persist_forward_event(self, event_type, data, message)
         # Canonical T1 transparency lines alongside legacy {"event": {...}}
         # (same dual-shape window as approvals: consumers tolerate unknown
         # top-level keys; legacy line stays during the window).
@@ -1557,7 +1609,7 @@ class CompanionBridgeServer(
         one snapshot); lists are sliced copies, never live references.
         """
         session = self.session
-        model_info = session_model_info(session)
+        model_info = session_model_info(session, probe=False)
         plan_awaiting, plan_pending = _plan_mode_view(session)
         identity_username, identity_credential = _session_identity_hint(session)
         return {
@@ -1601,6 +1653,8 @@ class CompanionBridgeServer(
                 # ADR-101 D-1/D-12: the local tool sandbox and its notice line
                 # ("remote" for a frontend session, no notice).
                 "sandbox": sandbox_state(session),
+                # ADR-129: what the next request sends ("" for none).
+                "reasoning_effort": session_effort.sent(session),
             },
             "config": {
                 "profile": getattr(session.client.config, "profile", "default"),
@@ -1636,7 +1690,6 @@ class CompanionBridgeServer(
             # rides the owner-scope queue to the sandbox worker.
             return self._send_remote(text, params)
         self._ensure_session_current()
-        ensure_model_ready(self.session)
         cancel = self._start_turn_cancel()
 
         self.session._on_turn_started_hook = self._on_turn_started
@@ -2006,6 +2059,7 @@ class CompanionBridgeServer(
             raise ValueError("slash command must start with '/'")
         renderer = CollectingRenderer()
         root_command = command.split(maxsplit=1)[0].lower()
+        effort_before = session_effort.asked(self.session)
         dashboard: dict[str, Any] | None = None
         cancelled = False
         if root_command in {"/dashboard", "/status", "/refresh"}:
@@ -2019,6 +2073,9 @@ class CompanionBridgeServer(
         else:
             handled, cancelled = self._run_shared_slash(command, renderer)
         self._store.save(self.session)
+        again = root_command == "/effort" and " " in command
+        if unsent := self._push_changed_effort(effort_before, again=again):
+            renderer.system(unsent)
         result = {
             "handled": handled,
             "cleared": renderer.cleared,
@@ -2472,8 +2529,9 @@ class CompanionBridgeServer(
         reloaded = self._store.load(sid, self.client)
         if reloaded is None:
             return False
-        self._session = reloaded
-        self._configure_session(reloaded)
+        with self._session_activation():
+            self._session = reloaded
+            self._configure_session(reloaded)
         return True
 
     def _send_remote(self, text: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -2484,6 +2542,7 @@ class CompanionBridgeServer(
                 f"venue.not_running: remote runtime is {state or 'not started'} — "
                 "start it with /venue start, or fork the session to run locally"
             )
+        self._require_current_venue_settings()
         result = self.session_queue_remote(
             {
                 "action": "append",
@@ -2500,6 +2559,13 @@ class CompanionBridgeServer(
             "queued": True,
             "queue": result.get("queue", []),
         }
+
+    def _require_current_venue_settings(self) -> None:
+        if not getattr(self, "_venue_settings_unconfirmed", ""):
+            return
+        reason = self._push_venue_settings()
+        if reason:
+            raise ValueError(f"venue.settings_push_failed: {reason}; turn not queued")
 
     def session_venue_approvals(self, params: dict[str, Any]) -> dict[str, Any]:
         from ..session_store import journal_prefix
@@ -2623,7 +2689,7 @@ class CompanionBridgeServer(
                     "kind": src.kind,
                     "url": src.url,
                     "provider": src.provider,
-                    "has_api_key": bool(src.api_key),
+                    "has_api_key": bool(src.api_key or src.login_profile),
                     "remote": badge,
                     "pushed": badge.startswith("pushed"),
                     "eligible": src.kind == "public" and bool(src.api_key),
@@ -2920,16 +2986,17 @@ class CompanionBridgeServer(
         # preset (r4 --web) as a new one does.
         self._apply_initial_web_access(session, None)
         self._apply_initial_sandbox(session)
-        self._session = session
-        self._configure_session(session)
-        notice = self._refresh_then_push(session)
-        snapshot = self.snapshot()
-        if session.metadata.get("_pulled_from_journal"):
-            session.metadata.pop("_pulled_from_journal", None)
-            snapshot["notice"] = "pulled from server journal before resume"
-        if notice:
-            snapshot["notice"] = notice
-        return snapshot
+        with self._session_activation():
+            self._session = session
+            self._configure_session(session)
+            notice = self._refresh_then_push(session)
+            snapshot = self.snapshot()
+            if session.metadata.get("_pulled_from_journal"):
+                session.metadata.pop("_pulled_from_journal", None)
+                snapshot["notice"] = "pulled from server journal before resume"
+            if notice:
+                snapshot["notice"] = notice
+            return snapshot
 
     def _attach_push(self, session: CompanionSession, params: dict[str, Any]) -> str:
         """M-6: attaching to a running remote session sends this client's
@@ -2938,12 +3005,13 @@ class CompanionBridgeServer(
         first, as load_session does — the cached copy may be stale."""
         if params.get("session_id") or self._initial_session_id:
             return self._refresh_then_push(session)
-        self._push_venue_settings(session, timeout=_ATTACH_PUSH_TIMEOUT_SEC)
+        self._push_venue_settings(session, whole=True, timeout=_ATTACH_PUSH_TIMEOUT_SEC)
         return ""
 
     def _refresh_then_push(self, session: CompanionSession) -> str:
-        """Resume or rejoin: refresh a remote session from the journal, then
-        send this client's settings; returns the refresh notice.
+        """Resume or rejoin: refresh a remote session from the journal, check
+        its effort for its model (ADR-129 D-9), then send this client's
+        settings; returns the notices.
 
         M-6 (ADR-099 D-8): a resumed remote session runs with THIS client's
         settings from its next turn — a pre-RS-1 start left rev 0 (the
@@ -2952,9 +3020,12 @@ class CompanionBridgeServer(
         RS-1 round 3: the live session (adoption may have replaced
         ``session``, N1), and only when the journal answered (N4)."""
         notice = self._refresh_remote_resume(session)
+        before = session_effort.asked(self._session)
+        effort_notice, unsent = session_effort.restore(self._session), ""
         if notice not in _RESUME_REFRESH_FAILED:
-            self._push_venue_settings(timeout=_ATTACH_PUSH_TIMEOUT_SEC)
-        return notice
+            reason = self._push_venue_settings(whole=True, timeout=_ATTACH_PUSH_TIMEOUT_SEC)
+            unsent = unsent_notice(reason) if before is not None else ""
+        return join_notices(effort_notice, unsent, notice)
 
     def _refresh_remote_resume(self, session: CompanionSession) -> str:
         """Refresh a remote session's cached transcript without writing it back."""
@@ -3071,11 +3142,14 @@ class CompanionBridgeServer(
         model = str(params.get("model") or "").strip()
         if not model:
             raise ValueError("model is required")
-        self.session.agent.model = model
+        before = session_effort.asked(self.session)
+        self.session._model_provisioned = False
+        notice = session_effort.switch_model(self.session, model)
         if bool(params.get("persist_default")):
             persist_profile_default_model(self.session.client, model)
         self._store.save(self.session)
-        return self.snapshot()
+        notice = join_notices(notice, self._push_changed_effort(before))
+        return {**self.snapshot(), **_notice_field(notice)}
 
     def set_interaction_mode(self, params: dict[str, Any]) -> dict[str, Any]:
         from r4.companion.ui.command_bridge import CompanionCommandApp
@@ -3100,7 +3174,9 @@ class CompanionBridgeServer(
         # returns to the bridge default, as a resume of this session would.
         self._apply_permission_mode(self.session, launch=False)
         self._store.save(self.session)
-        self._push_venue_settings(self.session)
+        settings_error = self._push_venue_settings(self.session)
+        if settings_error:
+            renderer.system(f"remote worker settings not updated: {settings_error}")
         return {"mode": mode.value, "output": renderer.lines, "state": self.snapshot()}
 
     def set_knowledge_acquisition(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3388,6 +3464,52 @@ class CompanionBridgeServer(
             graph_id, node_limit=node_limit, edge_limit=edge_limit
         )
 
+    def knowledge_graph_neighbors(self, params: dict[str, Any]) -> dict[str, Any]:
+        """One bounded page of a node's neighbors, without a whole-graph read."""
+        graph_id = str(params.get("graph_id") or "").strip()
+        node_id = str(params.get("node_id") or "").strip()
+        if not graph_id or not node_id:
+            raise ValueError("graph_id and node_id required")
+        if "include_invalidated" in params:
+            raise ValueError("include_invalidated is not supported by graph neighbors")
+        request = _graph_discovery_options(params, ("rel", "direction", "node_type", "collapse"))
+        offset = _graph_discovery_bound(params, "offset", minimum=0, maximum=10_000)
+        limit = _graph_discovery_bound(params, "limit", minimum=1, maximum=100)
+        if offset is not None:
+            request["offset"] = offset
+        if limit is not None:
+            request["limit"] = limit
+        reply: dict[str, Any] = self.session.client.knowledge.graph_neighbors(
+            graph_id, node_id, **request
+        )
+        return reply
+
+    def knowledge_graph_find(self, params: dict[str, Any]) -> dict[str, Any]:
+        """One bounded, server-filtered page of graph nodes."""
+        if "include_invalidated" in params:
+            raise ValueError("include_invalidated is not supported by this bridge read")
+        graph_id = str(params.get("graph_id") or "").strip()
+        if not graph_id:
+            raise ValueError("graph_id required")
+        request = _graph_discovery_options(
+            params,
+            (
+                "class_name",
+                "q",
+                "node_type",
+                "where",
+                "related",
+                "cols",
+                "sort",
+                "cursor",
+            ),
+        )
+        limit = _graph_discovery_bound(params, "limit", minimum=1, maximum=50)
+        if limit is not None:
+            request["limit"] = limit
+        reply: dict[str, Any] = self.session.client.knowledge.graph_find(graph_id, **request)
+        return reply
+
     def workflow_describe(self, params: dict[str, Any]) -> dict[str, Any]:
         """Parameter schema + declared steps for one workflow (ACP workflows/describe)."""
         workflow_name = str(params.get("workflow_name") or "")
@@ -3502,7 +3624,7 @@ class CompanionBridgeServer(
         except Exception:  # noqa: BLE001 — a miss on both lanes is "not found"
             logger.debug("durable job lookup failed for %s", job_id, exc_info=True)
             return None
-        return {
+        row = {
             "id": job.job_id,
             "job_id": job.job_id,
             "state": job.status,
@@ -3511,6 +3633,12 @@ class CompanionBridgeServer(
             "project_id": job.project_id,
             "attempts": [_attempt_row(attempt) for attempt in job.attempts],
         }
+        # ADR-139 D-5: "cancelled" alone does not say the work ended; the
+        # job viewer words how far the cancel got from this state.
+        state = cancel_state_of(job)
+        if state:
+            row["cancel_state"] = state
+        return row
 
     def get_job_log(self, params: dict[str, Any]) -> dict[str, Any]:
         """Read the tail of a job's log file."""
@@ -3539,8 +3667,12 @@ class CompanionBridgeServer(
         }
 
     def workflow_executions_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        """One page of the current client's UMRS workflow-execution owner list."""
-        query = _owner_list_params(params, "workflow.executions.list")
+        """One optionally status-filtered page of the client's execution owner list."""
+        query = dict(params)
+        status = query.pop("status", None)
+        query = _owner_list_params(query, "workflow.executions.list")
+        if status is not None:
+            query["status"] = status
         return _owner_list_payload(
             "workflow.executions.list",
             lambda: self.session.client.workflows.list_executions(query),
@@ -3955,6 +4087,23 @@ class CompanionBridgeServer(
         rows = payload.get("evidence", []) if isinstance(payload, dict) else []
         return {"evidence": rows, "count": len(rows)}
 
+    def evidence_search(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Search caller-scoped evidence through the session's SDK client."""
+        query = str(params.get("query") or "").strip()
+        if not query:
+            raise ValueError("evidence.search requires query")
+        limit = int(params.get("limit", 100))
+        if not 1 <= limit <= 100:
+            raise ValueError("evidence.search limit must be between 1 and 100")
+        return self.session.client.search_evidence(query, limit=limit)
+
+    def evidence_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return one full caller-scoped evidence record."""
+        evidence_id = str(params.get("evidence_id") or "").strip()
+        if not evidence_id:
+            raise ValueError("evidence.get requires evidence_id")
+        return self.session.client.get_evidence(evidence_id)
+
     # -- usage rail (T5 topic-7c — token-usage rows, caller-scoped) -------
 
     def usage_me(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3971,7 +4120,7 @@ class CompanionBridgeServer(
             "rows": payload.get("rows", []) if isinstance(payload, dict) else [],
         }
 
-    # -- circles rail (ADR-086 — reads; amendment 2026-10-19 adds the roster
+    # -- circles rail (ADR-086 — reads; amendment 2026-10-19 adds the circle
     # write verbs the console /circles rides) -----------------------------
 
     def circles_list(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -4023,6 +4172,11 @@ class CompanionBridgeServer(
             "circle": row if isinstance(row, dict) else {},
             "created": bool(payload.get("created")) if isinstance(payload, dict) else False,
         }
+
+    def circles_retire(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Tombstone one circle through the client's owner-or-admin operation."""
+        project_id, circle_id = self._circle_ids(params, "circles.retire")
+        return self.session.client.retire_circle(project_id, circle_id)
 
     def circles_member_add(self, params: dict[str, Any]) -> dict[str, Any]:
         """Roster add (owner / circle admin / project owner / platform admin)."""
@@ -4133,12 +4287,25 @@ class CompanionBridgeServer(
         }
 
     def workflow_status(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Get UMRS workflow execution status."""
+        """Get UMRS workflow execution status and its chunks in one request."""
         execution_id = str(params.get("execution_id") or "")
         if not execution_id:
             raise ValueError("execution_id is required")
-        status = self.session.client.workflows.status(execution_id)
-        return self._serialize_workflow_status(status)
+        workflows = self.session.client.workflows
+        status_with_detail = getattr(workflows, "status_with_detail", None)
+        status_detail = status_with_detail(execution_id) if callable(status_with_detail) else None
+        if isinstance(status_detail, tuple) and len(status_detail) == 2:
+            status, detail = status_detail
+        else:
+            # Older clients expose only the mapped status; keep their RPC working.
+            status, detail = workflows.status(execution_id), None
+        payload = self._serialize_workflow_status(status)
+        chunks = detail.get("chunks") if isinstance(detail, dict) else None
+        if chunks is None:
+            chunks = getattr(status, "chunks", None)
+        if chunks is not None:
+            payload["chunks"] = chunks
+        return payload
 
     def workflow_run(self, params: dict[str, Any]) -> dict[str, Any]:
         """Run a registered UMRS workflow."""
@@ -4154,15 +4321,28 @@ class CompanionBridgeServer(
             raise ValueError("input_files must be an array")
         project_id = params.get("project_id")
         wait = bool(params.get("wait", False))
-        result = self.session.client.workflows.trigger(
+        # A project that starts workflows only from a plan refuses this call;
+        # the error then keeps the typed code and names the plan commands.
+        with plan_required_named():
+            result = self.session.client.workflows.trigger(
+                workflow_name,
+                parameters=parameters,
+                input_files=input_files,
+                project_id=project_id,
+                wait=wait,
+                version=_version_param(params),
+            )
+        return self._serialize_workflow_result(result)
+
+    def workflow_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Delete a workflow through the client's existing UMRS operation."""
+        workflow_name = str(params.get("workflow_name") or params.get("workflow_id") or "")
+        if not workflow_name:
+            raise ValueError("workflow_name is required")
+        return self.session.client.workflows.delete(
             workflow_name,
-            parameters=parameters,
-            input_files=input_files,
-            project_id=project_id,
-            wait=wait,
             version=_version_param(params),
         )
-        return self._serialize_workflow_result(result)
 
     # ── teamup (multi-agent session manager, A-801) ─────────────────────────
     #
@@ -4439,6 +4619,8 @@ class CompanionBridgeServer(
         )
         if preferred_model:
             session_obj.agent.model = preferred_model
+        # ADR-129: the role inherits the lead's effort, as its team turns do.
+        session_effort.adopt(session_obj, session_effort.asked(self.session))
         self._store.save(session_obj)
         return {"session_id": session_obj.session_id, "title": name, "role": role.value}
 
@@ -4857,6 +5039,11 @@ class CompanionBridgeServer(
         status = self.session.client.workflows.cancel(execution_id)
         payload = self._serialize_workflow_status(status)
         payload["ok"] = True
+        # ADR-139 D-5: how far the cancel got, as the server sent it; the key
+        # is left out when the server named no state.
+        state = cancel_state_of(status)
+        if state:
+            payload["cancel_state"] = state
         return payload
 
     def workflow_results(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -4865,8 +5052,12 @@ class CompanionBridgeServer(
         if not execution_id:
             raise ValueError("execution_id is required")
         if params.get("native") is True:
+            from ...workflows import with_downloads
+
             try:
-                manifest = self.session.client.workflows.get_result_manifest(execution_id)
+                workflows = self.session.client.workflows
+                manifest = workflows.get_result_manifest(execution_id)
+                manifest = workflows.complete_result_manifest(execution_id, manifest)
             except R4Error as exc:
                 if not _is_absent_result_manifest_error(exc):
                     raise
@@ -4876,7 +5067,7 @@ class CompanionBridgeServer(
                     downloaded = self.session.client.workflows.download_result_outputs(
                         execution_id, Path(str(destination)), manifest=manifest
                     )
-                    return {**manifest, "downloaded_files": [str(path) for path in downloaded]}
+                    return with_downloads(manifest, downloaded)
                 return manifest
         result = self.session.client.workflows.get_results(execution_id)
         return self._serialize_workflow_result(result)
@@ -4892,6 +5083,31 @@ class CompanionBridgeServer(
             raise ValueError("execution_id is required")
         detail = self.session.client.workflows.get_execution_detail(execution_id)
         return {"execution": detail}
+
+    def workflow_logs(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The CLI's read-only per-step log projection as printable lines."""
+        import io
+        from argparse import Namespace
+
+        from ..._cli.workflow import _LOG_TAIL_LINES, _cmd_logs
+
+        execution_id = str(params.get("execution_id") or "").strip()
+        if not execution_id:
+            raise ValueError("execution_id is required")
+        step = params.get("step")
+        tail = _workflow_log_tail(params.get("tail", _LOG_TAIL_LINES))
+        args = Namespace(execution_id=execution_id, step=step, tail=tail, as_json=False)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = _cmd_logs(self.session.client.workflows, args)
+        error = stderr.getvalue().strip()
+        if status or error:
+            raise ValueError(error or "workflow logs failed")
+        text_lines = stdout.getvalue().splitlines()
+        lines = [{"kind": "info", "text": line} for line in text_lines]
+        empty = _workflow_logs_empty(text_lines)
+        notice = "No logs recorded for this execution." if empty else None
+        return {"lines": lines, "empty": empty, "notice": notice}
 
     def workflow_approve_gate(self, params: dict[str, Any]) -> dict[str, Any]:
         """Approve or reject a manual-gate step (W5) on a waiting execution."""
@@ -4940,6 +5156,20 @@ class CompanionBridgeServer(
             **_runtime_location(runtime),
         }
 
+    def research_loop_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Start a loop through the existing research-loop tool contract."""
+        from ..research_loop_tools import _build_research_loop_start
+
+        arguments = dict(params)
+        arguments["project_id"] = self._research_project_id(params)
+        arguments.setdefault("research_goal", "")
+        tool = _build_research_loop_start(
+            self.session.client,
+            web_access=getattr(self.session, "web_access", None),
+            reader=getattr(getattr(self.session, "agent", None), "_effective_model", None),
+        )
+        return cast(dict[str, Any], json.loads(tool["execute"](**arguments)))
+
     def research_loop_status(self, params: dict[str, Any]) -> dict[str, Any]:
         """One live research loop plus recent iterations."""
         from ..research_loop_tools import _runtime_for, _runtime_location, _serialize_loop
@@ -4965,6 +5195,29 @@ class CompanionBridgeServer(
             **_runtime_location(runtime),
             "recent_iterations": [it.to_dict() for it in iterations[:5]],
         }
+
+    def research_loop_publication(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Read the publication already stored on one loop iteration (D-45)."""
+        from ..research_loop_tools import _build_research_loop_publication
+
+        loop_id = params.get("loop_id")
+        iteration = params.get("iteration")
+        project_id = params.get("project_id")
+        if not isinstance(loop_id, str) or not loop_id.strip():
+            raise ValueError("loop_id must be a non-empty string")
+        if isinstance(iteration, bool) or not isinstance(iteration, int):
+            raise ValueError("iteration must be an integer")
+        if project_id is not None and not isinstance(project_id, str):
+            raise ValueError("project_id must be a string")
+        tool = _build_research_loop_publication(self.session.client)
+        result = cast(
+            dict[str, Any],
+            json.loads(
+                tool["execute"](loop_id=loop_id, iteration=iteration, project_id=project_id)
+            ),
+        )
+        _add_research_publication_title(result)
+        return result
 
     def research_session_view(self, params: dict[str, Any]) -> dict[str, Any]:
         """ADR-025 aggregate view: loops + knowledge digest + authority note."""
@@ -5489,6 +5742,20 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "list_mcp_tools": server.list_mcp_tools,
         "mcp_server_health": server.mcp_server_health,
         "knowledge_graph_content": server.knowledge_graph_content,
+        "knowledge_graph_neighbors": server.knowledge_graph_neighbors,
+        "knowledge_graph_find": server.knowledge_graph_find,
+        # Next-shell parity 2026-12-24 (knowledge_bridge.py): project
+        # knowledge, graphs, the proposal inbox, a catalog preview.
+        "knowledge.artifacts": server.knowledge_artifacts,
+        "knowledge.graphs": server.knowledge_graphs,
+        "knowledge.graph_proposals": server.knowledge_graph_proposals,
+        "knowledge.graph_decide": server.knowledge_graph_decide,
+        "catalog_read": server.catalog_read,
+        "knowledge.verify": server.knowledge_verify,
+        "knowledge.readiness": server.knowledge_readiness,
+        "catalog_stats": server.catalog_stats,
+        "catalog_consistency": server.catalog_consistency,
+        "scientific_catalogs": server.scientific_catalogs,
         "workflow_describe": server.workflow_describe,
         "workflow.package": server.workflow_package,
         "workflow.export": server.workflow_export,
@@ -5496,6 +5763,7 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "permission_rules.remove": server.permission_rules_remove,
         "set_knowledge_acquisition": server.set_knowledge_acquisition,
         "set_workflow_armed": server.set_workflow_armed,
+        "set_reasoning_effort": server.set_reasoning_effort,
         "get_usage": server.get_usage,
         "get_context": server.get_context,
         "get_event_log": server.get_event_log,
@@ -5513,6 +5781,7 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "circles.list": server.circles_list,
         "circles.members": server.circles_members,
         "circles.create": server.circles_create,
+        "circles.retire": server.circles_retire,
         "circles.member_add": server.circles_member_add,
         "circles.member_remove": server.circles_member_remove,
         "files.upload": server.files_upload,
@@ -5523,6 +5792,8 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "sweep.templates": server.sweep_templates,
         "sweep.preview": server.sweep_preview,
         "evidence.list": server.evidence_list,
+        "evidence.search": server.evidence_search,
+        "evidence.get": server.evidence_get,
         # K1.4: a citation chip opens its passage (server-checked fetch).
         "citation.open": server.citation_open,
         # K1.6: /save keeps a turn, verbatim, in project knowledge.
@@ -5545,9 +5816,11 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "admin.corpus_attrition": server.admin_corpus_attrition,
         "workflow.status": server.workflow_status,
         "workflow.run": server.workflow_run,
+        "workflow.delete": server.workflow_delete,
         "workflow.cancel": server.workflow_cancel,
         "workflow.results": server.workflow_results,
         "workflow.detail": server.workflow_detail,
+        "workflow.logs": server.workflow_logs,
         "workflow.approve_gate": server.workflow_approve_gate,
         "teamup.list": server.teamup_list,
         "teamup.status": server.teamup_status,
@@ -5571,7 +5844,9 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "team.plan_cancel": server.team_plan_cancel,
         "team.runs": server.team_runs,
         "research_loop.list": server.research_loop_list,
+        "research_loop.start": server.research_loop_start,
         "research_loop.status": server.research_loop_status,
+        "research_loop.publication": server.research_loop_publication,
         "research_session.view": server.research_session_view,
         "research_knowledge.status": server.research_knowledge_status,
         "save_checkpoint": server.save_checkpoint,
@@ -5638,6 +5913,18 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "initialize",
         "inspect_subagent",
         "knowledge_graph_content",
+        "knowledge_graph_neighbors",
+        "knowledge_graph_find",
+        "knowledge.artifacts",
+        "knowledge.graphs",
+        "knowledge.graph_proposals",
+        "knowledge.graph_decide",
+        "catalog_read",
+        "knowledge.verify",
+        "knowledge.readiness",
+        "catalog_stats",
+        "catalog_consistency",
+        "scientific_catalogs",
         "list_active_agents",
         "list_checkpoints",
         "list_jobs",
@@ -5677,6 +5964,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "circles.list",
         "circles.members",
         "circles.create",
+        "circles.retire",
         "circles.member_add",
         "circles.member_remove",
         "usage.me",
@@ -5688,6 +5976,8 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "sweep.templates",
         "sweep.preview",
         "evidence.list",
+        "evidence.search",
+        "evidence.get",
         "citation.open",
         "knowledge.save",
         "grants.mine",
@@ -5711,7 +6001,9 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "replay_session",
         "research_knowledge.status",
         "research_loop.list",
+        "research_loop.start",
         "research_loop.status",
+        "research_loop.publication",
         "research_session.view",
         "save_checkpoint",
         "send_message",
@@ -5759,6 +6051,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "set_interaction_mode",
         "set_knowledge_acquisition",
         "set_workflow_armed",
+        "set_reasoning_effort",
         "set_model",
         "permission_rules.list",
         "permission_rules.remove",
@@ -5768,7 +6061,9 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "update_task",
         "workflow.approve_gate",
         "workflow.cancel",
+        "workflow.delete",
         "workflow.detail",
+        "workflow.logs",
         "workflow.list",
         "workflow.executions.list",
         "workflow.export",
@@ -5897,6 +6192,38 @@ def _venue_runtime_meta(session: Any) -> dict[str, Any] | None:
     return dict(raw) if isinstance(raw, dict) else None
 
 
+def _held_login_secret(config: Any) -> str | None:
+    """The token the session's login holds (the one it keeps, when another
+    user logged in since: ``kept_login``), else the key its requests carry."""
+    from ...auth import AuthManager
+    from ...source_context import kept_login, sent_credential
+
+    manager = AuthManager(profile=getattr(config, "profile", "default"))
+    token_info = kept_login(config) or manager.token_store.load(manager.profile)
+    if token_info:
+        return getattr(token_info, "access_token", None)
+    return sent_credential(config)
+
+
+def _graph_discovery_options(params: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    """Forward supplied optional filters, preserving false and empty values."""
+    return {key: params[key] for key in keys if params.get(key) is not None}
+
+
+def _graph_discovery_bound(
+    params: dict[str, Any], key: str, *, minimum: int, maximum: int | None = None
+) -> int | None:
+    """Validate one optional page bound without coercing JSON values."""
+    value = params.get(key)
+    if value is None:
+        return None
+    valid_type = isinstance(value, int) and not isinstance(value, bool)
+    if not valid_type or value < minimum or (maximum is not None and value > maximum):
+        upper = f" and {maximum}" if maximum is not None else " or greater"
+        raise ValueError(f"{key} must be an integer between {minimum}{upper}")
+    return int(value)
+
+
 def _session_identity_hint(session: Any) -> tuple[str, str]:
     """Display-only ``(username, credential)`` for the session identity chip.
 
@@ -5909,17 +6236,11 @@ def _session_identity_hint(session: Any) -> tuple[str, str]:
     ``default/{project}`` was too ambiguous to read as "no account").
     """
     try:
-        from ...auth import AuthManager, decode_jwt_claims
+        from ...auth import decode_jwt_claims
     except ImportError:  # pragma: no cover - package layout invariant
         return "", "none"
     try:
-        manager = AuthManager(profile=getattr(session.client.config, "profile", "default"))
-        token_info = manager.token_store.load(manager.profile)
-        raw_token = (
-            getattr(token_info, "access_token", None)
-            if token_info
-            else manager.api_key_manager.get_api_key(manager.profile)
-        )
+        raw_token = _held_login_secret(session.client.config)
         if not raw_token:
             return "", "none"
         claims = decode_jwt_claims(raw_token) or {}
@@ -5985,6 +6306,18 @@ def _is_absent_result_manifest_error(exc: R4Error) -> bool:
     if isinstance(exc, APIError):
         return exc.status_code == 404
     return str(exc).startswith("Unknown gateway route:")
+
+
+def _workflow_log_tail(value: Any) -> int:
+    """Validate the bounded error-tail argument shared with the CLI."""
+    if type(value) is not int or value < 0:
+        raise ValueError("tail must be a non-negative integer")
+    return value
+
+
+def _workflow_logs_empty(lines: list[str]) -> bool:
+    """No step or run-level error was recorded in the CLI projection."""
+    return not any(line.startswith(("── ", "run error")) for line in lines)
 
 
 def _workflow_catalog_row(workflow: Any) -> dict[str, Any]:
@@ -6317,8 +6650,9 @@ def _bridge_error_response(request_id: Any, exc: Exception) -> dict[str, Any]:
             hint = _hint_for_api_error(exc)
     elif isinstance(exc, RateLimitError) and not hint:
         hint = _RATE_LIMIT_HINT
-    # A typed store error names its case for clients (T1 conflict, L3 corrupt row).
-    typed = (SessionConflictError, SessionCorruptError, SandboxBridgeError)
+    # A typed error names its case for clients (T1 conflict, L3 corrupt row,
+    # a workflow start refused for want of a plan).
+    typed = (SessionConflictError, SessionCorruptError, SandboxBridgeError, WorkflowPlanRequired)
     data = exc.data if isinstance(exc, typed) else None
     return _error_response(
         request_id,
@@ -6366,7 +6700,7 @@ def _hint_for_api_error(exc: APIError) -> str | None:
     if status == 429:
         return _RATE_LIMIT_HINT
     if status == 503 and "quota" in body:
-        return "Quota cap reached — read /quota (verified gauge) before retrying."
+        return "Your quota is used up. See what is left and when it resets with /quota."
     if status == 401:
         return "Auth stale — /health to verify connection then /login if needed."
     return None
@@ -6384,7 +6718,7 @@ _SUGGESTION_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (
         "quota-family",
         ("quota",),
-        "/quota — read the owner-scoped gauge first",
+        "/quota — see what is left of your quota, and when it resets",
     ),
     (
         "401-token-stale",
@@ -6419,7 +6753,7 @@ _SUGGESTION_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (
         "rate-limited",
         ("429",),
-        "/quota — owner-scoped gauge before retry",
+        "/quota — see your request limit before you send again",
     ),
     (
         "context-window-full",

@@ -53,6 +53,14 @@
  * venue starts with it, and `archived` lists the archived entries instead
  * of the others (no open session is archived).
  *
+ * 2026-12-24 (audit compute IC-20, IC-26): `queryOf` gives the words the
+ * server filters by itself (`archived`, an exact `state:` word, `venue:local`
+ * or `venue:frontend`), which the feed asks for; a word still being typed
+ * filters the rows on screen as before. `children` lists the sub-agent
+ * sessions instead of the conversations.
+ *
+ * A pinned entry says `pinned` first in its detail (IC-19).
+ *
  * ## Order
  *
  * Groups in `GROUP_ORDER`. Inside a group the sort is stable:
@@ -69,7 +77,8 @@
 import { MARK } from "./render-kit";
 import { attentionLabel } from "../../../../r4-console-core/src/tasks/index";
 import { entryDetail, entryStateKey, isRemoteRunning, oneLine } from "./entry";
-import { type GroupKey, type InboxInput, type InboxRow, type LiveSession, type SessionEntry, GROUP_ORDER, GROUP_TITLES } from "./types";
+import { SEP } from "./render-kit";
+import { type GroupKey, type InboxInput, type InboxRow, type ListQuery, type LiveSession, type SessionEntry, GROUP_ORDER, GROUP_TITLES } from "./types";
 
 /** The title of an open session that has none and is not listed. */
 export const NEW_TITLE = "new session";
@@ -124,14 +133,32 @@ function liveRow(live: LiveSession, entry: SessionEntry | undefined, currentId: 
     current: isCurrent(live.id, currentId),
     counts: attentionLabel({ running: live.running, needsYou: live.needsYou }, ""),
     question: group === "needsYou" ? questionLine(live) : "",
-    detail: entry ? entryDetail(entry) : "",
+    detail: entry ? listedDetail(entry) : "",
     at: group === "needsYou" ? live.askAt : entry?.updatedAt,
   };
 }
 
+const joined = (parts: readonly string[]): string => parts.filter((part) => part !== "").join(SEP);
+
+/** `pinned · 5 turns`: what a listed entry says of itself. */
+function listedDetail(entry: SessionEntry): string {
+  return joined([entry.pinned ? "pinned" : "", entryDetail(entry)]);
+}
+
+/** `sub-agent of 1a2b3c4d · planner · completed`. */
+function childDetail(entry: SessionEntry): string {
+  const parent = entry.parent ? `sub-agent of ${oneLine(entry.parent).slice(0, 8)}` : "sub-agent";
+  return joined([parent, oneLine(entry.agent ?? ""), entry.state]);
+}
+
+function restingDetail(entry: SessionEntry): string {
+  return entry.child ? childDetail(entry) : listedDetail(entry);
+}
+
 function entryRow(entry: SessionEntry, currentId: string): InboxRow {
-  const working = isRemoteRunning(entry);
+  const working = !entry.child && isRemoteRunning(entry);
   return {
+    ...(entry.child ? { child: true as const } : {}),
     id: entry.id,
     title: entry.title,
     project: entry.project,
@@ -141,7 +168,7 @@ function entryRow(entry: SessionEntry, currentId: string): InboxRow {
     current: isCurrent(entry.id, currentId),
     counts: "",
     question: "",
-    detail: working ? `running on ${oneLine(entry.venue)}` : entryDetail(entry),
+    detail: working ? `running on ${oneLine(entry.venue)}` : restingDetail(entry),
     at: entry.updatedAt,
   };
 }
@@ -164,7 +191,14 @@ interface FilterSpec {
   state: string[];
   venue: string[];
   archived: boolean;
+  children: boolean;
 }
+
+/** The filter words that are not text. */
+const WORDS: ReadonlySet<string> = new Set(["archived", "children"]);
+/** The states and venues the server filters by (`lib/session-filters.ts`). */
+const SERVER_STATES: ReadonlySet<string> = new Set(["ongoing", "stopped", "completed", "error"]);
+const SERVER_VENUES: ReadonlySet<string> = new Set(["local", "frontend"]);
 
 function prefixed(terms: readonly string[], prefix: string): string[] {
   return terms.filter((term) => term.startsWith(prefix) && term.length > prefix.length).map((term) => term.slice(prefix.length));
@@ -172,8 +206,27 @@ function prefixed(terms: readonly string[], prefix: string): string[] {
 
 function filterSpec(filter: string | undefined): FilterSpec {
   const terms = filterTerms(filter);
-  const text = terms.filter((term) => term !== "archived" && !term.startsWith("state:") && !term.startsWith("venue:"));
-  return { text, state: prefixed(terms, "state:"), venue: prefixed(terms, "venue:"), archived: terms.includes("archived") };
+  const text = terms.filter((term) => !WORDS.has(term) && !term.startsWith("state:") && !term.startsWith("venue:"));
+  return { text, state: prefixed(terms, "state:"), venue: prefixed(terms, "venue:"), archived: terms.includes("archived"), children: terms.includes("children") };
+}
+
+/** The one word of `words` the server knows; undefined for none, or for
+ * two (the server takes one value: the rows on screen are filtered). */
+function serverWord(words: readonly string[], known: ReadonlySet<string>): string | undefined {
+  return words.length === 1 && known.has(words[0] as string) ? words[0] : undefined;
+}
+
+/** What the list must ask the server for under this filter (IC-20). */
+export function queryOf(filter: string | undefined): ListQuery {
+  const spec = filterSpec(filter);
+  const state = serverWord(spec.state, SERVER_STATES);
+  const venue = serverWord(spec.venue, SERVER_VENUES);
+  return {
+    ...(state ? { state } : {}),
+    ...(venue ? { venue } : {}),
+    ...(spec.archived ? { archived: true as const } : {}),
+    ...(spec.children ? { children: true as const } : {}),
+  };
 }
 
 function fieldMatches(value: string, wanted: readonly string[]): boolean {
@@ -184,6 +237,13 @@ function rowMatches(row: InboxRow, entry: SessionEntry | undefined, spec: Filter
   const text = `${row.title} ${row.project} ${row.question}`.toLowerCase();
   if (!spec.text.every((term) => text.includes(term))) return false;
   return fieldMatches(entry?.state ?? "", spec.state) && fieldMatches(entry?.venue ?? "", spec.venue);
+}
+
+/** The entry belongs to the list this filter shows: the children or the
+ * conversations, the archived or the others (a child is never archived). */
+function listedUnder(entry: SessionEntry, spec: FilterSpec): boolean {
+  if (Boolean(entry.child) !== spec.children) return false;
+  return spec.children || entry.archived === spec.archived;
 }
 
 /** Compare times without subtraction: equal infinities and NaN stay ties. */
@@ -216,10 +276,10 @@ export function inboxRows(input: InboxInput): InboxRow[] {
   for (const live of input.live) {
     if (live.id === "") continue;
     liveIds.add(live.id);
-    if (!spec.archived) ranked.push({ row: liveRow(live, entriesById.get(live.id), input.currentId), rank: 0 });
+    if (!spec.archived && !spec.children) ranked.push({ row: liveRow(live, entriesById.get(live.id), input.currentId), rank: 0 });
   }
   for (const entry of input.entries) {
-    if (liveIds.has(entry.id) || entry.archived !== spec.archived) continue;
+    if (liveIds.has(entry.id) || !listedUnder(entry, spec)) continue;
     ranked.push({ row: entryRow(entry, input.currentId), rank: entryRank(entry) });
   }
   const matching = ranked.filter((item) => rowMatches(item.row, entriesById.get(item.row.id), spec));

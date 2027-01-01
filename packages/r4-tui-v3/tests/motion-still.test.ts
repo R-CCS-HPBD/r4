@@ -1,26 +1,34 @@
 /**
- * P4 pins: reduced-motion switch — R4_TUI_STILL freezes decorative animation.
+ * Reduced motion: R4_TUI_REDUCED_MOTION / --reduced-motion (and the older
+ * R4_TUI_STILL) freeze decorative animation in the classic console too
+ * (UX review 2026-12-30, rubric-26: the switch was read and ignored).
  */
-import { describe, it, expect } from "bun:test";
-import { motionAllowed } from "../src/lib/motion";
-import { rotatingPlaceholder, PLACEHOLDER_HINTS, PLACEHOLDER_BUCKET_MS } from "../src/lib/placeholder-rotation";
+import { afterEach, describe, it, expect } from "bun:test";
+import { decorativeInterval, decorativeMotion, motionAllowed } from "../src/lib/motion";
+import { setConsoleA11y } from "../src/lib/a11y-flags";
 
-describe("reduced motion (R4_TUI_STILL)", () => {
-  it("motionAllowed defaults true; 1 disables", () => {
+afterEach(() => setConsoleA11y({ reducedMotion: false }));
+
+describe("reduced motion", () => {
+  it("motionAllowed defaults true; R4_TUI_STILL=1 disables", () => {
     expect(motionAllowed({})).toBe(true);
     expect(motionAllowed({ R4_TUI_STILL: "1" })).toBe(false);
     expect(motionAllowed({ R4_TUI_STILL: "0" })).toBe(true);
   });
 
-  it("placeholder rotates by bucket normally", () => {
-    const a = rotatingPlaceholder(0);
-    const b = rotatingPlaceholder(PLACEHOLDER_BUCKET_MS);
-    expect(a).not.toBe(b);
+  it("R4_TUI_REDUCED_MOTION disables it as well", () => {
+    expect(motionAllowed({ R4_TUI_REDUCED_MOTION: "1" })).toBe(false);
+    expect(motionAllowed({ R4_TUI_REDUCED_MOTION: "true" })).toBe(false);
+    expect(motionAllowed({ R4_TUI_REDUCED_MOTION: "0" })).toBe(true);
   });
 
-  it("placeholder pins hint[0] under STILL regardless of bucket", () => {
-    const env = { R4_TUI_STILL: "1" };
-    expect(rotatingPlaceholder(0, undefined, env)).toBe(PLACEHOLDER_HINTS[0]);
-    expect(rotatingPlaceholder(PLACEHOLDER_BUCKET_MS * 3, undefined, env)).toBe(PLACEHOLDER_HINTS[0]);
+  it("the switch set at boot stops decorative timers", () => {
+    setConsoleA11y({ reducedMotion: true });
+    expect(decorativeMotion()).toBe(false);
+    expect(decorativeInterval(() => {}, 10)).toBeUndefined();
+    setConsoleA11y({ reducedMotion: false });
+    const timer = decorativeInterval(() => {}, 10_000);
+    expect(timer).toBeDefined();
+    clearInterval(timer);
   });
 });

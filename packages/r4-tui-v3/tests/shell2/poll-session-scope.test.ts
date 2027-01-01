@@ -20,9 +20,11 @@ async function emptyInventory(bridge: FakeBridge, first: number): Promise<void> 
 }
 
 /** The poll reads TeamService plan runs last (G8, 2026-12-04): answered at
- * once and not counted, so the request indices below stay the list order. */
+ * once and not counted, so the request indices below stay the list order.
+ * So is the plan of record a completed poll reads (2026-12-24, TODO-2). */
 class PollBridge extends FakeBridge {
   override request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (method === "get_session_plan") return Promise.resolve({ steps: [] });
     return method === "team.runs" ? Promise.resolve({ runs: [], count: 0 }) : super.request(method, params);
   }
 }
