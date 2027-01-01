@@ -1,0 +1,45 @@
+{
+  "golden_fixture": "nimble_golden_prompts.json",
+  "tolerance": 1e-9,
+  "cases": [
+    {
+      "case_index": 0,
+      "fields": {
+        "refund": {
+          "expected_option_key": "true",
+          "candidate_logprobs": [-2.0, -0.1]
+        },
+        "department": {
+          "expected_option_key": "billing",
+          "candidate_logprobs": [-0.1, -1.5, -3.0]
+        },
+        "urgency": {
+          "expected_option_key": "1",
+          "candidate_logprobs": [-2.0, -0.1, -1.5]
+        }
+      }
+    },
+    {
+      "case_index": 1,
+      "fields": {
+        "oom": {
+          "expected_option_key": "true",
+          "candidate_logprobs": [-2.5, -0.1]
+        },
+        "next": {
+          "expected_option_key": "resubmit_more_mem",
+          "candidate_logprobs": [-0.1, -2.0, -3.0]
+        }
+      }
+    },
+    {
+      "case_index": 2,
+      "fields": {
+        "quality": {
+          "expected_option_key": "7",
+          "candidate_logprobs": [-8.0, -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -0.1, -1.0, -2.5, -4.5, -6.5]
+        }
+      }
+    }
+  ]
+}

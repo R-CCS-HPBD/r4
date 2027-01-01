@@ -1,8 +1,10 @@
-"""Focused tests for the synchronous chat/fast Ops Watch probes."""
+"""Focused tests for the synchronous Ops Watch role probes."""
 
 from __future__ import annotations
 
+import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,11 @@ from tools.ops_watch_probes import (
 )
 
 SECRET_MARKER = "private-marker-do-not-echo"
+FIXTURE_DIR = Path(__file__).parents[1] / "r4" / "tests" / "fixtures"
+GOLDEN_PATH = FIXTURE_DIR / "nimble_golden_prompts.json"
+EXPECTATIONS_PATH = FIXTURE_DIR / "ops_watch_decision.json"
+GOLDEN = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+EXPECTATIONS = json.loads(EXPECTATIONS_PATH.read_text(encoding="utf-8"))
 
 
 def _tool_response(
@@ -62,9 +69,9 @@ def _assert_forced_tool_payload(payload: dict, model: str) -> None:
     assert function["parameters"]["required"] == ["status"]
 
 
-@pytest.mark.parametrize("role", ROLES)
+@pytest.mark.parametrize("role", ("chat", "fast"))
 def test_chat_and_fast_require_the_forced_tool_call(role: str) -> None:
-    assert ROLES == ("chat", "fast")
+    assert ROLES == ("chat", "fast", "decision")
     requests = []
 
     def transport(path, payload, timeout):
@@ -144,7 +151,7 @@ def test_unknown_roles_fail_before_transport() -> None:
         calls.append(args)
         return _reply(_tool_response())
 
-    for role in ("decision", "vision", "ocr", "embed", "rerank", "CHAT"):
+    for role in ("vision", "ocr", "embed", "rerank", "CHAT"):
         result = run_probe(role, "model", transport)
         assert not result.ok
         assert result.error == "unknown_role"
@@ -176,3 +183,120 @@ def test_absent_multiple_and_non_object_tool_calls_never_pass() -> None:
         assert not result.ok
     with pytest.raises(ProbeError, match="JSON root"):
         request_json(lambda *_args: (200, '"ready"'), "/probe", {}, 1.0)
+
+
+def _golden_field(prompt: str) -> tuple[int, str]:
+    for case_index, case in enumerate(GOLDEN["cases"]):
+        for field, candidate in case["prompts"].items():
+            if candidate == prompt:
+                return case_index, field
+    raise AssertionError("request prompt is not in the golden fixture")
+
+
+def _decision_transport(requests: list, transform=None):
+    def transport(path, payload, timeout):
+        case_index, field = _golden_field(payload["prompt"])
+        expected = EXPECTATIONS["cases"][case_index]["fields"][field]
+        values = list(expected["candidate_logprobs"])
+        if transform is not None:
+            values = transform(case_index, field, values)
+        top_index = max(range(len(values)), key=values.__getitem__)
+        top = {chr(65 + index): value for index, value in enumerate(values)}
+        response = {"choices": [{"text": chr(65 + top_index), "logprobs": {"top_logprobs": [top]}}]}
+        requests.append((path, payload, timeout))
+        return _reply(response)
+
+    return transport
+
+
+def _flip_kind(kind: str):
+    def transform(case_index, field, values):
+        question = GOLDEN["cases"][case_index]["questions"][field]
+        if question["type"] == kind:
+            top = max(range(len(values)), key=values.__getitem__)
+            other = 1 if top == 0 else 0
+            values[top], values[other] = values[other], values[top]
+        return values
+
+    return transform
+
+
+def _assert_decision_request(path: str, payload: dict, timeout: float) -> None:
+    case_index, field = _golden_field(payload["prompt"])
+    assert path == "/v1/completions"
+    assert timeout == 10.0
+    assert payload["max_tokens"] == 1
+    assert payload["add_special_tokens"] is False
+    assert payload["logprob_token_ids"] == GOLDEN["cases"][case_index]["labels"][field]
+
+
+def _assert_decision_requests(requests: list) -> None:
+    expected_prompts = {prompt for case in GOLDEN["cases"] for prompt in case["prompts"].values()}
+    assert len(requests) == 6
+    assert {payload["prompt"] for _, payload, _ in requests} == expected_prompts
+    for request in requests:
+        _assert_decision_request(*request)
+
+
+def _write_expectations(tmp_path: Path, name: str, expectations: dict) -> Path:
+    path = tmp_path / name
+    path.write_text(json.dumps(expectations), encoding="utf-8")
+    return path
+
+
+def _assert_bad_expectations(tmp_path: Path) -> None:
+    missing = copy.deepcopy(EXPECTATIONS)
+    del missing["cases"][0]["fields"]["refund"]
+    unknown = copy.deepcopy(EXPECTATIONS)
+    unknown["cases"][0]["fields"]["refund"]["expected_option_key"] = "unknown"
+    transport = _decision_transport([])
+    for name, expectations, error in (
+        ("missing.json", missing, "missing_expectations"),
+        ("unknown.json", unknown, "unknown_option_key"),
+    ):
+        path = _write_expectations(tmp_path, name, expectations)
+        result = run_probe("decision", "model", transport, expectations_path=path)
+        assert not result.ok and result.error == error
+        assert len(result.detail) <= MAX_DETAIL_CHARS
+
+
+def _assert_flipped_answers() -> None:
+    for kind in ("noul", "choice", "score"):
+        result = run_probe("decision", "model", _decision_transport([], _flip_kind(kind)))
+        assert not result.ok and result.error == "answer_mismatch", kind
+        assert len(result.detail) <= MAX_DETAIL_CHARS
+
+
+def _assert_bad_decision_responses(tmp_path: Path) -> None:
+    def drift(_case_index, _field, values):
+        values[0] += EXPECTATIONS["tolerance"] * 10
+        return values
+
+    drifted = run_probe("decision", "model", _decision_transport([], drift))
+    absent = run_probe("decision", "model", _static_transport(_reply({"choices": [{"text": "A"}]})))
+    malformed = run_probe("decision", "model", _static_transport((200, "{not json")))
+
+    def failed_transport(_path, _payload, _timeout):
+        raise TimeoutError(SECRET_MARKER)
+
+    failed = run_probe("decision", "model", failed_transport)
+    for result, error in (
+        (drifted, "logprob_drift"),
+        (absent, "malformed_answer"),
+        (malformed, "malformed_answer"),
+        (failed, "timeout"),
+    ):
+        assert not result.ok and result.error == error
+        assert len(result.detail) <= MAX_DETAIL_CHARS
+        assert SECRET_MARKER not in str(result.as_dict())
+    _assert_bad_expectations(tmp_path)
+
+
+def test_decision_replays_golden_prompts_and_expected_option_keys(tmp_path: Path) -> None:
+    requests = []
+    result = run_probe("decision", "nimble-model", _decision_transport(requests))
+    assert result.ok, result.detail
+    assert "6" in result.detail
+    _assert_decision_requests(requests)
+    _assert_flipped_answers()
+    _assert_bad_decision_responses(tmp_path)
